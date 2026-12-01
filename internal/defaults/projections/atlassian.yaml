@@ -1,0 +1,20 @@
+# Philosophy: docs/internal/default-config-philosophy.md
+
+getJiraIssue:
+  string_limits:
+    description: 25000
+    body: 25000
+
+editJiraIssue:
+  string_limits:
+    description: 25000
+    body: 25000
+
+getConfluenceContent:
+  string_limits:
+    value: 25000
+
+# Keeps the ~35K-char Confluence format guide whole; Codex cuts results past ~40K chars.
+executeRead:
+  string_limits:
+    body: 40000

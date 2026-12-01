@@ -1,0 +1,20 @@
+# Changelog
+
+## v0.1.0 — 2026-11-29
+
+First public release. mini is a local MCP proxy: your agents connect to mini, mini connects to your MCP servers, and tool results come back trimmed the way you set them up, so you decide what your agents spend tokens on.
+
+- **Trimmed results** — agents get each server's own tools and results, trimmed in place by per-tool projections: excluded fields, string and array limits, and HTML and Markdown stripping. A trimmed result carries a `__mini` notice listing what was cut, and the `read` tool fetches it back. A cut that wouldn't pay for its notice isn't made, so a result is never larger than the server's. Default projections ship for GitHub, Slack, Linear and Atlassian.
+- **One mini for all your agents** — Claude Code, Codex, Cursor and other MCP clients share one running mini and one connection to each server. Servers connect concurrently, and a broken server file only skips that server.
+- **`mini init` sets you up** — it imports the MCP servers you already use in Claude Code, Claude Desktop, Codex, Cursor and Windsurf, offers more from a curated catalog, runs browser logins, and connects mini to your agents, backing up each config it changes. `--import`, `--from` and `--add` set up servers without asking.
+- **A page for each server** — `mini config SERVER` opens the server's page in your browser, starting mini first if it isn't running.
+  - It lists the server's tools, with their descriptions, inputs and outputs, and a filter.
+  - It says what state the server is in, and gives one next step that works: log in, set a missing variable, fix a command that can't run, or turn the server back on.
+  - **Hide and show tools:** toggle tools, review the staged changes, and Apply. mini saves them to the server's file, and agents' tool lists change at once, with no reconnect.
+  - **Try a tool:** fill in its arguments and Run it to see exactly what an agent would get: the result as mini trims it, how many tokens that saves, and what the server sent. A tool that doesn't declare itself read-only asks before it runs, and one declared destructive gets a stronger warning.
+- **Server changes apply without a restart** — a running mini picks up added, edited and removed server files, projection and hidden-tool edits, and new logins, and tells agents their tool list changed. `config.yaml` and environment variables are read at startup. When an app opened from the Dock starts mini without a variable a server file uses, mini reads it from your login shell, as a new terminal would; servers an agent added never get it.
+- **OAuth that keeps working** — logins run in the browser, connect the server at once, and land on the server's page to choose its tools. Tokens refresh before they expire and after a 401. mini identifies itself with a client ID metadata document and falls back to dynamic client registration. When a sign-in fails, the page and the terminal both say what went wrong and what to do next.
+- **Works with old and new clients** — MCP 2026-07-28, including tool-list lifetimes, and earlier revisions negotiated properly on both sides. Trimmed results stay valid against each tool's advertised `outputSchema`, so clients that validate results accept them.
+- **TOON output** — `response_format: toon` and `mini call -t` encode JSON results as [TOON](https://github.com/toon-format/toon): lossless, and much smaller than JSON for lists of records.
+- **A CLI for scripts and checks** — `mini call` runs a tool directly and returns the trimmed data with what was cut, `mini ls` shows each server's connection state and tools, and `mini test` exits non-zero when a server is unhealthy.
+- **Safe defaults** — mini runs locally over a private Unix socket with bearer authentication, and the config page uses a one-time link on `127.0.0.1`. HTTP servers can't redirect mini elsewhere. An agent can add only HTTP servers at runtime, unless you allow commands with `dangerous_allow_runtime_stdio: true`.

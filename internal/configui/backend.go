@@ -1,0 +1,96 @@
+package configui
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+)
+
+type Backend interface {
+	// Servers skips names that are no longer in mini, so a session never lists a server it can't show.
+	Servers(names []string) []ServerSummary
+	Server(name string) (ServerView, error)
+	// ApplyVisibility saves p as the server's whole permissions and returns once agents see them.
+	ApplyVisibility(name string, p Permissions) (ServerView, error)
+	Call(ctx context.Context, req CallRequest) (CallResult, error)
+}
+
+var (
+	ErrUnknownServer = errors.New("unknown server")
+	ErrCannotSave    = errors.New("couldn't save")
+)
+
+type State string
+
+const (
+	StateLoggingIn  State = "logging_in"
+	StateConnecting State = "connecting"
+	StateReady      State = "ready"
+	StateNeedsAuth  State = "needs_auth"
+	StateFailed     State = "failed"
+	StateDisabled   State = "disabled"
+)
+
+type ServerSummary struct {
+	Name  string `json:"name"`
+	State State  `json:"state"`
+}
+
+// ServerView carries codes, not prose: the page writes its own text for each, naming ConfigFile
+// where the fix is an edit.
+type ServerView struct {
+	Name       string   `json:"name"`
+	State      State    `json:"state"`
+	Host       string   `json:"host,omitempty"`
+	ConfigFile string   `json:"config_file,omitempty"`
+	Retrying   bool     `json:"retrying,omitempty"`
+	MissingEnv []string `json:"missing_env,omitempty"`
+	// UnsetEnvRemedy is config.UnsetEnvRemedy for MissingEnv, so the page words it as the terminal does.
+	UnsetEnvRemedy string `json:"unset_env_remedy,omitempty"`
+	// ShellProfileError is mini's own text, never the shell's output, which can hold values.
+	ShellProfileError string `json:"shell_profile_error,omitempty"`
+	Untrusted         bool   `json:"untrusted,omitempty"`
+	Unreadable        bool   `json:"unreadable,omitempty"`
+	Permissions
+	// LastError is the last failed connect's own text, the one place an upstream's words reach the
+	// page: mini has no code for every way a connect can fail.
+	LastError string `json:"last_error,omitempty"`
+	// Command and CommandProblem say a stdio server's command couldn't be run; mini keeps retrying,
+	// so installing it or fixing the file brings the server up.
+	Command        string         `json:"command,omitempty"`
+	CommandProblem CommandProblem `json:"command_problem,omitempty"`
+	// LoginRevoked marks a ready server whose refresh token was rejected: it stays connected and lists
+	// its tools, but agents' calls fail until a new login.
+	LoginRevoked bool   `json:"login_revoked,omitempty"`
+	Tools        []Tool `json:"tools"`
+	ToolCount    int    `json:"tool_count,omitempty"`
+}
+
+// Permissions is the file's saved mode and the list it applies, names with no current tool included.
+type Permissions struct {
+	NewTools string   `json:"new_tools"`
+	Listed   []string `json:"listed"`
+}
+
+const (
+	NewToolsVisible = "visible"
+	NewToolsHidden  = "hidden"
+)
+
+type CommandProblem string
+
+const (
+	CommandMissing       CommandProblem = "missing"
+	CommandNotOnPath     CommandProblem = "not_on_path"
+	CommandNotExecutable CommandProblem = "not_executable"
+)
+
+type Tool struct {
+	Name         string          `json:"name"`
+	Title        string          `json:"title,omitempty"`
+	Description  string          `json:"description,omitempty"`
+	Annotations  json.RawMessage `json:"annotations,omitempty"`
+	InputSchema  json.RawMessage `json:"inputSchema,omitempty"`
+	OutputSchema json.RawMessage `json:"outputSchema,omitempty"`
+	Hidden       bool            `json:"hidden"`
+}

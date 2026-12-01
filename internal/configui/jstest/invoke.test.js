@@ -1,0 +1,152 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  argumentsFrom,
+  resultParts,
+  runNote,
+  withRequired,
+  callErrorMessage,
+  confirmLevel,
+  inputsFrom,
+  NULL,
+  parseArgumentsJSON,
+  planCall,
+  setTo,
+  tokenLine,
+  trimNotice,
+} from "../assets/invoke.js";
+import { shown } from "./render.js";
+
+const schema = {
+  properties: {
+    q: { type: "string" },
+    note: { type: ["string", "null"] },
+    limit: { type: "integer" },
+    open: { type: "boolean" },
+    state: { enum: ["open", "closed"] },
+    labels: { type: "array", items: { type: "string" } },
+    filter: { type: "object" },
+  },
+};
+
+test("confirmLevel runs read-only tools at once and warns strongly only for a declared destructive tool", () => {
+  assert.equal(confirmLevel({ readOnlyHint: true }), "none");
+  assert.equal(confirmLevel({ readOnlyHint: true, destructiveHint: true }), "strong", "a destructive claim wins, as in the sections");
+  assert.equal(confirmLevel({ destructiveHint: true }), "strong");
+  assert.equal(confirmLevel({}), "confirm", "undeclared, MCP's default may modify");
+  assert.equal(confirmLevel(undefined), "confirm");
+  assert.equal(confirmLevel({ readOnlyHint: "true" }), "confirm", "only a real true counts");
+});
+
+test("argumentsFrom parses each kind of field, and keeps unset, empty and null apart", () => {
+  const inputs = {
+    q: setTo(""), note: NULL, limit: setTo("20"), open: setTo("false"), state: setTo("1"),
+    labels: setTo("bug\n\nui"), filter: setTo('{"a": 1}'),
+  };
+  const { args, errors } = argumentsFrom(schema, inputs);
+  assert.deepEqual(errors, {});
+  assert.deepEqual(args, {
+    q: "", note: null, limit: 20, open: false, state: "closed", labels: ["bug", "ui"], filter: { a: 1 },
+  }, "an unset field sends no key");
+});
+
+test("argumentsFrom names what's wrong with a field in plain words", () => {
+  const { errors } = argumentsFrom(schema, { limit: setTo("2.5"), filter: setTo("{nope") });
+  assert.deepEqual(errors, { limit: "Enter a whole number.", filter: "This isn't valid JSON." });
+});
+
+test("the form and the JSON view round-trip, keeping keys the form has no field for", () => {
+  const args = { q: "", note: null, limit: 3, state: "open", labels: ["a"], filter: { b: [1] }, extra: true };
+  const { inputs, extra } = inputsFrom(schema, args);
+  assert.deepEqual(extra, { extra: true });
+  assert.deepEqual(argumentsFrom(schema, inputs, extra).args, args);
+});
+
+test("parseArgumentsJSON takes an object and says what it wants otherwise", () => {
+  assert.deepEqual(parseArgumentsJSON("  "), { args: {} });
+  assert.deepEqual(parseArgumentsJSON('{"a":1}'), { args: { a: 1 } });
+  assert.match(parseArgumentsJSON("[1]").error, /JSON object/);
+  assert.equal(parseArgumentsJSON("{").error, "This isn't valid JSON.");
+});
+
+test("trimNotice finds mini's notice wherever it puts it", () => {
+  const notice = { msg: "Response filtered.", file: "preview" };
+  assert.deepEqual(trimNotice({ structuredContent: { items: [], __mini: notice } }), notice);
+  assert.deepEqual(trimNotice({ structuredContent: [{ a: 1 }, { __mini: notice }] }), notice);
+  assert.deepEqual(trimNotice({ content: [{ type: "text", text: "hi" }, { type: "text", text: JSON.stringify({ __mini: notice }) }] }), notice);
+  const notJSON = { type: "text", text: "not json" };
+  assert.deepEqual(trimNotice({ content: [{ type: "text", text: JSON.stringify({ __mini: notice }) }, { type: "image" }] }), notice);
+  assert.equal(trimNotice({ content: [notJSON] }), null);
+});
+
+test("tokenLine compares what the server sent with what an agent gets", () => {
+  const cut = { trimmed: true };
+  assert.equal(tokenLine({ raw_tokens: 1000, agent_tokens: 250 }, cut), "The server sent ≈ 1000 tokens; an agent gets ≈ 250 (75% less).");
+  assert.equal(tokenLine({ raw_tokens: 40, agent_tokens: 40 }, { trimmed: false }), "The server sent ≈ 40 tokens; an agent gets the same, nothing was trimmed.");
+  assert.equal(tokenLine({ raw_tokens: 40, agent_tokens: 40 }, cut), "The server sent ≈ 40 tokens; an agent gets ≈ 40.", "a cut that saves no tokens still isn't 'nothing'");
+  assert.equal(tokenLine({ raw_tokens: 40, agent_tokens: 44 }, { trimmed: false }), "The server sent ≈ 40 tokens; an agent gets ≈ 44.");
+});
+
+test("withRequired stops a call that would leave out a required argument, on its field or in one line", () => {
+  const s = { properties: { id: { type: "string" }, n: { type: "integer" } }, required: ["id", "n", "scope"] };
+  const sent = { args: { n: null }, errors: {} };
+  assert.deepEqual(withRequired(s, sent, { byField: true }).errors, { id: "id is required.", "": "Add scope: required." }, "null counts as sent");
+  assert.deepEqual(withRequired(s, sent, { byField: false }).errors, { "": "Add id, scope: required." });
+  const typo = { args: {}, errors: { n: "Enter a number." } };
+  assert.equal(withRequired(s, typo, { byField: true }).errors.n, "Enter a number.", "a field's own error stays");
+  assert.deepEqual(withRequired({ properties: {} }, { args: {}, errors: {} }, { byField: true }).errors, {});
+  assert.deepEqual(withRequired({ required: ["toString"] }, { args: {}, errors: {} }, { byField: false }).errors, { "": "Add toString: required." });
+});
+
+test("resultParts shows a JSON text block parsed and leaves other blocks as they are", () => {
+  const result = {
+    structuredContent: { a: 1 },
+    content: [{ type: "text", text: '{"b":[1]}' }, { type: "text", text: "plain" }, { type: "text", text: "5" }, { type: "image", data: "x" }],
+  };
+  assert.deepEqual(resultParts(result).map((p) => p.label), [
+    "structured content", "text block, shown parsed", "text block", "text block", "image block",
+  ]);
+  assert.equal(resultParts(result)[1].text, '{\n  "b": [\n    1\n  ]\n}');
+});
+
+test("runNote says in plain words why Run asks first, unless the tool is read-only", () => {
+  assert.equal(runNote({ readOnlyHint: true }), null);
+  assert.equal(runNote({}), "This tool may change things, so Run asks before calling it.");
+  assert.equal(runNote({ destructiveHint: false }), "This tool may change things, so Run asks before calling it.");
+  assert.equal(runNote({ destructiveHint: true }),
+    "This tool says it can delete or overwrite things, so Run asks before calling it.");
+});
+
+test("callErrorMessage turns each failure into words", () => {
+  const at = { tool: "drop", server: "linear" };
+  const said = (err) => shown(callErrorMessage(err, at));
+  assert.match(said({ name: "AbortError" }), /Cancelled\. drop may already have run/);
+  assert.match(said({ code: "not_found", message: "linear offers no tool \"drop\"" }), /Reload the page/);
+  assert.match(said(new TypeError("fetch failed")), /\$ mini config linear$/, "the page's own unreachable text");
+  assert.match(said({ code: "session_expired" }), /session has ended.*\$ mini config linear$/s);
+  assert.equal(said({ code: "not_found", message: "linear is no longer in mini. To see your servers, run:", command: "mini ls" }),
+    "linear is no longer in mini. To see your servers, run:\n$ mini ls");
+  assert.equal(said({ code: "call_failed", message: "timed out" }), "The call didn't complete: timed out.");
+});
+
+test("planCall runs a read-only tool, waits for a confirmation otherwise, and stops on a bad field", () => {
+  const ok = { args: { q: "x" }, errors: {} };
+  assert.deepEqual(planCall({ readOnlyHint: true }, ok), { phase: "running", args: { q: "x" } });
+  assert.deepEqual(planCall({}, ok), { phase: "confirming", args: { q: "x" } }, "the confirmation shows the args it will run");
+  assert.deepEqual(planCall({ destructiveHint: true }, ok), { phase: "confirming", args: { q: "x" } });
+  assert.deepEqual(planCall({ readOnlyHint: true }, { args: {}, errors: { limit: "Enter a number." } }), { phase: "invalid" });
+});
+
+test("inputsFrom keeps a value its field can't hold, so the call sends it unchanged", () => {
+  const args = { state: "OPEN", open: "yes", q: 5, labels: [1, 2], limit: 1.5 };
+  const { inputs, extra } = inputsFrom(schema, args);
+  assert.deepEqual(inputs, {});
+  assert.deepEqual(extra, args);
+  assert.deepEqual(argumentsFrom(schema, inputs, extra).args, args);
+});
+
+test("an argument named like an Object property is sent, not mistaken for a field", () => {
+  const { inputs, extra } = inputsFrom(schema, { constructor: 1, toString: "x" });
+  assert.deepEqual(inputs, {});
+  assert.deepEqual(argumentsFrom(schema, inputs, extra).args, { constructor: 1, toString: "x" });
+});

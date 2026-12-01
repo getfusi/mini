@@ -1,0 +1,55 @@
+package auth
+
+import (
+	"context"
+	"fmt"
+	"net"
+	"strings"
+
+	"github.com/getfusi/mini/internal/config"
+	"github.com/getfusi/mini/internal/transport"
+)
+
+// requireHTTPS refuses a cleartext authorization server URL, since the code, PKCE verifier, client
+// secret and tokens cross it. Loopback never leaves the machine, and a private host is trusted only
+// once mini has reached the user-configured private source, as the HTTP policy does.
+// https://github.com/modelcontextprotocol/modelcontextprotocol/blob/8e12bf3c/docs/specification/2026-07-28/basic/authorization/security-considerations.mdx?plain=1#L36-L42
+// https://www.rfc-editor.org/rfc/rfc8414.html#section-2
+func (f *oauthHTTPFlow) requireHTTPS(ctx context.Context, endpoint, name string) error {
+	u, err := parseHTTPURL(endpoint)
+	if err != nil {
+		return fmt.Errorf("oauth %s: %w", name, err)
+	}
+	if u.Scheme == "https" || isLoopbackHost(u.Hostname()) || f.trustsPrivateHTTP(ctx, u.Hostname()) {
+		return nil
+	}
+	return fmt.Errorf("oauth %s %s must use https", name, transport.DisplayURL(endpoint))
+}
+
+func isLoopbackHost(host string) bool {
+	if strings.EqualFold(strings.TrimSuffix(host, "."), "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+func (f *oauthHTTPFlow) trustsPrivateHTTP(ctx context.Context, host string) bool {
+	if !f.privateReady() {
+		return false
+	}
+	return strings.EqualFold(host, f.origin.Hostname()) || len(privateAuthAddresses(ctx, host)) > 0
+}
+
+func (f *oauthHTTPFlow) requireHTTPSEndpoints(ctx context.Context, a *config.AuthConfig) error {
+	endpoints := [][2]string{{"authorization_endpoint", a.AuthURL}, {"token_endpoint", a.TokenURL}}
+	for _, endpoint := range endpoints {
+		if endpoint[1] == "" {
+			continue
+		}
+		if err := f.requireHTTPS(ctx, endpoint[1], endpoint[0]); err != nil {
+			return err
+		}
+	}
+	return nil
+}

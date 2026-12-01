@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{with .Target.Name}}{{.}} {{end}}{{.Status.Title}} · mini</title>
+<link rel="icon" type="image/png" href="{{miniIcon}}">
+<style>{{themeCSS}}</style>
+<style>
+body { display: flex; flex-direction: column; gap: 16px; padding-bottom: 32px; }
+.top, main, footer { width: 100%; max-width: 592px; margin-inline: auto; padding-inline: 16px; }
+.top { padding-block: 64px 16px; }
+main { padding-block: 4px 0; }
+h1 { margin: 0; font-size: 72px; line-height: 1.05; letter-spacing: -.04em; white-space: nowrap; }
+h1.is-wrapped { white-space: normal; overflow-wrap: anywhere; }
+.message { margin: 18px 0 0; font-size: 20px; }
+.sign-in-rule { margin-top: 28px; }
+.hint { margin: 12px 0 0; color: var(--muted); }
+.message + .hint { margin-top: 2px; }
+.detail { margin: 16px 0 0; padding: 10px 14px; border: var(--bw) solid var(--danger); border-radius: 8px; background: var(--danger-soft); font: 13px/1.55 var(--mono); overflow-wrap: anywhere; }
+.detail strong { display: block; margin-bottom: 2px; font: 600 12px/1.5 var(--display); color: var(--muted); }
+.tone-neutral .detail { border-color: var(--line-strong); background: var(--hover); }
+footer { color: var(--muted); font-size: 13px; }
+footer a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+footer a:hover { color: var(--ink); }
+</style>
+</head>
+<body class="tone-{{.Status.Tone}}">
+<header class="masthead"><div class="top"><span class="wordmark"><img src="{{miniMark}}" alt="" width="39" height="26">mini</span></div></header>
+<main>
+  <p class="sign-in-status sign-in-{{.Status.Tone}}">
+    {{- if eq .Status.Tone "success"}}
+    <svg class="cap-mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 12.25l5 5L19.5 6.75"/></svg>
+    {{- else if eq .Status.Tone "danger"}}
+    <svg class="cap-mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.75" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    {{- else}}
+    <svg class="cap-mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.75" stroke-linecap="round" aria-hidden="true"><path d="M6 12h12"/></svg>
+    {{- end}}
+    <span class="sign-in-label">{{.Status.Label}}</span>
+  </p>
+  {{- with .Target.Name}}
+  <h1 class="rise">{{.}}</h1>
+  {{- end}}
+  {{- with .Target.Host}}
+  <p class="sign-in-host rise">{{.}}</p>
+  {{- end}}
+  <p class="message rise">{{.Message}}</p>
+  {{- template "next" .Next}}
+  {{- with .Detail}}
+  <p class="detail rise"><strong>Details</strong>{{.}}</p>
+  {{- end}}
+  <hr class="sign-in-rule sign-in-rule-{{.Status.Tone}}">
+</main>
+<footer><a href="https://github.com/getfusi/mini">mini on GitHub</a></footer>
+<script>{{fitNameScript}}</script>
+</body>
+</html>
+{{define "next"}}
+  <p class="hint rise">{{.Hint}}</p>
+  {{- range .Commands}}
+  <p class="command rise"><code>{{.}}</code></p>
+  {{- end}}
+{{- end}}

@@ -1,0 +1,226 @@
+package toolresult
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"strings"
+
+	"github.com/getfusi/mini/internal/config"
+	"github.com/getfusi/mini/internal/projection"
+	"github.com/getfusi/mini/internal/response"
+)
+
+type ShapeParams struct {
+	Raw        json.RawMessage
+	Projection *config.ProjectionConfig
+	Defaults   *projection.Defaults
+	Writer     RawWriter
+}
+
+// RawWriter keeps an untrimmed result and returns the key a notice names it by.
+type RawWriter interface {
+	WriteRaw(raw []byte) (string, error)
+}
+
+type Shaped struct {
+	Raw json.RawMessage
+	// noticeBlock is the index of the appended notice block in Raw's content; -1 when absent.
+	noticeBlock int
+}
+
+// Shape trims an upstream tools/call result in place. When it cuts anything, it stores the
+// untrimmed result and adds a notice whose paths read it back, excluded fields included. Cuts that
+// don't pay for their notice aren't made: the result then keeps its exclusions and markup stripping
+// but no string or array cuts and no notice, so it is never larger than the upstream's.
+func Shape(p ShapeParams) (Shaped, error) {
+	if trimmed, smaller, err := shapeIfSmaller(p); err != nil || smaller {
+		return trimmed, err
+	}
+	return withoutCuts(p)
+}
+
+func shapeIfSmaller(p ShapeParams) (Shaped, bool, error) {
+	// A first pass with a stand-in key measures the trimmed size before anything is stored.
+	probe, err := shape(ShapeParams{Raw: p.Raw, Projection: p.Projection, Defaults: p.Defaults, Writer: sizingWriter{}})
+	if err != nil || len(probe.Raw) >= len(p.Raw) {
+		return Shaped{}, false, err
+	}
+	shaped, err := shape(p)
+	if err != nil || len(shaped.Raw) >= len(p.Raw) {
+		return Shaped{}, false, err
+	}
+	return shaped, true, nil
+}
+
+// sizingWriter stores nothing and returns a key as long as a response store's.
+type sizingWriter struct{}
+
+func (sizingWriter) WriteRaw([]byte) (string, error) { return "20060102150405000", nil }
+
+// withoutCuts applies everything in the rule but its string and array limits: exclusions and markup
+// stripping only remove, so the result needs no notice and can't grow.
+func withoutCuts(p ShapeParams) (Shaped, error) {
+	var cfg *config.ProjectionConfig
+	if p.Projection != nil {
+		uncut := *p.Projection
+		uncut.StringLimits, uncut.ArrayLimits = nil, nil
+		cfg = &uncut
+	}
+	defaults := projection.Defaults{}
+	if p.Defaults != nil {
+		defaults = *p.Defaults
+		defaults.StringLimit = 0
+	}
+	unchanged := Shaped{Raw: p.Raw, noticeBlock: -1}
+	doc, ok := parseResultDoc(p.Raw)
+	if !ok {
+		return unchanged, nil
+	}
+	units := doc.collectUnits()
+	for i := range units {
+		units[i].project(cfg, &defaults)
+	}
+	if !anyChanged(units) {
+		return unchanged, nil
+	}
+	return doc.assemble(units, nil, nil)
+}
+
+func shape(p ShapeParams) (Shaped, error) {
+	unchanged := Shaped{Raw: p.Raw, noticeBlock: -1}
+	doc, ok := parseResultDoc(p.Raw)
+	if !ok {
+		return unchanged, nil
+	}
+	units := doc.collectUnits()
+	for i := range units {
+		units[i].project(p.Projection, p.Defaults)
+	}
+	carrier := pickCarrier(units, doc.hasStructured)
+	notice, err := storeNotice(p.Writer, p.Raw, units)
+	if err != nil {
+		return Shaped{}, err
+	}
+	if notice == nil && !anyChanged(units) {
+		return unchanged, nil
+	}
+	return doc.assemble(units, carrier, notice)
+}
+
+func storeNotice(writer RawWriter, raw json.RawMessage, units []projectUnit) (*response.ProjectionMeta, error) {
+	excluded, truncated := reportedPaths(units)
+	if len(excluded) == 0 && len(truncated) == 0 {
+		return nil, nil //nolint:nilnil // No notice is a normal outcome, not an error.
+	}
+	key, err := writer.WriteRaw(raw)
+	if err != nil {
+		return nil, fmt.Errorf("store response: %w", err)
+	}
+	return &response.ProjectionMeta{Msg: response.ProxyMsg, File: key, Excluded: excluded, Truncated: truncated}, nil
+}
+
+func reportedPaths(units []projectUnit) (excluded []string, truncated []projection.Truncation) {
+	for _, u := range units {
+		for _, path := range u.result.ExcludedKeys {
+			excluded = append(excluded, u.prefix+" | "+path)
+		}
+		for _, t := range u.result.Truncated {
+			t.JQPath = u.prefix + " | " + t.JQPath
+			truncated = append(truncated, t)
+		}
+	}
+	return excluded, truncated
+}
+
+func anyChanged(units []projectUnit) bool {
+	for _, u := range units {
+		if u.changed {
+			return true
+		}
+	}
+	return false
+}
+
+func (d *resultDoc) assemble(
+	units []projectUnit,
+	carrier *projectUnit,
+	notice *response.ProjectionMeta,
+) (Shaped, error) {
+	if carrier != nil && notice != nil {
+		carrier.carry(notice)
+	}
+	for i := range units {
+		if err := d.applyUnit(&units[i]); err != nil {
+			return Shaped{}, err
+		}
+	}
+	shaped := Shaped{noticeBlock: -1}
+	if notice != nil && !d.noticeCarried(carrier) {
+		if err := d.appendNoticeBlock(notice); err != nil {
+			return Shaped{}, err
+		}
+		shaped.noticeBlock = len(d.result.Content) - 1
+	}
+	raw, err := d.encode()
+	shaped.Raw = raw
+	return shaped, err
+}
+
+func (d *resultDoc) noticeCarried(carrier *projectUnit) bool {
+	return carrier != nil && (carrier.kind != unitStructured || len(d.mirrors) > 0)
+}
+
+func (d *resultDoc) appendNoticeBlock(notice *response.ProjectionMeta) error {
+	body, err := marshalCompact(noticeBlockBody{Mini: notice})
+	if err != nil {
+		return err
+	}
+	d.result.Content = append(d.result.Content, newTextBlock("\n"+string(body)))
+	return nil
+}
+
+type noticeBlockBody struct {
+	Mini *response.ProjectionMeta `json:"__mini"`
+}
+
+func (d *resultDoc) encode() (json.RawMessage, error) {
+	return marshalCompact(d.result)
+}
+
+func marshalCompact(v any) (json.RawMessage, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return nil, err
+	}
+	return bytes.TrimRight(buf.Bytes(), "\n"), nil
+}
+
+func decodeJSONValue(b []byte) (any, bool) {
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.UseNumber()
+	var v any
+	if err := dec.Decode(&v); err != nil {
+		return nil, false
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return nil, false
+	}
+	return v, true
+}
+
+func isMiniFreeObject(v any) bool {
+	m, ok := v.(map[string]any)
+	if !ok {
+		return false
+	}
+	_, hasMini := m["__mini"]
+	return !hasMini
+}
+
+func trimmedJSONValue(text string) (any, bool) {
+	return decodeJSONValue([]byte(strings.TrimSpace(text)))
+}

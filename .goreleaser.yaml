@@ -1,0 +1,75 @@
+# Builds mini releases from a pushed vX.Y.Z tag (see .github/workflows/release.yml).
+# Local dry run: goreleaser release --snapshot --clean
+version: 2
+
+project_name: mini
+
+builds:
+  - id: mini
+    main: ./cmd/mini
+    binary: mini
+    env:
+      - CGO_ENABLED=0
+    goos: [darwin, linux]
+    goarch: [amd64, arm64]
+    flags:
+      - -trimpath
+    # Matches what `go install github.com/getfusi/mini/cmd/mini@vX.Y.Z` reports.
+    ldflags:
+      - -s -w
+      - -X github.com/getfusi/mini/internal/version.buildRevision=v{{ .Version }}
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+archives:
+  - id: mini
+    ids: [mini]
+    formats: [tar.gz]
+    # install.sh builds this name; change both together.
+    name_template: "mini_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - LICENSE
+      - README.md
+
+checksum:
+  name_template: checksums.txt
+  algorithm: sha256
+
+snapshot:
+  version_template: "{{ incpatch .Version }}-snapshot"
+
+changelog:
+  disable: true
+
+release:
+  github:
+    owner: getfusi
+    name: mini
+  # Tags like v0.1.0-rc.1 become prereleases, which GitHub never shows as the latest release.
+  prerelease: auto
+  make_latest: auto
+
+homebrew_casks:
+  - name: mini
+    ids: [mini]
+    binaries: [mini]
+    homepage: https://mini.getfusi.com
+    description: Cuts the tokens MCP servers send to your agent
+    license: MIT
+    repository:
+      owner: getfusi
+      name: homebrew-tap
+      token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
+    directory: Casks
+    commit_author:
+      name: github-actions[bot]
+      email: 41898282+github-actions[bot]@users.noreply.github.com
+    commit_msg_template: "Cask mini {{ .Tag }}"
+    # Prerelease tags generate the cask but never publish it.
+    skip_upload: auto
+    hooks:
+      post:
+        # The binaries aren't notarized yet, so Gatekeeper would block the first run.
+        install_steps: |
+          on_macos do
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/mini"]
+          end

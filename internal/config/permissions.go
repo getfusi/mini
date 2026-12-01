@@ -1,0 +1,59 @@
+package config
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+)
+
+func (p *PermissionsConfig) Hides(toolName string) bool {
+	if p == nil {
+		return false
+	}
+	if p.NewToolsMode() == NewToolsHidden {
+		return !containsFold(p.Visible, toolName)
+	}
+	return containsFold(p.Hidden, toolName)
+}
+
+func (p *PermissionsConfig) NewToolsMode() NewTools {
+	if p == nil || p.NewTools == "" {
+		return NewToolsVisible
+	}
+	return p.NewTools
+}
+
+// Listed is the list NewToolsMode reads: hidden names by default, visible names under new_tools: hidden.
+func (p *PermissionsConfig) Listed() []string {
+	if p == nil {
+		return nil
+	}
+	if p.NewToolsMode() == NewToolsHidden {
+		return p.Visible
+	}
+	return p.Hidden
+}
+
+func (p *PermissionsConfig) validate() error {
+	if p == nil {
+		return nil
+	}
+	switch p.NewToolsMode() {
+	case NewToolsVisible:
+		if len(p.Visible) > 0 {
+			return fmt.Errorf("visible lists the only tools agents see, so it needs new_tools: hidden; " +
+				"to hide some tools and show the rest, list them under hidden instead")
+		}
+	case NewToolsHidden:
+		if len(p.Hidden) > 0 {
+			return fmt.Errorf("new_tools: hidden shows only the tools under visible, so hidden can't be used with it")
+		}
+	default:
+		return fmt.Errorf("new_tools is %q; use visible or hidden", p.NewTools)
+	}
+	return nil
+}
+
+func containsFold(names []string, name string) bool {
+	return slices.ContainsFunc(names, func(listed string) bool { return strings.EqualFold(listed, name) })
+}

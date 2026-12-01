@@ -1,0 +1,9 @@
+# Philosophy: docs/internal/default-config-philosophy.md
+
+get_issue:
+  string_limits:
+    description: 25000
+
+save_issue:
+  string_limits:
+    description: 25000

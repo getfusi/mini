@@ -1,0 +1,93 @@
+package projection
+
+import "github.com/getfusi/mini/internal/config"
+
+// Defaults are the global fallback limits when no projection config exists.
+type Defaults struct {
+	StringLimit        int
+	ContentFields      []string // field names auto-stripped when >= AutoStripThreshold chars
+	AutoStripThreshold int      // 0 = disabled
+}
+
+func DefaultsFrom(cfg *config.Config) *Defaults {
+	return &Defaults{
+		StringLimit:        cfg.DefaultStringLimit,
+		ContentFields:      cfg.ContentFields,
+		AutoStripThreshold: cfg.AutoStripThreshold,
+	}
+}
+
+// effectiveConfig is the merged, runtime-ready config derived from ProjectionConfig + Defaults.
+type effectiveConfig struct {
+	includeOnly        []string
+	exclude            [][]config.ExcludeStep
+	arrayLimits        map[string]int
+	stringLimits       map[string]int
+	defaultArrayLimit  int
+	defaultStringLimit int
+	stripContent       bool
+	contentFieldSet    map[string]bool // precomputed set for O(1) lookup
+	autoStripThreshold int
+}
+
+func (c *effectiveConfig) stringLimitFor(field string) int {
+	if v, ok := c.stringLimits[field]; ok {
+		return v
+	}
+	return c.defaultStringLimit
+}
+
+func (c *effectiveConfig) arrayLimitFor(field string) int {
+	if field != "" {
+		if v, ok := c.arrayLimits[field]; ok {
+			return v
+		}
+	}
+	return c.defaultArrayLimit
+}
+
+func mergeWithDefaults(cfg *config.ProjectionConfig, d *Defaults) *effectiveConfig {
+	e := effectiveFromDefaults(d)
+	if cfg == nil {
+		return e
+	}
+	applyProjectionConfig(e, cfg)
+	return e
+}
+
+func effectiveFromDefaults(d *Defaults) *effectiveConfig {
+	e := &effectiveConfig{
+		defaultStringLimit: d.StringLimit,
+		autoStripThreshold: d.AutoStripThreshold,
+	}
+	if len(d.ContentFields) > 0 {
+		e.contentFieldSet = make(map[string]bool, len(d.ContentFields))
+		for _, f := range d.ContentFields {
+			e.contentFieldSet[f] = true
+		}
+	}
+	return e
+}
+
+func applyProjectionConfig(e *effectiveConfig, cfg *config.ProjectionConfig) {
+	e.includeOnly = cfg.IncludeOnly
+	e.exclude = prepareExclusions(cfg.Exclude)
+	e.arrayLimits = cfg.ArrayLimits
+	if v, ok := cfg.ArrayLimits["default"]; ok {
+		e.defaultArrayLimit = v
+	}
+	e.stringLimits = cfg.StringLimits
+	if cfg.StripMarkup {
+		e.stripContent = true
+	}
+}
+
+func prepareExclusions(rules []string) [][]config.ExcludeStep {
+	var paths [][]config.ExcludeStep
+	for _, rule := range rules {
+		if steps, err := config.ParseExcludePath(rule); err == nil {
+			paths = append(paths, steps)
+		}
+	}
+	return paths
+}

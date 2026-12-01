@@ -1,0 +1,49 @@
+//go:build test
+
+package invoke_test
+
+import (
+	"context"
+	"net/http"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/getfusi/mini/internal/config"
+	"github.com/getfusi/mini/internal/invoke"
+	"github.com/getfusi/mini/internal/testutil"
+)
+
+func TestProbeServer_invalidConfigMakesNoRequest(t *testing.T) {
+	var hit atomic.Bool
+	upstream := testutil.Serve(t, func(http.ResponseWriter, *http.Request) { hit.Store(true) })
+	dir := t.TempDir()
+	testutil.WriteFile(t, filepath.Join(dir, "config.yaml"), "bad: [yaml\n")
+	err := invoke.ProbeServer(
+		context.Background(),
+		dir,
+		config.ServerConfig{Name: "svc", Transport: "http", URL: upstream.URL},
+	)
+	if err == nil || !strings.Contains(err.Error(), "load config") || hit.Load() {
+		t.Errorf("ProbeServer error=%v request hit=%v, want load-config error and no request", err, hit.Load())
+	}
+}
+
+func TestProbeServer_recordsDetectedOAuth(t *testing.T) {
+	upstream := testutil.Serve(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("WWW-Authenticate", "Bearer")
+		w.WriteHeader(http.StatusUnauthorized)
+	})
+	dir := t.TempDir()
+	if err := invoke.ProbeServer(
+		context.Background(),
+		dir,
+		config.ServerConfig{Name: "svc", Transport: "http", URL: upstream.URL},
+	); err == nil {
+		t.Fatal("ProbeServer succeeded against a 401")
+	}
+	if !config.IsOAuthDetected(dir, "svc") {
+		t.Error("the OAuth requirement wasn't recorded")
+	}
+}

@@ -1,0 +1,62 @@
+{
+  "number": 130000,
+  "title": "Fix pod worker and prober log message typos",
+  "body": "\r\n#### What type of PR is this?\r\n\r\n\r\n/kind cleanup\r\n\r\n\r\n#### What this PR does / why we need it:\r\nTwo small typos which should be fixed accordingly.\r\n\r\n#### Which issue(s) this PR fixes:\r\nNone\r\n\r\n#### Special notes for your reviewer:\r\n\r\n#### Does this PR introduce a user-facing change?\r\n<!--\r\nIf no, just write \"NONE\" in the release-note block below.\r\nIf yes, a release note is required:\r\nEnter your extended release note in the block below. If the PR requires additional action from users switching to the new release, include the string \"action required\".\r\n\r\nFor more information on release notes see: https://git.k8s.io/community/contributors/guide/release-notes.md\r\n-->\r\n```release-note\r\nNone\r\n```\r\n\r\n#### Additional documentation e.g., KEPs (Kubernetes Enhancement Proposals), usage docs, etc.:\r\n\r\n<!--\r\nThis section can be blank if this pull request does not require a release note.\r\n\r\nWhen adding links which point to resources within git repositories, like\r\nKEPs or supporting documentation, please reference a specific commit and avoid\r\nlinking directly to the master branch. This ensures that links reference a\r\nspecific point in time, rather than a document that may change over time.\r\n\r\nSee here for guidance on getting permanent links to files: https://help.github.com/en/articles/getting-permanent-links-to-files\r\n\r\nPlease use the following format for linking documentation:\r\n- [KEP]: <link>\r\n- [Usage]: <link>\r\n- [Other doc]: <link>\r\n-->\r\n```docs\r\nNone\r\n```\r\n",
+  "state": "closed",
+  "draft": false,
+  "merged": true,
+  "mergeable_state": "unknown",
+  "html_url": "https://github.com/kubernetes/kubernetes/pull/130000",
+  "user": {
+    "login": "saschagrunert",
+    "id": 695473,
+    "profile_url": "https://github.com/saschagrunert",
+    "avatar_url": "https://avatars.githubusercontent.com/u/695473?v=4"
+  },
+  "labels": [
+    "area/kubelet",
+    "kind/cleanup",
+    "lgtm",
+    "sig/node",
+    "size/XS",
+    "release-note-none",
+    "approved",
+    "cncf-cla: yes",
+    "needs-priority",
+    "needs-triage"
+  ],
+  "assignees": [
+    "mrunalp"
+  ],
+  "requested_reviewers": [
+    "dims",
+    "derekwaynecarr"
+  ],
+  "merged_by": "k8s-ci-robot",
+  "head": {
+    "ref": "typos",
+    "sha": "b05d56e5a540e4dece4f51d4bd77bab36e844452",
+    "repo": {
+      "full_name": "saschagrunert/kubernetes",
+      "description": "Production-Grade Container Scheduling and Management"
+    }
+  },
+  "base": {
+    "ref": "master",
+    "sha": "9a03243789677637762eb0f907e1b4e45a0136c1",
+    "repo": {
+      "full_name": "kubernetes/kubernetes",
+      "description": "Production-Grade Container Scheduling and Management"
+    }
+  },
+  "additions": 2,
+  "deletions": 2,
+  "changed_files": 2,
+  "commits": 1,
+  "comments": 5,
+  "created_at": "2025-02-06T10:54:24Z",
+  "updated_at": "2025-03-04T07:45:36Z",
+  "closed_at": "2025-03-04T03:55:42Z",
+  "merged_at": "2025-03-04T03:55:42Z",
+  "milestone": "v1.33"
+}

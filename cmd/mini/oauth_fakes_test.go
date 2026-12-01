@@ -1,0 +1,196 @@
+//go:build test
+
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"golang.org/x/oauth2"
+
+	"github.com/getfusi/mini/internal/auth/authtest"
+	"github.com/getfusi/mini/internal/clock"
+	"github.com/getfusi/mini/internal/config"
+	"github.com/getfusi/mini/internal/config/configtest"
+	"github.com/getfusi/mini/internal/mcptest"
+	"github.com/getfusi/mini/internal/server"
+	"github.com/getfusi/mini/internal/transport"
+)
+
+func newTestTokenEndpoint(t *testing.T) *authtest.TokenServer {
+	t.Helper()
+	tokens := authtest.NewTokenServer(t)
+	tokens.AccessToken, tokens.RefreshToken = "refreshed", "rotated"
+	return tokens
+}
+
+type testMCPUpstream struct {
+	srv             *mcptest.Server
+	rejectWith401   atomic.Value
+	refreshTokenURL atomic.Value
+}
+
+func (u *testMCPUpstream) authorize(r mcptest.Request) bool {
+	reject, _ := u.rejectWith401.Load().(string)
+	return r.Method != "tools/call" || reject == "" || r.Header.Get("Authorization") != reject
+}
+
+func (u *testMCPUpstream) interceptDiscovery(w http.ResponseWriter, r *http.Request) bool {
+	if r.Method != http.MethodGet {
+		return false
+	}
+	u.serveDiscovery(w, r)
+	return true
+}
+
+func (u *testMCPUpstream) serveDiscovery(w http.ResponseWriter, r *http.Request) {
+	tokenURL, _ := u.refreshTokenURL.Load().(string)
+	if r.URL.Path != "/.well-known/oauth-authorization-server" || tokenURL == "" {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]any{ //nolint:errcheck
+		"issuer": u.srv.URL, "token_endpoint": tokenURL, "code_challenge_methods_supported": []string{"S256"},
+	})
+}
+
+func newTestMCPUpstream(t *testing.T) *testMCPUpstream {
+	t.Helper()
+	u := &testMCPUpstream{}
+	u.srv = mcptest.NewHTTP(t, mcptest.Upstream{
+		Tools:     []mcptest.Tool{{Name: "t1"}},
+		Authorize: u.authorize,
+		Intercept: u.interceptDiscovery,
+		Methods: map[string]mcptest.Method{"tools/call": func(mcptest.Request) mcptest.Reply {
+			return mcptest.Reply{Result: map[string]any{"content": []any{map[string]any{"type": "text", "text": "ok"}}}}
+		}},
+	})
+	return u
+}
+
+func oauthServerConfig(params oauthServerConfigParams) config.ServerConfig {
+	return config.ServerConfig{
+		Name: params.Name, Transport: "http", URL: params.MCPURL, Enabled: &params.Enabled,
+		Auth: &config.AuthConfig{Type: config.AuthTypeOAuth2, ClientID: "cid", TokenURL: params.TokenURL},
+	}
+}
+
+type oauthTestSetup struct {
+	srv       *server.Server
+	token     *authtest.TokenServer
+	upstream  *testMCPUpstream
+	configDir string
+}
+
+func newOAuthTestSetup(t *testing.T, tok *oauth2.Token, clk clock.Clock) *oauthTestSetup {
+	t.Helper()
+	configDir, token, upstream := t.TempDir(), newTestTokenEndpoint(t), newTestMCPUpstream(t)
+	sc := oauthServerConfig(
+		oauthServerConfigParams{Name: "live", MCPURL: upstream.srv.URL, TokenURL: token.TokenURL(), Enabled: true},
+	)
+	sc.Auth.Issuer = upstream.srv.URL
+	upstream.refreshTokenURL.Store(token.TokenURL())
+	authtest.SaveToken(t, authtest.TokenFile{ConfigDir: configDir, ServerName: "live", Server: sc, Token: tok})
+	p := BuildServerParams{
+		Cfg: &config.Config{}, ConfigDir: configDir,
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Servers: []config.ServerConfig{sc}, Clock: clk,
+	}
+	srv := startFromConfigDir(t, p)
+	t.Cleanup(srv.Close)
+	awaitConnected(t, srv, "live")
+	return &oauthTestSetup{srv: srv, token: token, upstream: upstream, configDir: configDir}
+}
+
+func startFromConfigDir(t *testing.T, p BuildServerParams) *server.Server {
+	t.Helper()
+	for _, sc := range p.Servers {
+		configtest.WriteServer(t, p.ConfigDir, sc)
+	}
+	return buildAndStart(t.Context(), p)
+}
+
+func awaitConnected(t *testing.T, srv *server.Server, name string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for srv.ToolCount(name) != 1 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if srv.ToolCount(name) != 1 {
+		t.Fatalf("%s upstream: tool count = %d, want 1", name, srv.ToolCount(name))
+	}
+}
+
+func serveSingleProxyCall(t *testing.T, srv *server.Server, toolName string) map[string]any {
+	t.Helper()
+	initRaw, _ := json.Marshal(map[string]any{
+		"protocolVersion": transport.LegacyVersions[0], "capabilities": map[string]any{},
+		"clientInfo": map[string]any{"name": "test", "version": "0"},
+	})
+	initReq, _ := json.Marshal(map[string]any{
+		"jsonrpc": transport.JsonRPCVersion, "id": 0, "method": "initialize", "params": json.RawMessage(initRaw),
+	})
+	callReq, _ := json.Marshal(map[string]any{
+		"jsonrpc": transport.JsonRPCVersion, "id": 1, "method": "tools/call",
+		"params": map[string]any{"name": toolName, "arguments": map[string]any{}},
+	})
+	var input bytes.Buffer
+	input.Write(append(initReq, '\n'))
+	input.Write(append(callReq, '\n'))
+	var out bytes.Buffer
+	if err := srv.Serve(context.Background(), &input, &out); err != nil {
+		t.Fatalf("Serve: %v", err)
+	}
+	return findToolCallResponse(t, out.Bytes())
+}
+
+func findToolCallResponse(t *testing.T, data []byte) map[string]any {
+	t.Helper()
+	for _, line := range bytes.Split(bytes.TrimSpace(data), []byte("\n")) {
+		var msg struct {
+			ID json.RawMessage `json:"id"`
+		}
+		if json.Unmarshal(line, &msg) != nil || string(msg.ID) != "1" {
+			continue
+		}
+		var resp map[string]any
+		json.Unmarshal(line, &resp) //nolint:errcheck
+		return resp
+	}
+	t.Fatalf("no tools/call response (id=1) in output: %s", data)
+	return nil
+}
+
+func assertToolCallOK(t *testing.T, resp map[string]any) {
+	t.Helper()
+	if resp["error"] != nil {
+		t.Fatalf("tools/call returned JSON-RPC error: %v", resp["error"])
+	}
+	result, _ := resp["result"].(map[string]any)
+	if result["isError"] == true {
+		t.Fatalf("tools/call isError=true: %v", result)
+	}
+	content, _ := result["content"].([]any)
+	if len(content) == 0 {
+		t.Fatal("tools/call returned empty content")
+	}
+	item, _ := content[0].(map[string]any)
+	text, _ := item["text"].(string)
+	if len(text) == 0 {
+		t.Errorf("tools/call returned empty text")
+	}
+}
+
+type oauthServerConfigParams struct {
+	Name     string
+	MCPURL   string
+	TokenURL string
+	Enabled  bool
+}

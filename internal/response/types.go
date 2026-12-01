@@ -1,0 +1,76 @@
+package response
+
+import (
+	"encoding/json"
+
+	"github.com/getfusi/mini/internal/projection"
+)
+
+// Envelope is what agents receive for every execute call.
+// On success: Data is set. On error: Error and Message are set.
+type Envelope struct {
+	Data any
+
+	Excluded  []string
+	Truncated []projection.Truncation
+
+	// File is the path to the full raw upstream response, set when any
+	// projection was applied.
+	File *string
+
+	// Error fields (set on failure only).
+	Error     string
+	Message   string
+	Retryable bool
+	Action    string
+	// Command is a shell command that fixes the error, for a reader to show on its own line; Message leads into it.
+	Command string
+}
+
+// MarshalJSON keeps "data" out of the wire shape entirely on error — even
+// "data":null would blur the isError signal agents rely on to skip past a
+// failed call without inspecting its payload.
+func (e Envelope) MarshalJSON() ([]byte, error) {
+	return json.Marshal(e.WireMap())
+}
+
+// WireMap returns the envelope's wire shape as a plain map for encoders that
+// need to walk the value (TOON) or marshal to JSON.
+func (e Envelope) WireMap() map[string]any {
+	if e.Error != "" {
+		out := map[string]any{"error": e.Error}
+		if e.Message != "" {
+			out["message"] = e.Message
+		}
+		if e.Retryable {
+			out["retryable"] = true
+		}
+		if e.Action != "" {
+			out["action"] = e.Action
+		}
+		if e.Command != "" {
+			out["command"] = e.Command
+		}
+		return out
+	}
+	out := map[string]any{"data": e.Data}
+	if len(e.Excluded) > 0 {
+		out["excluded"] = e.Excluded
+	}
+	if len(e.Truncated) > 0 {
+		out["truncated"] = e.Truncated
+	}
+	if e.File != nil {
+		out["file"] = *e.File
+	}
+	return out
+}
+
+const ProxyMsg = "Response filtered, some fields were excluded or truncated, use read(<file>, <jq filter>) to fetch full values."
+
+type ProjectionMeta struct {
+	Msg       string                  `json:"msg,omitempty"`
+	File      string                  `json:"file,omitempty"`
+	Excluded  []string                `json:"excluded,omitempty"`
+	Truncated []projection.Truncation `json:"truncated,omitempty"`
+}

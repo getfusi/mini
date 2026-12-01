@@ -1,0 +1,34 @@
+# Philosophy: docs/internal/default-config-philosophy.md
+# Each result is one string holding a whole page.
+
+slack_read_channel:
+  string_limits:
+    messages: 25000
+
+slack_read_thread:
+  string_limits:
+    messages: 25000
+
+slack_search_public:
+  string_limits:
+    results: 25000
+
+slack_search_public_and_private:
+  string_limits:
+    results: 25000
+
+slack_search_channels:
+  string_limits:
+    results: 25000
+
+slack_search_users:
+  string_limits:
+    results: 25000
+
+slack_list_user_channels:
+  string_limits:
+    result: 25000
+
+slack_read_user_profile:
+  string_limits:
+    result: 25000

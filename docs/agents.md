@@ -1,0 +1,60 @@
+# Connecting agents
+
+Every agent talks to mini the same way: it runs `mini connect` as an MCP server. All your agents then share one mini, its servers and its logins.
+
+## With mini init
+
+`mini init` finds these agents and offers to connect each one:
+
+| Agent | Settings file mini edits |
+|---|---|
+| Claude Code | `~/.claude.json` |
+| Codex | `~/.codex/config.toml` (or `$CODEX_HOME/config.toml`) |
+| Cursor | `~/.cursor/mcp.json` |
+| Claude Desktop | `~/Library/Application Support/Claude/claude_desktop_config.json` on macOS, `~/.config/Claude/claude_desktop_config.json` on Linux |
+
+It adds a `mini` entry and turns off the servers it imported into mini, so their tools don't show up twice. Before changing a file, it saves a copy next to it, named like `~/.claude.minibackup.json`.
+
+Start a new chat or restart the agent after that, so it loads mini.
+
+## By hand
+
+### Claude Code
+
+```bash
+claude mcp add -s user mini -- mini connect
+```
+
+### Codex
+
+```bash
+codex mcp add mini -- mini connect
+```
+
+### Cursor, Claude Desktop and other agents
+
+Add mini to the agent's MCP settings file:
+
+```json
+{
+  "mcpServers": {
+    "mini": { "command": "mini", "args": ["connect"] }
+  }
+}
+```
+
+If the agent can't find `mini`, give the full path that `command -v mini` prints, such as `/usr/local/bin/mini`. Agents started from the Dock or a desktop launcher often have a shorter `PATH` than your terminal.
+
+Then remove or turn off the servers you moved into mini, so the agent doesn't connect to them twice.
+
+## What your agent sees
+
+- **Your servers' tools**, named `SERVER__TOOL`, such as `github__list_pull_requests` or `linear__list_issues`. Tools you've disabled aren't listed.
+- **`read`**, which fetches the parts of a result that mini cut. Your agent uses it when a result's `__mini` note lists something it needs.
+- **`config`**, which lets your agent check mini's status, change a tool's trimming rule, and add or remove servers. Servers an agent adds are saved with `agent_added: true` and get stricter checks. See [Privacy and security](privacy.md). To keep agents from changing your servers, block the `config` tool in your agent's permission settings.
+
+Your agent's own approval settings still decide which tools it may run without asking.
+
+## Disconnecting an agent
+
+Delete the `mini` entry from the agent's MCP settings, or restore the `*.minibackup.*` copy if you haven't changed the file since. Turn back on any servers you want the agent to use directly.

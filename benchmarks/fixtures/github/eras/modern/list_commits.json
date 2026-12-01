@@ -1,0 +1,60 @@
+[
+  {
+    "sha": "880f3ba4028fbe81523ce4935c29c225972fff02",
+    "html_url": "https://github.com/golang/go/commit/880f3ba4028fbe81523ce4935c29c225972fff02",
+    "commit": {
+      "message": "cmd/internal/testdir: skip in -short mode on Plan 9 builders\n\nThese tests are very slow on Plan 9 builders using the LUCI test\ninfrastructure. On plan9-arm, they take longer than all the other\nCI tests together. Skip them in -short mode on Plan 9 builders.\n\nFixes #83245\n\nChange-Id: Ic7431c7ac90aa2121a76cdfa501d6b4bd7dc2d03\nReviewed-on: https://go-review.googlesource.com/c/go/+/867121\nReviewed-by: Dmitri Shuralyov <author@example.com>\nLUCI-TryBot-Result: author@example.com <author@example.com>\nReviewed-by: Michael Matloob <author@example.com>\nReviewed-by: David du Colombier <author@example.com>\nReviewed-by: Hongxiang Jiang <author@example.com>\nReviewed-by: Dmitri Shuralyov <author@example.com>",
+      "author": {
+        "name": "Richard Miller",
+        "email": "author@example.com",
+        "date": "2026-11-24T11:09:35Z"
+      },
+      "committer": {
+        "name": "Richard Miller",
+        "email": "committer@example.com",
+        "date": "2026-11-26T19:58:28Z"
+      }
+    },
+    "author": {
+      "login": "millerresearch",
+      "id": 17780869,
+      "profile_url": "https://github.com/millerresearch",
+      "avatar_url": "https://avatars.githubusercontent.com/u/17780869?v=4"
+    },
+    "committer": {
+      "login": "millerresearch",
+      "id": 17780869,
+      "profile_url": "https://github.com/millerresearch",
+      "avatar_url": "https://avatars.githubusercontent.com/u/17780869?v=4"
+    }
+  },
+  {
+    "sha": "fcca25dea0b7d2bc06e147041b1b0d96e21f5765",
+    "html_url": "https://github.com/golang/go/commit/fcca25dea0b7d2bc06e147041b1b0d96e21f5765",
+    "commit": {
+      "message": "doc/next: delete\n\nThe release note fragments have been merged and added\nas _content/doc/go1.28.md in x/website in CL 866044.\n\nFor #80959.\n\nChange-Id: I95e97c8ccd504cf655273a6d60e38d38dfc26875\nReviewed-on: https://go-review.googlesource.com/c/go/+/867623\nAuto-Submit: Gopher Robot <author@example.com>\nLUCI-TryBot-Result: author@example.com <author@example.com>\nReviewed-by: Dmitri Shuralyov <author@example.com>\nReviewed-by: Hongxiang Jiang <author@example.com>\nReviewed-by: Dmitri Shuralyov <author@example.com>",
+      "author": {
+        "name": "Gopher Robot",
+        "email": "author@example.com",
+        "date": "2026-11-26T19:04:43Z"
+      },
+      "committer": {
+        "name": "Gopher Robot",
+        "email": "committer@example.com",
+        "date": "2026-11-26T19:24:31Z"
+      }
+    },
+    "author": {
+      "login": "gopherbot",
+      "id": 8566911,
+      "profile_url": "https://github.com/gopherbot",
+      "avatar_url": "https://avatars.githubusercontent.com/u/8566911?v=4"
+    },
+    "committer": {
+      "login": "gopherbot",
+      "id": 8566911,
+      "profile_url": "https://github.com/gopherbot",
+      "avatar_url": "https://avatars.githubusercontent.com/u/8566911?v=4"
+    }
+  }
+]

@@ -1,0 +1,83 @@
+//go:build test
+
+package toolresult
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/getfusi/mini/internal/config"
+)
+
+func TestShape_aCutThatDoesNotPayForItsNotice_isNotMade(t *testing.T) {
+	raw := json.RawMessage(`{"content":[{"type":"text","text":"{\"id\":1,\"body\":\"abcdefghij\"}"}]}`)
+	shaped, store := shapeWithDefaults(t, raw, bodyLimit)
+	if string(shaped.Raw) != string(raw) {
+		t.Fatalf(
+			"a 5-char cut costs more than its notice, so the result should be unchanged:\n got %s\nwant %s",
+			shaped.Raw,
+			raw,
+		)
+	}
+	if n := countFiles(t, store.Dir()); n != 0 {
+		t.Errorf("a result returned unchanged needs no recovery file, found %d", n)
+	}
+}
+
+func TestShape_aSmallExclusion_isAppliedWithoutANotice(t *testing.T) {
+	raw := json.RawMessage(`{"content":[{"type":"text","text":"{\"id\":1,\"token\":\"t0k3n\"}"}]}`)
+	shaped, _ := shapeWithDefaults(t, raw, &config.ProjectionConfig{Exclude: []string{"token"}})
+	want := `{"content":[{"type":"text","text":"{\"id\":1}"}]}`
+	if string(shaped.Raw) != want {
+		t.Fatalf(
+			"an excluded field must be left out of the result, even when its notice would not pay:\n got %s\nwant %s",
+			shaped.Raw,
+			want,
+		)
+	}
+}
+
+func TestShape_aSmallExclusionWithASmallCut_keepsTheExclusionAndTheFullText(t *testing.T) {
+	raw := json.RawMessage(`{"content":[{"type":"text","text":"{\"body\":\"abcdefghij\",\"token\":\"t0k3n\"}"}]}`)
+	cfg := &config.ProjectionConfig{Exclude: []string{"token"}, StringLimits: map[string]int{"body": 5}}
+	shaped, _ := shapeWithDefaults(t, raw, cfg)
+	want := `{"content":[{"type":"text","text":"{\"body\":\"abcdefghij\"}"}]}`
+	if string(shaped.Raw) != want {
+		t.Fatalf("got %s\nwant %s", shaped.Raw, want)
+	}
+}
+
+func TestShape_aResultIsNeverLargerThanTheUpstreams(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		cfg  *config.ProjectionConfig
+	}{
+		{name: "string limit", cfg: bodyLimit},
+		{name: "array limit", cfg: arrayLimit},
+		{name: "exclusion", cfg: &config.ProjectionConfig{Exclude: []string{"[].id"}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, size := range []int{1, 3, 10, 30, 100, 300} {
+				items := make([]map[string]any, size)
+				for i := range items {
+					items[i] = map[string]any{"id": i, "body": strings.Repeat("b", size)}
+				}
+				raw := json.RawMessage(jsonText(t, map[string]any{"content": []any{textBlock(jsonText(t, items))}}))
+				if shaped, _ := shapeWithDefaults(t, raw, tc.cfg); len(shaped.Raw) > len(raw) {
+					t.Errorf("%d items: shaped %d bytes > upstream %d", size, len(shaped.Raw), len(raw))
+				}
+			}
+		})
+	}
+}
+
+func TestShape_markupStrippingDoesNotDependOnWhetherACutPays(t *testing.T) {
+	raw := json.RawMessage(`{"content":[{"type":"text","text":"{\"desc\":\"<b>bold</b>\",\"title\":\"abcdefghij\"}"}]}`)
+	cfg := &config.ProjectionConfig{StripMarkup: true, StringLimits: map[string]int{"title": 5}}
+	shaped, _ := shapeWithDefaults(t, raw, cfg)
+	want := `{"content":[{"type":"text","text":"{\"desc\":\"bold\",\"title\":\"abcdefghij\"}"}]}`
+	if string(shaped.Raw) != want {
+		t.Fatalf("a skipped 5-char cut must not switch stripping off:\n got %s\nwant %s", shaped.Raw, want)
+	}
+}

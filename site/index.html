@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mini: fewer tokens and more control over your AI agents' tools</title>
+<meta name="description" content="Remove fields your agents don't need, hide tools you don't want them to call, cap long fields, and call any MCP tool from your terminal.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="favicon.ico" sizes="32x32">
+<link rel="icon" href="favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://mini.getfusi.com/">
+<meta property="og:title" content="mini: fewer tokens, more control">
+<meta property="og:description" content="Remove fields your agents don't need, hide tools you don't want them to call, cap long fields, and call any MCP tool from your terminal.">
+<meta property="og:image" content="https://mini.getfusi.com/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="mini: fewer tokens, more control">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preload" href="fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="band">
+  <nav class="top" aria-label="Main">
+    <a class="wordmark" href="/" aria-label="mini home">
+      <img class="mark" src="mini-mark.webp" alt="" width="33" height="22">
+      <span>mini</span>
+    </a>
+    <div class="top-links">
+      <a href="docs/">Docs</a>
+      <a href="https://github.com/getfusi/mini">GitHub</a>
+    </div>
+  </nav>
+
+  <div class="hero">
+    <div class="hero-text">
+      <p class="eyebrow">Free and open source · by <a href="https://getfusi.com">fusi</a></p>
+      <h1>Fewer tokens. <span class="gold">More&nbsp;control.</span></h1>
+      <div class="sub">
+        <p>mini sits between your AI agents and their MCP servers. It lets you:</p>
+        <ul>
+          <li>remove fields your agents don't need</li>
+          <li>hide tools you don't want agents to call, e.g. writes and deletes</li>
+          <li>cap the length of long fields, e.g. bodies and descriptions</li>
+          <li>call any MCP tool from your terminal: <code>mini call github get_me</code></li>
+        </ul>
+      </div>
+      <div class="command hero-command">
+        <code id="hero-install">curl -fsSL https://mini.getfusi.com/<wbr>install.sh | sh</code>
+        <button type="button" class="copy" data-copy="hero-install">Copy</button>
+      </div>
+      <p class="platforms">For macOS and Linux. <a href="#install">Other ways to install</a></p>
+    </div>
+    <figure class="hero-flow">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="images/call-flow-hero-dark.svg">
+        <img src="images/call-flow-hero-light.svg" width="450" height="200" alt="Your tools send a full answer to mini, you choose what passes, and your agent gets a trimmed answer">
+      </picture>
+    </figure>
+  </div>
+</header>
+
+<main>
+  <section class="section" aria-labelledby="what">
+    <h2 id="what">What mini does</h2>
+    <p class="lead">AI agents like Claude Code, Codex and Cursor reach your tools through connections called <abbr title="Model Context Protocol">MCP</abbr> servers. Those servers often send back more than the agent needs, like profile pictures and very long descriptions. Your agent pays for every character in tokens.</p>
+    <div class="compare">
+      <div class="panel">
+        <h3>Before</h3>
+        <p>One pull request in a list, as GitHub sends it:</p>
+<pre><code><span class="p">{</span>
+  <span class="k">"number"</span><span class="p">:</span> <span class="n">83077</span><span class="p">,</span>
+  <span class="k">"title"</span><span class="p">:</span> <span class="s">"cmd/compile: avoid…"</span><span class="p">,</span>
+  <span class="c">// a long description</span>
+  <span class="k">"body"</span><span class="p">:</span> <span class="s">"Reuse a byte slice's…"</span><span class="p">,</span>
+  <span class="k">"user"</span><span class="p">:</span> <span class="p">{</span>
+    <span class="k">"login"</span><span class="p">:</span> <span class="s">"gopher"</span><span class="p">,</span>
+    <span class="k">"avatar_url"</span><span class="p">:</span> <span class="s">"https://…"</span>
+  <span class="p">}</span>
+<span class="p">}</span></code></pre>
+      </div>
+      <div class="panel">
+        <h3>After</h3>
+        <p>What your agent gets through mini:</p>
+<pre><code><span class="p">{</span>
+  <span class="k">"number"</span><span class="p">:</span> <span class="n">83077</span><span class="p">,</span>
+  <span class="k">"title"</span><span class="p">:</span> <span class="s">"cmd/compile: avoid…"</span><span class="p">,</span>
+  <span class="c">// capped at 2,000 characters</span>
+  <span class="k">"body"</span><span class="p">:</span> <span class="s">"Reuse a byte slice's…"</span><span class="p">,</span>
+  <span class="k">"user"</span><span class="p">:</span> <span class="p">{</span>
+    <span class="k">"login"</span><span class="p">:</span> <span class="s">"gopher"</span><span class="p">,</span>
+    <del>"avatar_url": "https://…"</del>
+  <span class="p">}</span>
+<span class="p">}</span>
+<span class="c">// plus a note of what was cut,</span>
+<span class="c">// so the agent can read the rest</span></code></pre>
+      </div>
+    </div>
+    <p class="caption">An illustration of mini's GitHub settings, not a measurement.</p>
+
+    <ul class="points">
+      <li><strong>Fewer tokens.</strong> You choose which fields to drop and how long text may run; mini comes with settings to start from. When it cuts text, it says so, and your agent can ask for the rest.</li>
+      <li><strong>Your choice of tools.</strong> Disable any tool your agents shouldn't see, or enable it again, for every agent at once.</li>
+      <li><strong>One setup for all your agents.</strong> Claude Code, Codex, Cursor and other agents share the same mini and the same logins.</li>
+      <li><strong>Ready for popular tools.</strong> mini comes with trimming settings for GitHub, Slack, Linear and Atlassian, and works with any MCP server.</li>
+      <li><strong>Runs on your computer.</strong> Your data goes straight from your tools to your agent. Nothing passes through us.</li>
+    </ul>
+  </section>
+
+  <section class="section" id="install" aria-labelledby="install-title">
+    <h2 id="install-title">Install</h2>
+    <p class="lead">Pick one. Each installs the same <code>mini</code> program. mini runs on macOS and Linux; Windows isn't supported yet.</p>
+    <div class="routes">
+      <div class="route">
+        <h3>Install script</h3>
+        <p>Downloads the latest release and puts <code>mini</code> in <code>/usr/local/bin</code> or <code>~/.local/bin</code>. Each release is checksummed, and the script verifies it. It never asks for an admin password.</p>
+        <div class="command">
+          <code id="install-script">curl -fsSL https://mini.getfusi.com/<wbr>install.sh | sh</code>
+          <button type="button" class="copy" data-copy="install-script">Copy</button>
+        </div>
+        <p class="note"><a href="https://github.com/getfusi/mini/blob/main/install.sh">Read the script first</a>. To choose the folder, set <code>MINI_INSTALL_DIR</code>.</p>
+      </div>
+      <div class="route">
+        <h3>Homebrew</h3>
+        <p>If you already use Homebrew, it keeps mini up to date with your other tools.</p>
+        <div class="command">
+          <code id="install-brew">brew install --cask getfusi/tap/mini</code>
+          <button type="button" class="copy" data-copy="install-brew">Copy</button>
+        </div>
+      </div>
+      <div class="route">
+        <h3>Go</h3>
+        <p>If you have Go 1.27 or newer, build mini from source.</p>
+        <div class="command">
+          <code id="install-go">go install github.com/getfusi/<wbr>mini/cmd/mini@latest</code>
+          <button type="button" class="copy" data-copy="install-go">Copy</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" aria-labelledby="start">
+    <h2 id="start">Get started</h2>
+    <p class="lead">Run one command and answer a few questions:</p>
+    <div class="command start-command">
+      <code id="init">mini init</code>
+      <button type="button" class="copy" data-copy="init">Copy</button>
+    </div>
+    <ol class="steps">
+      <li>It finds the tools your agents already use and brings them into mini.</li>
+      <li>It offers popular tools you can add, like GitHub, Linear or Slack.</li>
+      <li>It opens your browser to sign in to the tools that need it.</li>
+      <li>It connects mini to your agents, keeping a backup of each setting it changes.</li>
+    </ol>
+    <p>Then use your agent as usual. To see a tool's settings, or try it out, run <code>mini config github</code> (or any tool's name).</p>
+  </section>
+
+  <section class="section" aria-labelledby="more">
+    <h2 id="more">Learn more</h2>
+    <ul class="links">
+      <li><a href="https://github.com/getfusi/mini#readme"><strong>Guide</strong><span>Setup by hand, adding tools, everyday commands</span></a></li>
+      <li><a href="docs/"><strong>Docs</strong><span>Settings, sign-in, how mini trims answers</span></a></li>
+      <li><a href="https://github.com/getfusi/mini/blob/main/SECURITY.md"><strong>Security</strong><span>What mini protects against, and how to report a problem</span></a></li>
+      <li><a href="https://github.com/getfusi/mini/blob/main/CHANGELOG.md"><strong>Changelog</strong><span>What's new in each release</span></a></li>
+    </ul>
+  </section>
+
+  <section class="fusi" aria-labelledby="fusi-title">
+    <img class="tile" src="fusi-tile.webp" alt="" width="44" height="44">
+    <div>
+      <h2 id="fusi-title">mini is made by fusi</h2>
+      <p>fusi keeps your skills and instructions in one place and gives them to every AI tool you use, for you and your team.</p>
+    </div>
+    <a class="button" href="https://getfusi.com">Join the fusi waitlist</a>
+  </section>
+</main>
+
+<footer class="footer">
+  <p>mini is open source under the <a href="https://github.com/getfusi/mini/blob/main/LICENSE">MIT license</a>. © 2026 The mini authors.</p>
+  <p><a class="made-by" href="https://getfusi.com"><img src="fusi-icon.webp" alt="" width="20" height="20">mini is made by fusi</a></p>
+</footer>
+
+<script>
+for (const button of document.querySelectorAll("button.copy")) {
+  button.addEventListener("click", async () => {
+    const text = document.getElementById(button.dataset.copy).textContent;
+    try {
+      await navigator.clipboard.writeText(text);
+      button.textContent = "Copied";
+    } catch {
+      button.textContent = "Select and copy";
+    }
+    setTimeout(() => { button.textContent = "Copy"; }, 2000);
+  });
+}
+</script>
+</body>
+</html>
