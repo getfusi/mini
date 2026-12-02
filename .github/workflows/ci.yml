@@ -12,6 +12,7 @@ on:
       - '.claude/**'
   # release.yml runs these checks on the tagged commit before publishing.
   workflow_call:
+  workflow_dispatch:
 
 permissions:
   contents: read
