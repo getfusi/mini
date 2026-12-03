@@ -1,0 +1,164 @@
+//go:build test
+
+package server_test
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"runtime"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"golang.org/x/oauth2"
+
+	"github.com/getfusi/mini/internal/auth/authtest"
+	"github.com/getfusi/mini/internal/clock"
+	"github.com/getfusi/mini/internal/config"
+	"github.com/getfusi/mini/internal/server"
+	"github.com/getfusi/mini/internal/testutil"
+	"github.com/getfusi/mini/internal/transport"
+)
+
+func TestReconnect_detectsOAuthRequirement(t *testing.T) {
+	oauthSrv := testutil.Serve(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("WWW-Authenticate", "Bearer")
+		w.WriteHeader(http.StatusUnauthorized)
+	})
+
+	configDir := t.TempDir()
+	fakeClock := clock.NewFake()
+	srv := newTestServer(t, server.Params{ConfigDir: configDir, Clock: fakeClock})
+	defer srv.Close()
+
+	var errOnCall bool
+	srv.AddConnection(context.Background(), config.ServerConfig{
+		Name: "svc", Transport: "http", URL: oauthSrv.URL,
+	}, makeErrConn(&errOnCall))
+	errOnCall = true
+	assertCallSuccess(
+		assertCallSuccessParams{T: t, Server: srv, ServerName: "svc", ToolName: "ping", WantSuccess: false},
+	)
+
+	if err := fakeClock.BlockUntilContext(t.Context(), responseCleanupTimer+1); err != nil {
+		t.Fatalf("waiting for reconnect timer: %v", err)
+	}
+	fakeClock.Advance(time.Second)
+
+	deadline := time.Now().Add(5 * time.Second)
+	for !config.IsOAuthDetected(configDir, "svc") {
+		if time.Now().After(deadline) {
+			t.Fatal("timed out waiting for the reconnect path to detect the OAuth requirement")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestReconnect_reauthErrorDoesNotStartReconnect(t *testing.T) {
+	srv := newTestServer(t, server.Params{})
+	reauthErr := fmt.Errorf("svc requires re-authorization: %w", transport.ErrReauthRequired)
+	errConn := &errAfterRegisterConn{
+		tools: []transport.ToolDefinition{
+			{Name: "ping", Description: "ping", InputSchema: json.RawMessage(`{}`)},
+		},
+		errFn: func() error { return reauthErr },
+	}
+	srv.AddConnection(context.Background(), config.ServerConfig{Name: "svc"}, errConn)
+	serve(t, srv, callTool("svc__ping", map[string]any{}))
+	if srv.IsReconnecting("svc") {
+		t.Error("ErrReauthRequired should not trigger reconnect")
+	}
+}
+
+func TestReconnect_transientTokenRefreshKeepsLoop(t *testing.T) {
+	var tokenHits atomic.Int32
+	tokenSrv := testutil.Serve(t, func(w http.ResponseWriter, r *http.Request) {
+		tokenHits.Add(1)
+		http.Error(w, "service unavailable", http.StatusServiceUnavailable)
+	})
+
+	mcpSrv := testutil.Serve(t, func(w http.ResponseWriter, r *http.Request) {
+		if serveOAuthMetadata(w, r) {
+			return
+		}
+		w.Header().Set("WWW-Authenticate", "Bearer")
+		w.WriteHeader(http.StatusUnauthorized)
+	})
+
+	configDir := t.TempDir()
+	fakeClock := clock.NewFake()
+	srv := newTestServer(t, server.Params{ConfigDir: configDir, Clock: fakeClock})
+	defer srv.Close()
+
+	sc := config.ServerConfig{
+		Name: "svc", Transport: "http", URL: mcpSrv.URL,
+		Auth: &config.AuthConfig{Type: "oauth2", Issuer: mcpSrv.URL, ClientID: "c", TokenURL: tokenSrv.URL},
+	}
+	tok := &oauth2.Token{AccessToken: "old-access", RefreshToken: "old-refresh"}
+	authtest.SaveToken(t, authtest.TokenFile{ConfigDir: configDir, ServerName: "svc", Server: sc, Token: tok})
+
+	var errOnCall bool
+	srv.AddConnection(context.Background(), sc, makeErrConn(&errOnCall))
+
+	errOnCall = true
+	assertCallSuccess(
+		assertCallSuccessParams{T: t, Server: srv, ServerName: "svc", ToolName: "ping", WantSuccess: false},
+	)
+
+	if err := fakeClock.BlockUntilContext(t.Context(), responseCleanupTimer+1); err != nil {
+		t.Fatalf("waiting for first reconnect timer: %v", err)
+	}
+	fakeClock.Advance(time.Second)
+
+	loopCtx, loopCancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer loopCancel()
+	if err := fakeClock.BlockUntilContext(loopCtx, responseCleanupTimer+1); err != nil {
+		t.Fatalf("reconnect loop stopped after transient token refresh failure: %v", err)
+	}
+	if !srv.IsReconnecting("svc") {
+		t.Error("expected IsReconnecting=true after transient token refresh failure")
+	}
+	if hits := tokenHits.Load(); hits < 1 {
+		t.Errorf("tokenHits = %d, want >= 1 (refresh path must have run)", hits)
+	}
+}
+
+func TestReconnect_reauthDialFailureStopsLoop(t *testing.T) {
+	authSrv := testutil.Serve(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("WWW-Authenticate", "Bearer")
+		w.WriteHeader(http.StatusUnauthorized)
+	})
+
+	configDir := t.TempDir()
+	fakeClock := clock.NewFake()
+	srv := newTestServer(t, server.Params{ConfigDir: configDir, Clock: fakeClock})
+	defer srv.Close()
+
+	var errOnCall bool
+	srv.AddConnection(context.Background(), config.ServerConfig{
+		Name: "svc", Transport: "http", URL: authSrv.URL,
+		Auth: &config.AuthConfig{Type: "oauth2", ClientID: "c", TokenURL: authSrv.URL + "/token"},
+	}, makeErrConn(&errOnCall))
+
+	errOnCall = true
+	assertCallSuccess(
+		assertCallSuccessParams{T: t, Server: srv, ServerName: "svc", ToolName: "ping", WantSuccess: false},
+	)
+
+	stopped := make(chan struct{})
+	go func() {
+		for srv.IsReconnecting("svc") {
+			runtime.Gosched()
+		}
+		close(stopped)
+	}()
+
+	if err := fakeClock.BlockUntilContext(t.Context(), responseCleanupTimer+1); err != nil {
+		t.Fatalf("waiting for reconnect timer: %v", err)
+	}
+	fakeClock.Advance(time.Second)
+
+	testutil.WaitForReceive(t, stopped, "the reconnect loop to stop after ErrReauthRequired")
+}

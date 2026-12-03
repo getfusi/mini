@@ -1,0 +1,113 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"os"
+	"slices"
+	"strings"
+
+	"github.com/getfusi/mini/cmd/mini/initcmd"
+	"github.com/getfusi/mini/internal/agents"
+	"github.com/getfusi/mini/internal/config"
+	"github.com/getfusi/mini/internal/ops"
+)
+
+type serverImport struct {
+	configDir string
+	source    string
+	out       io.Writer
+	errOut    io.Writer
+}
+
+func (imp serverImport) addAll(servers map[string]agents.Server) (added []string, failed int) {
+	selfPath, _ := os.Executable() //nolint:errcheck // without it, mini's own entry is imported like any other server
+	for _, name := range slices.Sorted(maps.Keys(servers)) {
+		server := servers[name]
+		if agents.IsMiniEntry(server.Config, selfPath) {
+			continue
+		}
+		if reason := notImportedReason(server); reason != "" {
+			printNotice(imp.out, "  %s: %s %s\n", imp.source, initcmd.PrintableEntryName(name), reason)
+			continue
+		}
+		switch err := imp.add(server.Config); {
+		case err == nil:
+			imp.reportCaveats(name, server)
+			added = append(added, name)
+		case !errors.Is(err, ops.ErrAlreadyConfigured):
+			failed++
+		}
+	}
+	return added, failed
+}
+
+func notImportedReason(server agents.Server) string {
+	switch {
+	case !server.Candidate():
+		return "kept in the agent: uses " + strings.Join(server.UnexpandableRefs, ", ")
+	case server.Disabled:
+		return "not imported: switched off in the agent"
+	}
+	return ""
+}
+
+func (imp serverImport) reportCaveats(name string, server agents.Server) {
+	path := config.ServerPath(imp.configDir, name)
+	if ignored := server.IgnoredRunSettings; len(ignored) > 0 {
+		printNotice(imp.out, "  %s: %s\n", imp.source, initcmd.IgnoredSettingsNote(name, ignored, path))
+	}
+	for _, note := range initcmd.StaticHeaderNotes(name, server.UnusedEnvHeaders, path) {
+		printNotice(imp.out, "  %s: %s\n", imp.source, note)
+	}
+	if warning := unsetEnvWarning(server.Config, path); warning != "" {
+		printNotice(imp.out, "  %s: %s imported, but %s\n", imp.source, name, warning)
+	}
+}
+
+func (imp serverImport) add(sc config.ServerConfig) error {
+	added, err := ops.AddServer(imp.configDir, sc)
+	if errors.Is(err, ops.ErrAlreadyConfigured) {
+		imp.reportConfigured(sc)
+		return err
+	}
+	if err != nil {
+		printNotice(imp.errOut, "  warning: %v\n", err)
+		return err
+	}
+	printAdded(imp.out, added)
+	return nil
+}
+
+func printAdded(w io.Writer, added ops.AddedServer) {
+	if added.DefaultProjections {
+		printNotice(w, "added %s → %s (with default projections)\n", added.Config.Name, added.Path)
+	} else {
+		printNotice(w, "added %s → %s\n", added.Config.Name, added.Path)
+	}
+}
+
+func (imp serverImport) reportConfigured(imported config.ServerConfig) {
+	path := config.ServerPath(imp.configDir, imported.Name)
+	differences, err := configuredDifferences(imp.configDir, imported)
+	switch {
+	case err != nil:
+		printNotice(imp.out, "  %s: %s not imported, %v\n", imp.source, imported.Name, err)
+	case len(differences) == 0:
+		printNotice(imp.out, "  %s: %s already configured in mini\n", imp.source, imported.Name)
+	default:
+		printNotice(imp.out, "  %s: %s not imported, mini's config has a different %s (edit %s to change it)\n",
+			imp.source, imported.Name, strings.Join(differences, ", "), path)
+	}
+}
+
+func configuredDifferences(configDir string, imported config.ServerConfig) ([]string, error) {
+	// Imported values are unexpanded, so they compare against the file as written.
+	configured, err := config.ReadUnexpandedServer(configDir, imported.Name)
+	if err != nil {
+		return nil, fmt.Errorf("could not compare it: %w", err)
+	}
+	return agents.ConnectionDifferences(configured, imported), nil
+}

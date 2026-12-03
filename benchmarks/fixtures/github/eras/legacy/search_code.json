@@ -1,0 +1,59 @@
+{
+  "total_count": 14,
+  "incomplete_results": false,
+  "items": [
+    {
+      "name": "mod.go",
+      "path": "src/runtime/debug/mod.go",
+      "sha": "9b3450de5609d5ecd1211f769dbccec51c8580fb",
+      "repository": "golang/go",
+      "text_matches": [
+        {
+          "object_url": "https://api.github.com/repositories/23096959/contents/src/runtime/debug/mod.go?ref=880f3ba4028fbe81523ce4935c29c225972fff02",
+          "object_type": "FileContent",
+          "property": "content",
+          "fragment": "// ReadBuildInfo returns the build information embedded\n// in the running binary. The information is available only\n// in binaries built with module support.\nfunc ReadBuildInfo() (info *BuildInfo, ok bool) {\n\tdata := modinfo()\n\tif len(data) < 32 {\n\t\treturn nil, false",
+          "matches": [
+            {
+              "text": "ReadBuildInfo",
+              "indices": [
+                3,
+                16
+              ]
+            },
+            {
+              "text": "ReadBuildInfo",
+              "indices": [
+                163,
+                176
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "go1.12.txt",
+      "path": "api/go1.12.txt",
+      "sha": "7d525cb86eef0e3ea4d63bcf2a8694343e4eb0d9",
+      "repository": "golang/go",
+      "text_matches": [
+        {
+          "object_url": "https://api.github.com/repositories/23096959/contents/api/go1.12.txt?ref=880f3ba4028fbe81523ce4935c29c225972fff02",
+          "object_type": "FileContent",
+          "property": "content",
+          "fragment": "pkg reflect, method (*MapIter) Value() Value\npkg reflect, method (Value) MapRange() *MapIter\npkg reflect, type MapIter struct\npkg runtime/debug, func ReadBuildInfo() (*BuildInfo, bool)\npkg runtime/debug, type BuildInfo struct\npkg runtime/debug, type BuildInfo struct, Deps []*Module\npkg runtime/debug, type BuildInfo struct, Main Module",
+          "matches": [
+            {
+              "text": "ReadBuildInfo",
+              "indices": [
+                150,
+                163
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

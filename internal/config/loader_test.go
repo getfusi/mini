@@ -1,0 +1,344 @@
+package config_test
+
+import (
+	"path/filepath"
+	"reflect"
+	"runtime"
+	"strings"
+	"testing"
+
+	"github.com/getfusi/mini/internal/config"
+	"github.com/getfusi/mini/internal/config/configtest"
+	"github.com/getfusi/mini/internal/testutil"
+)
+
+func TestDefaultConfigDir_RequiresUserHome(t *testing.T) {
+	if runtime.GOOS == "plan9" {
+		t.Skip("Plan 9 resolves home from $home, not HOME or USERPROFILE")
+	}
+	t.Setenv("HOME", "")
+	t.Setenv("USERPROFILE", "")
+
+	dir, err := config.DefaultConfigDir()
+	if err == nil || dir != "" || !strings.Contains(err.Error(), "resolve user home directory") {
+		t.Fatalf("DefaultConfigDir() = (%q, %v), want empty path and home resolution error", dir, err)
+	}
+}
+
+func mustLoadOneServer(t *testing.T, dir string) config.ServerConfig {
+	t.Helper()
+	_, servers := mustLoadConfig(t, dir)
+	if len(servers) != 1 {
+		t.Fatalf("expected 1 server, got %d", len(servers))
+	}
+	return servers[0]
+}
+
+func mustLoadServers(t *testing.T, dir string) config.Servers {
+	t.Helper()
+	servers, err := config.LoadServers(dir)
+	if err != nil {
+		t.Fatalf("LoadServers: %v", err)
+	}
+	return servers
+}
+
+func mustLoadConfig(t *testing.T, dir string) (*config.Config, []config.ServerConfig) {
+	t.Helper()
+	cfg, err := config.LoadMain(dir)
+	if err != nil {
+		t.Fatalf("LoadMain: %v", err)
+	}
+	servers := mustLoadServers(t, dir)
+	if len(servers.Broken) > 0 {
+		t.Fatalf("LoadServers: broken %+v", servers.Broken)
+	}
+	return cfg, servers.Loaded
+}
+
+func expectMainLoadError(t *testing.T, dir string) {
+	t.Helper()
+	if _, err := config.LoadMain(dir); err == nil {
+		t.Fatal("expected LoadMain error")
+	}
+}
+
+func expectBrokenServer(t *testing.T, dir, name string) {
+	t.Helper()
+	servers := mustLoadServers(t, dir)
+	if !servers.IsBroken(name) {
+		t.Fatalf("LoadServers: %s isn't broken; loaded %+v", name, servers.Loaded)
+	}
+}
+
+func assertDefaultLoadState(t *testing.T, cfg *config.Config, servers []config.ServerConfig) {
+	t.Helper()
+	if len(servers) != 0 {
+		t.Errorf("expected no servers, got %d", len(servers))
+	}
+}
+
+func assertNameValidity(params assertNameValidityParams) {
+	params.T.Helper()
+	for _, name := range params.Valid {
+		if !params.Match(name) {
+			params.T.Errorf("expected %q to be a valid %s", name, params.Label)
+		}
+	}
+	for _, name := range params.Invalid {
+		if params.Match(name) {
+			params.T.Errorf("expected %q to be an invalid %s", name, params.Label)
+		}
+	}
+}
+
+func TestLoadDefaults(t *testing.T) {
+	dir := t.TempDir()
+	cfg, servers := mustLoadConfig(t, dir)
+	assertDefaultLoadState(t, cfg, servers)
+}
+
+func TestLoadMainConfig(t *testing.T) {
+	dir := t.TempDir()
+	fixtureConfig := config.DefaultConfig()
+	fixtureConfig.LogLevel = "debug"
+	configtest.WriteConfig(t, dir, fixtureConfig)
+
+	cfg, _ := mustLoadConfig(t, dir)
+	if cfg.LogLevel != "debug" {
+		t.Errorf("expected debug, got %s", cfg.LogLevel)
+	}
+}
+
+func TestLoad_serverNameComesFromFile(t *testing.T) {
+	dir := t.TempDir()
+	configtest.WriteServer(t, dir, config.ServerConfig{
+		Name:    "ci",
+		Command: "npx",
+		Args:    []string{"-y", "@buildkite/mcp-server"},
+	})
+	configtest.WriteProjections(t, dir, configtest.ProjectionFile{
+		ServerName: "ci",
+		Tools: map[string]*config.ProjectionConfig{
+			"list_builds": {
+				IncludeOnly: []string{"id"},
+			},
+		},
+	})
+	_, servers := mustLoadConfig(t, dir)
+	if len(servers) != 1 || servers[0].Name != "ci" {
+		t.Fatalf("servers = %#v, want one named ci", servers)
+	}
+	if p := servers[0].Projections["list_builds"]; p == nil || len(p.IncludeOnly) != 1 {
+		t.Errorf("projections = %v, want inline projections loaded", servers[0].Projections)
+	}
+}
+
+func TestLoad_invalidServerFileName(t *testing.T) {
+	for _, file := range []string{".yaml", "bad name!.yaml", "a.b.yaml"} {
+		t.Run(file, func(t *testing.T) {
+			dir := t.TempDir()
+			testutil.WriteFile(t, filepath.Join(dir, "servers", file), "command: echo\n")
+			servers := mustLoadServers(t, dir)
+			if len(servers.Broken) != 1 || !strings.Contains(servers.Broken[0].Err.Error(), "invalid server name") {
+				t.Fatalf("Broken = %+v, want an invalid server name error", servers.Broken)
+			}
+		})
+	}
+}
+
+func TestLoadMalformedMainConfig(t *testing.T) {
+	dir := t.TempDir()
+	testutil.WriteFile(t, filepath.Join(dir, "config.yaml"), `not: valid: yaml: [`)
+	expectMainLoadError(t, dir)
+}
+
+func TestLoadMalformedServerConfig(t *testing.T) {
+	dir := t.TempDir()
+	testutil.WriteFile(t, filepath.Join(dir, "servers", "bad.yaml"), `not: valid: yaml: [`)
+	expectBrokenServer(t, dir, "bad")
+}
+
+func TestLoadMissingConfigDir_usesDefaults(t *testing.T) {
+	dir := t.TempDir()
+	cfg, servers := mustLoadConfig(t, dir)
+	assertDefaultLoadState(t, cfg, servers)
+}
+
+func TestValidServerName(t *testing.T) {
+	assertNameValidity(
+		assertNameValidityParams{
+			T:       t,
+			Valid:   []string{"myserver", "my-server", "my_server", "MyServer123", "a", "A1_B-2"},
+			Invalid: []string{"", "my server", "my.server", "my/server", "my@server", "server!", "../etc"},
+			Match:   config.ValidServerName.MatchString,
+			Label:   "server name",
+		},
+	)
+}
+
+func TestValidServerName_UnderscoresThatShadowAnotherServersTools_AreRejected(t *testing.T) {
+	// Agents see server__tool and calls split at the first "__", so "notes_" and "notes" would
+	// both offer notes___delete_all, and it would always reach notes.
+	for _, name := range []string{"notes_", "my__server", "a___b", "x_"} {
+		if config.ValidServerName.MatchString(name) {
+			t.Errorf("server name %q accepted; its tools' names collide with another server's", name)
+		}
+	}
+	for _, name := range []string{"_notes", "my_server", "a_b-c_d"} {
+		if !config.ValidServerName.MatchString(name) {
+			t.Errorf("server name %q rejected; it can't collide", name)
+		}
+	}
+}
+
+func TestValidToolName(t *testing.T) {
+	assertNameValidity(
+		assertNameValidityParams{
+			T:       t,
+			Valid:   []string{"list_issues", "get-file", "read.resource", "tool123", "a"},
+			Invalid: []string{"", "my tool", "tool/name", "tool@name", "tool name!"},
+			Match:   config.ValidToolName.MatchString,
+			Label:   "tool name",
+		},
+	)
+}
+
+func TestLoadServerConfig_handshakeTimeoutParses(t *testing.T) {
+	dir := t.TempDir()
+	configtest.WriteServer(t, dir, config.ServerConfig{Name: "ci", Command: "mcp", HandshakeTimeout: "3s"})
+	sc := mustLoadOneServer(t, dir)
+	if sc.HandshakeTimeout != "3s" {
+		t.Fatalf("expected handshake_timeout %q, got %q", "3s", sc.HandshakeTimeout)
+	}
+}
+
+func TestLoad_invalidHandshakeTimeout(t *testing.T) {
+	for _, spec := range []string{"-1s", "nonsense"} {
+		t.Run(spec, func(t *testing.T) {
+			dir := t.TempDir()
+			configtest.WriteServer(t, dir, config.ServerConfig{Name: "ci", Command: "mcp", HandshakeTimeout: spec})
+			expectBrokenServer(t, dir, "ci")
+		})
+	}
+}
+
+func TestLoadServerConfig_withPermissions(t *testing.T) {
+	dir := t.TempDir()
+	configtest.WriteServer(t, dir, config.ServerConfig{
+		Name:        "ci",
+		Command:     "mcp-ci",
+		Permissions: &config.PermissionsConfig{Hidden: []string{"internalDebug"}},
+	})
+	sc := mustLoadOneServer(t, dir)
+	if sc.Permissions == nil || !reflect.DeepEqual(sc.Permissions.Hidden, []string{"internalDebug"}) {
+		t.Errorf("loaded permissions = %+v, want hidden [internalDebug]", sc.Permissions)
+	}
+}
+
+func TestLoadResponseFormat(t *testing.T) {
+	t.Run("toon accepted", func(t *testing.T) {
+		dir := t.TempDir()
+		fixtureConfig := config.DefaultConfig()
+		fixtureConfig.ResponseFormat = "toon"
+		configtest.WriteConfig(t, dir, fixtureConfig)
+
+		cfg, _ := mustLoadConfig(t, dir)
+		if cfg.ResponseFormat != "toon" {
+			t.Errorf("expected toon, got %q", cfg.ResponseFormat)
+		}
+	})
+	t.Run("mini rejected naming toon as the replacement", func(t *testing.T) {
+		dir := t.TempDir()
+		fixtureConfig := config.DefaultConfig()
+		fixtureConfig.ResponseFormat = "mini"
+		configtest.WriteConfig(t, dir, fixtureConfig)
+
+		_, err := config.LoadMain(dir)
+		if err == nil || !strings.Contains(err.Error(), "toon") {
+			t.Fatalf("expected error naming toon as the replacement, got %v", err)
+		}
+	})
+	t.Run("unknown format rejected", func(t *testing.T) {
+		dir := t.TempDir()
+		fixtureConfig := config.DefaultConfig()
+		fixtureConfig.ResponseFormat = "xml"
+		configtest.WriteConfig(t, dir, fixtureConfig)
+
+		expectMainLoadError(t, dir)
+	})
+}
+
+func TestValidResponseFormat(t *testing.T) {
+	for _, format := range []config.ResponseFormat{"", "json", "toon"} {
+		if err := config.ValidResponseFormat(format); err != nil {
+			t.Errorf("ValidResponseFormat(%q) = %v, want nil", format, err)
+		}
+	}
+	if err := config.ValidResponseFormat("mini"); err == nil || !strings.Contains(err.Error(), "toon") {
+		t.Errorf("ValidResponseFormat(\"mini\") = %v, want error naming toon", err)
+	}
+	if err := config.ValidResponseFormat("xml"); err == nil {
+		t.Error("ValidResponseFormat(\"xml\") = nil, want error")
+	}
+}
+
+func TestEffectiveFormat(t *testing.T) {
+	cases := []struct {
+		name                               string
+		explicit, projection, global, want config.ResponseFormat
+	}{
+		{
+			name:       "explicit wins over all",
+			explicit:   config.FormatToon,
+			projection: config.FormatJSON,
+			global:     "",
+			want:       config.FormatToon,
+		},
+		{
+			name:       "projection when no explicit",
+			explicit:   "",
+			projection: config.FormatToon,
+			global:     config.FormatJSON,
+			want:       config.FormatToon,
+		},
+		{
+			name:       "global when no explicit or projection",
+			explicit:   "",
+			projection: "",
+			global:     config.FormatToon,
+			want:       config.FormatToon,
+		},
+		{name: "json default when all empty", explicit: "", projection: "", global: "", want: config.FormatJSON},
+		{
+			name:       "explicit json beats toon projection",
+			explicit:   config.FormatJSON,
+			projection: config.FormatToon,
+			global:     config.FormatToon,
+			want:       config.FormatJSON,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := config.EffectiveFormat(tc.explicit, tc.projection, tc.global)
+			if got != tc.want {
+				t.Errorf(
+					"EffectiveFormat(%q, %q, %q) = %q, want %q",
+					tc.explicit,
+					tc.projection,
+					tc.global,
+					got,
+					tc.want,
+				)
+			}
+		})
+	}
+}
+
+type assertNameValidityParams struct {
+	T       *testing.T
+	Valid   []string
+	Invalid []string
+	Match   func(string) bool
+	Label   string
+}

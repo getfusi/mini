@@ -1,0 +1,49 @@
+{
+  "issue": {
+    "assignees": [
+      "neild"
+    ],
+    "author_association": "NONE",
+    "body": "### Go version\n\ngo version go1.23.2 darwin/arm64\n\n### Output of `go env` in your module/workspace:\n\n```shell\nGO111MODULE=''\r\nGOARCH='arm64'\r\nGOBIN=''\r\nGOCACHE='/user/Library/Caches/go-build'\r\nGOENV='/user/Library/Application Support/go/env'\r\nGOEXE=''\r\nGOEXPERIMENT=''\r\nGOFLAGS=''\r\nGOHOSTARCH='arm64'\r\nGOHOSTOS='darwin'\r\nGOINSECURE=''\r\nGOMODCACHE='/user/go/pkg/mod'\r\nGONOPROXY=''\r\nGONOSUMDB=''\r\nGOOS='darwin'\r\nGOPATH='/user/go'\r\nGOPRIVATE=''\r\nGOPROXY='https://proxy.golang.org,direct'\r\nGOROOT='/user/dev/go/go'\r\nGOSUMDB='sum.golang.org'\r\nGOTMPDIR=''\r\nGOTOOLCHAIN='auto'\r\nGOTOOLDIR='/user/dev/go/go/pkg/tool/darwin_arm64'\r\nGOVCS=''\r\nGOVERSION='go1.23.2'\r\nGODEBUG='httpmuxgo121=0'\r\nGOTELEMETRY='local'\r\nGOTELEMETRYDIR='/user/Library/Application Support/go/telemetry'\r\nGCCGO='gccgo'\r\nGOARM64='v8.0'\r\nAR='ar'\r\nCC='clang'\r\nCXX='clang++'\r\nCGO_ENABLED='1'\r\nGOMOD='/dev/null'\r\nGOWORK='/user/dev/path/to/go.work'\r\nCGO_CFLAGS='-O2 -g'\r\nCGO_CPPFLAGS=''\r\nCGO_CXXFLAGS='-O2 -g'\r\nCGO_FFLAGS='-O2 -g'\r\nCGO_LDFLAGS='-O2 -g'\r\nPKG_CONFIG='pkg-config'\r\nGOGCCFLAGS='-fPIC -arch arm64 -pthread -fno-caret-diagnostics -Qunused-arguments -fmessage-length=0 -ffile-prefix-map=/var/folders/_y/<snip>/T/go-build<id>=/tmp/go-build -gno-record-gcc-switches -fno-common'\n```\n\n\n### What did you do?\n\nI have a small webserver that serves static files in a testing setup.\n\n### What did you see happen?\n\nI'm on go 1.23.2 on macos 14.7 and I'm having issues with the stdlib http.FileServer.\r\nAfter much of poking around, I found that with the BSD sendfile implementation in internal/poll/sendfile_bsd.go having\r\nthe `maxSendfileSize` set to 4MiB is causing all large file transfers to fail. For example, the following is the curl failure:\r\n\r\n```\r\n...\r\n{ [512 bytes data]\r\n* transfer closed with 361300436 bytes remaining to read\r\n  1  350M    1 5567k    0     0  80.7M      0  0:00:04 --:--:--  0:00:04 81.1M\r\n* Closing connection\r\ncurl: (18) transfer closed with 361300436 bytes remaining to read\r\n```\r\nso all requests are failing with short writes.\r\n\r\nIf I update the `maxSendfileSize` to maximum (adopting the change from this [commit](https://github.com/golang/go/commit/970b1c042cddb5f944d3db1cc2c3d87a3ffabe52#diff-9625cc521fee6a84cb231482728d831c1ea4818dd5247459cf984762e337d4c0L13)) I don't observe any failures.\r\n\r\nJust setting the `maxSendfileSize` feels like a hack though (maybe I'm wrong) so I'd appreciate any hints on this behavior.\r\n\n\n### What did you expect to see?\n\nThe `sendfile` API should be able to send files in their entirety.",
+    "closed_at": "2024-10-25T19:06:13Z",
+    "closed_by": "gopherbot",
+    "closed_by_pull_requests": {
+      "references": [],
+      "total_count": 0
+    },
+    "comments": 23,
+    "created_at": "2024-10-23T14:11:33Z",
+    "has_children": false,
+    "has_parent": false,
+    "html_url": "https://github.com/golang/go/issues/70000",
+    "labels": [
+      "OS-Darwin",
+      "NeedsFix",
+      "FrozenDueToAge"
+    ],
+    "locked": true,
+    "milestone": "Go1.24",
+    "number": 70000,
+    "reactions": {
+      "+1": 0,
+      "-1": 0,
+      "confused": 0,
+      "eyes": 0,
+      "heart": 0,
+      "hooray": 0,
+      "laugh": 0,
+      "rocket": 0,
+      "total_count": 0
+    },
+    "state": "closed",
+    "state_reason": "completed",
+    "status": null,
+    "title": "net/http: short writes with FileServer on macos",
+    "updated_at": "2025-11-06T20:13:38Z",
+    "user": {
+      "id": 965809,
+      "login": "a-palchikov"
+    }
+  },
+  "method": "get"
+}

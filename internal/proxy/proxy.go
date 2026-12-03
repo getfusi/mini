@@ -1,0 +1,207 @@
+// Package proxy provides a stdio↔HTTP bridge that forwards JSON-RPC requests
+// to a running mini daemon.
+package proxy
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"net/http"
+	"strings"
+	"sync"
+
+	"github.com/getfusi/mini/internal/clock"
+	"github.com/getfusi/mini/internal/transport"
+)
+
+const maxConcurrentForwards = 32
+
+type RunParams struct {
+	Client    *http.Client
+	SessionID string
+	Token     string
+	In        io.Reader
+	Out       io.Writer
+	Resolver  *DaemonResolver // nil = standalone, no recovery
+	Clock     clock.Clock
+}
+
+// DaemonSession is an initialized, authenticated conversation with the daemon.
+type DaemonSession struct {
+	client    *http.Client
+	sessionID string
+	token     string
+}
+
+func (s DaemonSession) Send(body []byte) []byte {
+	return classifyForward(s, body).resp
+}
+
+func Run(p RunParams) error {
+	return runWithLimit(p, maxConcurrentForwards)
+}
+
+func runWithLimit(p RunParams, limit int) error {
+	// p.Client has no client-level timeout: tool deadlines are enforced by the daemon's
+	// per-call context (ToolTimeout). A fixed timeout here would break any tool configured
+	// with tool_timeout longer than the hard-coded value.
+	fp := newForwardPool(p, limit)
+	defer fp.close()
+	scanner := transport.NewScanner(p.In)
+	for scanner.Scan() {
+		if err := fp.session.writer.Err(); err != nil {
+			break
+		}
+		line := scanner.Bytes()
+		if handled, err := fp.session.handleModernInput(line); handled {
+			if err != nil {
+				fp.wg.Wait()
+				return err
+			}
+			continue
+		}
+		message := classifyForwardedMessage(line)
+		if message.mustForwardSync() {
+			if err := forwardSync(message, fp); err != nil {
+				fp.wg.Wait()
+				return err
+			}
+			continue
+		}
+		startForward(message, fp)
+	}
+	fp.wg.Wait()
+	if err := scanner.Err(); err != nil {
+		return err
+	}
+	return fp.session.writer.Err()
+}
+
+func newForwardPool(p RunParams, limit int) forwardAsyncParams {
+	var wg sync.WaitGroup
+	return forwardAsyncParams{
+		session: newProxySession(p, newLineWriter(p.Out)),
+		wg:      &wg,
+		sem:     make(chan struct{}, max(1, limit)),
+	}
+}
+
+func startForward(message forwardedMessage, p forwardAsyncParams) {
+	if len(message.line) == 0 {
+		return
+	}
+	p.message = forwardedMessage{line: bytes.Clone(message.line), kind: message.kind}
+	p.sem <- struct{}{}
+	p.wg.Add(1)
+	go forwardAsync(p)
+}
+
+func forwardSync(message forwardedMessage, p forwardAsyncParams) error {
+	if len(message.line) == 0 {
+		return nil
+	}
+	cloned := forwardedMessage{line: bytes.Clone(message.line), kind: message.kind}
+	if resp := p.session.forward(cloned); resp != nil {
+		return p.session.writeLine(resp)
+	}
+	return nil
+}
+
+type forwardAsyncParams struct {
+	session *proxySession
+	message forwardedMessage
+	wg      *sync.WaitGroup
+	sem     chan struct{}
+}
+
+func (p forwardAsyncParams) close() {
+	p.session.close()
+}
+
+func forwardAsync(p forwardAsyncParams) {
+	defer p.wg.Done()
+	defer func() { <-p.sem }()
+	if resp := p.session.forward(p.message); resp != nil {
+		if err := p.session.writeLine(resp); err != nil {
+			return
+		}
+	}
+}
+
+func isNotInitialized(resp []byte) bool {
+	if len(resp) == 0 {
+		return false
+	}
+	var rpc struct {
+		Error *struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	return json.Unmarshal(resp, &rpc) == nil &&
+		rpc.Error != nil &&
+		strings.HasPrefix(rpc.Error.Message, transport.NotInitializedMessage)
+}
+
+type requestID struct {
+	ID      json.RawMessage `json:"id"`
+	JsonRPC string          `json:"jsonrpc"`
+}
+
+func peekMethod(line []byte) string {
+	var m struct {
+		Method string `json:"method"`
+	}
+	if json.Unmarshal(line, &m) != nil {
+		return ""
+	}
+	return m.Method
+}
+
+type forwardedMessageKind uint8
+
+const (
+	forwardedMessageOther forwardedMessageKind = iota
+	forwardedMessageInitialize
+	forwardedMessageInitialized
+)
+
+type forwardedMessage struct {
+	line []byte
+	kind forwardedMessageKind
+}
+
+func classifyForwardedMessage(line []byte) forwardedMessage {
+	switch peekMethod(line) {
+	case "initialize":
+		return forwardedMessage{line: line, kind: forwardedMessageInitialize}
+	case transport.NotificationInitialized:
+		return forwardedMessage{line: line, kind: forwardedMessageInitialized}
+	default:
+		return forwardedMessage{line: line, kind: forwardedMessageOther}
+	}
+}
+
+func (m forwardedMessage) mustForwardSync() bool {
+	return m.kind != forwardedMessageOther
+}
+
+func daemonErrorResponse(body []byte, msg string) []byte {
+	var req requestID
+	//nolint:errcheck // Preserve any decoded ID for the daemon error; the guards below reject missing identifiers.
+	json.Unmarshal(body, &req)
+	if req.ID == nil || req.JsonRPC == "" {
+		return nil // notification — no id to reply to
+	}
+	return marshalErrorResponse(req.ID, msg)
+}
+
+func marshalErrorResponse(id json.RawMessage, msg string) []byte {
+	resp := map[string]any{
+		"jsonrpc": transport.JsonRPCVersion,
+		"id":      id,
+		"error":   map[string]any{"code": -32603, "message": msg},
+	}
+	//nolint:errcheck // fixed response fields and the parsed request ID are JSON-serializable.
+	b, _ := json.Marshal(resp)
+	return b
+}

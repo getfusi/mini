@@ -1,0 +1,3 @@
+Encode-only [TOON](https://github.com/toon-format/spec) (Token-Oriented Object Notation) encoder for mini. Implements [spec v4.4](https://github.com/toon-format/spec/blob/d09c3d33e37389345a74bd96981eb96dd9be6c5e/SPEC.md), pinned to release [v4.4.0](https://github.com/toon-format/spec/tree/d09c3d33e37389345a74bd96981eb96dd9be6c5e).
+
+Test fixtures in `testdata/spec/` are vendored from [toon-format/spec](https://github.com/toon-format/spec) at commit [`d09c3d3`](https://github.com/toon-format/spec/tree/d09c3d33e37389345a74bd96981eb96dd9be6c5e), licensed under the [MIT License](testdata/spec/LICENSE).

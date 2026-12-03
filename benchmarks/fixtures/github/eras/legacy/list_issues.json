@@ -1,0 +1,42 @@
+{
+  "issues": [
+    {
+      "number": 83429,
+      "title": "x/vuln: vulnerable calls missed when a replacement changes the module path",
+      "body": "I'm replacing `github.com/dgrijalva/jwt-go` with `github.com/golang-jwt/jwt/v4` through `go.mod`:\n\n```go\nrequire github.com/dgrijalva/jwt-go v3.2.0+incompatible\n\nreplace github.com/dgrijalva/jwt-go => github.com/golang-jwt/jwt/v4 v4.5.1\n```\n\nThe program calls `jwt.Parse`, but govulncheck lists `GO-2025-3553` only under module results and reports that the program does not call the vulnerable code. The scan exits `0`.\n\nImporting `github.com/golang-jwt/jwt/v4` directly at the same version reports the call to `Parser.ParseUnverified` and exits `3`. Both programs build successfully and use the same downloaded dependency source.\n\nI'd expect the vulnerable call to be reported when the dependency is selected through a replacement too. Binary scanning shows the same difference.\n\nThe existing replacement issues, [#68254](https://github.com/golang/go/issues/68254) and [#78586](https://github.com/golang/go/issues/78586), concern local directories with unknown versions. This replacement has a specific public version.\n",
+      "state": "OPEN",
+      "user": {
+        "login": "theinfosecguy"
+      },
+      "labels": [
+        "vulncheck or vulndb"
+      ],
+      "assignees": [],
+      "created_at": "2026-11-27T04:55:55Z",
+      "updated_at": "2026-11-27T04:56:05Z"
+    },
+    {
+      "number": 83428,
+      "title": "x/vuln/cmd/govulncheck: -C ignored in binary mode",
+      "body": "I'm using `-C` to scan a binary in another directory, but govulncheck still opens the binary from the current directory.\n\nFrom `clean/`, running:\n\n```sh\ngovulncheck -C ../vulnerable -mode=binary ./app\n```\n\nprints `No vulnerabilities found.` and exits `0`.\n\nChanging into `vulnerable/` and running:\n\n```sh\ngovulncheck -mode=binary ./app\n```\n\nreports `GO-2021-0054` and `GO-2021-0265` and exits `3`, using the same database.\n\nBoth directories contain a file named `app`. The first command scans `clean/app` instead of `vulnerable/app`. I expected `-C ../vulnerable` to resolve `./app` from that directory, just as changing directory before running the command does.\n\nThe same happens with `-mode=extract`: the output contains data from the binary in the current directory.\n",
+      "state": "OPEN",
+      "user": {
+        "login": "theinfosecguy"
+      },
+      "labels": [
+        "vulncheck or vulndb"
+      ],
+      "assignees": [],
+      "comments": 1,
+      "created_at": "2026-11-27T04:46:11Z",
+      "updated_at": "2026-11-27T05:12:36Z"
+    }
+  ],
+  "totalCount": 9204,
+  "pageInfo": {
+    "hasNextPage": true,
+    "hasPreviousPage": false,
+    "startCursor": "Y3Vyc29yOnYyOpK0MjAyNi0xMS0yN1QwNDo1NTo1NVrPAAAAAYvKMWg=",
+    "endCursor": "Y3Vyc29yOnYyOpK0MjAyNi0xMS0yN1QwNDo0NjoxMVrPAAAAAYvIr_Q="
+  }
+}

@@ -1,0 +1,179 @@
+package server
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/getfusi/mini/internal/auth"
+	"github.com/getfusi/mini/internal/config"
+)
+
+type authFlowParams struct {
+	Server             string
+	LeaveBrowserClosed bool
+	// An agent can't enable the server it logs in to, so its login would end with nothing connected.
+	RefuseDisabled bool
+}
+
+type authFlowState struct {
+	cancel  context.CancelFunc
+	login   *auth.BrowserLogin
+	server  string
+	done    chan struct{}
+	outcome loginOutcome
+	// cancelReason and committed are guarded by logins.mu.
+	cancelReason error
+	committed    bool
+}
+
+type loginOutcome struct {
+	expiry     time.Time
+	connectErr error
+	err        error
+}
+
+var (
+	errLoginReplaced     = errors.New("replaced by a newer login for this server; finish that one in its browser tab")
+	errLoginSettingsEdit = errors.New("the server's settings changed; run `mini auth` again to sign in with them")
+	errLoginServerGone   = errors.New("the server was removed; add it again with `mini add` to sign in")
+	errLoginSavedAnother = errors.New(
+		"another login for this server was saved, such as by another mini process; mini signs in with that one",
+	)
+	errLoginRequestEnded = errors.New("the login request ended")
+)
+
+func (s *Server) beginAuthFlow(ctx context.Context, p authFlowParams) (*authFlowState, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if err := validateServerName(p.Server); err != nil {
+		return nil, err
+	}
+	// A remove_server must not delete files the login is writing, so it runs first or cancels the login.
+	unlock := s.serverNames.lock(p.Server)
+	defer unlock()
+	sc, err := s.loadLoginServer(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	s.applyEditBeforeLogin(sc)
+	return s.launchAuthFlow(ctx, sc, p)
+}
+
+func (s *Server) loadLoginServer(ctx context.Context, p authFlowParams) (config.ServerConfig, error) {
+	sc, err := s.loadOAuthServerConfig(p.Server)
+	if err != nil {
+		return config.ServerConfig{}, err
+	}
+	if p.RefuseDisabled && !sc.IsEnabled() {
+		return config.ServerConfig{}, fmt.Errorf(
+			`server %q is disabled; enable it, or log in with "mini auth %s"`,
+			p.Server,
+			p.Server,
+		)
+	}
+	return sc, ctx.Err()
+}
+
+// applyEditBeforeLogin makes the login for the file's settings, so only a later edit cancels it.
+func (s *Server) applyEditBeforeLogin(sc config.ServerConfig) {
+	if !sc.IsEnabled() {
+		if s.removeConfigServer(sc.Name) {
+			s.notifyAllSessions()
+		}
+		return
+	}
+	// A server not running is left for the finished login to start: without the login it can't connect.
+	if !s.settingsChanged(sc) {
+		return
+	}
+	s.logger.Info("applying the server's edited settings before its login", "server", sc.Name)
+	s.replace(sc.Name, s.newConfigServer(sc))
+	s.notifyAllSessions()
+}
+
+func (s *Server) launchAuthFlow(ctx context.Context, sc config.ServerConfig, p authFlowParams) (*authFlowState, error) {
+	login, err := s.startPKCEFlow(ctx, sc.Name, sc)
+	if err != nil {
+		return nil, err
+	}
+	authCtx, flow, err := s.registerAuthFlow(ctx, login, sc.Name)
+	if err != nil {
+		return nil, err
+	}
+	if !s.logins.start(func() { s.runAuthFlow(authCtx, sc, flow) }) {
+		s.logins.clear(flow)
+		flow.stop()
+		return nil, fmt.Errorf("server %q: %w", sc.Name, errClosed)
+	}
+	if !p.LeaveBrowserClosed {
+		s.maybeOpenAuthBrowser(sc, login.AuthURL())
+	}
+	return flow, nil
+}
+
+func (s *Server) maybeOpenAuthBrowser(sc config.ServerConfig, authURL string) {
+	if browserCmd, open := s.cfg.BrowserCommandFor(sc); open {
+		//nolint:errcheck // Browser launch is optional; handleStartAuth returns the URL for manual use.
+		_ = auth.Browser{Command: browserCmd, LaunchDir: auth.LaunchDir(s.configDir)}.Open(authURL)
+	}
+}
+
+func (s *Server) startPKCEFlow(
+	ctx context.Context,
+	serverName string,
+	sc config.ServerConfig,
+) (*auth.BrowserLogin, error) {
+	s.logins.cancel(serverName, errLoginReplaced)
+	params := auth.BeginLoginParams{
+		ConfigDir: s.configDir, ServerName: serverName, Clock: s.clock,
+		//nolint:contextcheck // The config page outlives the login request that opens it.
+		AfterLogin: s.configPageAfterLogin(serverName),
+	}
+	login, err := auth.BeginLogin(ctx, sc, params)
+	var taken *auth.CallbackPortTakenError
+	// The newest sign-in is the one in front of the user, so it takes the port.
+	if errors.As(err, &taken) && s.logins.cancelOnPort(taken.Port, loginReplacedBy(serverName)) {
+		login, err = auth.BeginLogin(ctx, sc, params)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return login, nil
+}
+
+func loginReplacedBy(server string) error {
+	return fmt.Errorf("a sign-in to %s started, which needs the same port; sign in again once it's done", server)
+}
+
+func (s *Server) registerAuthFlow(
+	ctx context.Context,
+	login *auth.BrowserLogin,
+	server string,
+) (context.Context, *authFlowState, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, nil, errors.Join(err, login.Close())
+	}
+	authCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), auth.LoginTimeout)
+	state := newAuthFlow(cancel, login, server)
+	s.logins.store(state)
+	return authCtx, state, nil
+}
+
+func newAuthFlow(cancel context.CancelFunc, login *auth.BrowserLogin, server string) *authFlowState {
+	return &authFlowState{cancel: cancel, login: login, server: server, done: make(chan struct{})}
+}
+
+func (f *authFlowState) markCancelledLocked(reason error) {
+	if f.cancelReason == nil {
+		f.cancelReason = reason
+	}
+}
+
+func (f *authFlowState) stop() {
+	//nolint:errcheck // Close joins the callback server and currently always returns nil.
+	f.login.Close()
+	f.cancel()
+}

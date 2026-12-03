@@ -1,0 +1,388 @@
+//go:build test
+
+package server
+
+import (
+	"errors"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/getfusi/mini/internal/auth"
+	"github.com/getfusi/mini/internal/auth/authtest"
+	"github.com/getfusi/mini/internal/config"
+	"github.com/getfusi/mini/internal/config/configtest"
+	"github.com/getfusi/mini/internal/configui"
+	"github.com/getfusi/mini/internal/testutil"
+	"github.com/getfusi/mini/internal/transport"
+)
+
+func runningServer(srv *Server) *upstreamServer {
+	srv.recordConfigServers([]config.ServerConfig{{Name: "svc", URL: "https://mcp.example.com/mcp"}})
+	return srv.upstreams.get("svc")
+}
+
+func registerLogin(srv *Server, committed bool) {
+	flow := newAuthFlow(func() {}, nil, "svc")
+	flow.committed = committed
+	srv.logins.store(flow)
+}
+
+func writeServerFile(t *testing.T, srv *Server, data string) {
+	t.Helper()
+	testutil.WriteFile(t, config.ServerPath(srv.configDir, "svc"), data)
+}
+
+type wantView struct {
+	state      configui.State
+	retrying   bool
+	missingEnv []string
+	untrusted  bool
+	unreadable bool
+}
+
+func TestConfigPageBackend_showsEachServerInTheStateItIsIn(t *testing.T) {
+	for name, tc := range map[string]struct {
+		setUp func(*testing.T, *Server)
+		want  wantView
+	}{
+		"logging in over a ready server": {setUp: func(t *testing.T, srv *Server) {
+			addConnectedServer(t, srv, config.ServerConfig{Name: "svc"})
+			registerLogin(srv, false)
+		}, want: wantView{state: configui.StateLoggingIn}},
+		"logging in over one that needs a login": {setUp: func(_ *testing.T, srv *Server) {
+			srv.recordFailure(runningServer(srv), needsAuthStatus{})
+			registerLogin(srv, false)
+		}, want: wantView{state: configui.StateLoggingIn}},
+		"login saved, next connect not in yet": {setUp: func(_ *testing.T, srv *Server) {
+			srv.recordFailure(runningServer(srv), needsAuthStatus{})
+			registerLogin(srv, true)
+		}, want: wantView{state: configui.StateConnecting}},
+		"connecting": {setUp: func(_ *testing.T, srv *Server) {
+			srv.openConnectWindow("svc")
+		}, want: wantView{state: configui.StateConnecting}},
+		"still retrying past the startup hold": {setUp: func(_ *testing.T, srv *Server) {
+			runningServer(srv)
+		}, want: wantView{state: configui.StateConnecting, retrying: true}},
+		"needs a login": {setUp: func(_ *testing.T, srv *Server) {
+			srv.recordFailure(runningServer(srv), needsAuthStatus{})
+		}, want: wantView{state: configui.StateNeedsAuth}},
+		"needs an environment variable": {setUp: func(_ *testing.T, srv *Server) {
+			srv.recordFailure(runningServer(srv), needsEnvStatus{envVars: []string{"API_KEY"}})
+		}, want: wantView{state: configui.StateFailed, missingEnv: []string{"API_KEY"}}},
+		"added by an agent, not trusted": {setUp: func(_ *testing.T, srv *Server) {
+			srv.recordFailure(runningServer(srv), notTrustedStatus{})
+		}, want: wantView{state: configui.StateFailed, untrusted: true}},
+		"in its file, not loaded yet": {setUp: func(t *testing.T, srv *Server) {
+			configtest.WriteServer(t, srv.configDir, config.ServerConfig{Name: "svc", URL: "https://mcp.example.com/mcp"})
+		}, want: wantView{state: configui.StateConnecting}},
+		"turned off in its file": {setUp: func(t *testing.T, srv *Server) {
+			off := false
+			configtest.WriteServer(t, srv.configDir, config.ServerConfig{
+				Name: "svc", URL: "https://mcp.example.com/mcp", Enabled: &off,
+			})
+		}, want: wantView{state: configui.StateDisabled}},
+		"file half-written": {setUp: func(t *testing.T, srv *Server) {
+			writeServerFile(t, srv, "name: svc\n")
+		}, want: wantView{state: configui.StateFailed, unreadable: true}},
+		"file not YAML": {setUp: func(t *testing.T, srv *Server) {
+			writeServerFile(t, srv, "{{{ not yaml")
+		}, want: wantView{state: configui.StateFailed, unreadable: true}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv := newInstallTestServer(t)
+			tc.setUp(t, srv)
+
+			view, err := configPageBackend{srv}.Server("svc")
+
+			got := wantView{
+				state:      view.State,
+				retrying:   view.Retrying,
+				missingEnv: view.MissingEnv,
+				untrusted:  view.Untrusted,
+				unreadable: view.Unreadable,
+			}
+			if err != nil || !sameView(got, tc.want) {
+				t.Errorf("Server(svc) = %+v, %v; want %+v", got, err, tc.want)
+			}
+			if len(view.MissingEnv) > 0 &&
+				view.UnsetEnvRemedy != config.UnsetEnvRemedy(view.MissingEnv, view.ConfigFile) {
+				t.Errorf(
+					"unset_env_remedy = %q, want mini status's remedy for %v",
+					view.UnsetEnvRemedy,
+					view.MissingEnv,
+				)
+			}
+			if view.ConfigFile != config.ServerPath(srv.configDir, "svc") ||
+				(view.State != configui.StateReady) != (len(view.Tools) == 0) {
+				t.Errorf("config_file %q, %d tools in state %s; want the file's path, and tools only when ready",
+					view.ConfigFile, len(view.Tools), view.State)
+			}
+		})
+	}
+}
+
+func sameView(a, b wantView) bool {
+	return a.state == b.state && a.retrying == b.retrying && slices.Equal(a.missingEnv, b.missingEnv) &&
+		a.untrusted == b.untrusted && a.unreadable == b.unreadable
+}
+
+func addConnectedServer(t *testing.T, srv *Server, cfg config.ServerConfig) {
+	t.Helper()
+	srv.recordConfigServers([]config.ServerConfig{cfg})
+	conn := &transport.FakeConnection{Tools: []transport.ToolDefinition{{Name: "getData"}, {Name: "drop"}}}
+	if err := srv.AddConnection(t.Context(), cfg, conn); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestConfigPageBackend_listsAReadyServersToolsWithHiddenOnesMarked(t *testing.T) {
+	srv := newInstallTestServer(t)
+	addConnectedServer(
+		t,
+		srv,
+		config.ServerConfig{Name: "svc", Permissions: &config.PermissionsConfig{Hidden: []string{"drop"}}},
+	)
+
+	view, err := configPageBackend{srv}.Server("svc")
+
+	hidden := map[string]bool{}
+	for _, tool := range view.Tools {
+		hidden[tool.Name] = tool.Hidden
+	}
+	if err != nil || view.State != configui.StateReady || len(hidden) != 2 || !hidden["drop"] || hidden["getData"] {
+		t.Errorf("Server(svc) = %+v, %v; want ready with getData shown and drop hidden", view, err)
+	}
+}
+
+func TestConfigPageBackend_namesAURLServersHostAloneAndNoHostForAStdioServer(t *testing.T) {
+	srv := newInstallTestServer(t)
+	addConnectedServer(
+		t,
+		srv,
+		config.ServerConfig{Name: "svc", URL: "https://me:secret@mcp.example.com:8443/mcp?key=k#frag"},
+	)
+	addConnectedServer(t, srv, config.ServerConfig{Name: "local", Command: "echomcp"})
+
+	remote, remoteErr := configPageBackend{srv}.Server("svc")
+	local, localErr := configPageBackend{srv}.Server("local")
+
+	if remoteErr != nil || remote.Host != "mcp.example.com:8443" {
+		t.Errorf(
+			"Server(svc).Host = %q (%v), want mcp.example.com:8443 with no userinfo, path or query",
+			remote.Host,
+			remoteErr,
+		)
+	}
+	if localErr != nil || local.Host != "" {
+		t.Errorf("Server(local).Host = %q (%v), want none for a stdio server", local.Host, localErr)
+	}
+}
+
+func TestConfigPageBackend_namesTheHostWhileALoginIsInTheBrowser(t *testing.T) {
+	srv := newInstallTestServer(t)
+	runningServer(srv)
+	registerLogin(srv, false)
+
+	view, err := configPageBackend{srv}.Server("svc")
+
+	if err != nil || view.State != configui.StateLoggingIn || view.Host != "mcp.example.com" {
+		t.Errorf("Server(svc) = %+v, %v; want logging in with host mcp.example.com", view, err)
+	}
+}
+
+func TestConfigPageBackend_aServerWithNoFileAndNothingRunningIsUnknown(t *testing.T) {
+	srv := newInstallTestServer(t)
+
+	_, err := configPageBackend{srv}.Server("gone")
+	summaries := configPageBackend{srv}.Servers([]string{"gone"})
+
+	if !errors.Is(err, configui.ErrUnknownServer) || len(summaries) != 0 {
+		t.Errorf("Server(gone) = %v, Servers = %v; want ErrUnknownServer and no summaries", err, summaries)
+	}
+}
+
+func TestConfigPageBackend_afterALoginShowsConnectingUntilTheNewConnectionIsReady(t *testing.T) {
+	srv := newInternalAuthTestServer(t)
+	t.Cleanup(srv.Close)
+	upstream := authtest.NewOAuthMCPServer(
+		t,
+		authtest.OAuthMCPServerParams{AuthServerURL: authtest.NewTokenServer(t).Srv.URL, BlockConnecting: true},
+	)
+	sc := config.ServerConfig{Name: "svc", Transport: "http", URL: upstream.URL}
+	srv.recordConfigServers([]config.ServerConfig{sc})
+	srv.recordFailure(srv.upstreams.get("svc"), needsAuthStatus{})
+
+	startCompletedAuthFlow(t, srv, sc)
+	testutil.WaitForReceive(t, upstream.Connecting, "the login's reconnect to reach the upstream")
+	during, _ := configPageBackend{srv}.Server("svc")
+	upstream.UnblockConnecting()
+
+	if during.State != configui.StateConnecting {
+		t.Errorf("state while the new connection is blocked = %s, want connecting", during.State)
+	}
+	for {
+		changed := srv.startupChanged.wait()
+		if view, _ := (configPageBackend{srv}).Server("svc"); view.State == configui.StateReady {
+			return
+		}
+		testutil.WaitForReceive(t, changed, "the page to read ready once the new connection is in")
+	}
+}
+
+func TestConfigPageBackend_aSavedLoginReadsConnectingUntilItsReplaceIsIn(t *testing.T) {
+	srv := newInternalAuthTestServer(t)
+	t.Cleanup(srv.Close)
+	upstream := authtest.NewOAuthMCPServer(
+		t,
+		authtest.OAuthMCPServerParams{AuthServerURL: authtest.NewTokenServer(t).Srv.URL},
+	)
+	srv.upstreams.mu.Lock() // parks the login at its swap
+	unlocked := false
+	unlock := func() {
+		if !unlocked {
+			unlocked = true
+			srv.upstreams.mu.Unlock()
+		}
+	}
+	defer unlock()
+
+	startCompletedAuthFlow(t, srv, config.ServerConfig{Name: "svc", Transport: "http", URL: upstream.URL})
+	waitForSavedLogin(t, srv.configDir, "svc")
+	stage := srv.logins.stage("svc")
+	unlock()
+
+	if stage != loginFinishing {
+		t.Errorf("login stage between its commit and its swap = %v, want finishing, so the page keeps polling", stage)
+	}
+}
+
+// From the token's write to the swap nothing takes upstreams.mu, so a login is then before its swap or blocked in it.
+func waitForSavedLogin(t *testing.T, configDir, name string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if _, err := auth.LoadLogin(configDir, name); err == nil {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the login never saved its token")
+		}
+		runtime.Gosched()
+	}
+}
+
+func TestConfigPageBackend_aCommandThatCantRunSaysSoUntilItsFileIsFixed(t *testing.T) {
+	srv := newInstallTestServer(t)
+	broken := config.ServerConfig{Name: "svc", Command: filepath.Join(t.TempDir(), "does-not-exist")}
+	configtest.WriteServer(t, srv.configDir, broken)
+	unlock := srv.serverNames.lock("svc")
+	srv.replace("svc", srv.newConfigServer(broken))
+	unlock()
+
+	failed := waitForPageView(t, srv, func(v configui.ServerView) bool { return v.CommandProblem != "" })
+	configtest.WriteServer(
+		t,
+		srv.configDir,
+		config.ServerConfig{Name: "svc", Command: testutil.Binary(t, "ECHOMCP_BIN")},
+	)
+	srv.applyServerFile("svc")
+	waitForPageView(t, srv, func(v configui.ServerView) bool { return v.State == configui.StateReady })
+
+	if failed.State != configui.StateConnecting || failed.Command != broken.Command ||
+		failed.CommandProblem != configui.CommandMissing {
+		t.Errorf("after a failed start: %+v; want connecting, naming the missing command", failed)
+	}
+}
+
+func waitForPageView(t *testing.T, srv *Server, done func(configui.ServerView) bool) configui.ServerView {
+	t.Helper()
+	for {
+		changed := srv.startupChanged.wait()
+		if view, _ := (configPageBackend{srv}).Server("svc"); done(view) {
+			return view
+		}
+		testutil.WaitForReceive(t, changed, "the server's page view to change")
+	}
+}
+
+func TestConfigPageBackend_aCommandNotOnMinisPathSaysToInstallItOrNameItsPath(t *testing.T) {
+	srv := newInstallTestServer(t)
+	sc := config.ServerConfig{Name: "svc", Command: "mini-test-no-such-command"}
+	configtest.WriteServer(t, srv.configDir, sc)
+	unlock := srv.serverNames.lock("svc")
+	srv.replace("svc", srv.newConfigServer(sc))
+	unlock()
+
+	view := waitForPageView(t, srv, func(v configui.ServerView) bool { return v.CommandProblem != "" })
+
+	if view.CommandProblem != configui.CommandNotOnPath || view.Command != sc.Command {
+		t.Errorf("after a failed start: %+v; want the command reported as not on mini's PATH", view)
+	}
+}
+
+func TestConfigPageBackend_applyHidesForAgentsBeforeItRepliesWithoutAReconnect(t *testing.T) {
+	srv := newInstallTestServer(t)
+	sc := config.ServerConfig{Name: "svc", Command: testutil.Binary(t, "ECHOMCP_BIN")}
+	configtest.WriteServer(t, srv.configDir, sc)
+	unlock := srv.serverNames.lock("svc")
+	srv.replace("svc", srv.newConfigServer(sc))
+	unlock()
+	srv.WaitForStartupConnects()
+	running := srv.upstreams.get("svc")
+
+	view, err := configPageBackend{srv}.ApplyVisibility("svc", configui.Permissions{
+		NewTools: configui.NewToolsVisible, Listed: []string{"echo", "gone"},
+	})
+
+	if err != nil || srv.ToolCount("svc") != 0 || srv.upstreams.get("svc") != running {
+		t.Fatalf("after Apply: %v, %d tools for agents, reconnected %v; want echo hidden in place",
+			err, srv.ToolCount("svc"), srv.upstreams.get("svc") != running)
+	}
+	if !slices.Equal(view.Listed, []string{"echo", "gone"}) || len(view.Tools) != 1 || !view.Tools[0].Hidden {
+		t.Errorf("view after Apply = %+v; want the saved list, gone included, and echo marked hidden", view)
+	}
+}
+
+func TestConfigPageBackend_applyingAnAllowListHidesEveryToolItLeavesOut(t *testing.T) {
+	srv := newInstallTestServer(t)
+	sc := config.ServerConfig{Name: "svc", Command: testutil.Binary(t, "ECHOMCP_BIN")}
+	configtest.WriteServer(t, srv.configDir, sc)
+	unlock := srv.serverNames.lock("svc")
+	srv.replace("svc", srv.newConfigServer(sc))
+	unlock()
+	srv.WaitForStartupConnects()
+
+	view, err := configPageBackend{srv}.ApplyVisibility("svc", configui.Permissions{
+		NewTools: configui.NewToolsHidden, Listed: []string{"gone"},
+	})
+
+	if err != nil || srv.ToolCount("svc") != 0 {
+		t.Fatalf("after applying new_tools: hidden listing only gone: %v, %d tools for agents; want none", err,
+			srv.ToolCount("svc"))
+	}
+	if view.NewTools != configui.NewToolsHidden || !slices.Equal(view.Listed, []string{"gone"}) ||
+		len(view.Tools) != 1 || !view.Tools[0].Hidden {
+		t.Errorf("view after Apply = %+v; want new_tools hidden, listed [gone], and echo marked hidden", view)
+	}
+}
+
+func TestConfigPageBackend_applyToAFileMiniCantRewriteNamesTheFile(t *testing.T) {
+	srv := newInstallTestServer(t)
+	writeServerFile(t, srv, "command: mini\npermissions:\n  hidden: &names [a]\nargs: *names\n")
+
+	_, err := configPageBackend{
+		srv,
+	}.ApplyVisibility(
+		"svc",
+		configui.Permissions{NewTools: configui.NewToolsVisible, Listed: []string{"b"}},
+	)
+
+	if !errors.Is(err, configui.ErrCannotSave) ||
+		!strings.Contains(err.Error(), config.ServerPath(srv.configDir, "svc")) {
+		t.Errorf("Apply to an anchored file = %v, want ErrCannotSave naming the file", err)
+	}
+}

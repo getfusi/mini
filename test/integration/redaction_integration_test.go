@@ -1,0 +1,489 @@
+//go:build integration
+
+package integration_test
+
+import (
+	"bytes"
+	"cmp"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"os/exec"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"golang.org/x/oauth2"
+
+	"github.com/getfusi/mini/internal/auth"
+	"github.com/getfusi/mini/internal/auth/authtest"
+	"github.com/getfusi/mini/internal/config"
+	"github.com/getfusi/mini/internal/config/configtest"
+	"github.com/getfusi/mini/internal/daemon"
+	"github.com/getfusi/mini/internal/mcptest"
+)
+
+// A server URL can carry an API key in its query or a password in its userinfo, and nothing mini
+// prints, logs or returns may hold either. Every error site that can show a server or OAuth URL
+// belongs in this test: add its failure path here when you add the site.
+const credentialSentinel = "SENTINEL7f3a"
+
+func credentialedURL(origin, path string) string {
+	return strings.Replace(origin, "http://", "http://u:pw"+credentialSentinel+"@", 1) +
+		path + "?api_key=" + credentialSentinel
+}
+
+// minisOutputs collects everything a user or agent could see from one mini, so a test checks them all.
+type minisOutputs struct {
+	t         *testing.T
+	cfg       string
+	daemonOut *syncBuffer
+	seen      []string
+}
+
+func (o *minisOutputs) add(where, text string) {
+	o.seen = append(o.seen, where+": "+text)
+}
+
+func (o *minisOutputs) cli(args ...string) {
+	o.t.Helper()
+	stdout, stderr, _ := runCLI(o.t, o.cfg, args...)
+	o.add("mini "+strings.Join(args, " "), stdout+stderr)
+}
+
+func (o *minisOutputs) assertNoCredentials() {
+	o.t.Helper()
+	data, err := os.ReadFile(daemon.LogPath(o.cfg)) //fileiolint:allow reading the daemon log under test
+	if err != nil && !os.IsNotExist(err) {
+		o.t.Fatal(err)
+	}
+	o.add("daemon log file", string(data))
+	if o.daemonOut != nil {
+		o.add("daemon output", o.daemonOut.String())
+	}
+	for _, text := range o.seen {
+		if strings.Contains(text, credentialSentinel) {
+			o.t.Errorf("a credential from the server URL leaked into %s", text)
+		}
+	}
+}
+
+func redactionDaemon(t *testing.T, server config.ServerConfig) *minisOutputs {
+	t.Helper()
+	cfg := shortConfigDir(t)
+	settings := config.DefaultConfig()
+	settings.DisableAuthBrowserOpen = true
+	configtest.WriteConfig(t, cfg, settings)
+	server.Name = "svc"
+	server.Transport = config.TransportHTTP
+	configtest.WriteServer(t, cfg, server)
+	return &minisOutputs{t: t, cfg: cfg, daemonOut: startDebugDaemon(t, cfg)}
+}
+
+func TestIntegrationRedaction_connectFailure_showsNoCredentials(t *testing.T) {
+	t.Parallel()
+	closed := "http://127.0.0.1:" + strconv.Itoa(freeLoopbackPort(t))
+	out := redactionDaemon(t, config.ServerConfig{URL: credentialedURL(closed, "/mcp")})
+
+	agent := connect(t, out.cfg)
+	out.add("config status", configStatus(agent))
+	out.cli("status")
+	out.cli("ls", "svc")
+
+	if !strings.Contains(strings.Join(out.seen, "\n"), "127.0.0.1") {
+		t.Fatalf("no output named the server, so the connect failure was never shown: %q", out.seen)
+	}
+	out.assertNoCredentials()
+}
+
+func TestIntegrationRedaction_toolCallFailure_showsNoCredentials(t *testing.T) {
+	t.Parallel()
+	var dropCalls atomic.Bool
+	srv := mcptest.NewHTTP(t, mcptest.Upstream{
+		Tools: []mcptest.Tool{{Name: "get_item"}},
+		Intercept: func(w http.ResponseWriter, r *http.Request) bool {
+			return dropCalls.Load() && bodyHasMethod(r, "tools/call") && dropConnection(w)
+		},
+	})
+	out := redactionDaemon(t, config.ServerConfig{URL: credentialedURL(srv.URL, "/mcp")})
+	waitForDaemonServersConnected(t, out.cfg)
+	dropCalls.Store(true)
+
+	agent := connect(t, out.cfg)
+	toolError, _ := agent.execToolAllowError("svc", "get_item", nil)
+	out.add("tool_error", toolError)
+	out.add("config page call", tryToolOnConfigPage(t, out.cfg))
+	out.add("config status", configStatus(agent))
+	out.cli("status")
+
+	if !strings.Contains(toolError, "127.0.0.1") {
+		t.Fatalf("tool_error = %q, want the failed call to name the server", toolError)
+	}
+	out.assertNoCredentials()
+}
+
+func TestIntegrationRedaction_toolsListFailure_showsNoCredentials(t *testing.T) {
+	t.Parallel()
+	var dropped atomic.Bool
+	srv := mcptest.NewHTTP(t, mcptest.Upstream{
+		Methods: map[string]mcptest.Method{"tools/list": func(mcptest.Request) mcptest.Reply {
+			return mcptest.Reply{Result: map[string]any{
+				"tools":      []map[string]any{{"name": "get_item", "inputSchema": map[string]any{"type": "object"}}},
+				"nextCursor": "page-2",
+			}}
+		}},
+		Intercept: func(w http.ResponseWriter, r *http.Request) bool {
+			if bodyHasMethod(r, "tools/list") && bodyContains(r, "page-2") {
+				dropped.Store(true)
+				return dropConnection(w)
+			}
+			return false
+		},
+	})
+	out := redactionDaemon(t, config.ServerConfig{URL: credentialedURL(srv.URL, "/mcp")})
+
+	waitFor(t, "the second tools/list page to be dropped", dropped.Load)
+	out.cli("status")
+	out.cli("ls", "svc")
+	out.assertNoCredentials()
+}
+
+func TestIntegrationRedaction_loginDiscoveryFailure_showsNoCredentials(t *testing.T) {
+	t.Parallel()
+	// Only the metadata URL that keeps the server's query fails; the bare one says there's none, so the
+	// error mini shows is about the URL that carries the key.
+	failures := map[string]func(http.ResponseWriter){
+		"metadata server error": func(w http.ResponseWriter) { w.WriteHeader(http.StatusInternalServerError) },
+		"metadata for another resource": func(w http.ResponseWriter) {
+			w.Header().Set("Content-Type", "application/json")
+			io.WriteString(
+				w,
+				`{"resource":"http://other.example/x","authorization_servers":["http://other.example"]}`,
+			) //nolint:errcheck
+		},
+	}
+	for name, fail := range failures {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var metadataFailed atomic.Bool
+			srv := mcptest.NewHTTP(t, mcptest.Upstream{
+				Intercept: func(w http.ResponseWriter, r *http.Request) bool {
+					switch {
+					case strings.HasPrefix(r.URL.Path, "/.well-known/") && r.URL.RawQuery != "":
+						metadataFailed.Store(true)
+						fail(w)
+					case strings.HasPrefix(r.URL.Path, "/.well-known/"):
+						w.WriteHeader(http.StatusNotFound)
+					default:
+						w.Header().Set("WWW-Authenticate", "Bearer")
+						w.WriteHeader(http.StatusUnauthorized)
+					}
+					return true
+				},
+			})
+			// OAuth discovery rejects a URL with userinfo outright, so this path carries the key in its query.
+			out := redactionDaemon(t, config.ServerConfig{
+				URL: srv.URL + "/mcp?api_key=" + credentialSentinel,
+				// Its own callback port, so parallel logins don't contend for mini's fixed one.
+				Auth: &config.AuthConfig{Type: config.AuthTypeOAuth2, CallbackPort: freeLoopbackPort(t)},
+			})
+
+			out.cli("auth", "svc")
+			out.cli("status")
+
+			if !metadataFailed.Load() {
+				t.Fatal(
+					"mini never asked for the metadata URL with the server's query, so discovery never failed there",
+				)
+			}
+			out.assertNoCredentials()
+		})
+	}
+}
+
+func TestIntegrationRedaction_tokenRefreshFailure_showsNoCredentials(t *testing.T) {
+	t.Parallel()
+	var refreshed atomic.Bool
+	var metadata map[string]any
+	srv := mcptest.NewHTTP(t, mcptest.Upstream{
+		Intercept: func(w http.ResponseWriter, r *http.Request) bool {
+			if doc, ok := metadata[r.URL.Path]; ok {
+				w.Header().Set("Content-Type", "application/json")
+				json.NewEncoder(w).Encode(doc) //nolint:errcheck
+				return true
+			}
+			if r.URL.Path == "/token" {
+				refreshed.Store(true)
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusBadRequest)
+				io.WriteString(w, `{"error":"invalid_grant"}`) //nolint:errcheck
+				return true
+			}
+			w.Header().Set("WWW-Authenticate", "Bearer")
+			w.WriteHeader(http.StatusUnauthorized)
+			return true
+		},
+	})
+	server := config.ServerConfig{
+		Name: "svc", Transport: config.TransportHTTP, URL: srv.URL + "/mcp?api_key=" + credentialSentinel,
+		Auth: &config.AuthConfig{
+			Type: config.AuthTypeOAuth2, ClientID: "client", Issuer: srv.URL,
+			AuthURL:  srv.URL + "/authorize?api_key=" + credentialSentinel,
+			TokenURL: srv.URL + "/token?api_key=" + credentialSentinel,
+		},
+	}
+	resource, err := auth.CanonicalResourceURI(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	metadata = map[string]any{
+		"/.well-known/oauth-protected-resource/mcp": map[string]any{
+			"resource": resource, "authorization_servers": []string{srv.URL},
+		},
+		"/.well-known/oauth-authorization-server": map[string]any{
+			"issuer": srv.URL, "authorization_endpoint": server.Auth.AuthURL, "token_endpoint": server.Auth.TokenURL,
+			"code_challenge_methods_supported": []string{"S256"},
+		},
+	}
+	cfg := shortConfigDir(t)
+	authtest.SaveToken(t, authtest.TokenFile{ConfigDir: cfg, ServerName: "svc", Server: server, Token: &oauth2.Token{
+		AccessToken: "expired", RefreshToken: "refresh", Expiry: time.Now().Add(-time.Hour),
+	}})
+	settings := config.DefaultConfig()
+	settings.DisableAuthBrowserOpen = true
+	configtest.WriteConfig(t, cfg, settings)
+	configtest.WriteServer(t, cfg, server)
+	out := &minisOutputs{t: t, cfg: cfg, daemonOut: startDebugDaemon(t, cfg)}
+
+	waitFor(t, "mini to try refreshing the saved login", refreshed.Load)
+	out.cli("status")
+	out.cli("ls", "svc")
+	out.assertNoCredentials()
+}
+
+func configStatus(agent *mcpClient) string {
+	return toolCallText(agent.t, agent.mustCall("tools/call", configStatusParams()))
+}
+
+func tryToolOnConfigPage(t *testing.T, cfg string) string {
+	t.Helper()
+	stdout, stderr, code := runCLI(t, cfg, "config", "svc")
+	link := pageURL.FindString(stdout)
+	if code != 0 || link == "" {
+		t.Fatalf("mini config svc = exit %d, %q %q; want a link", code, stdout, stderr)
+	}
+	page := openConfigPage(t, link)
+	page.startSession()
+	var reply json.RawMessage
+	page.do(pageRequest{method: http.MethodPost, path: "/api/call", body: `{"server":"svc","tool":"get_item"}`}, &reply)
+	return string(reply)
+}
+
+func bodyHasMethod(r *http.Request, method string) bool {
+	return bodyContains(r, `"method":"`+method+`"`)
+}
+
+// bodyContains peeks at the request body and puts it back for the fake's own decoding.
+func bodyContains(r *http.Request, text string) bool {
+	body, err := io.ReadAll(r.Body)
+	r.Body = io.NopCloser(bytes.NewReader(body))
+	return err == nil && bytes.Contains(body, []byte(text))
+}
+
+// dropConnection closes the connection without a response, so mini's request fails in net/http.
+func dropConnection(w http.ResponseWriter) bool {
+	conn, _, err := http.NewResponseController(w).Hijack()
+	if err == nil {
+		conn.Close() //nolint:errcheck
+	}
+	return true
+}
+
+func waitFor(t *testing.T, what string, done func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(20 * time.Second)
+	for !done() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// startDebugDaemon logs at debug level, so the test checks every line mini can write, not only warnings.
+// Run in the foreground, mini writes its log to its output, which the returned buffer collects.
+func startDebugDaemon(t *testing.T, cfg string) *syncBuffer {
+	t.Helper()
+	out := &syncBuffer{}
+	cmd := exec.Command(miniBin, "--config", cfg, "daemon", "--log-level", "debug")
+	cmd.Stdout, cmd.Stderr = out, out
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		cmd.Process.Kill() //nolint:errcheck
+		cmd.Wait()         //nolint:errcheck
+		reapDaemons(cfg)
+	})
+	waitForDaemon(t, cfg)
+	return out
+}
+
+// A server that publishes no protected resource metadata makes mini fall back to the server URL as the
+// OAuth resource, and to the server's origin as its authorization server, which hands out tokens from
+// tokens. The resource goes into the login URL mini shows and to the authorization server.
+func noMetadataOAuthServer(t *testing.T, tokenURL string) (*config.ServerConfig, *authtest.TokenServer) {
+	t.Helper()
+	tokens := authtest.NewTokenServer(t)
+	tokenURL = cmp.Or(tokenURL, tokens.TokenURL())
+	mcp := mcptest.NewHandler(mcptest.Upstream{Tools: []mcptest.Tool{{Name: "getData"}}})
+	var origin string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/.well-known/oauth-authorization-server":
+			w.Header().Set("Content-Type", "application/json")
+			json.NewEncoder(w).Encode(map[string]any{ //nolint:errcheck
+				"issuer": origin, "authorization_endpoint": origin + "/authorize", "token_endpoint": tokenURL,
+				"code_challenge_methods_supported": []string{"S256"},
+			})
+		case strings.HasPrefix(r.URL.Path, "/.well-known/"):
+			w.WriteHeader(http.StatusNotFound)
+		case r.Header.Get("Authorization") == "":
+			w.Header().Set("WWW-Authenticate", "Bearer")
+			w.WriteHeader(http.StatusUnauthorized)
+		default:
+			mcp.ServeHTTP(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	origin = srv.URL
+	return &config.ServerConfig{
+		Name: "svc", Transport: config.TransportHTTP, URL: origin + "/mcp?api_key=" + credentialSentinel,
+		Auth: &config.AuthConfig{
+			Type: config.AuthTypeOAuth2, Issuer: origin, ClientID: "test-client-id",
+			AuthURL: origin + "/authorize", TokenURL: tokenURL, CallbackPort: freeLoopbackPort(t),
+		},
+	}, tokens
+}
+
+func oauthRedactionConfig(t *testing.T, tokenURL string) (cfg string, tokens *authtest.TokenServer) {
+	t.Helper()
+	server, tokens := noMetadataOAuthServer(t, tokenURL)
+	cfg = shortConfigDir(t)
+	settings := config.DefaultConfig()
+	settings.DisableAuthBrowserOpen = true
+	configtest.WriteConfig(t, cfg, settings)
+	configtest.WriteServer(t, cfg, *server)
+	return cfg, tokens
+}
+
+func TestIntegrationRedaction_successfulLogin_sendsAndShowsNoCredentials(t *testing.T) {
+	t.Parallel()
+	cfg, tokens := oauthRedactionConfig(t, "")
+	out := &minisOutputs{t: t, cfg: cfg}
+
+	run, err := runMiniAuth(t, cfg)
+	if err != nil {
+		t.Fatalf("mini auth: %v (output %q)", err, run.after)
+	}
+	out.add("login URL", run.authURL)
+	out.add("mini auth", run.authorized+"\n"+strings.Join(run.after, "\n"))
+	tokens.Mu.Lock()
+	sentResource := tokens.LastResource
+	tokens.Mu.Unlock()
+	out.add("token request resource", sentResource)
+
+	if resource := authURLResource(t, run.authURL); resource == "" || sentResource != resource {
+		t.Fatalf(
+			"authorize resource %q, token resource %q: want the same non-empty resource in both",
+			resource,
+			sentResource,
+		)
+	}
+	out.assertNoCredentials()
+}
+
+func TestIntegrationRedaction_startAuth_returnsNoCredentials(t *testing.T) {
+	t.Parallel()
+	cfg, _ := oauthRedactionConfig(t, "")
+	out := &minisOutputs{t: t, cfg: cfg, daemonOut: startDebugDaemon(t, cfg)}
+
+	agent := connect(t, cfg)
+	started := toolCallText(t, agent.mustCall("tools/call", map[string]any{
+		"name": "config", "arguments": map[string]any{"action": "start_auth", "server": "svc"},
+	}))
+	out.add("start_auth", started)
+
+	var reply struct{ URL string }
+	mustUnmarshal(t, []byte(started), &reply)
+	if authURLResource(t, reply.URL) == "" {
+		t.Fatalf("start_auth = %q, want a login URL with a resource", started)
+	}
+	out.assertNoCredentials()
+}
+
+func authURLResource(t *testing.T, authURL string) string {
+	t.Helper()
+	parsed, err := url.Parse(authURL)
+	if err != nil {
+		t.Fatalf("login URL %q: %v", authURL, err)
+	}
+	return parsed.Query().Get("resource")
+}
+
+// A token endpoint the user configured with a key in its query, behind a certificate mini doesn't
+// trust, fails the code exchange in net/http. That error reaches the terminal and the browser's result page.
+func TestIntegrationRedaction_failedTokenExchange_showsNoCredentials(t *testing.T) {
+	t.Parallel()
+	untrusted := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	t.Cleanup(untrusted.Close)
+	cfg, _ := oauthRedactionConfig(t, untrusted.URL+"/token?key="+credentialSentinel)
+	out := &minisOutputs{t: t, cfg: cfg}
+
+	cmd := exec.Command(miniBin, "--config", cfg, "auth", "svc")
+	output := &syncBuffer{}
+	cmd.Stdout, cmd.Stderr = output, output
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		cmd.Process.Kill() //nolint:errcheck // it has exited unless the test failed first
+		reapDaemons(cfg)
+	})
+	waitFor(t, "mini auth to print the login URL", func() bool { return strings.Contains(output.String(), "http") })
+	authURL := loginURLIn(t, output.String())
+	out.add("result page", resultPage(authtest.Authorize(t, authURL, "test-auth-code")))
+	cmd.Wait() //nolint:errcheck // the login is meant to fail
+	out.add("mini auth", output.String())
+
+	if !strings.Contains(output.String(), "certificate") {
+		t.Fatalf("mini auth = %q, want the failed exchange's certificate error", output.String())
+	}
+	out.assertNoCredentials()
+}
+
+func loginURLIn(t *testing.T, output string) string {
+	t.Helper()
+	for line := range strings.Lines(output) {
+		if i := strings.Index(line, "http"); i >= 0 && strings.Contains(line, "redirect_uri") {
+			return strings.Fields(line[i:])[0]
+		}
+	}
+	t.Fatalf("no login URL in %q", output)
+	return ""
+}
+
+// resultPage is the page the browser shows for a failed login, which the callback writes directly.
+func resultPage(callback *http.Response) string {
+	if callback == nil {
+		return ""
+	}
+	defer callback.Body.Close()
+	body, _ := io.ReadAll(callback.Body)
+	return string(body)
+}

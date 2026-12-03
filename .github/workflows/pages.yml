@@ -1,0 +1,85 @@
+name: Pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'site/**'
+      - 'docs/*.md'
+      - 'install.sh'
+      - 'catalog/v1.json'
+      - 'oauth/client-metadata.json'
+      - 'docs/images/call-flow-*.svg'
+      - 'internal/webtheme/archivo.woff2'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: site/docsgen/go.mod
+          cache-dependency-path: site/docsgen/go.sum
+
+      - name: Assemble the site
+        run: sh site/build.sh _site
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: site/fold/package-lock.json
+
+      - name: "Check the layout: hero above the fold, docs and every page on phones"
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+        run: |
+          npm ci --prefix site/fold
+          node site/fold/check.mjs _site
+
+      # MCP clients reject a client metadata document whose client_id isn't the URL it was fetched from,
+      # and the binary must ask for the same client_id and catalog this site serves.
+      - name: Check the binary and the published files agree on their URLs
+        run: |
+          site=https://mini.getfusi.com
+          got=$(jq -r .client_id _site/oauth/client-metadata.json)
+          if [ "$got" != "$site/oauth/client-metadata.json" ]; then
+            echo "::error::oauth/client-metadata.json client_id is $got, want $site/oauth/client-metadata.json"
+            exit 1
+          fi
+          grep -qF "ClientMetadataURL = \"$site/oauth/client-metadata.json\"" internal/auth/oauth.go ||
+            { echo "::error::internal/auth/oauth.go ClientMetadataURL isn't $site/oauth/client-metadata.json"; exit 1; }
+          grep -qF "PublishedURL = \"$site/catalog/v1.json\"" internal/catalog/fetch.go ||
+            { echo "::error::internal/catalog/fetch.go PublishedURL isn't $site/catalog/v1.json"; exit 1; }
+
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

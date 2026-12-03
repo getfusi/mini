@@ -1,0 +1,51 @@
+{
+  "total_count": 7145,
+  "incomplete_results": false,
+  "items": [
+    {
+      "id": 942771284,
+      "name": "github-mcp-server",
+      "full_name": "github/github-mcp-server",
+      "description": "GitHub's official MCP Server",
+      "html_url": "https://github.com/github/github-mcp-server",
+      "language": "Go",
+      "stargazers_count": 34789,
+      "forks_count": 5427,
+      "open_issues_count": 485,
+      "updated_at": "2026-11-27T05:11:33Z",
+      "created_at": "2025-03-04T16:42:04Z",
+      "topics": [
+        "github",
+        "mcp",
+        "mcp-server"
+      ],
+      "private": false,
+      "fork": false,
+      "archived": false,
+      "default_branch": "main"
+    },
+    {
+      "id": 957053334,
+      "name": "whatsapp-mcp",
+      "full_name": "lharries/whatsapp-mcp",
+      "description": "WhatsApp MCP server",
+      "html_url": "https://github.com/lharries/whatsapp-mcp",
+      "language": "Go",
+      "stargazers_count": 6962,
+      "forks_count": 1534,
+      "open_issues_count": 278,
+      "updated_at": "2026-11-27T02:27:15Z",
+      "created_at": "2025-03-29T12:49:33Z",
+      "topics": [
+        "ai",
+        "mcp",
+        "whatsapp",
+        "whatsapp-api"
+      ],
+      "private": false,
+      "fork": false,
+      "archived": false,
+      "default_branch": "main"
+    }
+  ]
+}

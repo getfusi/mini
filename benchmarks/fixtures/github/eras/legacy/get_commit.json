@@ -1,0 +1,41 @@
+{
+  "sha": "880f3ba4028fbe81523ce4935c29c225972fff02",
+  "html_url": "https://github.com/golang/go/commit/880f3ba4028fbe81523ce4935c29c225972fff02",
+  "commit": {
+    "message": "cmd/internal/testdir: skip in -short mode on Plan 9 builders\n\nThese tests are very slow on Plan 9 builders using the LUCI test\ninfrastructure. On plan9-arm, they take longer than all the other\nCI tests together. Skip them in -short mode on Plan 9 builders.\n\nFixes #83245\n\nChange-Id: Ic7431c7ac90aa2121a76cdfa501d6b4bd7dc2d03\nReviewed-on: https://go-review.googlesource.com/c/go/+/867121\nReviewed-by: Dmitri Shuralyov <author@example.com>\nLUCI-TryBot-Result: author@example.com <author@example.com>\nReviewed-by: Michael Matloob <author@example.com>\nReviewed-by: David du Colombier <author@example.com>\nReviewed-by: Hongxiang Jiang <author@example.com>\nReviewed-by: Dmitri Shuralyov <author@example.com>",
+    "author": {
+      "name": "Richard Miller",
+      "email": "author@example.com",
+      "date": "2026-11-24T11:09:35Z"
+    },
+    "committer": {
+      "name": "Richard Miller",
+      "email": "committer@example.com",
+      "date": "2026-11-26T19:58:28Z"
+    }
+  },
+  "author": {
+    "login": "millerresearch",
+    "id": 17780869,
+    "profile_url": "https://github.com/millerresearch",
+    "avatar_url": "https://avatars.githubusercontent.com/u/17780869?v=4"
+  },
+  "committer": {
+    "login": "millerresearch",
+    "id": 17780869,
+    "profile_url": "https://github.com/millerresearch",
+    "avatar_url": "https://avatars.githubusercontent.com/u/17780869?v=4"
+  },
+  "stats": {
+    "additions": 3,
+    "total": 3
+  },
+  "files": [
+    {
+      "filename": "src/cmd/internal/testdir/testdir_test.go",
+      "status": "modified",
+      "additions": 3,
+      "changes": 3
+    }
+  ]
+}

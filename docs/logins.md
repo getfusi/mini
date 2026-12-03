@@ -1,0 +1,123 @@
+# Logins and tokens
+
+A server signs you in one of two ways:
+
+- **A browser login.** Linear, Slack, Sentry, Atlassian and many others. mini opens the provider's sign-in page and keeps the login for you.
+- **A token or API key** that you create on the provider's site and give to mini. GitHub's MCP server works this way.
+
+When `mini init` finishes, it lists each server that still needs a step:
+
+| Line | What to do |
+|---|---|
+| needs a login | Run `mini auth NAME`. |
+| needs a token or key | Add a token to the server's file. See [Tokens and API keys](#tokens-and-api-keys). |
+| needs your own OAuth app | Register an app with the provider. See [Your own OAuth app](#your-own-oauth-app). |
+| needs VAR, which isn't set | The server's file uses `${VAR}`. Export it and run `mini daemon restart`, or write its value into the file. |
+| turned mini away (401) | The server refused the token in its file. Replace it with a working one. |
+
+## Browser logins
+
+```bash
+mini auth linear
+```
+
+mini opens your browser on the provider's sign-in page, and prints the link in case the browser doesn't open. After you approve, the browser comes back to mini on `http://localhost:6464/callback`, then the terminal prints `authorized linear` and the browser opens linear's page in mini, which says it's connected and how many of its tools are enabled; press Review there to choose which ones your agents see. If mini isn't running yet, `mini auth` starts it, as an agent would. mini waits 15 minutes for you to finish. If that runs out, it says so and prints the command to try again. Sign-ins come back on the same port, so starting another cancels one still waiting, and its terminal says so.
+
+`mini add` and `mini init` start the same login for a server that needs one. A server `mini init` adds is saved only when init finishes, so init opens its page then.
+
+mini keeps the login in `~/.mini/internal/linear.token.json`, readable only by you, and refreshes it when it expires. A running mini uses a new login without a restart: it reconnects the server with it, whether the server was waiting for a login or already connected.
+
+### Signing in again
+
+Run `mini auth NAME` again when:
+
+- `mini status` or your agent says the server needs a login or re-authorization;
+- a call fails because the login lacks a permission (a scope);
+- you changed the server's URL or OAuth settings. mini stops using a login made for different settings.
+
+Then retry the call. mini doesn't repeat a failed call by itself.
+
+## Tokens and API keys
+
+For a server from the catalog, `mini init` writes where to get a token and the lines to uncomment. GitHub's file, for example:
+
+```yaml
+# Create a token at https://github.com/settings/personal-access-tokens, then uncomment:
+# headers:
+#     Authorization: Bearer <your token>
+
+transport: http
+url: https://api.githubcopilot.com/mcp/
+```
+
+Create the token, uncomment the lines and replace `<your token>`. Give the token access to the repositories and permissions your tools need: a token with too little access connects, but its calls fail.
+
+You can keep the token out of the file by naming an environment variable instead:
+
+```yaml
+headers:
+    Authorization: Bearer ${GITHUB_TOKEN}
+```
+
+The header is sent as written. Most providers want `Bearer ` before the token, but check the provider's MCP documentation: PagerDuty, for example, wants `Authorization: Token token=${PAGERDUTY_API_KEY}`.
+
+For a provider that wants its own header, such as `X-API-Key`, use an `auth:` block:
+
+```yaml
+auth:
+    type: apikey
+    header: X-API-Key
+    token: ${ACME_API_KEY}
+```
+
+A file can have only one `auth:` block. `type: bearer` with `token:` adds the `Bearer ` prefix for you.
+
+A server that runs as a local command takes its keys as environment variables:
+
+```yaml
+command: npx
+args: ["-y", "acme-mcp"]
+env:
+  - ACME_API_KEY=${ACME_API_KEY}
+```
+
+### Environment variables
+
+`${NAME}` works in `headers`, `env`, `auth.token` and `auth.client_secret`. If a variable isn't set, mini doesn't connect to that server, and `mini status` names the missing variable.
+
+mini runs in the background and keeps the environment it started with. Apps opened from the Dock or a desktop menu, like Claude Desktop, don't read your shell profile, so when one of them starts mini and a variable is missing, mini reads it from your login shell, the way a new terminal would. It keeps only the variables your server files name, and a server an agent added never gets them. If your profile fails or takes longer than 10 seconds, `mini status` says so. A mini that serves one agent on its own, with `mini connect --standalone` or when the background mini can't start, uses only the environment its app gave it. Windows apps already get your user environment, so mini doesn't read a profile there.
+
+After you add or change a variable:
+
+1. Export it in your shell profile and open a new terminal.
+2. Run `mini daemon restart` from that terminal.
+
+You can also write the token into the file directly. mini writes server files readable only by you, but they're plain text, so keep them out of anything you share or commit.
+
+## Your own OAuth app
+
+A few providers don't let mini register itself. Their file from `mini init` holds placeholder credentials and a comment with setup steps:
+
+1. In the provider's developer settings, create an OAuth app with the redirect URI `http://localhost:6464/callback`, exactly. If the provider offers an app type for MCP clients, pick it, and enable the scopes its MCP guide lists.
+2. In the server's file, uncomment the `auth:` block and fill in the issuer, client ID and, if the app has one, the client secret:
+
+   ```yaml
+   auth:
+       type: oauth2
+       issuer: <authorization server issuer>
+       client_id: 1209876543210
+       client_secret: ${ASANA_CLIENT_SECRET}
+   ```
+
+   The issuer must match the provider's authorization server exactly, including any path or trailing slash.
+3. Run `mini auth NAME`.
+
+If port 6464 is taken, set `auth.callback_port` to another port and register that one in the redirect URI instead. If the provider rejects the redirect URI, compare it with the `redirect_uri` in the link `mini auth` prints.
+
+## Removing a server
+
+```bash
+mini rm linear
+```
+
+This deletes the server's file and the login mini saved for it, and your agents stop seeing its tools. It doesn't revoke the login with the provider: to do that, remove mini from the connected apps in the provider's account settings.

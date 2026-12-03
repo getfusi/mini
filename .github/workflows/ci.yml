@@ -1,0 +1,184 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - '.claude/**'
+  pull_request:
+    paths-ignore:
+      - '**.md'
+      - '.claude/**'
+  # release.yml runs these checks on the tagged commit before publishing.
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Repo convention checks and vet
+        run: scripts/lint.sh
+
+      - name: golangci-lint
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: v2.14.0
+
+      - name: Vulnerability check
+        run: ./scripts/check-vulnerabilities.sh
+
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Restore go build cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/go-build
+          key: go-build-unit-${{ runner.os }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-build-unit-${{ runner.os }}-${{ hashFiles('go.sum') }}-
+
+      - name: Build
+        run: go build ./...
+
+      - name: Build test helpers
+        run: |
+          testbin=$(mktemp -d)
+          scripts/test-bins.sh "$testbin" >> "$GITHUB_ENV"
+
+      - name: Unit tests
+        run: go test -race -tags test -timeout 120s ./...
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+
+      - name: Config page tests
+        run: node --test internal/configui/jstest/*.test.js
+
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Restore go build cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/go-build
+          key: go-build-${{ runner.os }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-build-${{ runner.os }}-${{ hashFiles('go.sum') }}-
+
+      - name: Build
+        run: go build ./...
+
+      - name: Build test helpers
+        run: |
+          testbin=$(mktemp -d)
+          scripts/test-bins.sh "$testbin" >> "$GITHUB_ENV"
+
+      - name: Integration tests
+        # Explicitly not using cached results because go's test caching cannot detect changes to our test binaries
+        # We want integration tests to run cleanly every single time
+        # These tests mostly wait on subprocesses, so running 16 at once instead of one per CPU (4 here) halves their time
+        run: go test -race -count=1 -parallel 16 -tags integration,test -run '^TestIntegration' -timeout 180s ./...
+
+  conformance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: test/conformance/package-lock.json
+
+      - name: Install conformance suite
+        run: npm ci --prefix test/conformance
+
+      - name: Restore go build cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/go-build
+          key: go-build-conformance-${{ runner.os }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-build-conformance-${{ runner.os }}-${{ hashFiles('go.sum') }}-
+            go-build-unit-${{ runner.os }}-${{ hashFiles('go.sum') }}-
+
+      - name: Run conformance suite
+        env:
+          CONFORMANCE_RESULTS: ${{ runner.temp }}/conformance
+        run: scripts/conformance.sh
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: conformance-results
+          path: ${{ runner.temp }}/conformance
+
+  macos:
+    # GitHub gives this private repo no macOS runner (jobs queue until cancelled); runs once the repo is public.
+    if: ${{ !github.event.repository.private }}
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Build
+        run: go build ./...
+
+      - name: Build test helpers
+        run: |
+          testbin=$(mktemp -d)
+          scripts/test-bins.sh "$testbin" >> "$GITHUB_ENV"
+
+      - name: Unit tests
+        run: go test -race -tags test -timeout 180s ./...
+
+      - name: Integration tests
+        run: go test -race -count=1 -parallel 16 -tags integration,test -run '^TestIntegration' -timeout 300s ./...
+
+  ci:
+    runs-on: ubuntu-latest
+    needs: [lint, unit, integration, conformance, macos]
+    if: always()
+    steps:
+      - name: All checks passed
+        run: |
+          if [[ "${{ needs.lint.result }}" != "success" || "${{ needs.unit.result }}" != "success" || "${{ needs.integration.result }}" != "success" || "${{ needs.conformance.result }}" != "success" || ! "${{ needs.macos.result }}" =~ ^(success|skipped)$ ]]; then
+            exit 1
+          fi

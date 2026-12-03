@@ -1,0 +1,233 @@
+package server
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net/url"
+	"os/exec"
+	"time"
+
+	"github.com/getfusi/mini/internal/config"
+	"github.com/getfusi/mini/internal/configui"
+	"github.com/getfusi/mini/internal/transport"
+)
+
+type configPageBackend struct{ s *Server }
+
+func (b configPageBackend) Servers(names []string) []configui.ServerSummary {
+	var out []configui.ServerSummary
+	for _, name := range names {
+		if view, known := b.s.configPageView(name, false); known {
+			out = append(out, configui.ServerSummary{Name: name, State: view.State})
+		}
+	}
+	return out
+}
+
+func (b configPageBackend) Server(name string) (configui.ServerView, error) {
+	view, known := b.s.configPageView(name, true)
+	if !known {
+		return configui.ServerView{}, configui.ErrUnknownServer
+	}
+	b.s.markSavedPermissions(&view)
+	return view, nil
+}
+
+// ApplyVisibility replies once agents see the change, saving and reconciling under the name's lock so the reload
+// loop has nothing left to apply.
+func (b configPageBackend) ApplyVisibility(name string, p configui.Permissions) (configui.ServerView, error) {
+	s := b.s
+	if err := validateServerName(name); err != nil {
+		return configui.ServerView{}, configui.ErrUnknownServer
+	}
+	unlock := s.serverNames.lock(name)
+	err := s.savePermissions(name, p)
+	toolsChanged := err == nil && s.reconcileLocked(name)
+	unlock()
+	if toolsChanged {
+		s.notifyAllSessions()
+	}
+	if err != nil {
+		return configui.ServerView{}, err
+	}
+	return b.Server(name)
+}
+
+func (s *Server) savePermissions(name string, p configui.Permissions) error {
+	s.persistMu.Lock()
+	defer s.persistMu.Unlock()
+	_, err := config.SaveServerPermissions(config.SavePermissionsParams{
+		ConfigDir: s.configDir, ServerName: name, NewTools: config.NewTools(p.NewTools), Listed: p.Listed,
+	})
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return configui.ErrUnknownServer
+	case err != nil:
+		return fmt.Errorf("%w %s: %w", configui.ErrCannotSave, config.ServerPath(s.configDir, name), err)
+	}
+	return nil
+}
+
+// markSavedPermissions shows the file's permissions, which is what Apply keeps, including names no current tool has.
+func (s *Server) markSavedPermissions(view *configui.ServerView) {
+	sc, found, err := config.LookupServer(s.configDir, view.Name)
+	if err != nil || !found {
+		return
+	}
+	view.Permissions = configui.Permissions{
+		NewTools: string(sc.Permissions.NewToolsMode()),
+		Listed:   append([]string{}, sc.Permissions.Listed()...),
+	}
+	for i := range view.Tools {
+		view.Tools[i].Hidden = sc.Permissions.Hides(view.Tools[i].Name)
+	}
+}
+
+func (s *Server) configPageAfterLogin(name string) func() string {
+	if s.configPage == nil {
+		return nil
+	}
+	return func() string { return s.configPage.OpenAfterLogin(name) }
+}
+
+func (s *Server) configPageView(name string, withTools bool) (configui.ServerView, bool) {
+	view := configui.ServerView{
+		Name:       name,
+		ConfigFile: config.ServerPath(s.configDir, name),
+		Host:       s.configPageHost(name),
+	}
+	switch s.logins.stage(name) {
+	case loginInBrowser:
+		view.State = configui.StateLoggingIn
+		return view, true
+	case loginFinishing:
+		// the running incarnation's state is about to go: the page must keep polling, not stop on it
+		view.State = configui.StateConnecting
+		return view, true
+	case loginNone:
+	}
+	if u := s.upstreams.get(name); u != nil {
+		u.describeForConfigPage(&view, s.clock.Now(), withTools)
+		// A connection outlives its login: agents' calls fail once the refresh token is rejected.
+		view.LoginRevoked = view.State == configui.StateReady && s.providerRegistry.LoginRevoked(name)
+		return view, true
+	}
+	return view, s.describeServerFile(&view)
+}
+
+func (u *upstreamServer) describeForConfigPage(view *configui.ServerView, now time.Time, withTools bool) {
+	u.mu.RLock()
+	defer u.mu.RUnlock()
+	switch status := u.startupStateLocked(now).status.(type) {
+	case connectedStatus:
+		view.State = configui.StateReady
+		if withTools {
+			view.Tools = configPageTools(u.lastDefs, u.appliedPermissions)
+		}
+	case connectingStatus:
+		view.State = configui.StateConnecting
+		describeConnectError(view, u.cfg, u.lastConnectErr)
+	case delayedStatus:
+		view.State, view.Retrying = configui.StateConnecting, true
+		describeConnectError(view, u.cfg, u.lastConnectErr)
+	case needsAuthStatus:
+		view.State = configui.StateNeedsAuth
+	case needsEnvStatus:
+		view.State, view.MissingEnv, view.ShellProfileError = configui.StateFailed, status.envVars, status.shellProblem
+		view.UnsetEnvRemedy = config.UnsetEnvRemedy(status.envVars, view.ConfigFile)
+	case notTrustedStatus:
+		view.State, view.Untrusted = configui.StateFailed, true
+	}
+}
+
+func (s *Server) describeServerFile(view *configui.ServerView) (hasFile bool) {
+	sc, saved := s.lookupSavedServer(view.Name)
+	switch saved {
+	case savedStartable:
+		view.State = configui.StateConnecting
+	case savedUnreadable:
+		view.State, view.Unreadable = configui.StateFailed, true
+	case savedGone:
+		if sc.IsEnabled() { // a missing file decodes as the zero config, which is enabled
+			return false
+		}
+		view.State = configui.StateDisabled
+	}
+	return true
+}
+
+func (s *Server) configPageHost(name string) string {
+	if u := s.upstreams.get(name); u != nil {
+		u.mu.RLock()
+		defer u.mu.RUnlock()
+		return serverHost(u.cfg.URL)
+	}
+	sc, _ := s.lookupSavedServer(name)
+	return serverHost(sc.URL)
+}
+
+func serverHost(rawURL string) string {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return ""
+	}
+	return u.Host
+}
+
+func configPageTools(defs []transport.ToolDefinition, perm *config.PermissionsConfig) []configui.Tool {
+	tools := make([]configui.Tool, 0, len(defs))
+	for _, def := range defs {
+		tools = append(tools, configui.Tool{
+			Name:         def.Name,
+			Title:        toolTitle(def.Title),
+			Description:  def.Description,
+			Annotations:  def.Annotations,
+			InputSchema:  def.InputSchema,
+			OutputSchema: def.OutputSchema,
+			Hidden:       perm.Hides(def.Name),
+		})
+	}
+	return tools
+}
+
+func toolTitle(raw json.RawMessage) string {
+	var title string
+	json.Unmarshal(raw, &title) //nolint:errcheck // a missing or non-string title shows as none
+	return title
+}
+
+const maxConnectErrorRunes = 300
+
+func describeConnectError(view *configui.ServerView, sc config.ServerConfig, err error) {
+	if err == nil {
+		return
+	}
+	if problem := commandProblem(sc, err); problem != "" {
+		view.Command, view.CommandProblem = sc.Command, problem
+		return
+	}
+	view.LastError = truncateRunes(transport.RedactedError(err).Error(), maxConnectErrorRunes)
+}
+
+func commandProblem(sc config.ServerConfig, err error) configui.CommandProblem {
+	switch {
+	case sc.Command == "":
+		return ""
+	case errors.Is(err, exec.ErrNotFound):
+		return configui.CommandNotOnPath
+	case errors.Is(err, fs.ErrNotExist):
+		return configui.CommandMissing
+	case errors.Is(err, fs.ErrPermission):
+		return configui.CommandNotExecutable
+	}
+	return ""
+}
+
+func truncateRunes(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n]) + "…"
+	}
+	return s
+}

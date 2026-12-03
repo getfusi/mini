@@ -1,0 +1,860 @@
+//go:build integration
+
+package integration_test
+
+import (
+	"bufio"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/getfusi/mini/internal/transport"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/getfusi/mini/internal/config"
+	"github.com/getfusi/mini/internal/config/configtest"
+	"github.com/getfusi/mini/internal/testutil"
+)
+
+// stampedVersion is the revision scripts/test-bins.sh stamps into the mini binary.
+const stampedVersion = "integration-test"
+
+var (
+	miniBin     string
+	fakemcpBin  string
+	fixturesDir string
+)
+
+func TestMain(m *testing.M) {
+	fixturesDir = filepath.Join(moduleRoot(), "benchmarks", "fixtures")
+
+	var err error
+	miniBin, err = testutil.BinaryFromEnv("MINI_BIN")
+	if err == nil {
+		fakemcpBin, err = testutil.BinaryFromEnv("FAKEMCP_BIN")
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	os.Exit(m.Run())
+}
+
+func moduleRoot() string {
+	_, thisFile, _, _ := runtime.Caller(0)
+	return filepath.Join(filepath.Dir(thisFile), "..", "..")
+}
+
+func cliArgs(configDir string, args []string) []string {
+	return append([]string{"--config", configDir}, args...)
+}
+
+type fakeServerParams struct {
+	ServerName  string
+	Fixtures    string
+	ExtraArgs   []string
+	Permissions *config.PermissionsConfig
+	Projections map[string]*config.ProjectionConfig
+	Enabled     *bool
+}
+
+func fakeServerConfig(p fakeServerParams) config.ServerConfig {
+	return config.ServerConfig{
+		Name:        p.ServerName,
+		Command:     fakemcpBin,
+		Args:        append([]string{"--fixtures", p.Fixtures}, p.ExtraArgs...),
+		Permissions: p.Permissions,
+		Projections: p.Projections,
+		Enabled:     p.Enabled,
+	}
+}
+
+type toolCallParams struct {
+	Server string
+	Tool   string
+	Args   map[string]any
+}
+
+func toolCallRaw(p toolCallParams) map[string]any {
+	return map[string]any{
+		"name":      p.Server + "__" + p.Tool,
+		"arguments": p.Args,
+	}
+}
+
+func parseToolCallResult(raw json.RawMessage) (string, bool) {
+	var result struct {
+		Content []struct {
+			Text string `json:"text"`
+		} `json:"content"`
+		IsError bool `json:"isError"`
+	}
+	json.Unmarshal(raw, &result) //nolint:errcheck
+	if len(result.Content) == 0 {
+		return "", result.IsError
+	}
+	return result.Content[0].Text, result.IsError
+}
+
+func runCLI(t *testing.T, configDir string, args ...string) (stdout, stderr string, exitCode int) {
+	t.Helper()
+	t.Cleanup(func() { reapDaemons(configDir) }) // mini auth, add and config start one
+	cmd := exec.Command(miniBin, cliArgs(configDir, args)...)
+	var outBuf, errBuf strings.Builder
+	cmd.Stdout = &outBuf
+	cmd.Stderr = &errBuf
+	if err := cmd.Run(); err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) {
+			exitCode = exit.ExitCode()
+		} else {
+			t.Fatalf("run %v: %v", args, err)
+		}
+	}
+	return outBuf.String(), errBuf.String(), exitCode
+}
+
+type cliStdinParams struct {
+	Stdin     string
+	ConfigDir string
+}
+
+func runCLIWithStdin(t *testing.T, p cliStdinParams, args ...string) (stdout, stderr string, exitCode int) {
+	t.Helper()
+	t.Cleanup(func() { reapDaemons(p.ConfigDir) })
+	cmd := exec.Command(miniBin, cliArgs(p.ConfigDir, args)...)
+	cmd.Stdin = strings.NewReader(p.Stdin)
+	var outBuf, errBuf strings.Builder
+	cmd.Stdout = &outBuf
+	cmd.Stderr = &errBuf
+	if err := cmd.Run(); err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) {
+			exitCode = exit.ExitCode()
+		} else {
+			t.Fatalf("run %v: %v", args, err)
+		}
+	}
+	return outBuf.String(), errBuf.String(), exitCode
+}
+
+func writeFakeServer(t *testing.T, configDir string, p fakeServerParams) {
+	t.Helper()
+	configtest.WriteServer(t, configDir, fakeServerConfig(p))
+}
+
+type FakeMCPControl struct {
+	addr string
+	t    *testing.T
+}
+
+func startFakeMCPProcess(t *testing.T, fixtures string) io.Reader {
+	t.Helper()
+	cmd := exec.Command(fakemcpBin, "--fixtures", fixtures)
+	stderrPipe, err := cmd.StderrPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { stdin.Close(); cmd.Process.Kill(); cmd.Wait() }) //nolint:errcheck
+	return stderrPipe
+}
+
+type startFakeMCPParams struct {
+	ConfigDir  string
+	ServerName string
+	Fixtures   string
+}
+
+func startFakeMCP(t *testing.T, p startFakeMCPParams) *FakeMCPControl {
+	t.Helper()
+	addr := readControlAddr(t, startFakeMCPProcess(t, p.Fixtures))
+	writeFakeServer(t, p.ConfigDir, fakeServerParams{ServerName: p.ServerName, Fixtures: p.Fixtures})
+	return &FakeMCPControl{addr: addr, t: t}
+}
+
+func scanForControlAddr(r io.Reader) (string, error) {
+	scanner := bufio.NewScanner(r)
+	for scanner.Scan() {
+		if after, ok := strings.CutPrefix(scanner.Text(), "fakemcp control="); ok {
+			return after, nil
+		}
+	}
+	return "", fmt.Errorf("fakemcp did not print control address")
+}
+
+func readControlAddr(t *testing.T, r io.Reader) string {
+	t.Helper()
+	type result struct {
+		addr string
+		err  error
+	}
+	ch := make(chan result, 1)
+	go func() {
+		addr, err := scanForControlAddr(r)
+		ch <- result{addr, err}
+	}()
+	select {
+	case res := <-ch:
+		if res.err != nil {
+			t.Fatal(res.err)
+		}
+		return res.addr
+	case <-time.After(10 * time.Second):
+		t.Fatal("timeout waiting for fakemcp control address")
+		return ""
+	}
+}
+
+func (c *FakeMCPControl) SetFault(f map[string]any) {
+	c.t.Helper()
+	body, _ := json.Marshal(f) //nolint:errcheck // a map of JSON scalars always encodes
+	req, err := http.NewRequest(http.MethodPut, "http://"+c.addr+"/fault", strings.NewReader(string(body)))
+	if err != nil {
+		c.t.Fatalf("SetFault: %v", err)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		c.t.Fatalf("SetFault: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		c.t.Fatalf("SetFault %s: status %d", body, resp.StatusCode)
+	}
+}
+
+func (c *FakeMCPControl) ClearFaults() {
+	c.t.Helper()
+	req, _ := http.NewRequest(http.MethodDelete, "http://"+c.addr+"/fault", nil)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		c.t.Fatalf("ClearFaults: %v", err)
+	}
+	resp.Body.Close()
+}
+
+type mcpResult struct {
+	raw json.RawMessage
+	err error
+}
+
+type mcpMessage struct {
+	ID     json.RawMessage `json:"id"`
+	Result json.RawMessage `json:"result"`
+	Error  *struct {
+		Code    int    `json:"code"`
+		Message string `json:"message"`
+	} `json:"error"`
+}
+
+type mcpClient struct {
+	stdin   io.WriteCloser
+	pending sync.Map // int64 → chan *mcpResult
+	nextID  atomic.Int64
+	notify  chan string
+	done    chan struct{}
+	t       *testing.T
+}
+
+func startMiniCmd(t *testing.T, configDir string) (io.WriteCloser, *bufio.Scanner) {
+	t.Helper()
+	cmd := exec.Command(
+		miniBin,
+		"--config",
+		configDir,
+		"connect",
+		"--standalone",
+		"--log-level",
+		"error",
+	)
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		stdin.Close()
+		cmd.Process.Kill() //nolint:errcheck
+		cmd.Wait()         //nolint:errcheck
+	})
+	scanner := bufio.NewScanner(stdout)
+	scanner.Buffer(make([]byte, 4<<20), 4<<20)
+	return stdin, scanner
+}
+
+func startServer(t *testing.T, configDir string) *mcpClient {
+	t.Helper()
+	return startServerWithUnreachable(t, configDir, nil)
+}
+
+func startServerWithUnreachable(t *testing.T, configDir string, unreachable []string) *mcpClient {
+	t.Helper()
+	stdin, scanner := startMiniCmd(t, configDir)
+	c := newMCPClient(t, stdin, scanner)
+	c.mustCall("initialize", map[string]any{
+		"protocolVersion": "2024-11-05",
+		"capabilities":    map[string]any{},
+		"clientInfo":      map[string]any{"name": "test", "version": "0"},
+	})
+	waitForServersConnected(t, c, connectableServers(t, configDir, unreachable))
+	return c
+}
+
+// Upstreams connect after initialize returns, so a call made before then finds no tools.
+func waitForServersConnected(t *testing.T, c *mcpClient, names []string) {
+	t.Helper()
+	waitUntilConnected(t, names, c.connectedServers)
+}
+
+func waitUntilConnected(t *testing.T, names []string, connectedServers func() map[string]bool) {
+	t.Helper()
+	const ceiling = 10 * time.Second
+	deadline := time.Now().Add(ceiling)
+	for {
+		connected := connectedServers()
+		missing := slices.DeleteFunc(slices.Clone(names), func(name string) bool { return connected[name] })
+		if len(missing) == 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("servers %v did not connect within %s", missing, ceiling)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func (c *mcpClient) connectedServers() map[string]bool {
+	c.t.Helper()
+	raw := c.mustCall("tools/call", configStatusParams())
+	return connectedInStatus(c.t, toolCallText(c.t, raw))
+}
+
+func configStatusParams() map[string]any {
+	return map[string]any{"name": "config", "arguments": map[string]any{"action": "status"}}
+}
+
+// config status lists a server under "servers" only once it is ready; one still connecting is under "starting".
+func connectedInStatus(t *testing.T, statusText string) map[string]bool {
+	t.Helper()
+	var status struct {
+		Servers map[string]json.RawMessage `json:"servers"`
+	}
+	mustUnmarshal(t, []byte(statusText), &status)
+	connected := make(map[string]bool, len(status.Servers))
+	for name := range status.Servers {
+		connected[name] = true
+	}
+	return connected
+}
+
+func connectableServers(t *testing.T, configDir string, unreachable []string) []string {
+	t.Helper()
+	paths, err := filepath.Glob(filepath.Join(configDir, "servers", "*.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, path := range paths {
+		name := strings.TrimSuffix(filepath.Base(path), ".yaml")
+		if strings.HasSuffix(name, ".proj") || slices.Contains(unreachable, name) || !serverFileEnabled(t, path) {
+			continue
+		}
+		names = append(names, name)
+	}
+	return names
+}
+
+func serverFileEnabled(t *testing.T, path string) bool {
+	t.Helper()
+	data := testutil.ReadFile(t, path)
+	var server struct {
+		Enabled *bool `yaml:"enabled"`
+	}
+	if err := yaml.Unmarshal(data, &server); err != nil {
+		t.Fatalf("parse %s: %v", path, err)
+	}
+	return server.Enabled == nil || *server.Enabled
+}
+
+func newMCPClient(t *testing.T, stdin io.WriteCloser, scanner *bufio.Scanner) *mcpClient {
+	t.Helper()
+	c := &mcpClient{stdin: stdin, notify: make(chan string, 32), done: make(chan struct{}), t: t}
+	go c.readLoop(scanner)
+	return c
+}
+
+func (c *mcpClient) readLoop(scanner *bufio.Scanner) {
+	defer close(c.done)
+	for scanner.Scan() {
+		var msg mcpMessage
+		if err := json.Unmarshal(scanner.Bytes(), &msg); err != nil {
+			continue
+		}
+		if string(msg.ID) == "null" || len(msg.ID) == 0 {
+			var notification struct {
+				Method string `json:"method"`
+			}
+			if json.Unmarshal(scanner.Bytes(), &notification) == nil && notification.Method != "" {
+				select {
+				case c.notify <- notification.Method:
+				default:
+				}
+			}
+			continue
+		}
+		var id int64
+		if err := json.Unmarshal(msg.ID, &id); err != nil {
+			continue
+		}
+		r := &mcpResult{raw: msg.Result}
+		if msg.Error != nil {
+			r.err = fmt.Errorf("rpc error %d: %s", msg.Error.Code, msg.Error.Message)
+		}
+		if ch, ok := c.pending.LoadAndDelete(id); ok {
+			ch.(chan *mcpResult) <- r
+		}
+	}
+}
+
+func (c *mcpClient) sendNotification(method string, params any) {
+	c.t.Helper()
+	p, _ := json.Marshal(params)
+	req := map[string]any{"jsonrpc": transport.JsonRPCVersion, "method": method, "params": json.RawMessage(p)}
+	b, _ := json.Marshal(req)
+	fmt.Fprintf(c.stdin, "%s\n", b)
+}
+
+func (c *mcpClient) waitForNotification(method string, timeout time.Duration) {
+	c.t.Helper()
+	deadline := time.After(timeout)
+	for {
+		select {
+		case got := <-c.notify:
+			if got == method {
+				return
+			}
+		case <-c.done:
+			c.t.Fatalf("connection closed waiting for notification %q", method)
+		case <-deadline:
+			c.t.Fatalf("timed out waiting for notification %q", method)
+		}
+	}
+}
+
+func (c *mcpClient) mustCall(method string, params any) json.RawMessage {
+	c.t.Helper()
+	result, err := c.call(method, params)
+	if err != nil {
+		c.t.Fatalf("call %s: %v", method, err)
+	}
+	return result
+}
+
+func (c *mcpClient) call(method string, params any) (json.RawMessage, error) {
+	id := c.nextID.Add(1)
+	ch := make(chan *mcpResult, 1)
+	c.pending.Store(id, ch)
+
+	p, _ := json.Marshal(params)
+	req := map[string]any{"jsonrpc": transport.JsonRPCVersion, "id": id, "method": method, "params": json.RawMessage(p)}
+	b, _ := json.Marshal(req)
+	fmt.Fprintf(c.stdin, "%s\n", b)
+
+	select {
+	case r := <-ch:
+		return r.raw, r.err
+	case <-c.done:
+		return nil, fmt.Errorf("connection closed waiting for response to %s", method)
+	}
+}
+
+type setProjectionParams struct {
+	Server      string
+	Tool        string
+	Projection  map[string]any
+	SessionOnly bool
+}
+
+func (c *mcpClient) setProjection(p setProjectionParams) {
+	c.t.Helper()
+	c.mustCall("tools/call", map[string]any{
+		"name": "config",
+		"arguments": map[string]any{
+			"action":       "set_projection",
+			"server":       p.Server,
+			"tool":         p.Tool,
+			"session_only": p.SessionOnly,
+			"projection":   p.Projection,
+		},
+	})
+}
+
+func (c *mcpClient) execTool(server, tool string, args map[string]any) string {
+	c.t.Helper()
+	if args == nil {
+		args = map[string]any{}
+	}
+	raw := c.mustCall("tools/call", map[string]any{
+		"name":      server + "__" + tool,
+		"arguments": args,
+	})
+	return toolCallText(c.t, raw)
+}
+
+type proxyResult struct {
+	Content           []proxyBlock   `json:"content"`
+	StructuredContent map[string]any `json:"structuredContent"`
+	IsError           bool           `json:"isError"`
+}
+
+type proxyBlock struct {
+	Type string `json:"type"`
+	Text string `json:"text"`
+}
+
+func (r proxyResult) textJSON(t *testing.T, i int) any {
+	t.Helper()
+	var v any
+	if err := json.Unmarshal([]byte(r.Content[i].Text), &v); err != nil {
+		t.Fatalf("content[%d] is not JSON: %v\ntext: %s", i, err, r.Content[i].Text)
+	}
+	return v
+}
+
+func proxyToolArguments(args, controls map[string]any) map[string]any {
+	arguments := make(map[string]any, len(args)+1)
+	for k, v := range args {
+		arguments[k] = v
+	}
+	if controls != nil {
+		arguments["__mini"] = controls
+	}
+	return arguments
+}
+
+func (c *mcpClient) execProxyTool(serverDotTool string, args, controls map[string]any) proxyResult {
+	c.t.Helper()
+	raw := c.mustCall("tools/call", map[string]any{
+		"name":      serverDotTool,
+		"arguments": proxyToolArguments(args, controls),
+	})
+	var pr proxyResult
+	if err := json.Unmarshal(raw, &pr); err != nil {
+		c.t.Fatalf("parse proxy result: %v\nraw: %s", err, raw)
+	}
+	return pr
+}
+
+func toolCallText(t *testing.T, raw json.RawMessage) string {
+	t.Helper()
+	var result struct {
+		Content []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		} `json:"content"`
+		IsError bool `json:"isError"`
+	}
+	if err := json.Unmarshal(raw, &result); err != nil {
+		t.Fatalf("parse tool result: %v\nraw: %s", err, raw)
+	}
+	if result.IsError && len(result.Content) > 0 {
+		t.Fatalf("tool returned error: %s", result.Content[0].Text)
+	}
+	if len(result.Content) == 0 {
+		return ""
+	}
+	return result.Content[0].Text
+}
+
+type nativeCallResult struct {
+	Data    any
+	Text    string
+	IsError bool
+	Notice  miniEnv
+}
+
+type miniEnv struct {
+	File      string           `json:"file"`
+	Excluded  []string         `json:"excluded"`
+	Truncated []miniTruncation `json:"truncated"`
+}
+
+type miniTruncation struct {
+	Path  string `json:"path"`
+	Chars int    `json:"chars"`
+	Items int    `json:"items"`
+}
+
+func parseMiniEnv(t *testing.T, text string) miniEnv {
+	t.Helper()
+	var outer struct {
+		Mini miniEnv `json:"__mini"`
+	}
+	if err := json.Unmarshal([]byte(text), &outer); err != nil {
+		t.Fatalf("parse __mini response: %v\ntext: %s", err, text)
+	}
+	if outer.Mini.File == "" {
+		t.Fatalf("expected __mini.file in response, got: %s", text)
+	}
+	return outer.Mini
+}
+
+func (c *mcpClient) callRead(file, filter string) string {
+	c.t.Helper()
+	args := map[string]any{"file": file}
+	if filter != "" {
+		args["filter"] = filter
+	}
+	raw := c.mustCall("tools/call", map[string]any{
+		"name":      "read",
+		"arguments": args,
+	})
+	return toolCallText(c.t, raw)
+}
+
+func (c *mcpClient) execToolAllowError(server, tool string, args map[string]any) (string, bool) {
+	c.t.Helper()
+	if args == nil {
+		args = map[string]any{}
+	}
+	raw := c.mustCall("tools/call", toolCallRaw(toolCallParams{
+		Server: server,
+		Tool:   tool,
+		Args:   args,
+	}))
+	return parseToolCallResult(raw)
+}
+
+type quickServerParams struct {
+	Fixtures    map[string]string
+	Config      *config.Config
+	Projections map[string]*config.ProjectionConfig
+}
+
+func quickServerWith(t *testing.T, p quickServerParams) *mcpClient {
+	t.Helper()
+	dir := mockFixtureDir(t, p.Fixtures)
+	cfg := t.TempDir()
+	writeFakeServer(t, cfg, fakeServerParams{ServerName: "svc", Fixtures: dir})
+	if p.Config != nil {
+		configtest.WriteConfig(t, cfg, p.Config)
+	}
+	return startQuickServer(t, cfg, p.Projections)
+}
+
+// quickServer starts a server with fixture files and default config.
+func quickServer(t *testing.T, fixtures map[string]string) *mcpClient {
+	t.Helper()
+	dir := mockFixtureDir(t, fixtures)
+	cfg := t.TempDir()
+	writeFakeServer(t, cfg, fakeServerParams{ServerName: "svc", Fixtures: dir})
+	return startServer(t, cfg)
+}
+
+func startQuickServer(t *testing.T, cfg string, projections map[string]*config.ProjectionConfig) *mcpClient {
+	t.Helper()
+	if len(projections) != 0 {
+		configtest.WriteProjections(t, cfg, configtest.ProjectionFile{ServerName: "svc", Tools: projections})
+	}
+	return startServer(t, cfg)
+}
+
+type faultClientParams struct {
+	Fixtures    map[string]string
+	Fault       map[string]any
+	ToolTimeout string
+}
+
+func faultServer(t *testing.T, p faultClientParams) *mcpClient {
+	t.Helper()
+	dir := mockFixtureDir(t, p.Fixtures)
+	cfg := t.TempDir()
+	faultJSON, _ := json.Marshal(p.Fault)
+	writeFaultServer(
+		t,
+		faultServerParams{
+			ConfigDir:   cfg,
+			ServerName:  "svc",
+			Fixtures:    dir,
+			FaultJSON:   string(faultJSON),
+			ToolTimeout: p.ToolTimeout,
+		},
+	)
+	return startServer(t, cfg)
+}
+
+type faultServerParams struct {
+	ConfigDir          string
+	ServerName         string
+	Fixtures           string
+	FaultJSON          string
+	ToolTimeout        string
+	HandshakeTimeout   string
+	MaxPendingRequests int
+	ControlFile        string
+}
+
+func writeFaultServer(t *testing.T, p faultServerParams) {
+	t.Helper()
+	server := fakeServerConfig(fakeServerParams{
+		ServerName: p.ServerName,
+		Fixtures:   p.Fixtures,
+		ExtraArgs:  []string{"--initial-fault", p.FaultJSON},
+	})
+	server.ToolTimeout = p.ToolTimeout
+	server.HandshakeTimeout = p.HandshakeTimeout
+	server.MaxPendingRequests = p.MaxPendingRequests
+	if p.ControlFile != "" {
+		server.Args = append(server.Args, "--control-file", p.ControlFile)
+	}
+	configtest.WriteServer(t, p.ConfigDir, server)
+}
+
+func mockFixtureDir(t *testing.T, fixtures map[string]string) string {
+	t.Helper()
+	dir := t.TempDir()
+	for name, content := range fixtures {
+		testutil.WriteFile(t, filepath.Join(dir, name+".json"), content)
+	}
+	return dir
+}
+
+func backdateFile(t *testing.T, path string, age time.Duration) {
+	t.Helper()
+	ts := time.Now().Add(-age)
+	if err := os.Chtimes(path, ts, ts); err != nil {
+		t.Fatalf("backdate %s: %v", path, err)
+	}
+}
+
+func writeOversizedFile(t *testing.T, limitBytes int) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "oversized.json")
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Write([]byte(`{"mcpServers": {}}`)) //nolint:errcheck
+	f.Write(make([]byte, limitBytes+1))   //nolint:errcheck
+	f.Close()
+	return path
+}
+
+func mustUnmarshal(t *testing.T, data []byte, v any) {
+	t.Helper()
+	if err := json.Unmarshal(data, v); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+}
+
+type addServerParams struct {
+	Client *mcpClient
+	Name   string
+	URL    string
+}
+
+func addServerViaRPC(t *testing.T, p addServerParams) (isErr bool, text string) {
+	t.Helper()
+	raw := p.Client.mustCall("tools/call", map[string]any{
+		"name": "config",
+		"arguments": map[string]any{
+			"action": "add_server",
+			"config": map[string]any{"name": p.Name, "transport": "sse", "url": p.URL},
+		},
+	})
+	txt, isErr := parseToolCallResult(raw)
+	return isErr, txt
+}
+
+func (c *mcpClient) listTools() string {
+	c.t.Helper()
+	return string(c.mustCall("tools/list", nil))
+}
+
+func (c *mcpClient) execResult(server, tool string, args map[string]any) nativeCallResult {
+	c.t.Helper()
+	return nativeCallFrom(c.t, c.execProxyTool(server+"__"+tool, args, nil))
+}
+
+func decodeNativeCall(t *testing.T, raw json.RawMessage) nativeCallResult {
+	t.Helper()
+	var wire proxyResult
+	mustUnmarshal(t, raw, &wire)
+	return nativeCallFrom(t, wire)
+}
+
+func nativeCallFrom(t *testing.T, wire proxyResult) nativeCallResult {
+	t.Helper()
+	result := nativeCallResult{IsError: wire.IsError}
+	if len(wire.Content) == 0 {
+		return result
+	}
+	result.Text = wire.Content[0].Text
+	if err := json.Unmarshal([]byte(result.Text), &result.Data); err != nil {
+		if !wire.IsError {
+			t.Fatalf("tool result is not JSON: %q", result.Text)
+		}
+		result.Data = result.Text
+	}
+	for _, block := range wire.Content {
+		var body struct {
+			Mini json.RawMessage `json:"__mini"`
+		}
+		if json.Unmarshal([]byte(block.Text), &body) == nil && len(body.Mini) != 0 {
+			mustUnmarshal(t, body.Mini, &result.Notice)
+		}
+	}
+	if data, ok := result.Data.(map[string]any); ok {
+		delete(data, "__mini")
+	}
+	return result
+}
+
+func (c *mcpClient) nativeCallError(server, tool string) (string, bool) {
+	c.t.Helper()
+	_, err := c.call("tools/call", map[string]any{"name": server + "__" + tool, "arguments": map[string]any{}})
+	if err == nil {
+		return "", false
+	}
+	return err.Error(), true
+}
+
+// Fixtures big enough that what a test cuts outweighs mini's notice; mini makes no cut that doesn't pay for it.
+var (
+	bulk      = strings.Repeat("v", 600)
+	manyIDs   = jsonObjects("id", 200)
+	manyItems = jsonObjects("n", 200)
+)
+
+func jsonObjects(key string, n int) string {
+	items := make([]string, n)
+	for i := range items {
+		items[i] = fmt.Sprintf(`{%q:%d}`, key, i+1)
+	}
+	return "[" + strings.Join(items, ",") + "]"
+}

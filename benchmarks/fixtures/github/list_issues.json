@@ -1,0 +1,54 @@
+{
+  "issues": [
+    {
+      "number": 10053,
+      "title": "Sample issue: notFound() response code when a sibling loading view is present",
+      "body": "user@example.com",
+      "state": "OPEN",
+      "user": {
+        "login": "ext_reporter_a"
+      },
+      "comments": 1,
+      "created_at": "2026-04-25T23:07:18Z",
+      "updated_at": "2026-04-26T16:55:01Z"
+    },
+    {
+      "number": 10010,
+      "title": "`router.refresh()` refetches in-viewport content more eagerly than in prior releases",
+      "body": "user@example.com",
+      "state": "OPEN",
+      "user": {
+        "login": "ext_reporter_b"
+      },
+      "labels": [
+        "Linking and Navigating",
+        "Performance"
+      ],
+      "comments": 1,
+      "created_at": "2026-04-24T18:56:55Z",
+      "updated_at": "2026-04-24T22:52:38Z"
+    },
+    {
+      "number": 9975,
+      "title": "Dev file watcher hit EMFILE for broad directory watches on one OS",
+      "body": "### Link to repro\n\nhttps://github.com/example-org/turbopack-watcher-repro\n\n### To reproduce\n\n1. On the target OS, clone the repro repository.\n2. Run `npm install` and `npm run dev:debug`.\n3. Observe repeated `EMFILE: too many open files` from the file watcher for ancestor paths.\n4. Build (`npm run build`) may still succeed; the failure is isolated to dev mode.\n\n### Current vs. expected\n\n- **Current:** the dev server registers watchers too broadly, surfacing `EMFILE` in tight loops, and can emit a false config reload.\n- **Expected:** the dev server limits watcher scope to the project and avoids `EMFILE` on typical `ulimit` values.\n\n### Additional context\n\nPlaceholder paths such as `/home/example` and `~/work/example-app/frontend` were used in local debugging; this issue is synthetic for benchmarking.",
+      "state": "OPEN",
+      "user": {
+        "login": "ext_reporter_c"
+      },
+      "labels": [
+        "Turbopack"
+      ],
+      "comments": 4,
+      "created_at": "2026-04-24T01:54:32Z",
+      "updated_at": "2026-04-24T11:14:55Z"
+    }
+  ],
+  "totalCount": 2128,
+  "pageInfo": {
+    "hasNextPage": true,
+    "hasPreviousPage": false,
+    "startCursor": "Y3Vyc29yOnYyOpK5MjAyNi0wNC0yNVQxOTowNzoxOC0wNDowMM8AAAABAg5pFQ==",
+    "endCursor": "Y3Vyc29yOnYyOpK5MjAyNi0wNC0yM1QyMTo1NDozMi0wNDowMM8AAAABAX2xpA=="
+  }
+}

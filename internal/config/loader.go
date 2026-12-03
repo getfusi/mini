@@ -1,0 +1,111 @@
+package config
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/getfusi/mini/internal/defaults"
+)
+
+// ValidServerName is enforced at every input boundary: its character set keeps names safe in file
+// paths, and it refuses "__" and a trailing "_" because agents see server__tool and calls split at
+// the first "__", so "notes_" would offer the same tool names as "notes" and lose every call.
+var ValidServerName = regexp.MustCompile(`^_?[a-zA-Z0-9-]+(_[a-zA-Z0-9-]+)*$`)
+
+// ValidToolName matches tool names: alphanumeric, underscores, hyphens, dots.
+// Dots allow namespaced tools (e.g. "issues.list"). Slashes are excluded to
+// prevent future path traversal risk if tool names are ever used in file paths.
+var ValidToolName = regexp.MustCompile(`^[a-zA-Z0-9_.-]+$`)
+
+// Only ${VAR} form (not bare $VAR) avoids false positives in shell args and YAML comments.
+var envVarRef = regexp.MustCompile(`\$\{([^}]+)\}`)
+
+// LoadMain loads global settings and returns config.yaml parse and interpolation errors.
+func LoadMain(configDir string) (*Config, error) {
+	return loadMainConfig(configDir)
+}
+
+// LoadMainOrDefaults is for running mini rather than editing its settings: a config.yaml that
+// fails to load gives the default settings and the problem, so one typo can't take every server
+// away from every agent.
+func LoadMainOrDefaults(configDir string) (*Config, error) {
+	cfg, err := loadMainConfig(configDir)
+	if err != nil {
+		return DefaultConfig(), err
+	}
+	return cfg, nil
+}
+
+func loadMainConfig(dir string) (*Config, error) {
+	cfg := DefaultConfig()
+	data, err := readMainConfigFile(dir)
+	if err != nil {
+		return nil, err
+	}
+	if data == nil {
+		return cfg, nil
+	}
+	path := MainConfigPath(dir)
+	if parseErr := yaml.Unmarshal(data, cfg); parseErr != nil {
+		return nil, fmt.Errorf("parse config %s: %w", path, parseErr)
+	}
+	responseDir, err := expandEnvValue("response_dir", cfg.ResponseDir, os.LookupEnv)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	cfg.ResponseDir = responseDir
+	if err := ValidResponseFormat(cfg.ResponseFormat); err != nil {
+		return nil, fmt.Errorf("%s: response_format: %w", path, err)
+	}
+	return cfg, nil
+}
+
+func MainConfigPath(configDir string) string {
+	return filepath.Join(configDir, "config.yaml")
+}
+
+func readMainConfigFile(dir string) ([]byte, error) {
+	path := MainConfigPath(dir)
+	data, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read config: %w", err)
+	}
+	return data, nil
+}
+
+// HasBundledAuth reports whether loading sc merges in a vendor's bundled auth config,
+// which an explicit auth block in its file would shadow.
+func (sc ServerConfig) HasBundledAuth() bool {
+	return bundledAuth(sc) != nil
+}
+
+func bundledAuth(sc ServerConfig) *AuthConfig {
+	key := defaults.MatchKnownServer(sc.Command, sc.Args, sc.URL)
+	if key == "" {
+		return nil
+	}
+	data := defaults.AuthFor(key)
+	if data == nil {
+		return nil
+	}
+	var ac AuthConfig
+	if yaml.Unmarshal(data, &ac) != nil {
+		return nil
+	}
+	return &ac
+}
+
+func DefaultConfigDir() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("resolve user home directory: %w", err)
+	}
+	return filepath.Join(home, ".mini"), nil
+}
