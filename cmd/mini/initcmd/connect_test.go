@@ -20,14 +20,14 @@ func TestConnectableAgents(t *testing.T) {
 	f := newApplyFixture(t)
 	f.write(t, "Claude Code", `{"mcpServers":{}}`)
 	f.write(t, "Cursor", `not json`)
-	if err := os.MkdirAll(f.agents["Windsurf"].Dir, 0o700); err != nil {
+	if err := os.MkdirAll(f.agents["Claude Desktop"].Dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	known := []agents.Agent{f.agents["Claude Code"], f.agents["Codex"], f.agents["Cursor"], f.agents["Windsurf"]}
+	known := []agents.Agent{f.agents["Claude Code"], f.agents["Codex"], f.agents["Cursor"], f.agents["Claude Desktop"]}
 
 	got := agentNames(ConnectableAgents(known))
 
-	if want := []string{"Claude Code", "Windsurf"}; !reflect.DeepEqual(got, want) {
+	if want := []string{"Claude Code", "Claude Desktop"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("connectable = %v, want %v: a config that reads, and an installed agent with none yet", got, want)
 	}
 }

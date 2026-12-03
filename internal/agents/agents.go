@@ -40,7 +40,6 @@ func Known(home string) []Agent {
 		claudeCode(home),
 		codex(home),
 		jsonAgent("Cursor", filepath.Join(home, ".cursor", "mcp.json"), ParseClaude),
-		jsonAgent("Windsurf", filepath.Join(home, ".codeium", "windsurf", "mcp_config.json"), ParseClaude),
 		claudeDesktop(home),
 	}
 }

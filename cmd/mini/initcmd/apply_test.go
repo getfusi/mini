@@ -192,11 +192,11 @@ func TestApply_reportsWhetherTheAgentEndsUpWithAServingMini(t *testing.T) {
 		`{"mcpServers":{"mini":{"command":"/old/mini","args":["connect"],"disabled":true}}}`,
 	)
 	cursor := f.write(t, "Cursor", `{"mcpServers":{}}`)
-	if err := os.MkdirAll(f.agents["Windsurf"].Dir, 0o700); err != nil {
+	if err := os.MkdirAll(f.agents["Claude Desktop"].Dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
 
-	results := f.apply(ConnectOnly, nil, claude, cursor, f.agents["Windsurf"])
+	results := f.apply(ConnectOnly, nil, claude, cursor, f.agents["Claude Desktop"])
 
 	for i, want := range []bool{false, true, true} {
 		if results[i].MiniServes != want || results[i].Err != nil {
@@ -319,17 +319,17 @@ func TestApply_comparesWithServerFilesAsWritten(t *testing.T) {
 
 func TestApply_createsAMissingConfig(t *testing.T) {
 	f := newApplyFixture(t)
-	windsurf := f.agents["Windsurf"]
-	if err := os.MkdirAll(windsurf.Dir, 0o700); err != nil {
+	desktop := f.agents["Claude Desktop"]
+	if err := os.MkdirAll(desktop.Dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
 
-	results := f.apply(ConnectAndRemove, nil, windsurf)
+	results := f.apply(ConnectAndRemove, nil, desktop)
 
 	if !results[0].Created || results[0].Err != nil || results[0].Backup != "" {
 		t.Fatalf("result = %+v, want the file created with no backup", results[0])
 	}
-	if got := entryNamesIn(t, windsurf); !reflect.DeepEqual(got, []string{"mini"}) {
+	if got := entryNamesIn(t, desktop); !reflect.DeepEqual(got, []string{"mini"}) {
 		t.Errorf("entries = %v, want mini", got)
 	}
 }
@@ -339,16 +339,16 @@ func TestApply_aFailedCreateReportsNoServingMini(t *testing.T) {
 		t.Skip("root writes into read-only directories")
 	}
 	f := newApplyFixture(t)
-	windsurf := f.agents["Windsurf"]
-	if err := os.MkdirAll(windsurf.Dir, 0o700); err != nil {
+	desktop := f.agents["Claude Desktop"]
+	if err := os.MkdirAll(desktop.Dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chmod(windsurf.Dir, 0o500); err != nil {
+	if err := os.Chmod(desktop.Dir, 0o500); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { os.Chmod(windsurf.Dir, 0o700) }) //nolint:errcheck // only lets the temp dir be removed
+	t.Cleanup(func() { os.Chmod(desktop.Dir, 0o700) }) //nolint:errcheck // only lets the temp dir be removed
 
-	results := f.apply(ConnectOnly, nil, windsurf)
+	results := f.apply(ConnectOnly, nil, desktop)
 
 	if results[0].Err == nil || results[0].Created || results[0].MiniServes {
 		t.Errorf("result = %+v, want the error and no mini reported: nothing was written", results[0])
@@ -357,25 +357,25 @@ func TestApply_aFailedCreateReportsNoServingMini(t *testing.T) {
 
 func TestApply_aConfigTheAgentWritesMeanwhileIsEdited(t *testing.T) {
 	f := newApplyFixture(t)
-	windsurf := f.agents["Windsurf"]
-	if err := os.MkdirAll(windsurf.Dir, 0o700); err != nil {
+	desktop := f.agents["Claude Desktop"]
+	if err := os.MkdirAll(desktop.Dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	connect, wrote := windsurf.Connect, false
-	windsurf.Connect = func(config []byte, remove []string, mini *agents.MiniEntry) ([]byte, error) {
+	connect, wrote := desktop.Connect, false
+	desktop.Connect = func(config []byte, remove []string, mini *agents.MiniEntry) ([]byte, error) {
 		if !wrote {
 			wrote = true
-			testutil.WriteFile(t, windsurf.ConfigPath, `{"mcpServers":{"notes":{"command":"notes-server"}}}`)
+			testutil.WriteFile(t, desktop.ConfigPath, `{"mcpServers":{"notes":{"command":"notes-server"}}}`)
 		}
 		return connect(config, remove, mini)
 	}
 
-	results := f.apply(ConnectOnly, nil, windsurf)
+	results := f.apply(ConnectOnly, nil, desktop)
 
 	if results[0].Err != nil || results[0].Created || results[0].Backup == "" {
 		t.Errorf("result = %+v, want the agent's new file edited with a backup", results[0])
 	}
-	if got := entryNamesIn(t, windsurf); !reflect.DeepEqual(got, []string{"mini", "notes"}) {
+	if got := entryNamesIn(t, desktop); !reflect.DeepEqual(got, []string{"mini", "notes"}) {
 		t.Errorf("entries = %v, want the agent's notes kept and mini added", got)
 	}
 }

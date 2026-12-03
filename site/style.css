@@ -127,6 +127,9 @@ pre del { color: var(--code-comment); text-decoration: line-through; }
 .button { flex: none; display: inline-flex; align-items: center; min-height: 44px; padding: 0 20px; border-radius: 999px; background: var(--primary-fill); color: var(--on-fill); font-weight: 700; text-decoration: none; }
 .button:hover { background: var(--fill-hover); color: var(--on-fill); }
 
+.not-found { padding-bottom: 24px; }
+.not-found h1 { margin-bottom: 14px; font-size: clamp(32px, 5vw, 44px); line-height: 1.1; font-weight: 900; font-stretch: 118%; letter-spacing: -.035em; }
+
 .footer { max-width: 1040px; margin: 0 auto; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 24px; padding: 40px 20px 48px; color: var(--muted); font-size: 14px; }
 .made-by { display: inline-flex; align-items: center; gap: 8px; }
 .made-by img { flex: none; display: block; border-radius: 5px; }

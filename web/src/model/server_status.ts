@@ -1,0 +1,161 @@
+import { COMMAND_PROBLEMS, type CommandProblem, type ServerView, type State } from "../api/types.ts";
+import { code, message, partsFromBackticks, type Message, type MessagePart } from "./message.ts";
+import { isArray, text } from "./util.ts";
+
+export type StatusKind = State | "cant_start";
+
+export interface ServerStatus {
+  kind: StatusKind;
+  message: Message;
+}
+
+const STATE_LABELS: Record<StatusKind, string> = {
+  logging_in: "logging in",
+  ready: "ready",
+  connecting: "connecting",
+  cant_start: "can't start",
+  needs_auth: "needs login",
+  failed: "failed",
+  disabled: "turned off",
+};
+
+export function stateLabel(server: ServerView): string {
+  return STATE_LABELS[serverStatus(server).kind];
+}
+
+// Each message says what happened, then one next step that works from that state.
+const STATUS_OF_STATE: Record<State, (server: ServerView) => ServerStatus> = {
+  ready: readyStatus,
+  logging_in: ({ name }) => ({
+    kind: "logging_in",
+    message: message(`Finish logging in to ${name} in your browser. This page updates when you're done.`),
+  }),
+  connecting: (server) => ({ kind: connectingKind(server), message: connectingMessage(server) }),
+  needs_auth: ({ name }) => ({
+    kind: "needs_auth",
+    message: message(
+      `${name} needs you to log in. This page updates once it connects. To log in, run:`,
+      `mini auth ${name}`,
+    ),
+  }),
+  failed: (server) => ({ kind: "failed", message: failedMessage(server) }),
+  disabled: (server) => ({
+    kind: "disabled",
+    message: message([
+      `${server.name} is turned off. Delete `,
+      code("enabled: false"),
+      ` from ${serverFile(server)}; mini starts it within seconds.`,
+    ]),
+  }),
+};
+
+export function serverStatus(server: ServerView): ServerStatus {
+  if (!Object.hasOwn(STATUS_OF_STATE, server.state)) {
+    return {
+      kind: "failed",
+      message: message(`${server.name} is in a state this page doesn't know. To see it, run:`, "mini status"),
+    };
+  }
+  return STATUS_OF_STATE[server.state](server);
+}
+
+function readyStatus(server: ServerView): ServerStatus {
+  const { name } = server;
+  if (server.login_revoked !== true) return { kind: "ready", message: message([]) };
+  return {
+    kind: "needs_auth",
+    message: message(
+      `${name} needs a new login: its sign-in was rejected, so agents' calls to it fail. To log in again, run:`,
+      `mini auth ${name}`,
+    ),
+  };
+}
+
+const COMMAND_PROBLEM_TEXT: Partial<Record<CommandProblem, string>> = {
+  missing: "no such file",
+  not_executable: "it isn't executable",
+};
+const KNOWN_COMMAND_PROBLEMS: ReadonlySet<unknown> = new Set(COMMAND_PROBLEMS);
+
+// A command mini can't run isn't on its way to connecting, whatever the daemon's state says.
+function connectingKind(server: ServerView): StatusKind {
+  return KNOWN_COMMAND_PROBLEMS.has(server.command_problem) ? "cant_start" : "connecting";
+}
+
+function connectingMessage(server: ServerView): Message {
+  const { name, command_problem: problem } = server;
+  const command = text(server.command);
+  if (command && problem === "not_on_path") {
+    return message([
+      "mini couldn't find ",
+      code(command),
+      ` on its PATH, so ${name} can't start. Install it, or put its full path in `,
+      code("command"),
+      ` in ${serverFile(server)}; mini retries within seconds.`,
+    ]);
+  }
+  const problemText = problem === undefined ? undefined : COMMAND_PROBLEM_TEXT[problem];
+  if (command && problemText) return cantRunMessage(server, command, problemText);
+  const lastError = text(server.last_error);
+  if (lastError) return message(`${name} hasn't connected yet, and mini keeps trying. Last attempt: ${lastError}`);
+  if (!server.retrying) return message(`Connecting to ${name}…`);
+  return message(
+    `${name} hasn't connected yet, and mini keeps trying. If it doesn't connect within a minute, this shows why:`,
+    "mini status",
+  );
+}
+
+function cantRunMessage(server: ServerView, command: string, problem: string): Message {
+  return message([
+    `mini couldn't start ${server.name}: `,
+    code(command),
+    `: ${problem}. Fix `,
+    code("command"),
+    ` in ${serverFile(server)}; mini retries within seconds.`,
+  ]);
+}
+
+function failedMessage(server: ServerView): Message {
+  const { name } = server;
+  const missing = isArray(server.missing_env) ? server.missing_env.map(text).filter(Boolean) : [];
+  if (missing.length > 0) return missingEnvMessage(server, missing);
+  if (server.untrusted) {
+    return message([
+      `An agent added ${name}, so mini won't start it until you trust it. Delete the `,
+      code("agent_added"),
+      ` line from ${serverFile(server)}; mini starts it within seconds.`,
+    ]);
+  }
+  if (server.unreadable) {
+    return message(`mini can't read ${serverFile(server)}. Fix it; mini picks it up within seconds.`);
+  }
+  return message(`mini couldn't start ${name}. To see why, run:`, "mini status");
+}
+
+function missingEnvMessage(server: ServerView, missing: string[]): Message {
+  const shellProblem = text(server.shell_profile_error);
+  const parts: MessagePart[] = [
+    `${server.name} needs ${missing.join(", ")}, which mini was started without; `,
+    ...partsFromBackticks(text(server.unset_env_remedy)),
+    ".",
+  ];
+  if (shellProblem) parts.push(` mini couldn't read your shell profile: ${shellProblem}.`);
+  return message(parts);
+}
+
+function serverFile(server: ServerView): string {
+  return text(server.config_file) || `${server.name}'s server file`;
+}
+
+export type SignInOutcome = "loading" | "ready" | "failed";
+
+// A sign-in only proves the login: the panel waits on the connect after it, and gives way to the
+// server's own notice when that connect fails, so it never greets a server that isn't working.
+export function signInOutcome(server: ServerView | null): SignInOutcome {
+  if (!server) return "loading";
+  if (server.state === "ready") return "ready";
+  const waiting =
+    server.state === "logging_in" ||
+    (serverStatus(server).kind === "connecting" && !server.retrying && !server.last_error);
+  return waiting ? "loading" : "failed";
+}

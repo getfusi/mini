@@ -6,10 +6,9 @@ import (
 
 type claudeMCPEntry struct {
 	clientEntryFields
-	Type      string `json:"type"`
-	URL       string `json:"url"`
-	ServerURL string `json:"serverUrl"`
-	Disabled  bool   `json:"disabled"`
+	Type     string `json:"type"`
+	URL      string `json:"url"`
+	Disabled bool   `json:"disabled"`
 }
 
 var claudeFormat = entryFormat{
@@ -17,7 +16,7 @@ var claudeFormat = entryFormat{
 	editorPlaceholders: true,
 }
 
-// ReadClaude reads Claude Desktop and Claude Code configs, and Cursor's and Windsurf's, which share their format.
+// ReadClaude reads Claude Desktop and Claude Code configs, and Cursor's, which share their format.
 func ReadClaude(path string) (map[string]Server, error) {
 	return readParsed(path, ParseClaude)
 }
@@ -48,9 +47,6 @@ func (e claudeMCPEntry) server(name string) Server {
 	fields := e.clientEntryFields
 	fields.Env, fields.Headers = translateRefs(fields.Env, claudeFormat), translateRefs(fields.Headers, claudeFormat)
 	url := e.URL
-	if url == "" {
-		url = e.ServerURL
-	}
 	if url != "" || e.Type == "http" || e.Type == "sse" {
 		return Server{Config: fields.httpServer(name, url), Disabled: e.Disabled}
 	}

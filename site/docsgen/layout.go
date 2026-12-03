@@ -1,17 +1,36 @@
 package main
 
-import "html/template"
+import (
+	"bytes"
+	"html/template"
+	"os"
+	"strings"
+)
+
+const siteURL = "https://mini.getfusi.com"
 
 type layoutData struct {
 	Page  page
 	Pages []page
 }
 
-func (d layoutData) URL(p page) string {
-	if p.Slug == "README" {
-		return "/docs/"
+type navGroup struct {
+	Title string
+	Pages []page
+}
+
+func (d layoutData) DocsCurrent() bool { return d.Page.Slug == "README" }
+
+func (d layoutData) Groups() []navGroup {
+	var groups []navGroup
+	for _, p := range d.Pages {
+		if len(groups) == 0 || groups[len(groups)-1].Title != p.Section {
+			groups = append(groups, navGroup{Title: p.Section})
+		}
+		last := &groups[len(groups)-1]
+		last.Pages = append(last.Pages, p)
 	}
-	return "/docs/" + p.Slug + "/"
+	return groups
 }
 
 // Label names a page in the menus and the previous and next links; the README is the docs' overview.
@@ -46,72 +65,89 @@ func (d layoutData) DocTitle() string {
 	return d.Page.Title + " · mini docs"
 }
 
+func (d layoutData) CanonicalURL() string { return siteURL + pageURL(d.Page.Slug) }
+
 func (d layoutData) SourceURL() string {
+	if dir, ok := generatedFrom[d.Page.Slug]; ok {
+		return strings.Replace(repoDocs, "/blob/", "/tree/", 1) + dir
+	}
 	return repoDocs + "docs/" + d.Page.Slug + ".md"
 }
 
-var layout = template.Must(template.New("page").Parse(`<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{.DocTitle}}</title>
-<meta name="color-scheme" content="light dark">
+func (d layoutData) SourceLabel() string {
+	if dir, ok := generatedFrom[d.Page.Slug]; ok {
+		return "Generated from the commands in " + dir
+	}
+	return "Edit this page on GitHub"
+}
+
+func (d layoutData) HasTOC() bool { return len(d.Page.TOC) >= 2 }
+
+func (d layoutData) Heading() template.HTML {
+	heading, _ := d.splitBody()
+	return heading
+}
+
+func (d layoutData) Content() template.HTML {
+	_, content := d.splitBody()
+	return content
+}
+
+func (d layoutData) splitBody() (heading, content template.HTML) {
+	before, after, found := strings.Cut(string(d.Page.Body), "</h1>")
+	if !found {
+		return "", d.Page.Body
+	}
+	return template.HTML(
+			before + "</h1>",
+		), template.HTML(
+			after,
+		) //nolint:gosec // Both halves come from the rendered page.
+}
+
+func executeTo(path string, t *template.Template, data any) error {
+	var out bytes.Buffer
+	if err := t.Execute(&out, data); err != nil {
+		return err
+	}
+	return os.WriteFile(path, out.Bytes(), 0o644)
+}
+
+var funcs = template.FuncMap{"pageURL": pageURL}
+
+var partials = template.Must(template.New("partials").Funcs(funcs).Parse(`
+{{- define "head-assets"}}<meta name="color-scheme" content="light dark">
 <link rel="icon" href="/favicon.ico" sizes="32x32">
 <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="preload" href="/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
-<link rel="stylesheet" href="/docs.css">
-</head>
-<body class="docs-page">
-<header class="band">
-  <nav class="top" aria-label="Main">
+{{- end}}
+{{- define "top-nav"}}<nav class="top" aria-label="Main">
     <a class="wordmark" href="/" aria-label="mini home">
       <img class="mark" src="/mini-mark.webp" alt="" width="33" height="22">
       <span>mini</span>
     </a>
     <div class="top-links">
-      <a href="/docs/"{{if eq .Page.Slug "README"}} aria-current="page"{{end}}>Docs</a>
+      <a href="/docs/"{{if .DocsCurrent}} aria-current="page"{{end}}>Docs</a>
       <a href="https://github.com/getfusi/mini">GitHub</a>
     </div>
   </nav>
-</header>
-<div class="docs">
-  <nav class="docs-nav" aria-label="Docs">
-    <ul>
-{{- range .Pages}}
-      <li><a href="{{$.URL .}}"{{if eq .Slug $.Page.Slug}} aria-current="page"{{end}}>{{$.Label .}}</a></li>
 {{- end}}
-    </ul>
-  </nav>
-  <details class="docs-menu">
-    <summary><span class="docs-menu-kicker">Docs</span> {{.Label .Page}}</summary>
-    <nav aria-label="Docs">
-      <ul>
-{{- range .Pages}}
-        <li><a href="{{$.URL .}}"{{if eq .Slug $.Page.Slug}} aria-current="page"{{end}}>{{$.Label .}}</a></li>
-{{- end}}
-      </ul>
-    </nav>
-  </details>
-  <main class="prose">
-{{.Page.Body}}
-    <nav class="docs-pager" aria-label="Previous and next">
-{{- with .Prev}}
-      <a class="prev" href="{{$.URL .}}" rel="prev"><span>Previous</span> {{$.Label .}}</a>
-{{- end}}
-{{- with .Next}}
-      <a class="next" href="{{$.URL .}}" rel="next"><span>Next</span> {{$.Label .}}</a>
-{{- end}}
-    </nav>
-    <p class="docs-source"><a href="{{.SourceURL}}">Edit this page on GitHub</a></p>
-  </main>
-</div>
-<footer class="footer">
+{{- define "footer"}}<footer class="footer">
   <p>mini is open source under the <a href="https://github.com/getfusi/mini/blob/main/LICENSE">MIT license</a>. © 2026 The mini authors.</p>
   <p><a class="made-by" href="https://getfusi.com"><img src="/fusi-icon.webp" alt="" width="20" height="20">mini is made by fusi</a></p>
 </footer>
-</body>
-</html>
-`))
+{{- end}}`))
+
+func withPartials(name, src string) (*template.Template, error) {
+	t, err := partials.Clone()
+	if err != nil {
+		return nil, err
+	}
+	return t.New(name).Parse(src)
+}
+
+func mustWithPartials(name, src string) *template.Template {
+	return template.Must(withPartials(name, src))
+}

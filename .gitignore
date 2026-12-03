@@ -5,7 +5,8 @@
 /params
 /returns
 /test/conformance/node_modules/
-/site/fold/node_modules/
+/web/node_modules/
+/web/test-results/
 /run-eval
 test_escape
 *.test

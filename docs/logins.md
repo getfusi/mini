@@ -85,7 +85,7 @@ env:
 
 `${NAME}` works in `headers`, `env`, `auth.token` and `auth.client_secret`. If a variable isn't set, mini doesn't connect to that server, and `mini status` names the missing variable.
 
-mini runs in the background and keeps the environment it started with. Apps opened from the Dock or a desktop menu, like Claude Desktop, don't read your shell profile, so when one of them starts mini and a variable is missing, mini reads it from your login shell, the way a new terminal would. It keeps only the variables your server files name, and a server an agent added never gets them. If your profile fails or takes longer than 10 seconds, `mini status` says so. A mini that serves one agent on its own, with `mini connect --standalone` or when the background mini can't start, uses only the environment its app gave it. Windows apps already get your user environment, so mini doesn't read a profile there.
+mini runs in the background and keeps the environment it started with. Apps opened from the Dock or a desktop menu, like Claude Desktop, don't read your shell profile, so when one of them starts mini and a variable is missing, mini reads it from your login shell, the way a new terminal would. It keeps only the variables your server files name, and a server an agent added never gets them. If your profile fails or takes longer than 10 seconds, `mini status` says so. A mini that serves one agent on its own, with `mini connect --standalone` or when the background mini can't start, uses only the environment its app gave it.
 
 After you add or change a variable:
 

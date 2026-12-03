@@ -80,7 +80,7 @@ func TestConnectScreen_theAddedMCPsWrapWithinTheWindow(t *testing.T) {
 
 func TestConnectScreen_atAnOrdinaryWindowTheRowsOrTheCursorsChoiceAreInView(t *testing.T) {
 	plan := newFakePlan(map[string][]string{"Claude": {"files"}, "Codex": {"github"}})
-	list := namedAgents("Claude", "Codex", "Cursor", "Windsurf", "Zed", "Cline", "Goose")
+	list := namedAgents("Claude", "Codex", "Cursor", "Claude Desktop", "Zed", "Cline", "Goose")
 	s := newConnectScreen(connectParams{
 		saveFailures: noSaveFailures,
 		agents:       list,
@@ -190,7 +190,7 @@ func TestConnectScreen_aShortWindowKeepsTheCursorsOptionInView(t *testing.T) {
 		connectScreenForParams{
 			T:        t,
 			Plan:     plan,
-			Agents:   namedAgents("Claude", "Codex", "Cursor", "Windsurf", "Zed"),
+			Agents:   namedAgents("Claude", "Codex", "Cursor", "Claude Desktop", "Zed"),
 			WithMini: nil,
 		},
 	)

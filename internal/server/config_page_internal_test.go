@@ -198,10 +198,9 @@ func TestConfigPageBackend_aServerWithNoFileAndNothingRunningIsUnknown(t *testin
 	srv := newInstallTestServer(t)
 
 	_, err := configPageBackend{srv}.Server("gone")
-	summaries := configPageBackend{srv}.Servers([]string{"gone"})
 
-	if !errors.Is(err, configui.ErrUnknownServer) || len(summaries) != 0 {
-		t.Errorf("Server(gone) = %v, Servers = %v; want ErrUnknownServer and no summaries", err, summaries)
+	if !errors.Is(err, configui.ErrUnknownServer) {
+		t.Errorf("Server(gone) = %v, want ErrUnknownServer", err)
 	}
 }
 

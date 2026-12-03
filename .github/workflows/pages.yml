@@ -1,24 +1,29 @@
 name: Pages
 
+# The site deploys only from a stable release (release.yml calls this workflow on the tagged commit),
+# so it never describes features that aren't released yet, or by hand from main for a fix between
+# releases. Pull requests build and check it here because ci.yml skips Markdown-only changes.
 on:
-  push:
-    branches: [main]
+  pull_request:
     paths:
       - 'site/**'
-      - 'docs/*.md'
+      - 'docs/**'
       - 'install.sh'
       - 'catalog/v1.json'
       - 'oauth/client-metadata.json'
-      - 'docs/images/call-flow-*.svg'
       - 'internal/webtheme/archivo.woff2'
+      - 'internal/webtheme/mini-mark.webp'
+      - 'web/package-lock.json'
       - '.github/workflows/pages.yml'
+  workflow_call:
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# Deploys queue behind each other; a pull request's checks only wait on that pull request's.
 concurrency:
-  group: pages
+  group: pages-${{ github.event_name == 'pull_request' && github.ref || 'deploy' }}
   cancel-in-progress: false
 
 jobs:
@@ -26,6 +31,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - name: Deploy by hand only from main
+        if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Run this workflow from main; releases deploy their own tag."
+          exit 1
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -33,20 +44,25 @@ jobs:
           go-version-file: site/docsgen/go.mod
           cache-dependency-path: site/docsgen/go.sum
 
+      - name: Test docsgen
+        working-directory: site/docsgen
+        run: go vet ./... && go test ./...
+
+      - name: Check the CLI reference matches the commands
+        run: go test -tags test ./cmd/mini -run '^TestCLIReference'
+
       - name: Assemble the site
         run: sh site/build.sh _site
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
-          cache-dependency-path: site/fold/package-lock.json
+          cache-dependency-path: web/package-lock.json
 
       - name: "Check the layout: hero above the fold, docs and every page on phones"
-        env:
-          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
         run: |
-          npm ci --prefix site/fold
+          npm ci --prefix web
           node site/fold/check.mjs _site
 
       # MCP clients reject a client metadata document whose client_id isn't the URL it was fetched from,
@@ -65,13 +81,16 @@ jobs:
             { echo "::error::internal/catalog/fetch.go PublishedURL isn't $site/catalog/v1.json"; exit 1; }
 
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+        if: github.event_name != 'pull_request'
 
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        if: github.event_name != 'pull_request'
         with:
           path: _site
 
   deploy:
     needs: build
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

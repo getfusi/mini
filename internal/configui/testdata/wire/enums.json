@@ -1,0 +1,20 @@
+{
+  "command_problems": [
+    "missing",
+    "not_executable",
+    "not_on_path"
+  ],
+  "new_tools": [
+    "hidden",
+    "visible"
+  ],
+  "server_name": "^_?[a-zA-Z0-9-]+(_[a-zA-Z0-9-]+)*$",
+  "states": [
+    "connecting",
+    "disabled",
+    "failed",
+    "logging_in",
+    "needs_auth",
+    "ready"
+  ]
+}

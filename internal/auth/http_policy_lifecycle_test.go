@@ -114,7 +114,7 @@ func TestBrowserLoginOwnsResolvedIdleConnections(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			login, err := startBrowserLogin(sc.Auth, listener, resolved)
+			login, err := startBrowserLogin(sc.Auth, []net.Listener{listener}, resolved)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -7,8 +7,6 @@ import (
 )
 
 type Backend interface {
-	// Servers skips names that are no longer in mini, so a session never lists a server it can't show.
-	Servers(names []string) []ServerSummary
 	Server(name string) (ServerView, error)
 	// ApplyVisibility saves p as the server's whole permissions and returns once agents see them.
 	ApplyVisibility(name string, p Permissions) (ServerView, error)
@@ -30,11 +28,6 @@ const (
 	StateFailed     State = "failed"
 	StateDisabled   State = "disabled"
 )
-
-type ServerSummary struct {
-	Name  string `json:"name"`
-	State State  `json:"state"`
-}
 
 // ServerView carries codes, not prose: the page writes its own text for each, naming ConfigFile
 // where the fix is an edit.

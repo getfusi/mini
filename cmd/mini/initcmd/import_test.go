@@ -337,11 +337,15 @@ func TestPlanImport_caveatsFromEveryAgentLandOnTheImportedServer(t *testing.T) {
 	plan := planFor([]agents.Agent{
 		agentWith("Codex", map[string]agents.Server{"files": files}),
 		agentWith("Cursor", map[string]agents.Server{"files": envFile}),
-		agentWith("Windsurf", map[string]agents.Server{"files": switchedOff(other)}),
+		agentWith("Claude Desktop", map[string]agents.Server{"files": switchedOff(other)}),
 	})
 	want := map[string][]string{"files": {"cwd", "envFile"}, "files-2": {"cwd"}}
 	if !reflect.DeepEqual(plan.DroppedSettings, want) {
-		t.Errorf("ignored = %v, want %v: the offered Windsurf config keeps its own notes", plan.DroppedSettings, want)
+		t.Errorf(
+			"ignored = %v, want %v: the offered Claude Desktop config keeps its own notes",
+			plan.DroppedSettings,
+			want,
+		)
 	}
 	if want := map[string]map[string]string{
 		"files": {"X-Team": "TEAM_VAR"},

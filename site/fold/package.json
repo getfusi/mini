@@ -1,7 +1,0 @@
-{
-  "private": true,
-  "description": "Pins the Playwright that site/fold/check.mjs uses to check the built site's layout in a browser.",
-  "devDependencies": {
-    "playwright": "1.57.0"
-  }
-}

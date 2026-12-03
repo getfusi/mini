@@ -4,10 +4,13 @@
 //   or has an image wider than its container;
 // - on phones the docs open with the page's heading near the top, under a one-row page menu.
 // Usage: node site/fold/check.mjs SITE_DIR
-import { chromium } from "playwright";
 import { createServer } from "node:http";
+import { createRequire } from "node:module";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
+
+// The repo pins one Playwright, in web/package.json, so this resolves it from there (npm ci --prefix web).
+const { chromium } = createRequire(new URL("../../web/package.json", import.meta.url))("@playwright/test");
 
 const HERO = {
   eyebrow: ".hero .eyebrow",

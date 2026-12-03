@@ -32,10 +32,10 @@ func TestClassifyAgents_byTheirMiniEntry(t *testing.T) {
 		"Cursor",
 		`{"mcpServers":{"mini":{"command":"/opt/old/mini","args":["connect"],"disabled":true}}}`,
 	)
-	windsurf := f.write(t, "Windsurf", `{"mcpServers":{"proxy":`+f.servingMini()+`}}`)
+	desktop := f.write(t, "Claude Desktop", `{"mcpServers":{"proxy":`+f.servingMini()+`}}`)
 	claude := f.write(t, "Claude Code", `{"mcpServers":{}}`)
 
-	c := classifyAgents(f.configDir, testSelf, []agents.Agent{cursor, windsurf, claude})
+	c := classifyAgents(f.configDir, testSelf, []agents.Agent{cursor, desktop, claude})
 
 	for _, group := range []struct {
 		name string
@@ -43,7 +43,7 @@ func TestClassifyAgents_byTheirMiniEntry(t *testing.T) {
 		want []string
 	}{
 		{"unconnected", c.NoMini, []string{"Claude Code"}},
-		{"has a serving mini", c.MiniServes, []string{"Windsurf"}},
+		{"has a serving mini", c.MiniServes, []string{"Claude Desktop"}},
 		{"has an inactive mini", c.MiniInactive, []string{"Cursor"}},
 	} {
 		if got := agentNames(group.got); !reflect.DeepEqual(got, group.want) {

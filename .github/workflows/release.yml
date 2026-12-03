@@ -49,3 +49,14 @@ jobs:
           name: homebrew-cask
           path: dist/homebrew/Casks/mini.rb
           if-no-files-found: error
+
+  pages:
+    needs: release
+    # Prerelease tags (v0.1.0-rc.1, as goreleaser's prerelease: auto reads them) leave the site on the
+    # last stable release.
+    if: ${{ !contains(github.ref_name, '-') }}
+    uses: ./.github/workflows/pages.yml
+    permissions:
+      contents: read
+      pages: write
+      id-token: write

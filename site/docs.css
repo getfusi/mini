@@ -5,6 +5,30 @@
 .docs-nav a { display: block; padding: 7px 12px; border-radius: 9px; color: var(--ink); font-size: 15px; font-weight: 600; text-decoration: none; }
 .docs-nav a:hover { background: var(--primary-soft); color: var(--ink); }
 .docs-nav a[aria-current="page"] { background: var(--primary-soft); color: var(--primary); }
+.docs-nav-section { margin: 20px 0 6px; padding: 0 12px; color: var(--muted); font-size: 13px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+
+.docs-toc { display: none; }
+@media (min-width: 1240px) {
+  .docs.has-toc { max-width: 1240px; grid-template-columns: 200px minmax(0, 1fr) 200px; }
+  /* The header and footer widen with the table of contents so their edges line up with the columns. */
+  .docs-page:has(.has-toc) .top, .docs-page:has(.has-toc) .footer { max-width: 1240px; }
+  .docs-toc { display: block; position: sticky; top: 24px; max-height: calc(100vh - 48px); overflow-y: auto; }
+  .toc-menu { display: none; }
+}
+.docs-toc-title { margin: 0 0 6px; color: var(--muted); font-size: 13px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.docs-toc ul { margin: 0; padding: 0 0 0 12px; border-left: 1px solid var(--line); list-style: none; }
+.docs-toc li + li { margin-top: 6px; }
+.docs-toc a { display: block; color: var(--muted); font-size: 14px; line-height: 1.4; text-decoration: none; }
+.docs-toc a:hover { color: var(--primary); }
+.toc-menu { margin: 0 0 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.toc-menu summary { display: flex; align-items: center; min-height: 44px; padding: 0 16px; color: var(--muted); font-size: 15px; font-weight: 700; cursor: pointer; list-style: none; }
+.toc-menu summary::-webkit-details-marker { display: none; }
+.toc-menu summary::after { content: ""; width: 8px; height: 8px; margin-left: auto; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: translateY(-2px) rotate(45deg); }
+.toc-menu[open] summary::after { transform: translateY(2px) rotate(-135deg); }
+.prose .toc-menu ul { margin: 0; padding: 6px; border-top: 1px solid var(--line); list-style: none; }
+.prose .toc-menu li + li { margin-top: 0; }
+.toc-menu a { display: flex; align-items: center; min-height: 44px; padding: 0 10px; border-radius: 9px; color: var(--ink); font-size: 15px; font-weight: 600; text-decoration: none; }
+.toc-menu a:hover { background: var(--primary-soft); }
 
 /* The site's main centers itself with auto margins, which in a grid cell sizes it to its content instead of the column. */
 .prose { width: 100%; max-width: 720px; min-width: 0; }
@@ -27,6 +51,31 @@
 .prose :not(pre) > code { border: 1px solid var(--line); background: var(--surface); }
 .prose td code { white-space: nowrap; }
 .prose :target { scroll-margin-top: 16px; }
+.prose .anchor { margin-left: .3em; color: var(--muted); font-weight: 600; text-decoration: none; opacity: .5; }
+.prose .anchor:hover, .prose .anchor:focus-visible { color: var(--primary); opacity: 1; }
+@media (hover: hover) {
+  .prose .anchor { opacity: 0; }
+  .prose :is(h2, h3):hover .anchor { opacity: 1; }
+}
+
+.prose .callout { border-left-color: var(--callout); }
+.prose blockquote > :first-child { margin-top: 0; }
+.callout-title { color: var(--callout); font-weight: 700; }
+.prose .callout-title + p { margin-top: 4px; }
+.callout-note { --callout: var(--primary); }
+.callout-tip { --callout: var(--code-string); }
+.callout-important { --callout: var(--primary); }
+.callout-warning { --callout: var(--callout-warning); }
+.callout-caution { --callout: var(--code-number); }
+:root { --callout-warning: #9A6700; }
+@media (prefers-color-scheme: dark) { :root { --callout-warning: #E3B341; } }
+
+/* Images written for GitHub's color schemes show only in theirs. */
+.prose img[src$="#gh-dark-mode-only"] { display: none; }
+@media (prefers-color-scheme: dark) {
+  .prose img[src$="#gh-dark-mode-only"] { display: inline; }
+  .prose img[src$="#gh-light-mode-only"] { display: none; }
+}
 .docs-pager { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 48px; }
 .docs-pager a { display: block; padding: 12px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); font-weight: 700; text-decoration: none; }
 .docs-pager a:hover { border-color: var(--primary); }

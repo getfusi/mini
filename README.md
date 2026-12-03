@@ -133,7 +133,7 @@ mini add atlassian --url https://mcp.atlassian.com/v2/mcp
 
 To skip the `mini init` questions, use `mini init --import` (every agent found), `mini init --from cursor` (one agent or config file), or `mini init --add linear,sentry` (catalog servers). These leave logins and agent configs alone and print what's left to do.
 
-mini ships with default projections for popular tools including Slack, GitHub, Atlassian. You can see all [the bundled settings here](internal/defaults/projections/).
+mini ships with default projections for popular tools including GitHub, Slack, Linear and Atlassian. You can see all [the bundled settings here](internal/defaults/projections/).
 
 ## See and manage a server's tools
 
@@ -221,7 +221,10 @@ mini init [--import | --from AGENT | --add NAMES]  Setup wizard
 mini cleanup                              Delete expired response files
 
 mini call [-j|-t|-r] SERVER TOOL [JSON]   Invoke a tool directly
+mini version                              Print mini's version
 ```
+
+Every command and flag is in the [CLI reference](docs/reference/cli.md).
 
 ## Uninstall
 

@@ -68,12 +68,52 @@ jobs:
       - name: Unit tests
         run: go test -race -tags test -timeout 120s ./...
 
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
 
-      - name: Config page tests
-        run: node --test internal/configui/jstest/*.test.js
+      - name: Install config page dependencies
+        run: npm ci --prefix web
+
+      - name: Config page checks
+        run: npm run --prefix web check
+
+  # Not in check.sh, since it needs a browser.
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install config page dependencies
+        run: npm ci --prefix web
+
+      - name: Config page smoke tests in Chrome
+        run: scripts/e2e.sh
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: e2e-traces
+          path: web/test-results
 
   integration:
     runs-on: ubuntu-latest
@@ -174,11 +214,11 @@ jobs:
 
   ci:
     runs-on: ubuntu-latest
-    needs: [lint, unit, integration, conformance, macos]
+    needs: [lint, unit, web, e2e, integration, conformance, macos]
     if: always()
     steps:
       - name: All checks passed
         run: |
-          if [[ "${{ needs.lint.result }}" != "success" || "${{ needs.unit.result }}" != "success" || "${{ needs.integration.result }}" != "success" || "${{ needs.conformance.result }}" != "success" || ! "${{ needs.macos.result }}" =~ ^(success|skipped)$ ]]; then
+          if [[ "${{ needs.lint.result }}" != "success" || "${{ needs.unit.result }}" != "success" || "${{ needs.web.result }}" != "success" || "${{ needs.e2e.result }}" != "success" || "${{ needs.integration.result }}" != "success" || "${{ needs.conformance.result }}" != "success" || ! "${{ needs.macos.result }}" =~ ^(success|skipped)$ ]]; then
             exit 1
           fi

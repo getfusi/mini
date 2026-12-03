@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/daemon"
 	"github.com/getfusi/mini/internal/testutil"
 )
@@ -42,14 +43,34 @@ func TestShowConfigPage_opensTheLinkAndPrintsItForWhenNoBrowserOpens(t *testing.
 	var out bytes.Buffer
 
 	showConfigPage(showConfigPageParams{
-		name: "svc", url: testPageURL, out: &out,
+		configDir: defaultConfigDir(t), name: "svc", url: testPageURL, out: &out,
 		opener: func(arg string) error { opened = arg; return nil },
 	})
 
-	if opened != testPageURL || !strings.Contains(out.String(), "Opened svc's page") ||
-		!strings.Contains(out.String(), testPageURL) {
-		t.Errorf("opened %q, printed %q; want the link opened and printed", opened, out.String())
+	want := "Opened svc's page in your browser. If it didn't open, go to: " + testPageURL + "\n" +
+		"The link works once, within 10 minutes. For a new one, run `mini config svc`.\n"
+	if opened != testPageURL || out.String() != want {
+		t.Errorf("opened %q, printed %q; want the link opened and printed as %q", opened, out.String(), want)
 	}
+}
+
+func TestShowConfigPage_anotherConfigDirIsNamedInTheCommandForANewLink(t *testing.T) {
+	var out bytes.Buffer
+
+	showConfigPage(showConfigPageParams{configDir: "/tmp/team's mini", name: "svc", url: testPageURL, out: &out})
+
+	if want := "run `mini --config '/tmp/team'\\''s mini' config svc`"; !strings.Contains(out.String(), want) {
+		t.Errorf("printed %q, want it to say %s", out.String(), want)
+	}
+}
+
+func defaultConfigDir(t *testing.T) string {
+	t.Helper()
+	dir, err := config.DefaultConfigDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
 }
 
 func TestShowConfigPage_withNoBrowserOrOneThatFailsPrintsOnlyTheURL(t *testing.T) {
@@ -61,11 +82,13 @@ func TestShowConfigPage_withNoBrowserOrOneThatFailsPrintsOnlyTheURL(t *testing.T
 			var out bytes.Buffer
 
 			showConfigPage(showConfigPageParams{
-				name: "svc", url: testPageURL, out: &out, opener: opener,
+				configDir: defaultConfigDir(t), name: "svc", url: testPageURL, out: &out, opener: opener,
 			})
 
-			if out.String() != "Open svc's page: "+testPageURL+"\n" {
-				t.Errorf("printed %q, want only the URL, not that the browser opened", out.String())
+			want := "Open svc's page: " + testPageURL + "\n" +
+				"The link works once, within 10 minutes. For a new one, run `mini config svc`.\n"
+			if out.String() != want {
+				t.Errorf("printed %q, want %q, not that the browser opened", out.String(), want)
 			}
 		})
 	}
@@ -80,6 +103,9 @@ func TestRequestConfigPage_anOlderMiniIsStoppedForThisConfigDirOnly(t *testing.T
 
 	want := "`mini --config '/tmp/team'\\''s mini' daemon stop`"
 	if err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "pkill") {
-		t.Errorf("requestConfigPage = %v, want it to name %s", err, want)
+		t.Fatalf("requestConfigPage = %v, want it to name %s", err, want)
+	}
+	if again := `run "mini --config '/tmp/team'\''s mini' config svc" again`; !strings.Contains(err.Error(), again) {
+		t.Errorf("requestConfigPage = %v, want it to say %s", err, again)
 	}
 }

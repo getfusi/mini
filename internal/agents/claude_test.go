@@ -79,12 +79,7 @@ func TestClaudeReader(t *testing.T) {
 			want:   Server{Config: stdio("s", "run"), IgnoredRunSettings: []string{"envFile"}},
 		},
 		{
-			name: "windsurf serverUrl is the url", file: "mcp_config.json",
-			config: `{"mcpServers":{"s":{"serverUrl":"https://example.com/mcp"}}}`,
-			want:   Server{Config: remote("s", "https://example.com/mcp", nil)},
-		},
-		{
-			name: "windsurf disabled and disabledTools", file: "mcp_config.json",
+			name: "a disabled entry stays disabled", file: "mcp.json",
 			config: `{"mcpServers":{"s":{"command":"run","disabled":true,"disabledTools":["delete"]}}}`,
 			want:   Server{Config: stdio("s", "run"), Disabled: true},
 		},

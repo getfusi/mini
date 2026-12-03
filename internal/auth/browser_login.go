@@ -49,7 +49,7 @@ type BeginLoginParams struct {
 
 func BeginLogin(ctx context.Context, sc config.ServerConfig, p BeginLoginParams) (*BrowserLogin, error) {
 	// Bound before discovery so a busy port fails before a client is registered.
-	listener, err := listenCallback(ctx, sc.Auth)
+	listeners, err := listenCallback(ctx, sc.Auth)
 	if errors.Is(err, syscall.EADDRINUSE) {
 		return nil, callbackPortTaken(sc.Auth, config.ServerPath(p.ConfigDir, p.ServerName))
 	}
@@ -61,11 +61,11 @@ func BeginLogin(ctx context.Context, sc config.ServerConfig, p BeginLoginParams)
 	sc.Auth = sc.Auth.Clone()
 	resolved, resolveErr := resolveEndpoints(ctx, &sc, p)
 	if resolveErr != nil {
-		listener.Close() //nolint:errcheck // listener cleanup cannot replace the endpoint-resolution error returned to the caller
+		closeListeners(listeners)
 		return nil, fmt.Errorf("resolve oauth endpoints: %w", resolveErr)
 	}
 	resolved.afterLogin = p.AfterLogin
-	login, err := startBrowserLogin(sc.Auth, listener, resolved)
+	login, err := startBrowserLogin(sc.Auth, listeners, resolved)
 	if err != nil {
 		return nil, fmt.Errorf("start oauth login: %w", err)
 	}
@@ -89,30 +89,17 @@ func (e *CallbackPortTakenError) Error() string {
 		"only for your own OAuth app, registered with that port's redirect URI", e.Port, e.serverFile)
 }
 
-var callbackListenAddr = func(ac *config.AuthConfig) string {
-	return fmt.Sprintf("localhost:%d", ResolvedCallbackPort(ac))
-}
-
-func listenCallback(ctx context.Context, ac *config.AuthConfig) (net.Listener, error) {
-	addr := callbackListenAddr(ac)
-	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", addr)
-	if err != nil {
-		return nil, fmt.Errorf("listen for oauth callback on %s: %w", addr, err)
-	}
-	return listener, nil
-}
-
-// startBrowserLogin takes ownership of listener and resolved.flow, closing both on failure.
+// startBrowserLogin takes ownership of listeners, all on one port, and of resolved.flow, closing them on failure.
 func startBrowserLogin(
 	resolvedAuth *config.AuthConfig,
-	listener net.Listener,
+	listeners []net.Listener,
 	resolved resolvedLogin,
 ) (*BrowserLogin, error) {
-	tcpAddr, ok := listener.Addr().(*net.TCPAddr)
+	tcpAddr, ok := listeners[0].Addr().(*net.TCPAddr)
 	if !ok {
 		resolved.flow.closeIdleConnections()
-		listener.Close() //nolint:errcheck // cleanup must not replace the address-type error
-		return nil, fmt.Errorf("oauth callback listener has unexpected address type %T", listener.Addr())
+		closeListeners(listeners)
+		return nil, fmt.Errorf("oauth callback listener has unexpected address type %T", listeners[0].Addr())
 	}
 	cfg, verifier, state := buildPKCEConfig(resolvedAuth, tcpAddr.Port)
 	login := &BrowserLogin{
@@ -128,7 +115,7 @@ func startBrowserLogin(
 		}),
 		flow: resolved.flow,
 	}
-	login.serveCallback(listener, state, resolved)
+	login.serveCallback(listeners, state, resolved)
 	return login, nil
 }
 
@@ -210,7 +197,7 @@ func (l *BrowserLogin) Close() error {
 	return nil
 }
 
-func (l *BrowserLogin) serveCallback(listener net.Listener, state string, resolved resolvedLogin) {
+func (l *BrowserLogin) serveCallback(listeners []net.Listener, state string, resolved resolvedLogin) {
 	// A browser disconnect must not abort the login's token exchange.
 	l.exchangeCtx, l.cancelExchange = context.WithCancel(context.Background())
 	l.callback = &loginCallback{
@@ -221,22 +208,24 @@ func (l *BrowserLogin) serveCallback(listener net.Listener, state string, resolv
 		results:    l.results,
 		afterLogin: resolved.afterLogin,
 	}
-	l.serve(listener, l.callback)
+	l.serve(listeners, l.callback)
 }
 
-func (l *BrowserLogin) serve(listener net.Listener, handler http.Handler) {
+func (l *BrowserLogin) serve(listeners []net.Listener, handler http.Handler) {
 	l.server = &http.Server{
 		Handler:           handler,
 		ErrorLog:          log.New(io.Discard, "", 0), // net/http logs retried accept errors; a login must not print
 		ReadHeaderTimeout: 30 * time.Second,
 		WriteTimeout:      authRequestTimeout + 10*time.Second,
 	}
-	l.serving.Go(func() {
-		err := l.server.Serve(listener)
-		if err != nil && !errors.Is(err, http.ErrServerClosed) && !errors.Is(err, net.ErrClosed) {
-			l.reportServeFailure(err)
-		}
-	})
+	for _, listener := range listeners {
+		l.serving.Go(func() {
+			err := l.server.Serve(listener)
+			if err != nil && !errors.Is(err, http.ErrServerClosed) && !errors.Is(err, net.ErrClosed) {
+				l.reportServeFailure(err)
+			}
+		})
+	}
 }
 
 func (l *BrowserLogin) reportServeFailure(err error) {

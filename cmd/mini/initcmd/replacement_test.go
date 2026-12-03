@@ -99,10 +99,10 @@ func TestApply_existingMiniEntry(t *testing.T) {
 		claude := f.write(t, "Claude Code", `{"mcpServers":{"files":{"command":"files-server"},`+
 			`"mini":{"command":"`+filepath.Join(f.home, "moved", "mini")+`","args":[`+dir+`,"connect"]}}}`)
 		t.Setenv("PATH", filepath.Dir(f.mini))
-		windsurf := f.write(t, "Windsurf", `{"mcpServers":{"files":{"command":"files-server"},`+
+		desktop := f.write(t, "Claude Desktop", `{"mcpServers":{"files":{"command":"files-server"},`+
 			`"mini":{"command":"mini","args":[`+dir+`,"connect"]}}}`)
 
-		results := f.apply(ConnectAndRemove, map[string]error{"files": nil}, cursor, claude, windsurf)
+		results := f.apply(ConnectAndRemove, map[string]error{"files": nil}, cursor, claude, desktop)
 
 		for _, result := range results {
 			if result.ExistingMini != MiniEntryInactive || result.Removed != nil {

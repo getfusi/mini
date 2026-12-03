@@ -16,16 +16,6 @@ import (
 
 type configPageBackend struct{ s *Server }
 
-func (b configPageBackend) Servers(names []string) []configui.ServerSummary {
-	var out []configui.ServerSummary
-	for _, name := range names {
-		if view, known := b.s.configPageView(name, false); known {
-			out = append(out, configui.ServerSummary{Name: name, State: view.State})
-		}
-	}
-	return out
-}
-
 func (b configPageBackend) Server(name string) (configui.ServerView, error) {
 	view, known := b.s.configPageView(name, true)
 	if !known {

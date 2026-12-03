@@ -16,7 +16,7 @@ func TestApply_savesTheListAndRepliesWithTheServerAfterIt(t *testing.T) {
 
 	status, body := p.do(request{
 		method: http.MethodPost,
-		path:   "/api/apply?server=svc",
+		path:   "/api/apply",
 		body:   `{"new_tools":"visible","listed":["drop","gone"]}`,
 		edit:   bearer(token),
 	})
@@ -28,19 +28,23 @@ func TestApply_savesTheListAndRepliesWithTheServerAfterIt(t *testing.T) {
 	}
 }
 
-func TestApply_refusesAServerOutsideTheSession(t *testing.T) {
+func TestApply_savesTheSessionsServerWhateverTheRequestNames(t *testing.T) {
 	p := newPage(t)
 	token := p.redeem(p.open("svc"))
 
-	status, _ := p.do(request{
+	status, body := p.do(request{
 		method: http.MethodPost,
 		path:   "/api/apply?server=other",
-		body:   `{"new_tools":"visible","listed":[]}`,
+		body:   `{"new_tools":"visible","listed":["drop"],"server":"other"}`,
 		edit:   bearer(token),
 	})
 
-	if status != http.StatusNotFound {
-		t.Errorf("POST /api/apply for another server = %d, want 404", status)
+	other, _ := p.m.backend.Server("other")
+	var view ServerView
+	err := json.Unmarshal(body, &view)
+	if status != http.StatusOK || err != nil || view.Name != "svc" || len(view.Listed) != 1 || other.Listed != nil {
+		t.Errorf("POST /api/apply naming other = %d %s (other's list %v), want svc saved and other untouched",
+			status, body, other.Listed)
 	}
 }
 
@@ -50,7 +54,7 @@ func TestApply_aFileMiniCantRewriteSaysWhichAndWhy(t *testing.T) {
 
 	status, body := p.do(request{
 		method: http.MethodPost,
-		path:   "/api/apply?server=locked",
+		path:   "/api/apply",
 		body:   `{"new_tools":"visible","listed":["a"]}`,
 		edit:   bearer(token),
 	})
@@ -67,7 +71,7 @@ func TestApply_aBodyWithoutTheListChangesNothing(t *testing.T) {
 		token := p.redeem(p.open("svc"))
 
 		status, _ := p.do(
-			request{method: http.MethodPost, path: "/api/apply?server=svc", body: body, edit: bearer(token)},
+			request{method: http.MethodPost, path: "/api/apply", body: body, edit: bearer(token)},
 		)
 
 		if status != http.StatusBadRequest {

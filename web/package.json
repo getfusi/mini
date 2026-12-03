@@ -1,0 +1,34 @@
+{
+  "name": "mini-config-page",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "^22.12.0 || ^24.0.0 || >=26.0.0"
+  },
+  "scripts": {
+    "build": "vite build",
+    "test": "vitest run",
+    "e2e": "playwright test -c e2e",
+    "lint": "oxlint --type-aware --deny-warnings && npm run lint:shared",
+    "lint:shared": "cd .. && oxlint --type-aware --deny-warnings -c web/.oxlintrc.json --tsconfig web/tsconfig.json internal/webtheme/fit_name.js",
+    "format": "prettier --write . && prettier --config .prettierrc.json --write ../internal/webtheme/fit_name.js ../internal/webtheme/sign_in.json",
+    "check": "prettier --check . && prettier --config .prettierrc.json --check ../internal/webtheme/fit_name.js ../internal/webtheme/sign_in.json && tsc && tsc -p e2e && npm run lint && vitest run && vite build && scripts/check-dist.sh"
+  },
+  "dependencies": {
+    "preact": "11.2.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1",
+    "@testing-library/dom": "10.4.2",
+    "@testing-library/preact": "3.2.6",
+    "@testing-library/user-event": "14.6.12",
+    "@types/node": "24.19.4",
+    "happy-dom": "21.0.4",
+    "oxlint": "1.95.0",
+    "oxlint-tsgolint": "7.0.2009",
+    "prettier": "3.10.1",
+    "typescript": "7.0.2",
+    "vite": "8.4.0",
+    "vitest": "5.1.2"
+  }
+}

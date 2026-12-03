@@ -42,7 +42,7 @@ func (s *Server) openConfigPage(name string) (int, daemon.ConfigPageResponse) {
 	}
 	var url string
 	if s.configPage != nil {
-		url = s.configPage.Open([]string{name})
+		url = s.configPage.Open(name)
 	}
 	if url == "" {
 		return http.StatusServiceUnavailable, daemon.ConfigPageResponse{

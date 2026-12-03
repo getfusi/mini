@@ -29,7 +29,7 @@ func parseAnyJSON(data []byte) (map[string]Server, error) {
 	case hasOpenClawServers(keys.MCP):
 		return parseOpenClaw(data)
 	}
-	return nil, errors.New("no mcpServers key (Claude, Cursor, Windsurf) or mcp.servers key (OpenClaw); " +
+	return nil, errors.New("no mcpServers key (Claude, Cursor) or mcp.servers key (OpenClaw); " +
 		"a .toml file is read as Codex's config")
 }
 

@@ -1,0 +1,40 @@
+{
+  "name": "linear",
+  "state": "connecting",
+  "host": "mcp.linear.app",
+  "config_file": "/home/u/.mini/servers/linear.yaml",
+  "retrying": true,
+  "missing_env": [
+    "LINEAR_KEY"
+  ],
+  "unset_env_remedy": "export `LINEAR_KEY`",
+  "shell_profile_error": "couldn't run zsh",
+  "untrusted": true,
+  "unreadable": true,
+  "new_tools": "hidden",
+  "listed": [
+    "list_issues"
+  ],
+  "last_error": "connection refused",
+  "command": "linear-mcp",
+  "command_problem": "not_on_path",
+  "login_revoked": true,
+  "tools": [
+    {
+      "name": "list_issues",
+      "title": "List issues",
+      "description": "Lists issues.",
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "inputSchema": {
+        "type": "object"
+      },
+      "outputSchema": {
+        "type": "object"
+      },
+      "hidden": true
+    }
+  ],
+  "tool_count": 1
+}

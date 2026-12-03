@@ -175,19 +175,19 @@ func TestConnectScreen_withOneAgentOffersOnlyTheOptions(t *testing.T) {
 
 func TestConnectScreen_eachAgentRowNamesTheMCPsMiniWouldReplace(t *testing.T) {
 	plan := newFakePlan(map[string][]string{"Claude": {"linear"}, "Codex": {"github", "sentry"}})
-	withMini := map[string]bool{"Claude": true, "Windsurf": true}
+	withMini := map[string]bool{"Claude": true, "Claude Desktop": true}
 	s, _ := connectScreenFor(
 		connectScreenForParams{
 			T:        t,
 			Plan:     plan,
-			Agents:   namedAgents("Claude", "Codex", "Cursor", "Windsurf"),
+			Agents:   namedAgents("Claude", "Codex", "Cursor", "Claude Desktop"),
 			WithMini: withMini,
 		},
 	)
-	want := "[x] Claude    mini already connected · also configured with linear\n" +
-		"  [x] Codex     configured with github, sentry\n" +
+	want := "[x] Claude          mini already connected · also configured with linear\n" +
+		"  [x] Codex           configured with github, sentry\n" +
 		"  [x] Cursor\n" +
-		"   ✓  Windsurf  mini already connected"
+		"   ✓  Claude Desktop  mini already connected"
 	if text := connectText(s); !strings.Contains(text, want) {
 		t.Errorf("screen:\n%s\nwant:\n%s", text, want)
 	}
@@ -197,15 +197,20 @@ func TestConnectScreen_eachAgentRowNamesTheMCPsMiniWouldReplace(t *testing.T) {
 }
 
 func TestConnectScreen_withSeveralAgentsConnectsOnlyTheTickedOnes(t *testing.T) {
-	list := namedAgents("Claude", "Codex", "Cursor", "Windsurf")
+	list := namedAgents("Claude", "Codex", "Cursor", "Claude Desktop")
 	s, _ := connectScreenFor(
-		connectScreenForParams{T: t, Plan: newFakePlan(nil), Agents: list, WithMini: map[string]bool{"Windsurf": true}},
+		connectScreenForParams{
+			T:        t,
+			Plan:     newFakePlan(nil),
+			Agents:   list,
+			WithMini: map[string]bool{"Claude Desktop": true},
+		},
 	)
 	text := connectText(s)
-	marked := "[x] Cursor\n   ✓  Windsurf  mini already connected\n\n> Just connect mini"
+	marked := "[x] Cursor\n   ✓  Claude Desktop  mini already connected\n\n> Just connect mini"
 	if !strings.Contains(text, marked) {
 		t.Fatalf(
-			"screen:\n%s\nwant Windsurf marked connected under the others and the cursor on the first option",
+			"screen:\n%s\nwant Claude Desktop marked connected under the others and the cursor on the first option",
 			text,
 		)
 	}

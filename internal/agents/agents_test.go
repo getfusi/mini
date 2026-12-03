@@ -18,7 +18,7 @@ func configWith(t *testing.T, agent Agent, servers map[string]string) []byte {
 	switch agent.Name {
 	case "Codex":
 		return codexConfigWith(servers)
-	case "Claude Code", "Claude Desktop", "Cursor", "Windsurf":
+	case "Claude Code", "Claude Desktop", "Cursor":
 		return jsonConfigWith(t, servers)
 	}
 	t.Fatalf("no config format for agent %q", agent.Name)

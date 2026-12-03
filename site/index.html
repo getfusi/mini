@@ -1,3 +1,4 @@
+{{- /* docsgen (site/docsgen) renders this page, filling in the head-assets, top-nav and footer the docs share from site/docsgen/layout.go. */ -}}
 <!doctype html>
 <html lang="en">
 <head>
@@ -5,10 +6,6 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>mini: fewer tokens and more control over your AI agents' tools</title>
 <meta name="description" content="Remove fields your agents don't need, hide tools you don't want them to call, cap long fields, and call any MCP tool from your terminal.">
-<meta name="color-scheme" content="light dark">
-<link rel="icon" href="favicon.ico" sizes="32x32">
-<link rel="icon" href="favicon-32.png" type="image/png" sizes="32x32">
-<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://mini.getfusi.com/">
 <meta property="og:title" content="mini: fewer tokens, more control">
@@ -18,21 +15,12 @@
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="mini: fewer tokens, more control">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="preload" href="fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css">
+<link rel="canonical" href="https://mini.getfusi.com/">
+{{template "head-assets" .}}
 </head>
 <body>
 <header class="band">
-  <nav class="top" aria-label="Main">
-    <a class="wordmark" href="/" aria-label="mini home">
-      <img class="mark" src="mini-mark.webp" alt="" width="33" height="22">
-      <span>mini</span>
-    </a>
-    <div class="top-links">
-      <a href="docs/">Docs</a>
-      <a href="https://github.com/getfusi/mini">GitHub</a>
-    </div>
-  </nav>
+  {{template "top-nav" .}}
 
   <div class="hero">
     <div class="hero-text">
@@ -177,10 +165,7 @@
   </section>
 </main>
 
-<footer class="footer">
-  <p>mini is open source under the <a href="https://github.com/getfusi/mini/blob/main/LICENSE">MIT license</a>. © 2026 The mini authors.</p>
-  <p><a class="made-by" href="https://getfusi.com"><img src="fusi-icon.webp" alt="" width="20" height="20">mini is made by fusi</a></p>
-</footer>
+{{template "footer" .}}
 
 <script>
 for (const button of document.querySelectorAll("button.copy")) {

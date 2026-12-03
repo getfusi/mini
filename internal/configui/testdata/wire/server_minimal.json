@@ -1,0 +1,12 @@
+{
+  "name": "bare",
+  "state": "ready",
+  "new_tools": "visible",
+  "listed": [],
+  "tools": [
+    {
+      "name": "bare_tool",
+      "hidden": false
+    }
+  ]
+}

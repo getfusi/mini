@@ -10,7 +10,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"slices"
 	"sync"
 	"time"
 
@@ -45,14 +44,14 @@ func NewManager(backend Backend, c clock.Clock) *Manager {
 	}
 }
 
-// Open returns a one-time link to the page for servers, or "" once closed or when no port can be bound.
-func (m *Manager) Open(servers []string) string {
-	return m.open(servers, openedByUser)
+// Open returns a one-time link to server's page, or "" once closed or when no port can be bound.
+func (m *Manager) Open(server string) string {
+	return m.open(server, openedByUser)
 }
 
 // OpenAfterLogin returns the link a finished sign-in sends the browser to, which greets the user.
 func (m *Manager) OpenAfterLogin(server string) string {
-	return m.open([]string{server}, openedAfterLogin)
+	return m.open(server, openedAfterLogin)
 }
 
 type linkOpener int
@@ -62,7 +61,7 @@ const (
 	openedAfterLogin
 )
 
-func (m *Manager) open(servers []string, opener linkOpener) string {
+func (m *Manager) open(server string, opener linkOpener) string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.closed {
@@ -77,17 +76,14 @@ func (m *Manager) open(servers []string, opener linkOpener) string {
 		m.listener = l
 	}
 	token := newSecret()
-	m.entries[secretKey(token)] = entry{servers: slices.Clone(servers), expires: m.clock.Now().Add(entryTTL)}
-	return "http://" + m.listener.host + "/#" + linkFragment(token, servers, opener)
+	m.entries[secretKey(token)] = entry{server: server, expires: m.clock.Now().Add(LinkLifetime)}
+	return "http://" + m.listener.host + "/#" + linkFragment(token, server, opener)
 }
 
 // The server's name rides in the link so a page whose session can't start still names it in the
 // command that opens a new one.
-func linkFragment(token string, servers []string, opener linkOpener) string {
-	fragment := "t=" + token
-	if len(servers) > 0 {
-		fragment += "&s=" + url.QueryEscape(servers[0])
-	}
+func linkFragment(token, server string, opener linkOpener) string {
+	fragment := "t=" + token + "&s=" + url.QueryEscape(server)
 	if opener == openedAfterLogin {
 		fragment += "&login=1"
 	}
@@ -148,7 +144,7 @@ func (m *Manager) closeListener() {
 	m.listener = nil
 }
 
-// redeem spends a link's token once and starts a session for its servers.
+// redeem spends a link's token once and starts a session for its server.
 func (m *Manager) redeem(token string) (bearer string, s session, ok bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -159,7 +155,7 @@ func (m *Manager) redeem(token string) (bearer string, s session, ok bool) {
 	if !ok || !now.Before(e.expires) {
 		return "", session{}, false
 	}
-	bearer, s = newSecret(), session{servers: e.servers, created: now, lastActive: now}
+	bearer, s = newSecret(), session{server: e.server, created: now, lastActive: now}
 	m.sessions[secretKey(bearer)] = &s
 	return bearer, s, true
 }

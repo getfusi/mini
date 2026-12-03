@@ -13,10 +13,11 @@ import (
 
 	"github.com/getfusi/mini/internal/fileio"
 	"github.com/getfusi/mini/internal/randutil"
+	"github.com/getfusi/mini/internal/webtheme"
 )
 
-// launcherLifetime outlasts a browser's cold start; the secrets a launcher holds expire sooner
-// (a config link after a minute) or are useless once the login they belong to ends.
+// launcherLifetime outlasts a browser's cold start; the secrets a launcher holds expire no later
+// or are useless once the login they belong to ends.
 const launcherLifetime = 10 * time.Minute
 
 func LaunchDir(configDir string) string { return filepath.Join(configDir, "internal", "launch") }
@@ -40,14 +41,14 @@ func writeLauncher(dir, target string) (string, error) {
 }
 
 // The page shows only for the moment before the redirect, so it is styled inline: a file:// page can't load
-// mini's theme, and anything fetched would flash the unstyled page first.
-const launcherStyle = `<style>
-:root { --bg: #F7F7F9; --ink: #16141D; --muted: #55525E; --track: #E2E1E7; --primary: #5B2BD9; color-scheme: light dark; }
-@media (prefers-color-scheme: dark) { :root { --bg: #1D1E24; --ink: #EEEEF2; --muted: #AAAAB4; --track: #35363F; --primary: #A88BFF; } }
+// mini's theme, and anything fetched would flash the unstyled page first. It takes only the palette, since an
+// inlined font would be written into every login's file.
+var launcherStyle = "<style>" + webtheme.PaletteCSS() + `
 html, body { height: 100%; margin: 0; }
 body { display: grid; place-content: center; justify-items: center; gap: 14px; background: var(--bg); color: var(--ink);
   font: 15px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
-.spinner { width: 28px; height: 28px; border: 3px solid var(--track); border-top-color: var(--primary); border-radius: 50%; }
+.spinner { width: 28px; height: 28px; border: 3px solid var(--line); border-top-color: var(--primary);
+  border-radius: 50%; }
 @media (prefers-reduced-motion: no-preference) { .spinner { animation: spin .8s linear infinite; } }
 @keyframes spin { to { transform: rotate(360deg); } }
 p { margin: 0; }

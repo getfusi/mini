@@ -14,6 +14,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/getfusi/mini/internal/config"
+	"github.com/getfusi/mini/internal/configui"
 	"github.com/getfusi/mini/internal/daemon"
 	"github.com/getfusi/mini/internal/shellquote"
 )
@@ -46,7 +47,7 @@ func runConfigPage(configDir, name string, out io.Writer) error {
 		return err
 	}
 	showConfigPage(showConfigPageParams{
-		name: name, url: url, out: out, opener: configPageOpener(cfg, sc, configDir),
+		configDir: configDir, name: name, url: url, out: out, opener: configPageOpener(cfg, sc, configDir),
 	})
 	return nil
 }
@@ -80,8 +81,8 @@ func startMini(configDir, name string) (socket, token string, err error) {
 		token, err = daemon.ReadToken(configDir)
 	}
 	if err != nil {
-		return "", "", fmt.Errorf(`couldn't start; run "mini config %s" again, and if it still fails, %s says why`,
-			name, daemon.LogPath(configDir))
+		return "", "", fmt.Errorf(`couldn't start; run "%s" again, and if it still fails, %s says why`,
+			miniCommand(configDir, "config "+name), daemon.LogPath(configDir))
 	}
 	return daemon.SocketPath(configDir), token, nil
 }
@@ -103,7 +104,10 @@ func requestConfigPage(r configPageRequest) (string, error) {
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := daemon.SocketClient(r.socket, 10*time.Second).Do(req)
 	if err != nil {
-		return "", fmt.Errorf(`no answer from the running mini; run "mini config %s" again`, r.server)
+		return "", fmt.Errorf(
+			`no answer from the running mini; run "%s" again`,
+			miniCommand(r.configDir, "config "+r.server),
+		)
 	}
 	defer resp.Body.Close() //nolint:errcheck // the reply is read; closing only releases the connection
 	var reply daemon.ConfigPageResponse
@@ -115,15 +119,17 @@ func requestConfigPage(r configPageRequest) (string, error) {
 		return "", errors.New(reply.Message)
 	}
 	return "", fmt.Errorf("an older version of mini is still running (HTTP %d). Quit it with `%s`, "+
-		`then run "mini config %s" again`, resp.StatusCode, daemonStopCommand(r.configDir), r.server)
+		`then run "%s" again`, resp.StatusCode, daemonStopCommand(r.configDir), miniCommand(r.configDir, "config "+r.server))
 }
 
 // daemonStopCommand stops only this config directory's mini, whatever its version: it signals the socket's owner.
-func daemonStopCommand(configDir string) string {
+func daemonStopCommand(configDir string) string { return miniCommand(configDir, "daemon stop") }
+
+func miniCommand(configDir, args string) string {
 	if dir, err := config.DefaultConfigDir(); err == nil && filepath.Clean(dir) == filepath.Clean(configDir) {
-		return "mini daemon stop"
+		return "mini " + args
 	}
-	return "mini --config " + shellquote.Word(configDir) + " daemon stop"
+	return "mini --config " + shellquote.Word(configDir) + " " + args
 }
 
 func configPageOpener(cfg *config.Config, sc config.ServerConfig, configDir string) func(string) error {
@@ -134,15 +140,18 @@ func configPageOpener(cfg *config.Config, sc config.ServerConfig, configDir stri
 }
 
 type showConfigPageParams struct {
-	name, url string
-	out       io.Writer
-	opener    func(string) error
+	configDir, name, url string
+	out                  io.Writer
+	opener               func(string) error
 }
 
 func showConfigPage(p showConfigPageParams) {
+	// The browser has usually spent this link already, so say how to get another.
+	usage := fmt.Sprintf("The link works once, within %d minutes. For a new one, run `%s`.\n",
+		int(configui.LinkLifetime.Minutes()), miniCommand(p.configDir, "config "+p.name))
 	if p.opener == nil || p.opener(p.url) != nil {
-		printNotice(p.out, "Open %s's page: %s\n", p.name, p.url)
+		printNotice(p.out, "Open %s's page: %s\n%s", p.name, p.url, usage)
 		return
 	}
-	printNotice(p.out, "Opened %s's page in your browser. If it didn't open, go to: %s\n", p.name, p.url)
+	printNotice(p.out, "Opened %s's page in your browser. If it didn't open, go to: %s\n%s", p.name, p.url, usage)
 }

@@ -80,7 +80,6 @@ var fromClientNames = map[string]string{
 	"claude-code":    "Claude Code",
 	"claude-desktop": "Claude Desktop",
 	"cursor":         "Cursor",
-	"windsurf":       "Windsurf",
 	"codex":          "Codex",
 }
 

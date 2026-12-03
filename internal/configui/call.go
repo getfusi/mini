@@ -7,7 +7,8 @@ import (
 )
 
 type CallRequest struct {
-	Server string `json:"server"`
+	// The session bounds the server; the page can't name another.
+	Server string `json:"-"`
 	// Tool is the upstream's own name, as the page lists it, not an agent's alias.
 	Tool      string          `json:"tool"`
 	Arguments json.RawMessage `json:"arguments,omitempty"`
@@ -32,10 +33,7 @@ func (m *Manager) serveCall(w http.ResponseWriter, r *http.Request, s session) {
 		writeError(w, apiError{http.StatusBadRequest, "bad_request", "invalid call request"})
 		return
 	}
-	if !s.allows(req.Server) {
-		writeNotInSession(w)
-		return
-	}
+	req.Server = s.server
 	result, err := m.backend.Call(r.Context(), req)
 	switch {
 	case errors.Is(err, ErrUnknownServer), errors.Is(err, ErrUnknownTool):

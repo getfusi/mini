@@ -22,16 +22,6 @@ import (
 
 type fakeBackend map[string]ServerView
 
-func (b fakeBackend) Servers(names []string) []ServerSummary {
-	var out []ServerSummary
-	for _, name := range names {
-		if view, ok := b[name]; ok {
-			out = append(out, ServerSummary{Name: name, State: view.State})
-		}
-	}
-	return out
-}
-
 func (b fakeBackend) Server(name string) (ServerView, error) {
 	view, ok := b[name]
 	if !ok {
@@ -87,9 +77,9 @@ func newPage(t *testing.T) *page {
 }
 
 // open returns a fresh link's entry token and points the page at the link's host.
-func (p *page) open(servers ...string) string {
+func (p *page) open(server string) string {
 	p.t.Helper()
-	link, err := url.Parse(p.m.Open(servers))
+	link, err := url.Parse(p.m.Open(server))
 	if err != nil || link.Host == "" {
 		p.t.Fatalf("Open = %q (%v), want a link", link, err)
 	}
@@ -160,16 +150,16 @@ func (p *page) advance(d time.Duration) {
 
 func TestPage_linkOpensASessionThatShowsItsServer(t *testing.T) {
 	p := newPage(t)
-	token := p.redeem(p.open("svc"))
-
-	listStatus, list := p.do(request{method: http.MethodGet, path: "/api/servers", body: "", edit: bearer(token)})
-	viewStatus, view := p.do(
-		request{method: http.MethodGet, path: "/api/server?server=svc", body: "", edit: bearer(token)},
+	sessionStatus, session := p.do(
+		request{method: http.MethodPost, path: "/api/session", body: `{"entry":"` + p.open("svc") + `"}`, edit: nil},
 	)
-
-	if listStatus != http.StatusOK || string(list) != `[{"name":"svc","state":"ready"}]`+"\n" {
-		t.Errorf("GET /api/servers = %d %s, want only svc", listStatus, list)
+	var reply struct{ Bearer, Server string }
+	if err := json.Unmarshal(session, &reply); sessionStatus != http.StatusOK || err != nil || reply.Server != "svc" {
+		t.Fatalf("POST /api/session = %d %s, want a session for svc", sessionStatus, session)
 	}
+
+	viewStatus, view := p.do(request{method: http.MethodGet, path: "/api/server", body: "", edit: bearer(reply.Bearer)})
+
 	want := `{"name":"svc","state":"ready","new_tools":"visible","listed":[],"tools":[{"name":"getData","hidden":false},{"name":"drop","hidden":true}]}` + "\n"
 	if viewStatus != http.StatusOK || string(view) != want {
 		t.Errorf("GET /api/server = %d %s, want %s", viewStatus, view, want)
@@ -178,7 +168,7 @@ func TestPage_linkOpensASessionThatShowsItsServer(t *testing.T) {
 
 func TestPage_linkNamesItsServerBesideTheEntry(t *testing.T) {
 	p := newPage(t)
-	link, err := url.Parse(p.m.Open([]string{"svc"}))
+	link, err := url.Parse(p.m.Open("svc"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +188,7 @@ func TestPage_aLinkAfterASignInSaysASignInOpenedIt(t *testing.T) {
 	if err != nil || fragment.Get("login") != "1" || fragment.Get("s") != "svc" {
 		t.Errorf("OpenAfterLogin(svc) fragment = %q (%v), want s=svc and login=1", link.Fragment, err)
 	}
-	plain, _ := url.Parse(p.m.Open([]string{"svc"}))
+	plain, _ := url.Parse(p.m.Open("svc"))
 	if strings.Contains(plain.Fragment, "login=") {
 		t.Errorf("Open fragment = %q, want no login flag on a page the user opened", plain.Fragment)
 	}
@@ -208,7 +198,7 @@ func TestPage_serverWithNoToolsYetShowsAnEmptyList(t *testing.T) {
 	p := newPage(t)
 	token := p.redeem(p.open("other"))
 
-	status, view := p.do(request{method: http.MethodGet, path: "/api/server?server=other", edit: bearer(token)})
+	status, view := p.do(request{method: http.MethodGet, path: "/api/server", edit: bearer(token)})
 
 	if want := `{"name":"other","state":"ready","new_tools":"visible","listed":[],"tools":[]}` + "\n"; status != http.StatusOK ||
 		string(view) != want {
@@ -216,15 +206,14 @@ func TestPage_serverWithNoToolsYetShowsAnEmptyList(t *testing.T) {
 	}
 }
 
-func TestPage_serverRemovedFromMiniIsNoLongerListed(t *testing.T) {
+func TestPage_serverRemovedFromMiniIsNotFound(t *testing.T) {
 	p := newPage(t)
 	token := p.redeem(p.open("gone"))
 
-	listStatus, list := p.do(request{method: http.MethodGet, path: "/api/servers", edit: bearer(token)})
-	viewStatus, view := p.do(request{method: http.MethodGet, path: "/api/server?server=gone", edit: bearer(token)})
+	viewStatus, view := p.do(request{method: http.MethodGet, path: "/api/server", edit: bearer(token)})
 
-	if listStatus != http.StatusOK || string(list) != "[]\n" || viewStatus != http.StatusNotFound {
-		t.Errorf("servers = %d %s, server = %d; want an empty list and 404", listStatus, list, viewStatus)
+	if viewStatus != http.StatusNotFound {
+		t.Errorf("GET /api/server for a removed server = %d %s, want 404", viewStatus, view)
 	}
 	var reply struct{ Message, Command string }
 	if err := json.Unmarshal(view, &reply); err != nil || reply.Command != "mini ls" ||
@@ -252,9 +241,8 @@ func TestPage_rejectsRequestsWithoutTheRightHostOriginTypeOrSession(t *testing.T
 			bearer(token)(r)
 			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		}, want: http.StatusUnsupportedMediaType},
-		"no bearer":          {method: http.MethodPost, path: "/api/touch", body: "{}", want: http.StatusUnauthorized},
-		"server not granted": {method: http.MethodGet, path: "/api/server?server=other", edit: bearer(token), want: http.StatusNotFound},
-		"unknown bearer":     {method: http.MethodPost, path: "/api/touch", body: "{}", edit: bearer("not-a-session"), want: http.StatusUnauthorized},
+		"no bearer":      {method: http.MethodPost, path: "/api/touch", body: "{}", want: http.StatusUnauthorized},
+		"unknown bearer": {method: http.MethodPost, path: "/api/touch", body: "{}", edit: bearer("not-a-session"), want: http.StatusUnauthorized},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if status, body := p.do(tc.request); status != tc.want {
@@ -267,10 +255,10 @@ func TestPage_rejectsRequestsWithoutTheRightHostOriginTypeOrSession(t *testing.T
 func TestPage_refusesASpentOrStaleLink(t *testing.T) {
 	for name, spoil := range map[string]func(p *page, entry string){
 		"already used": func(p *page, entry string) { p.redeem(entry) },
-		"a minute old": func(p *page, _ string) {
-			p.advance(entryTTL / 2)
+		"expired": func(p *page, _ string) {
+			p.advance(LinkLifetime / 2)
 			p.open("svc") // keeps the port open past the first link's expiry
-			p.advance(entryTTL / 2)
+			p.advance(LinkLifetime / 2)
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -289,6 +277,17 @@ func TestPage_refusesASpentOrStaleLink(t *testing.T) {
 	}
 }
 
+func TestPage_linkStillOpensAfterABrowserTakesMinutesToStart(t *testing.T) {
+	p := newPage(t)
+	entry := p.open("svc")
+
+	p.advance(9 * time.Minute)
+
+	if p.redeem(entry) == "" {
+		t.Error("a nine-minute-old link opened no session, want the link to outlast a slow browser")
+	}
+}
+
 func TestSession_endsAfterAnHourWithoutATouch(t *testing.T) {
 	for name, tc := range map[string]struct {
 		touched bool
@@ -304,7 +303,7 @@ func TestSession_endsAfterAnHourWithoutATouch(t *testing.T) {
 			if tc.touched {
 				p.do(request{method: http.MethodPost, path: "/api/touch", body: "{}", edit: bearer(token)})
 			} else {
-				p.do(request{method: http.MethodGet, path: "/api/servers", edit: bearer(token)})
+				p.do(request{method: http.MethodGet, path: "/api/server", edit: bearer(token)})
 			}
 
 			p.advance(20 * time.Minute)
@@ -342,7 +341,7 @@ func TestManager_closesThePortOnceNothingIsLive(t *testing.T) {
 			p.advance(idleTimeout)
 
 			testutil.WaitForReceive(t, closed, "the page's port to close")
-			if link := p.m.Open([]string{"svc"}); link == "" {
+			if link := p.m.Open("svc"); link == "" {
 				t.Error("Open after the port closed = \"\", want a link on a new port")
 			}
 		})
@@ -353,7 +352,7 @@ func TestManager_opensNoLinkOnceClosed(t *testing.T) {
 	p := newPage(t)
 	p.m.Close()
 
-	if link := p.m.Open([]string{"svc"}); link != "" || p.m.listener != nil {
+	if link := p.m.Open("svc"); link != "" || p.m.listener != nil {
 		t.Errorf("Open after Close = %q with listener %v, want no link and no port", link, p.m.listener)
 	}
 }
@@ -362,16 +361,16 @@ func TestPage_anEndedSessionRepliesSessionExpired(t *testing.T) {
 	p := newPage(t)
 	p.open("svc")
 
-	status, body := p.do(request{method: http.MethodGet, path: "/api/servers", edit: bearer("ended")})
+	status, body := p.do(request{method: http.MethodGet, path: "/api/server", edit: bearer("ended")})
 
 	var reply struct{ Error string }
 	if err := json.Unmarshal(body, &reply); err != nil || status != http.StatusUnauthorized ||
 		reply.Error != "session_expired" {
-		t.Errorf("GET /api/servers with an ended session = %d %s, want 401 session_expired", status, body)
+		t.Errorf("GET /api/server with an ended session = %d %s, want 401 session_expired", status, body)
 	}
 }
 
-func TestPage_callRunsASessionServersToolWithItsArguments(t *testing.T) {
+func TestPage_callRunsTheSessionServersToolWithItsArguments(t *testing.T) {
 	p := newPage(t)
 	token := p.redeem(p.open("svc"))
 	call := func(body string) (int, string) {
@@ -379,17 +378,16 @@ func TestPage_callRunsASessionServersToolWithItsArguments(t *testing.T) {
 		return status, string(data)
 	}
 
-	status, body := call(`{"server":"svc","tool":"getData","arguments":{"id":"a-1"}}`)
+	status, body := call(`{"tool":"getData","arguments":{"id":"a-1"}}`)
 	if want := `{"raw":{"id":"a-1"},"agent":{"id":"a-1"},"raw_tokens":0,"agent_tokens":0}` + "\n"; status != http.StatusOK ||
 		body != want {
 		t.Errorf("call getData = %d %s, want %s", status, body, want)
 	}
 	for req, want := range map[string]int{
-		`{"server":"svc","tool":"nope","arguments":{}}`:      http.StatusNotFound,
-		`{"server":"other","tool":"getData","arguments":{}}`: http.StatusNotFound,
-		`{"server":"svc","tool":"getData","arguments":[1]}`:  http.StatusBadRequest,
-		`{"server":"svc","tool":"fails","arguments":{}}`:     http.StatusBadGateway,
-		`{"server":"svc"`: http.StatusBadRequest,
+		`{"tool":"nope","arguments":{}}`:     http.StatusNotFound,
+		`{"tool":"getData","arguments":[1]}`: http.StatusBadRequest,
+		`{"tool":"fails","arguments":{}}`:    http.StatusBadGateway,
+		`{"tool":"getData"`:                  http.StatusBadRequest,
 	} {
 		if status, body := call(req); status != want {
 			t.Errorf("call %s = %d %s, want %d", req, status, body, want)

@@ -11,13 +11,11 @@ rm -rf "$out"
 mkdir -p "$out/catalog" "$out/oauth" "$out/images" "$out/fonts"
 out=$(cd "$out" && pwd)
 
-cp "$root/site/index.html" "$root/site/style.css" "$root/site/docs.css" "$root"/site/*.webp "$root"/site/*.png "$root/site/favicon.ico" "$out/"
+cp "$root/site/style.css" "$root/site/docs.css" "$root"/site/*.webp "$root"/site/*.png "$root/site/favicon.ico" "$out/"
 cp "$root/install.sh" "$out/install.sh"
 cp "$root/catalog/v1.json" "$out/catalog/v1.json"
 cp "$root/oauth/client-metadata.json" "$out/oauth/client-metadata.json"
-cp "$root"/docs/images/call-flow-*.svg "$out/images/"
+cp -R "$root/docs/images/." "$out/images/"
 cp "$root/internal/webtheme/archivo.woff2" "$root/internal/webtheme/ARCHIVO-OFL.txt" "$out/fonts/"
 
-# The public docs, rendered to plain HTML. docs/internal/ stays on GitHub only. docsgen also
-# embeds the header mark, internal/webtheme/mini-mark.webp, in every page, the home page included.
 (cd "$root/site/docsgen" && go run . "$root/docs" "$out")

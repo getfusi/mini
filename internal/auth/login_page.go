@@ -9,6 +9,7 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
+	"strings"
 
 	"github.com/getfusi/mini/internal/webtheme"
 )
@@ -20,22 +21,11 @@ var miniIconURL = template.URL(webtheme.IconDataURI())
 
 var miniMarkURL = template.URL(webtheme.MarkDataURI())
 
-// fitNameScript steps the name down until it fits on one line, as the config page does; only a word too long
-// even at the smallest size wraps. The policy allows it by hash, so no other script can run.
-const fitNameScript = `(function () {
-  var h = document.querySelector("h1");
-  if (!h) return;
-  function fit() {
-    h.classList.remove("is-wrapped");
-    for (var s of [72, 56, 44]) {
-      h.style.fontSize = s + "px";
-      if (h.scrollWidth <= h.clientWidth) return;
-    }
-    h.classList.add("is-wrapped");
-  }
-  fit();
-  if (document.fonts) document.fonts.ready.then(fit);
-})();`
+// The policy allows fitNameScript by its hash, so no other script can run.
+var fitNameScript = webtheme.FitNameModule + `
+const name = document.querySelector(".sign-in-name");
+if (name) keepNameFitted(name);
+`
 
 var fitNameScriptHash = func() string {
 	sum := sha256.Sum256([]byte(fitNameScript))
@@ -47,12 +37,14 @@ var loginPageTemplate = template.Must(template.New("login").
 		"fitNameScript": func() template.JS { return template.JS(fitNameScript) },
 		"miniIcon":      func() template.URL { return miniIconURL },
 		"miniMark":      func() template.URL { return miniMarkURL },
+		"signIn":        webtheme.SignInScreen,
 		"themeCSS":      func() template.CSS { return template.CSS(webtheme.InlineCSS()) },
 	}).
 	Parse(loginPageHTML))
 
 var offlineLoginPageCSP = "default-src 'none'; script-src " + fitNameScriptHash +
-	"; style-src 'unsafe-inline'; font-src data:; img-src data:; base-uri 'none'; form-action 'none'"
+	"; style-src 'unsafe-inline'; font-src data:; img-src data:; base-uri 'none'; form-action 'none'; " +
+	"frame-ancestors 'none'"
 
 type loginTarget struct {
 	Name string
@@ -87,7 +79,8 @@ const (
 )
 
 func (s pageStatus) Label() string {
-	return [...]string{"Sign-in failed", "Connected", "Not connected", "Already received", "Old sign-in link"}[s]
+	labels := webtheme.SignInScreen().Labels
+	return [...]string{labels.Failed, labels.Connected, "Not connected", "Already received", "Old sign-in link"}[s]
 }
 
 func (s pageStatus) Title() string {
@@ -99,15 +92,18 @@ func (s pageStatus) Tone() string {
 	return [...]string{"danger", "success", "neutral", "neutral", "neutral"}[s]
 }
 
+func (s pageStatus) Mark() string { return webtheme.SignInScreen().Marks[s.Tone()] }
+
 func loginResultPage(target loginTarget, client clientSource, err error) loginPage {
 	var providerErr *providerError
 	switch {
 	case err == nil:
+		connected := webtheme.SignInScreen().Connected
 		return loginPage{
 			Target:  target,
 			Status:  statusConnected,
-			Message: cmp.Or(target.Name, "The server") + " is now connected to mini.",
-			Next:    nextStep{Hint: "Go back to your terminal or agent. You can close this tab."},
+			Message: strings.ReplaceAll(connected.Message, "{name}", cmp.Or(target.Name, "The server")),
+			Next:    nextStep{Hint: connected.Hint},
 		}
 	case errors.As(err, &providerErr) && providerErr.code == "access_denied":
 		return loginPage{

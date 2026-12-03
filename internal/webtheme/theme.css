@@ -7,30 +7,6 @@
 @font-face { font-family: "Archivo Fallback"; src: local("Arial Bold"), local("Arimo Bold"), local("Liberation Sans Bold"); font-stretch: 110% 114%; font-weight: 100 900; size-adjust: 115%; ascent-override: 76.3%; descent-override: 18.3%; line-gap-override: 0%; }
 @font-face { font-family: "Archivo Fallback"; src: local("Arial Bold"), local("Arimo Bold"), local("Liberation Sans Bold"); font-stretch: 115% 125%; font-weight: 100 900; size-adjust: 123%; ascent-override: 71.4%; descent-override: 17.1%; line-gap-override: 0%; }
 
-:root {
-  /* fusi's web palette, so mini's pages and fusi read as one family. */
-  --bg: #F7F7F9; --surface: #FFFFFF; --ink: #16141D; --ink-2: #2F2C38; --muted: #55525E;
-  --line: #E2E1E7; --line-strong: #85828F; --hover: #F0F0F4; --card-border: #DCDCE2;
-  --primary: #5B2BD9; --primary-hover: #3F1BA6; --primary-soft: #EEE9FD; --primary-fill: #5B2BD9; --fill-hover: #3F1BA6; --on-fill: #FFFFFF; --on-danger: #FFFFFF;
-  --danger: #B02A1A; --danger-soft: #FBEAE7; --success: #18794A; --success-soft: #E3F3E9;
-  --bw: 1.5px; --lift: 0 14px 28px -18px rgba(22,20,29,.28), 0 2px 6px -2px rgba(22,20,29,.08);
-  --display: Archivo, "Archivo Body Fallback", system-ui, sans-serif;
-  --heading: Archivo, "Archivo Fallback", system-ui, sans-serif;
-  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  color-scheme: light;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #1D1E24; --surface: #27282F; --ink: #EEEEF2; --ink-2: #D5D5DC; --muted: #AAAAB4;
-    --line: #35363F; --line-strong: #7E7E8C; --hover: #31323A; --card-border: #3C3D47;
-    --primary: #A88BFF; --primary-hover: #C7B4FF; --primary-soft: #2F2A45; --primary-fill: #7A4DFF; --fill-hover: #6A3BF0; --on-danger: #27282F;
-    --danger: #FF8B7B; --danger-soft: #3A2023; --success: #5BD68E; --success-soft: #17301F;
-    --lift: 0 16px 30px -18px rgba(0,0,0,.55);
-    color-scheme: dark;
-  }
-}
-
 * { box-sizing: border-box; }
 body { margin: 0; min-width: 320px; background: var(--bg); color: var(--ink); font: 16px/1.5 var(--display); font-synthesis: none; }
 h1, h2, h3 { font-family: var(--heading); font-stretch: 112%; }
@@ -49,13 +25,19 @@ html { -webkit-tap-highlight-color: transparent; }
 .sign-in-status { margin: 0 0 12px; font: 650 18px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; }
 /* The font's ascent and descent metrics put the line box's centre below the capitals. */
 .cap-mark { display: inline-block; width: var(--mark); height: var(--mark); vertical-align: calc((1cap - var(--mark)) / 2); }
-.sign-in-status svg { --mark: 1.4em; margin-right: .5em; }
+.sign-in-status svg { --mark: 1.4em; margin-right: .5em; fill: none; stroke: currentColor; stroke-width: 2.75; stroke-linecap: round; stroke-linejoin: round; }
 /* The label slides in, and an inline box ignores transforms. */
 .sign-in-label { display: inline-block; }
 .sign-in-success { color: var(--success); }
 .sign-in-danger { color: var(--danger); }
 .sign-in-neutral { color: var(--muted); }
+/* fit_name.js steps the name down from this size until it fits on one line. */
+.sign-in-name { margin: 0; font-size: 72px; line-height: 1.05; letter-spacing: -.04em; white-space: nowrap; }
+.sign-in-name.is-wrapped { white-space: normal; overflow-wrap: anywhere; }
 .sign-in-host { margin: 10px 0 0; color: var(--muted); font: 16px/1.4 var(--mono); overflow-wrap: anywhere; }
+.sign-in-message { margin: 18px 0 0; font-size: 20px; }
+.sign-in-hint { margin: 12px 0 0; color: var(--muted); }
+.sign-in-message + .sign-in-hint { margin-top: 2px; }
 .sign-in-rule { height: 0; margin: 0; border: 0; border-top: 2px solid var(--line-strong); }
 .sign-in-rule-success { border-top-color: var(--success); }
 .sign-in-rule-danger { border-top-color: var(--danger); }
@@ -64,9 +46,9 @@ html { -webkit-tap-highlight-color: transparent; }
   .sign-in-status path { stroke-dasharray: 24; stroke-dashoffset: 24; animation: draw .45s .1s ease-out forwards; }
   .sign-in-label { animation: reveal .25s .5s ease-out both; }
   .rise { animation: rise .55s cubic-bezier(.2, .7, .2, 1) both; }
-  h1.rise { animation-delay: .65s; }
+  .sign-in-name.rise { animation-delay: .65s; }
   .sign-in-host.rise { animation-delay: .75s; }
-  .rise ~ .rise:not(h1, .sign-in-host) { animation-delay: .9s; }
+  .rise ~ .rise:not(.sign-in-name, .sign-in-host) { animation-delay: .9s; }
   .sign-in-rule { transform-origin: left; animation: rule .55s 1.15s ease-out both; }
 }
 @keyframes draw { to { stroke-dashoffset: 0; } }
@@ -75,9 +57,6 @@ html { -webkit-tap-highlight-color: transparent; }
 @keyframes rule { from { transform: scaleX(0); } }
 
 .chip { display: inline-flex; align-items: center; padding: 1px 9px; border: var(--bw) solid var(--line-strong); border-radius: 999px; background: var(--surface); color: var(--ink-2); font-size: 12px; font-weight: 650; line-height: 18px; white-space: nowrap; }
-.chip-safe { border-color: var(--primary); background: var(--primary-soft); color: var(--primary); }
-.chip-success { border-color: var(--success); background: var(--success-soft); color: var(--success); }
-.chip-danger { border-color: var(--danger); background: var(--danger-soft); color: var(--danger); }
 
 .button { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; padding: 9px 18px; border: var(--bw) solid var(--primary-fill); border-radius: 999px; background: var(--primary-fill); color: var(--on-fill); font-weight: 700; }
 @media (hover: hover) { .button:hover { border-color: var(--fill-hover); background: var(--fill-hover); } }

@@ -71,7 +71,7 @@ func StartBrowserLogin(ac *config.AuthConfig, listener net.Listener, resolved Re
 	if resolved.flow == nil {
 		resolved.flow = &oauthHTTPFlow{client: noRedirectClient, clock: clock.System()}
 	}
-	return startBrowserLogin(ac, listener, resolved)
+	return startBrowserLogin(ac, []net.Listener{listener}, resolved)
 }
 
 func SaveChallenge(dir, name string, challenge Challenge) error {

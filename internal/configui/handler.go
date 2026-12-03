@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"mime"
 	"net/http"
+	"path"
 	"strings"
 	"sync"
 
@@ -15,23 +16,27 @@ import (
 	"github.com/getfusi/mini/internal/webtheme"
 )
 
-//go:embed assets
-var assetFiles embed.FS
+//go:embed index.html
+var indexPage []byte
+
+// Built from web/ and committed so that go build needs no Node.
+//
+//go:embed dist
+var distFiles embed.FS
 
 const contentSecurityPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; " +
 	"connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
 func (m *Manager) handler(host string) http.Handler {
-	assets, err := fs.Sub(assetFiles, "assets")
+	assets, err := fs.Sub(distFiles, "dist")
 	if err != nil {
 		panic(err) // the embedded directory is fixed at build time
 	}
 	mux := http.NewServeMux()
-	mux.Handle("GET /", http.FileServerFS(assets))
+	mux.Handle("GET /", fileServerWithoutListings(assets))
 	mux.HandleFunc("GET /{$}", serveIndex)
-	mux.Handle("GET /theme/", http.StripPrefix("/theme/", http.FileServerFS(webtheme.Files)))
+	mux.Handle("GET /theme/", http.StripPrefix("/theme/", fileServerWithoutListings(webtheme.Files)))
 	mux.HandleFunc("POST /api/session", m.serveSession)
-	mux.HandleFunc("GET /api/servers", m.withSession(m.serveServers))
 	mux.HandleFunc("GET /api/server", m.withSession(m.serveServer))
 	mux.HandleFunc("POST /api/apply", m.withSession(m.serveApply))
 	mux.HandleFunc("POST /api/touch", m.withSession(func(w http.ResponseWriter, _ *http.Request, _ session) {
@@ -39,6 +44,21 @@ func (m *Manager) handler(host string) http.Handler {
 	}))
 	mux.HandleFunc("POST /api/call", m.withSession(m.serveCall))
 	return guard(host, mux)
+}
+
+func fileServerWithoutListings(fsys fs.FS) http.Handler {
+	files := http.FileServerFS(fsys)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		name := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
+		if name == "" {
+			name = "."
+		}
+		if info, err := fs.Stat(fsys, name); err == nil && info.IsDir() {
+			http.NotFound(w, r)
+			return
+		}
+		files.ServeHTTP(w, r)
+	})
 }
 
 // guard rejects what a malicious website open in the same browser could send: a rebound DNS name
@@ -88,7 +108,7 @@ func (m *Manager) serveSession(w http.ResponseWriter, r *http.Request) {
 		writeExpired(w)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"bearer": bearer, "servers": s.servers})
+	writeJSON(w, http.StatusOK, map[string]any{"bearer": bearer, "server": s.server})
 }
 
 type sessionHandler func(http.ResponseWriter, *http.Request, session)
@@ -107,30 +127,12 @@ func (m *Manager) withSession(next sessionHandler) http.HandlerFunc {
 	}
 }
 
-func (m *Manager) serveServers(w http.ResponseWriter, _ *http.Request, s session) {
-	servers := m.backend.Servers(s.servers)
-	if servers == nil {
-		servers = []ServerSummary{}
-	}
-	writeJSON(w, http.StatusOK, servers)
-}
-
-func (m *Manager) serveServer(w http.ResponseWriter, r *http.Request, s session) {
-	name := r.URL.Query().Get("server")
-	if !s.allows(name) {
-		writeNotInSession(w)
-		return
-	}
-	view, err := m.backend.Server(name)
-	writeServerView(w, serverReply{name: name, view: view, err: err})
+func (m *Manager) serveServer(w http.ResponseWriter, _ *http.Request, s session) {
+	view, err := m.backend.Server(s.server)
+	writeServerView(w, serverReply{name: s.server, view: view, err: err})
 }
 
 func (m *Manager) serveApply(w http.ResponseWriter, r *http.Request, s session) {
-	name := r.URL.Query().Get("server")
-	if !s.allows(name) {
-		writeNotInSession(w)
-		return
-	}
 	var req struct {
 		NewTools string `json:"new_tools"`
 		// required: a missing list must not read as an empty one
@@ -145,12 +147,8 @@ func (m *Manager) serveApply(w http.ResponseWriter, r *http.Request, s session) 
 		})
 		return
 	}
-	view, err := m.backend.ApplyVisibility(name, Permissions{NewTools: req.NewTools, Listed: *req.Listed})
-	writeServerView(w, serverReply{name: name, view: view, err: err})
-}
-
-func writeNotInSession(w http.ResponseWriter) {
-	writeError(w, apiError{http.StatusNotFound, "not_found", "no such server in this session"})
+	view, err := m.backend.ApplyVisibility(s.server, Permissions{NewTools: req.NewTools, Listed: *req.Listed})
+	writeServerView(w, serverReply{name: s.server, view: view, err: err})
 }
 
 type serverReply struct {
@@ -206,11 +204,12 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 }
 
 var indexHTML = sync.OnceValue(func() []byte {
-	page, err := fs.ReadFile(assetFiles, "assets/index.html")
-	if err != nil {
-		panic(err) // the embedded directory is fixed at build time
-	}
-	page = bytes.Replace(page, []byte(`src="theme/mini-mark.webp"`), []byte(`src="`+webtheme.MarkDataURI()+`"`), 1)
+	page := bytes.Replace(
+		indexPage,
+		[]byte(`src="theme/mini-mark.webp"`),
+		[]byte(`src="`+webtheme.MarkDataURI()+`"`),
+		1,
+	)
 	return bytes.Replace(page, []byte(`href="theme/mini-icon.png"`), []byte(`href="`+webtheme.IconDataURI()+`"`), 1)
 })
 

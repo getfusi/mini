@@ -1,0 +1,182 @@
+import { render, screen, waitFor, within } from "@testing-library/preact";
+import userEvent from "@testing-library/user-event";
+import { useState } from "preact/hooks";
+import { expect, test } from "vitest";
+import { useToolRuns } from "../hooks/tool_runs.ts";
+import { serverTools } from "../model/tools.ts";
+import { callResult, fakeAPI, readyServer, type ToolSpec } from "../testing/fake_api.ts";
+import { InvokePanel } from "./invoke_panel.tsx";
+
+// The panel as a row shows it, with its runs kept above it, and a way to fold the row away and back.
+function Row({ spec }: { readonly spec: ToolSpec }) {
+  const runs = useToolRuns();
+  const [shown, setShown] = useState(true);
+  const [tool] = serverTools(LINEAR(spec));
+  if (!tool) return null;
+  return (
+    <div id="row">
+      <button type="button" onClick={() => setShown(!shown)}>
+        Fold
+      </button>
+      {shown && <InvokePanel server="linear" tool={tool} idPrefix="row" run={runs(tool.name)} />}
+    </div>
+  );
+}
+
+const deleteIssue: ToolSpec = {
+  name: "delete_issue",
+  annotations: { destructiveHint: true },
+  inputSchema: { properties: { id: { type: "string" } }, required: ["id"] },
+};
+
+const LINEAR = (spec: ToolSpec) => readyServer("linear", [spec]);
+
+async function openPanel(spec: ToolSpec) {
+  const api = fakeAPI(LINEAR(spec));
+  const user = userEvent.setup();
+  render(<Row spec={spec} />);
+  await user.click(screen.getByText("Try it"));
+  return { api, user };
+}
+
+test("Run with a required argument left out names it on its field, focuses it, and asks nothing", async () => {
+  const { user } = await openPanel(deleteIssue);
+  await user.click(screen.getByRole("button", { name: "Run delete_issue" }));
+  const field = screen.getByRole("textbox", { name: /id/ });
+  expect(screen.getByText("id is required.").id).toBe(field.getAttribute("aria-describedby"));
+  expect(field.getAttribute("aria-invalid")).toBe("true");
+  await waitFor(() => expect(document.activeElement).toBe(field));
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  await user.type(field, "I");
+  expect(screen.queryByText("id is required.")).toBeNull();
+});
+
+test("a destructive tool asks first, with focus on Cancel, the form locked and the arguments it will send", async () => {
+  const { api, user } = await openPanel(deleteIssue);
+  await user.type(screen.getByRole("textbox", { name: /id/ }), "ISS-1");
+  await user.click(screen.getByRole("button", { name: "Run delete_issue" }));
+  const dialog = screen.getByRole("alertdialog", { name: /delete_issue says it can delete or overwrite data/ });
+  await waitFor(() => expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Cancel" })));
+  expect(within(dialog).getByText('{ "id": "ISS-1" }', { normalizer: (t) => t.replace(/\s+/g, " ") })).toBeTruthy();
+  expect(screen.getByRole("textbox", { name: /id/ }).closest("fieldset")?.disabled).toBe(true);
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(screen.getByRole("textbox", { name: /id/ }).closest("fieldset")?.disabled).toBe(false);
+  expect(api.paths()).not.toContain("/api/call");
+});
+
+test("Run it calls the tool and shows what an agent gets, beside what the server sent", async () => {
+  const { api, user } = await openPanel({ ...deleteIssue, annotations: { readOnlyHint: false } });
+  api.queue("/api/call", {
+    agent: { content: [{ type: "text", text: '{"id":"ISS-1"}' }] },
+    raw: { content: [{ type: "text", text: "the whole reply" }] },
+    raw_tokens: 40,
+    agent_tokens: 10,
+  });
+  await user.type(screen.getByRole("textbox", { name: /id/ }), "ISS-1");
+  await user.click(screen.getByRole("button", { name: "Run delete_issue" }));
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Run it" })));
+  await user.keyboard("{Enter}");
+  expect(await screen.findByRole("heading", { name: "What an agent gets" })).toBeTruthy();
+  expect(api.requests.find((r) => r.path === "/api/call")?.body).toEqual({
+    tool: "delete_issue",
+    arguments: { id: "ISS-1" },
+  });
+  expect(screen.getByText("The server sent ≈ 40 tokens; an agent gets ≈ 10 (75% less).")).toBeTruthy();
+  expect(screen.getByText("text block, shown parsed")).toBeTruthy();
+});
+
+test("a running call keeps Run in place but inert, and Cancel aborts it and says it may have run", async () => {
+  const { api, user } = await openPanel({ name: "slow", annotations: { readOnlyHint: true } });
+  api.queue(
+    "/api/call",
+    (request: { signal: AbortSignal | null }) =>
+      new Promise((_, reject) => {
+        request.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+      }),
+  );
+  await user.click(screen.getByRole("button", { name: "Run slow" }));
+  const run = screen.getByRole("button", { name: "Running…" });
+  expect(run.getAttribute("aria-disabled")).toBe("true");
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "Cancelled. slow may already have run on the server; check before running it again.",
+  );
+  expect(screen.getByRole("button", { name: "Run slow" }).getAttribute("aria-disabled")).toBe("false");
+});
+
+test("a fold reopened on a finished call opens itself, and one closed after it stays closed", async () => {
+  const { api, user } = await openPanel({ name: "get", annotations: { readOnlyHint: true } });
+  api.queue("/api/call", callResult({ content: [] }));
+  await user.click(screen.getByRole("button", { name: "Run get" }));
+  await screen.findByRole("heading", { name: "What an agent gets" });
+  await user.click(screen.getByRole("button", { name: "Fold" }));
+  await user.click(screen.getByRole("button", { name: "Fold" }));
+  const fold = screen.getByText("Try it").closest("details");
+  expect(fold?.open).toBe(true);
+  await user.click(screen.getByText("Try it"));
+  expect(fold?.open).toBe(false);
+  await user.click(screen.getByRole("button", { name: "Run get" }));
+  expect(fold?.open).toBe(false);
+});
+
+test("a tool disabled for agents runs as the user, and its result is what an agent would get", async () => {
+  const { user } = await openPanel({ name: "a", hidden: true, annotations: { readOnlyHint: true } });
+  expect(screen.getByText("Disabled for agents: this runs as you.")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Run a" }));
+  expect(await screen.findByRole("heading", { name: "What an agent would get if enabled" })).toBeTruthy();
+});
+
+test("every argument gets a labelled field, a name with a space included, but mini's own __mini doesn't", async () => {
+  await openPanel({
+    name: "search",
+    inputSchema: {
+      properties: {
+        "my arg": { type: "string", description: "Free text" },
+        n: { type: "integer" },
+        __mini: { type: "object" },
+      },
+      required: ["my arg"],
+    },
+  });
+  expect(screen.getByRole("textbox", { name: /my arg/ }).id).toMatch(/^row-arg-\d+$/);
+  expect(screen.getByRole("textbox", { name: /^n/ })).toBeTruthy();
+  expect(screen.queryByText("__mini")).toBeNull();
+  expect(screen.getByText("Free text")).toBeTruthy();
+  expect(screen.getByText("required")).toBeTruthy();
+});
+
+test("a field sends nothing until set, can send null or empty text, and the JSON view keeps what was typed", async () => {
+  const { user } = await openPanel({
+    name: "s",
+    annotations: { readOnlyHint: true },
+    inputSchema: {
+      properties: { q: { type: ["string", "null"] }, tags: { type: "array", items: { enum: ["bug", "ui"] } } },
+    },
+  });
+  expect(screen.getAllByText("not sent")).toHaveLength(2);
+  expect(screen.getByText(`"bug", "ui"`)).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Send null" }));
+  expect(screen.getByText("sends null")).toBeTruthy();
+  await user.type(screen.getByRole("textbox", { name: /q/ }), "x");
+  await user.clear(screen.getByRole("textbox", { name: /q/ }));
+  expect(screen.getByText("sends empty text")).toBeTruthy();
+  await user.type(screen.getByRole("textbox", { name: /q/ }), "hi");
+  await user.click(screen.getByRole("button", { name: "Edit as JSON" }));
+  const json = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Arguments as JSON" });
+  expect(JSON.parse(json.value)).toEqual({ q: "hi" });
+  await user.clear(json);
+  await user.type(json, "[[");
+  await user.click(screen.getByRole("button", { name: "Edit as a form" }));
+  expect(screen.getByRole("alert").textContent).toBe("This isn't valid JSON.");
+  expect(json.getAttribute("aria-describedby")).toBe(screen.getByRole("alert").id);
+});
+
+test("a composed schema says the form can't list its arguments; a schema without any says so", async () => {
+  const { user } = await openPanel({ name: "c", inputSchema: { allOf: [{ properties: { q: { type: "string" } } }] } });
+  expect(screen.getByText(/see the JSON schema, and edit as JSON/)).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Fold" }));
+  render(<Row spec={{ name: "none", inputSchema: { properties: {} } }} />);
+  await user.click(screen.getAllByText("Try it").at(-1) ?? document.body);
+  expect(screen.getByText("Takes no arguments.")).toBeTruthy();
+});

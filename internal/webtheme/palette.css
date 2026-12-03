@@ -1,0 +1,23 @@
+:root {
+  /* fusi's web palette, so mini's pages and fusi read as one family. */
+  --bg: #F7F7F9; --surface: #FFFFFF; --ink: #16141D; --ink-2: #2F2C38; --muted: #55525E;
+  --line: #E2E1E7; --line-strong: #85828F; --hover: #F0F0F4; --card-border: #DCDCE2;
+  --primary: #5B2BD9; --primary-hover: #3F1BA6; --primary-soft: #EEE9FD; --primary-fill: #5B2BD9; --fill-hover: #3F1BA6; --on-fill: #FFFFFF; --on-danger: #FFFFFF;
+  --danger: #B02A1A; --danger-soft: #FBEAE7; --success: #18794A; --success-soft: #E3F3E9;
+  --bw: 1.5px; --lift: 0 14px 28px -18px rgba(22,20,29,.28), 0 2px 6px -2px rgba(22,20,29,.08);
+  --display: Archivo, "Archivo Body Fallback", system-ui, sans-serif;
+  --heading: Archivo, "Archivo Fallback", system-ui, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1D1E24; --surface: #27282F; --ink: #EEEEF2; --ink-2: #D5D5DC; --muted: #AAAAB4;
+    --line: #35363F; --line-strong: #7E7E8C; --hover: #31323A; --card-border: #3C3D47;
+    --primary: #A88BFF; --primary-hover: #C7B4FF; --primary-soft: #2F2A45; --primary-fill: #7A4DFF; --fill-hover: #6A3BF0; --on-danger: #27282F;
+    --danger: #FF8B7B; --danger-soft: #3A2023; --success: #5BD68E; --success-soft: #17301F;
+    --lift: 0 16px 30px -18px rgba(0,0,0,.55);
+    color-scheme: dark;
+  }
+}

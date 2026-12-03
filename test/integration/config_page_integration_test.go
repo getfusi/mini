@@ -35,7 +35,7 @@ func TestIntegrationConfigPage_startsMiniWhenNoneRunsAndReusesItTheNextTime(t *t
 	}
 	page := openConfigPage(t, link)
 	page.startSession()
-	if tools := page.waitForTools("svc"); len(tools) == 0 {
+	if tools := page.waitForTools(); len(tools) == 0 {
 		t.Error("the page lists no tools for svc")
 	}
 	if againCode != 0 || pageURL.FindString(again) == "" || !slices.Equal(daemonPIDs(t, cfg), started) {
@@ -59,7 +59,7 @@ func TestIntegrationConfigPage_aToolDisabledFromThePageLeavesTheAgentsToolList(t
 	}
 	page := openConfigPage(t, link)
 	page.startSession()
-	page.waitForTools("svc")
+	page.waitForTools()
 	agent := connectProxy(t, cfg)
 	agent.sendNotification("notifications/initialized", nil)
 	waitUntilListed(t, agent, listing{tool: "svc__create_pull_request", listed: true})
@@ -67,7 +67,7 @@ func TestIntegrationConfigPage_aToolDisabledFromThePageLeavesTheAgentsToolList(t
 	var view struct{ Listed []string }
 	status := page.do(pageRequest{
 		method: http.MethodPost,
-		path:   "/api/apply?server=svc",
+		path:   "/api/apply",
 		body:   `{"new_tools":"visible","listed":["create_pull_request"]}`,
 	}, &view)
 

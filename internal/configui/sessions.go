@@ -3,26 +3,28 @@ package configui
 import (
 	"crypto/sha256"
 	"encoding/base64"
-	"slices"
 	"time"
 
 	"github.com/getfusi/mini/internal/randutil"
 )
 
+// LinkLifetime outlasts a browser's cold start and a person reading the terminal before clicking; the link
+// still works only once, so it opens one session however long it lives.
+const LinkLifetime = 10 * time.Minute
+
 const (
-	entryTTL        = time.Minute
 	idleTimeout     = time.Hour
 	sessionCap      = 8 * time.Hour
 	janitorInterval = time.Minute
 )
 
 type entry struct {
-	servers []string
+	server  string
 	expires time.Time
 }
 
 type session struct {
-	servers    []string
+	server     string
 	created    time.Time
 	lastActive time.Time
 }
@@ -34,8 +36,6 @@ func (s *session) expiresAt() time.Time {
 	}
 	return capped
 }
-
-func (s *session) allows(server string) bool { return slices.Contains(s.servers, server) }
 
 func newSecret() string { return base64.RawURLEncoding.EncodeToString(randutil.Bytes(32)) }
 

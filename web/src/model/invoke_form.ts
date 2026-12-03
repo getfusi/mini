@@ -1,0 +1,69 @@
+import type { CallResult } from "../api/types.ts";
+import {
+  argumentsFrom,
+  inputsFrom,
+  parseArgumentsJSON,
+  withRequired,
+  WHOLE_CALL,
+  type Args,
+  type Collected,
+  type Input,
+  type Inputs,
+} from "./invoke.ts";
+import type { Message } from "./message.ts";
+
+export interface ArgumentForm {
+  readonly inputs: Inputs;
+  readonly jsonOnlyArgs: Args;
+  // The JSON view's text, or null while the form is shown.
+  readonly json: string | null;
+  readonly errors: Readonly<Record<string, string>>;
+}
+
+export type CallStep =
+  | { readonly phase: "idle" }
+  | { readonly phase: "confirming"; readonly args: Args }
+  | { readonly phase: "running"; readonly args: Args; readonly abort: AbortController }
+  | { readonly phase: "done"; readonly args: Args; readonly result: CallResult }
+  | { readonly phase: "failed"; readonly args: Args; readonly message: Message };
+
+export interface ToolRun {
+  readonly form: ArgumentForm;
+  readonly step: CallStep;
+}
+
+export const FRESH_RUN: ToolRun = {
+  form: { inputs: {}, jsonOnlyArgs: {}, json: null, errors: {} },
+  step: { phase: "idle" },
+};
+
+export function prettyJSON(value: unknown): string {
+  return JSON.stringify(value, null, 2);
+}
+
+export function collectArguments(schema: unknown, form: ArgumentForm): Collected {
+  if (form.json === null) {
+    return withRequired(schema, argumentsFrom(schema, form.inputs, form.jsonOnlyArgs), { byField: true });
+  }
+  const parsed = parseArgumentsJSON(form.json);
+  if ("error" in parsed) return { args: {}, errors: { [WHOLE_CALL]: parsed.error } };
+  return withRequired(schema, { args: parsed.args, errors: {} }, { byField: false });
+}
+
+export function withInput(form: ArgumentForm, name: string, input: Input): ArgumentForm {
+  const { [name]: _, ...errors } = form.errors;
+  return { ...form, inputs: { ...form.inputs, [name]: input }, errors };
+}
+
+// A field that won't parse keeps the form, so switching views never drops what the user typed.
+export function formToJSON(schema: unknown, form: ArgumentForm): ArgumentForm {
+  const { args, errors } = argumentsFrom(schema, form.inputs, form.jsonOnlyArgs);
+  return Object.keys(errors).length > 0 ? { ...form, errors } : { ...form, json: prettyJSON(args), errors: {} };
+}
+
+export function formFromJSON(schema: unknown, form: ArgumentForm): ArgumentForm {
+  const parsed = parseArgumentsJSON(form.json ?? "");
+  if ("error" in parsed) return { ...form, errors: { [WHOLE_CALL]: parsed.error } };
+  const { inputs, extra } = inputsFrom(schema, parsed.args);
+  return { inputs, jsonOnlyArgs: extra, json: null, errors: {} };
+}

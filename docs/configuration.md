@@ -31,7 +31,7 @@ mini call github list_issues '{"owner":"golang","repo":"go","perPage":3}'
 mini call -r github list_issues '{"owner":"golang","repo":"go","perPage":3}'
 ```
 
-The page runs on `127.0.0.1` and opens with a one-time link, so only you can use it.
+The page runs on `127.0.0.1` and opens with a one-time link, so only you can use it. The link works for 10 minutes; to open the page again, or in another browser, run `mini config SERVER` for a new one.
 
 ## Disable a tool
 
@@ -78,7 +78,10 @@ projections:
 
 A path starts at the top of the result. `[]` steps into every item of a list, so `"[].user.avatar_url"` is each item's `user.avatar_url`, and `"issues[].labels"` is the `labels` of each item in `issues`. Quote paths that start with `[`. To find a field's path, run the tool with `mini call -r` or on the config page.
 
-A dropped field is left out of the result. When the result gets a `__mini` note, the note lists the field and `read` can fetch it. Dropping saves tokens; it doesn't keep data from your agent. To do that, disable the tool.
+A dropped field is left out of the result. When the result gets a `__mini` note, the note lists the field and `read` can fetch it.
+
+> [!NOTE]
+> Dropping saves tokens; it doesn't keep data from your agent. To do that, disable the tool.
 
 To keep only some fields instead, use `include_only`. It keeps the listed top-level fields, or each item's fields when the result is a list:
 
@@ -155,6 +158,7 @@ A trimmed result carries a `__mini` note with a `file` and the paths that were c
 ```json
 {
   "__mini": {
+    "msg": "Response filtered, some fields were excluded or truncated, use read(<file>, <jq filter>) to fetch full values.",
     "file": "1794658721344",
     "excluded": [".structuredContent | .[].user.avatar_url"],
     "truncated": [{ "path": ".structuredContent | .[1].body", "chars": 1933 }]

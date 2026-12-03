@@ -156,7 +156,7 @@ func TestIntegrationAuth_aLoginThroughTheDaemonOpensTheConfigPageOnTheServersToo
 	page := openConfigPage(t, run.nextPage)
 	page.startSession()
 
-	if tools := page.waitForTools("svc"); !slices.Contains(tools, "getData") {
+	if tools := page.waitForTools(); !slices.Contains(tools, "getData") {
 		t.Errorf("the config page lists svc's tools as %v, want getData among them", tools)
 	}
 }
@@ -204,7 +204,7 @@ func TestIntegrationAuth_miniAuthWithoutADaemonStartsOneAndOpensTheServersTools(
 	}
 	page := openConfigPage(t, run.nextPage)
 	page.startSession()
-	if tools := page.waitForTools("svc"); !slices.Contains(tools, "getData") {
+	if tools := page.waitForTools(); !slices.Contains(tools, "getData") {
 		t.Errorf("the config page lists svc's tools as %v, want getData among them", tools)
 	}
 }
@@ -274,7 +274,7 @@ func TestIntegrationAuth_aLoginTheProviderRevoked_showsOnTheConfigPageBesideTheT
 		LoginRevoked bool `json:"login_revoked"`
 		Tools        []struct{ Name string }
 	}
-	status := page.do(pageRequest{method: http.MethodGet, path: "/api/server?server=svc"}, &view)
+	status := page.do(pageRequest{method: http.MethodGet, path: "/api/server"}, &view)
 	if status != http.StatusOK || view.State != "ready" || !view.LoginRevoked || len(view.Tools) == 0 {
 		t.Errorf("the page's view of svc = %d %+v; want it ready with its tools, marked login_revoked", status, view)
 	}
@@ -397,7 +397,7 @@ func (p *configPage) startSession() {
 }
 
 // waitForTools polls, as the page does, since the server reconnects after the login.
-func (p *configPage) waitForTools(server string) []string {
+func (p *configPage) waitForTools() []string {
 	p.t.Helper()
 	deadline := time.Now().Add(30 * time.Second)
 	for {
@@ -405,7 +405,7 @@ func (p *configPage) waitForTools(server string) []string {
 			State string
 			Tools []struct{ Name string }
 		}
-		status := p.do(pageRequest{method: http.MethodGet, path: "/api/server?server=" + server}, &view)
+		status := p.do(pageRequest{method: http.MethodGet, path: "/api/server"}, &view)
 		if status == http.StatusOK && view.State == "ready" {
 			names := make([]string, 0, len(view.Tools))
 			for _, tool := range view.Tools {

@@ -32,19 +32,19 @@ func (s *stringSlice) Type() string       { return "string" }
 
 const addLongHelp = `Add a server by its URL with --url, or by the command that starts it after --,
 which passes every argument to the command unchanged. One --from-* flag imports
-another app's servers instead.
+another app's servers instead.`
 
-Examples:
-  mini add api --url https://example.com/mcp
+const addExamples = `  mini add api --url https://example.com/mcp
   mini add local -- npx -y server-package`
 
 func newAddCmd(opts *rootOptions) *cobra.Command {
 	sf := serverFlags{}
 	imports := importFlags{}
 	cmd := &cobra.Command{
-		Use:   "add NAME (--url URL | -- CMD [ARGS...])",
-		Short: "Add a server",
-		Long:  addLongHelp,
+		Use:     "add NAME (--url URL | -- CMD [ARGS...])",
+		Short:   "Add a server",
+		Long:    addLongHelp,
+		Example: addExamples,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runAddParsed(addParams{
 				configDir: opts.configDir,

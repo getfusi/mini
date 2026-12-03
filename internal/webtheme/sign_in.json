@@ -1,0 +1,16 @@
+{
+  "viewBox": "0 0 24 24",
+  "marks": {
+    "success": "M4.5 12.25l5 5L19.5 6.75",
+    "danger": "M6 6l12 12M18 6L6 18",
+    "neutral": "M6 12h12"
+  },
+  "labels": {
+    "connected": "Connected",
+    "failed": "Sign-in failed"
+  },
+  "connected": {
+    "message": "{name} is now connected to mini.",
+    "hint": "Go back to your terminal or agent. You can close this tab."
+  }
+}

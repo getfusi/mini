@@ -23,10 +23,24 @@ go build -o mini ./cmd/mini
 # Run all checks (build + lint + race tests) — same as CI
 ./check.sh
 
+# Build mini.getfusi.com into a directory. It deploys when a stable release is published, or when
+# pages.yml is run by hand from main; pushes to main don't deploy it
+site/build.sh OUT_DIR
+
+# Config page in web/ (Node 24): format, typecheck, lint, tests, build, and a check that the committed bundle
+# is current; needs npm ci --prefix web once (check.sh installs it when the lockfile changes)
+npm run --prefix web check
+
 # MCP conformance suite, every set or the ones named (agent, cli, legacy, auth), in a throwaway HOME; needs
 # npm ci --prefix test/conformance once
 scripts/conformance.sh
+
+# Config page smoke tests in a browser (web/e2e): build mini and open its page as `mini config` would, in a throwaway
+# HOME; needs npm ci --prefix web once, and downloads Playwright's headless Chromium the first time
+scripts/e2e.sh
 ```
+
+go build embeds the config page's bundle from `internal/configui/dist`, committed so that building mini needs no Node. After changing `web/`, run `npm run --prefix web build` and commit what it writes. [web/README.md](web/README.md) covers the page's layout, rules and conventions.
 
 Before landing a change, run both `./check.sh` and `scripts/conformance.sh`. check.sh doesn't run the conformance suite, and a login regression shows up only there.
 

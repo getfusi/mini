@@ -301,7 +301,7 @@ func TestPKCECallback_repeatedRedirectExchangesOnce(t *testing.T) {
 	if first.status != http.StatusOK || !strings.Contains(first.body, "example is now connected to mini.") {
 		t.Fatalf("first callback = %d %q, want the connected page", first.status, first.body)
 	}
-	if repeat.status != http.StatusConflict || strings.Contains(repeat.body, "Connected") {
+	if repeat.status != http.StatusConflict || strings.Contains(repeat.body, ">Connected<") {
 		t.Fatalf("repeated callback = %d %q, want 409 without claiming success", repeat.status, repeat.body)
 	}
 	if hits := mock.Hits.Load(); hits != 1 {
