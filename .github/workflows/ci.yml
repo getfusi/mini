@@ -187,9 +187,9 @@ jobs:
           path: ${{ runner.temp }}/conformance
 
   macos:
-    # GitHub gives this private repo no macOS runner (jobs queue until cancelled); runs once the repo is public.
-    if: ${{ !github.event.repository.private }}
-    runs-on: macos-latest
+    # GitHub's arm64 macOS runners are capacity-constrained: a job there went unassigned for 15 minutes and
+    # blocked the release, while an Intel runner picked one up in seconds.
+    runs-on: macos-26-intel
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -219,6 +219,6 @@ jobs:
     steps:
       - name: All checks passed
         run: |
-          if [[ "${{ needs.lint.result }}" != "success" || "${{ needs.unit.result }}" != "success" || "${{ needs.web.result }}" != "success" || "${{ needs.e2e.result }}" != "success" || "${{ needs.integration.result }}" != "success" || "${{ needs.conformance.result }}" != "success" || ! "${{ needs.macos.result }}" =~ ^(success|skipped)$ ]]; then
+          if [[ "${{ needs.lint.result }}" != "success" || "${{ needs.unit.result }}" != "success" || "${{ needs.web.result }}" != "success" || "${{ needs.e2e.result }}" != "success" || "${{ needs.integration.result }}" != "success" || "${{ needs.conformance.result }}" != "success" || "${{ needs.macos.result }}" != "success" ]]; then
             exit 1
           fi
