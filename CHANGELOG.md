@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.1.0 — 2026-12-03
+## v0.1.0 — 2026-12-04
 
 First public release. mini is a local MCP proxy: your agents connect to mini, mini connects to your MCP servers, and tool results come back trimmed the way you set them up, so you decide what your agents spend tokens on.
 
