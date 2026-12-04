@@ -102,3 +102,30 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+  # Every mini binary signs in with the live client metadata and fetches the live catalog, so a deploy
+  # that serves them wrong breaks existing installs; fail loudly instead.
+  verify:
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check the live site serves the files mini depends on
+        run: |
+          site=https://mini.getfusi.com
+          check() {
+            path=$1 want_type=$2
+            # Pages' CDN can serve the previous deploy for a minute or so.
+            for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
+              type=$(curl -fsS -o live -w '%{content_type}' "$site/$path") && cmp -s live "$path" &&
+                case $type in "$want_type"*) return 0 ;; esac
+              sleep 10
+            done
+            echo "::error::$site/$path doesn't match the repo (content type: ${type:-none}, want $want_type)"
+            return 1
+          }
+          check oauth/client-metadata.json application/json
+          check catalog/v1.json application/json
+          check install.sh ''
