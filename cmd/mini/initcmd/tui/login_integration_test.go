@@ -24,7 +24,8 @@ import (
 	"github.com/getfusi/mini/internal/testutil"
 )
 
-func TestIntegrationInitUI_aLoginToAServerInitAddsSendsTheBrowserToItsTools(t *testing.T) {
+// One test covers both, since each run starts a daemon, and the macOS runner's timing tests feel the load.
+func TestIntegrationInitUI_aLoginSendsTheBrowserToTheServersToolsAndOutlivesAQuit(t *testing.T) {
 	login := signInDuringInit(t)
 
 	page, err := url.Parse(login.next)
@@ -35,14 +36,8 @@ func TestIntegrationInitUI_aLoginToAServerInitAddsSendsTheBrowserToItsTools(t *t
 	if tools := pageTools(t, page); !slices.Contains(tools, "getData") {
 		t.Errorf("svc's page lists the tools %v, want getData", tools)
 	}
-}
-
-func TestIntegrationInitUI_quittingAfterALoginKeepsThatServer(t *testing.T) {
-	login := signInDuringInit(t)
 	login.term.waitFor("svc  ✓ logged in")
-
 	login.term.press("ctrl+c")
-
 	login.term.waitFor("kept svc, which you signed in to")
 	if code := login.term.exitCode(); code != 1 {
 		t.Errorf("exit code = %d, want 1", code)
