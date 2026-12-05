@@ -78,6 +78,22 @@ func TestRunPrepareLogin(t *testing.T) {
 		}
 	})
 
+	t.Run("a server that can't move into mini logs in to the stage", func(t *testing.T) {
+		setup, run := startWithNotesAndLinear(t)
+		configtest.WriteServer(
+			t,
+			setup.ConfigDir,
+			config.ServerConfig{Name: "notes", URL: "https://theirs.example/mcp"},
+		)
+
+		if got := run.PrepareLogin("notes"); got != run.stage.dir {
+			t.Errorf("notes' login goes to %q, want the stage: notes was added outside init", got)
+		}
+		if !configtest.ServerSaved(t, run.stage.dir, "notes") {
+			t.Error("notes left the stage, want it kept there")
+		}
+	})
+
 	t.Run("finishing reports a moved server as added and keeps its file as the page left it", func(t *testing.T) {
 		setup, run := startWithNotesAndLinear(t)
 		run.PrepareLogin("notes")

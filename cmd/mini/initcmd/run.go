@@ -12,15 +12,14 @@ import (
 )
 
 // Run is one init run, from its first save to its report. The servers it adds wait in a stage until
-// Finish commits them to mini, or a login moves one there first. Checking and ChecksChanged are safe from any goroutine; the other
-// methods belong to one.
+// Finish commits them to mini, or a login moves one there first. Checking and ChecksChanged are safe
+// from any goroutine; the other methods belong to one.
 type Run struct {
-	Plan    Plan
-	setup   Setup
-	stage   *stage
-	session *session
-	last    syncResult
-	// finished: Finish committed the run, so Close keeps everything in mini.
+	Plan     Plan
+	setup    Setup
+	stage    *stage
+	session  *session
+	last     syncResult
 	finished bool
 }
 
