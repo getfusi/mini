@@ -54,8 +54,8 @@ var IconDataURI = sync.OnceValue(func() string {
 	return "data:image/png;base64," + base64.StdEncoding.EncodeToString([]byte(mustRead("mini-icon.png")))
 })
 
-// FusiIconDataURI is the fusi logo for the sign-in page's credit, which the page inlines for the same
-// reason as the mark.
+// FusiIconDataURI is the fusi logo of the login callback page's credit as a data URL, since that page's
+// server may be gone before the browser fetches anything else.
 var FusiIconDataURI = sync.OnceValue(func() string {
 	return "data:image/webp;base64," + base64.StdEncoding.EncodeToString([]byte(mustRead("fusi-icon.webp")))
 })

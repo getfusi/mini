@@ -49,6 +49,16 @@ test("after a sign-in the page ends with a quiet fusi credit under the tools car
   expect(card.compareDocumentPosition(credit) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
+test("after a sign-in the fusi credit waits for the tools, so it never shows under the loading greeting", async () => {
+  openedFrom("linear", { signIn: true });
+  const { api } = renderApp({ ...linear(), state: "logging_in", tools: [] });
+  expect(await screen.findByText("Loading tools…")).toBeTruthy();
+  expect(screen.queryByRole("link", { name: "mini is by fusi" })).toBeNull();
+  api.queue("/api/server", linear());
+  await pollNow(api);
+  expect(await screen.findByRole("link", { name: "mini is by fusi" })).toBeTruthy();
+});
+
 test("opened by mini config, the page has no fusi credit", async () => {
   renderApp(linear());
   await screen.findByRole("heading", { level: 1, name: "linear" });

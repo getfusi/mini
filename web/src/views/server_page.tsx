@@ -45,7 +45,7 @@ export function ServerPage({ name, openedBySignIn, onFatal }: ServerPageProps) {
       {!ready && refresh}
       {!ready && !greeted && <NotReady name={name} server={server} signedIn={openedBySignIn} />}
       {ready && <ReadyServer name={name} greeted={greeted} refresh={refresh} tools={{ server, editor, list, runs }} />}
-      {greeted && <ByFusi />}
+      {greeted && ready && <ByFusi />}
     </>
   );
 }
