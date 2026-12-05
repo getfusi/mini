@@ -16,16 +16,20 @@ import { SectionMark } from "./section_mark.tsx";
 export interface ConfigureCardProps {
   readonly server: ServerView;
   readonly open: boolean;
+  readonly fadeContents?: boolean;
   readonly onReview: () => void;
   readonly onExpand: (kind: ToolKind) => void;
   readonly children?: ComponentChildren;
 }
 
-export function ConfigureCard({ server, open, onReview, onExpand, children }: ConfigureCardProps) {
+export function ConfigureCard({ server, open, fadeContents, onReview, onExpand, children }: ConfigureCardProps) {
   const counts = toolCounts(server);
   const absent = absentSummary(server);
   return (
-    <section class="card configure" aria-labelledby="configure-heading">
+    <section
+      class={fadeContents ? "card configure fade-contents" : "card configure"}
+      aria-labelledby="configure-heading"
+    >
       <header class="configure-header">
         <h2 id="configure-heading">Configure tools</h2>
         <span class="optional">Optional</span>
@@ -40,6 +44,21 @@ export function ConfigureCard({ server, open, onReview, onExpand, children }: Co
           {children}
         </div>
       )}
+    </section>
+  );
+}
+
+export function ConfigureCardLoading() {
+  return (
+    <section class="card configure configure-loading fade-in" aria-labelledby="configure-heading" aria-busy="true">
+      <header class="configure-header">
+        <h2 id="configure-heading">Configure tools</h2>
+        <span class="optional">Optional</span>
+      </header>
+      <p class="configure-summary loading-line">
+        <span class="spinner" aria-hidden="true" />
+        Loading tools…
+      </p>
     </section>
   );
 }

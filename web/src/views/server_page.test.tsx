@@ -1,8 +1,8 @@
 import { act, render, screen, waitFor, within } from "@testing-library/preact";
-import { expect, test } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 import type { ServerView } from "../api/types.ts";
 import { readyServer } from "../testing/fake_api.ts";
-import { openedFrom, pollNow, renderApp, toolSwitch } from "../testing/page.tsx";
+import { finishGreeting, openedFrom, pollNow, preferReducedMotion, renderApp, toolSwitch } from "../testing/page.tsx";
 import { ServerHeader, StatusNotice } from "./server_status.tsx";
 import { SignedInPanel } from "./sign_in.tsx";
 
@@ -26,6 +26,7 @@ test("opened by mini config, the page is the server's: its name, state, purpose 
 test("after a sign-in the page greets the server and folds its tools into a card under the greeting", async () => {
   openedFrom("linear", { signIn: true });
   renderApp(linear());
+  await finishGreeting();
   expect(await screen.findByText("linear is now connected to mini.")).toBeTruthy();
   expect(screen.getByText("Go back to your terminal or agent. You can close this tab.")).toBeTruthy();
   expect(screen.getByRole("heading", { level: 1, name: "linear" })).toBeTruthy();
@@ -39,14 +40,93 @@ test("after a sign-in the page greets the server and folds its tools into a card
   expect(within(card).queryByRole("switch")).toBeNull();
 });
 
-test("after a sign-in the fusi credit waits for the tools, so it never shows under the loading greeting", async () => {
+test("after a sign-in the greeting shows at once, and a loading card takes the tools' place until they're in", async () => {
   openedFrom("linear", { signIn: true });
   const { api } = renderApp({ ...linear(), state: "logging_in", tools: [] });
-  expect(await screen.findByText("Loading tools…")).toBeTruthy();
+  await screen.findByText("mcp.linear.app");
+  expect(screen.getByText("linear is now connected to mini.")).toBeTruthy();
+  const status = screen.getByRole("status");
+  expect(status.textContent).toBe("");
+  await finishGreeting();
+  const loading = screen.getByRole("region", { name: "Configure tools" });
+  expect(within(loading).getByText("Loading tools…")).toBeTruthy();
+  expect(status.textContent).toBe("Loading tools…");
   expect(screen.queryByRole("link", { name: "mini is by fusi" })).toBeNull();
   api.queue("/api/server", linear());
   await pollNow(api);
-  expect(await screen.findByRole("link", { name: "mini is by fusi" })).toBeTruthy();
+  expect(await screen.findByText("3 of 4 tools are enabled.")).toBeTruthy();
+  expect(screen.queryByText("Loading tools…", { ignore: ".visually-hidden" })).toBeNull();
+  expect(screen.getByRole("status")).toBe(status);
+  expect(status.textContent).toBe("Tools loaded.");
+  expect(document.activeElement).toBe(document.body);
+  // The card's frame was already on screen, so only what it holds fades in.
+  const card = screen.getByRole("region", { name: "Configure tools" });
+  expect(card.closest(".fade-in")).toBeNull();
+  expect(card.classList.contains("fade-contents")).toBe(true);
+  expect(screen.getByRole("link", { name: "mini is by fusi" })).toBeTruthy();
+});
+
+test("after a sign-in the tools card and credit wait for the greeting to finish playing", async () => {
+  openedFrom("linear", { signIn: true });
+  renderApp(linear());
+  await screen.findByText("mcp.linear.app");
+  expect(screen.queryByRole("region", { name: "Configure tools" })).toBeNull();
+  expect(screen.queryByRole("link", { name: "mini is by fusi" })).toBeNull();
+  await finishGreeting();
+  expect(screen.getByRole("region", { name: "Configure tools" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "mini is by fusi" })).toBeTruthy();
+});
+
+test("the tools card shows when the greeting's animation is cancelled", async () => {
+  openedFrom("linear", { signIn: true });
+  renderApp(linear());
+  await screen.findByText("mcp.linear.app");
+  await finishGreeting("animationcancel");
+  expect(screen.getByRole("region", { name: "Configure tools" })).toBeTruthy();
+});
+
+test("the tools card shows soon after the greeting's length even when its animation never ends", async () => {
+  useFakeClock();
+  openedFrom("linear", { signIn: true });
+  renderApp(linear());
+  await settle();
+  expect(screen.getByText("mcp.linear.app")).toBeTruthy();
+  await advance(1700);
+  expect(screen.queryByRole("region", { name: "Configure tools" })).toBeNull();
+  await advance(800);
+  expect(screen.getByRole("region", { name: "Configure tools" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "mini is by fusi" })).toBeTruthy();
+});
+
+test("the tools fade in only when they first show, so the list Review opens later just appears", async () => {
+  useFakeClock();
+  openedFrom("linear", { signIn: true });
+  const { api, user } = renderApp({ ...linear(), state: "logging_in", tools: [] });
+  await settle();
+  await finishGreeting();
+  expect(screen.getByText("Loading tools…", { ignore: ".visually-hidden" })).toBeTruthy();
+  api.queue("/api/server", linear());
+  await act(() => {
+    // pollNow waits on a real timer, so poll by refocusing the window, as it does.
+    window.dispatchEvent(new Event("focus"));
+  });
+  await settle();
+  const card = screen.getByRole("region", { name: "Configure tools" });
+  expect(card.classList.contains("fade-contents")).toBe(true);
+  await advance(1000);
+  expect(card.classList.contains("fade-contents")).toBe(false);
+  vi.useRealTimers();
+  await user.click(screen.getByRole("button", { name: "Review" }));
+  const filter = screen.getByRole("searchbox", { name: "Filter tools" });
+  expect(filter.closest(".fade-in, .fade-contents")).toBeNull();
+});
+
+test("with reduced motion the tools card shows with the greeting, since nothing plays", async () => {
+  preferReducedMotion();
+  openedFrom("linear", { signIn: true });
+  renderApp(linear());
+  expect(await screen.findByRole("region", { name: "Configure tools" })).toBeTruthy();
+  expect(screen.getByText("linear is now connected to mini.")).toBeTruthy();
 });
 
 test("opened by mini config, the page has no fusi credit", async () => {
@@ -58,6 +138,7 @@ test("opened by mini config, the page has no fusi credit", async () => {
 test("Review opens the list for good, with section headings under the card's, and focus in the filter", async () => {
   openedFrom("linear", { signIn: true });
   const { user } = renderApp(linear());
+  await finishGreeting();
   await user.click(await screen.findByRole("button", { name: "Review" }));
   const filter = screen.getByRole("searchbox", { name: "Filter tools" });
   await waitFor(() => expect(document.activeElement).toBe(filter));
@@ -76,6 +157,7 @@ test("Review opens the list for good, with section headings under the card's, an
 test("/ on the folded card opens the list and focuses its filter", async () => {
   openedFrom("linear", { signIn: true });
   const { user } = renderApp(linear());
+  await finishGreeting();
   await screen.findByRole("button", { name: "Review" });
   await user.keyboard("/");
   await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("searchbox", { name: "Filter tools" })));
@@ -106,11 +188,12 @@ test("a server that can't start says why and what to fix, and keeps its header",
   expect(notice.textContent).not.toContain("`");
 });
 
-test("the greeting waits for the tools, never counting zero, and names the host only when there is one", () => {
-  render(<SignedInPanel name="linear" server={null} />);
-  expect(screen.getByText("Loading tools…")).toBeTruthy();
+test("the greeting says the server is connected before its tools are in, and names the host only when there is one", () => {
+  const tools = { shown: false, loading: false, onGreetingPlayed: () => {} };
+  render(<SignedInPanel name="linear" server={null} tools={tools} />);
+  expect(screen.getByText("linear is now connected to mini.")).toBeTruthy();
   expect(screen.queryByText(/\b0\b/)).toBeNull();
-  render(<SignedInPanel name="stdio" server={readyServer("stdio", [])} />);
+  render(<SignedInPanel name="stdio" server={readyServer("stdio", [])} tools={tools} />);
   expect(screen.getAllByRole("region")[1]?.textContent).toBe(
     "Connectedstdiostdio is now connected to mini.Go back to your terminal or agent. You can close this tab.",
   );
@@ -147,3 +230,23 @@ test("a staged change survives a refresh that fails and a reconnect that lists n
   expect(toolSwitch("t0").getAttribute("aria-checked")).toBe("true");
   expect(screen.getByText("Enable 1 tool")).toBeTruthy();
 });
+
+// The greeting's fallback and the tools' fade end on timers; a fake clock steps past them instead of waiting.
+function useFakeClock(): void {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+}
+
+// With setTimeout faked, testing-library's find and waitFor don't see the page render; a few turns inside act do.
+async function settle(): Promise<void> {
+  for (let i = 0; i < 5; i++) await act(() => new Promise(setImmediate));
+}
+
+async function advance(ms: number): Promise<void> {
+  await act(() => {
+    vi.advanceTimersByTime(ms);
+  });
+  await settle();
+}
