@@ -3,10 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
-	"errors"
-	"io"
 	"log"
-	"slices"
 	"strings"
 	"testing"
 
@@ -42,7 +39,7 @@ func TestInitLoginStarter_aCompletedLoginSavesTheToken(t *testing.T) {
 	dir := oauthServerIn(t, tokenServer)
 	browserThat(t, func(authURL string) { go authtest.CompleteAuthorization(t, authURL, "test-auth-code") })
 
-	login, err := initLoginStarter(dir, &pagesToOpen{})(t.Context(), dir, "svc")
+	login, err := initLoginStarter(dir)(t.Context(), dir, "svc")
 	if err != nil || login.URL == "" {
 		t.Fatalf("start = %+v, %v; want a login with its URL", login, err)
 	}
@@ -64,7 +61,7 @@ func TestInitLoginStarter_aCancelledLoginSavesAndLogsNothing(t *testing.T) {
 	t.Cleanup(func() { log.SetOutput(previous) })
 	ctx, cancel := context.WithCancel(t.Context())
 
-	login, err := initLoginStarter(dir, &pagesToOpen{})(ctx, dir, "svc")
+	login, err := initLoginStarter(dir)(ctx, dir, "svc")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +80,7 @@ func TestInitLoginStarter_aCancelledLoginSavesAndLogsNothing(t *testing.T) {
 func TestInitLoginStarter_aServerWithoutOAuthIsAnError(t *testing.T) {
 	dir := t.TempDir()
 	configtest.WriteServer(t, dir, config.ServerConfig{Name: "local", Command: "run"})
-	if _, err := initLoginStarter(dir, &pagesToOpen{})(t.Context(), dir, "local"); err == nil {
+	if _, err := initLoginStarter(dir)(t.Context(), dir, "local"); err == nil {
 		t.Error("start on a stdio server returned no error")
 	}
 }
@@ -95,13 +92,13 @@ func useDaemon(t *testing.T, reach daemonLocator) {
 	t.Cleanup(func() { daemonLocatorFor = orig })
 }
 
-func TestInitLoginStarter_aServerThisRunAddsNeverContactsTheDaemon(t *testing.T) {
+func TestInitLoginStarter_aLoginToTheStageNeverContactsTheDaemon(t *testing.T) {
 	stage := oauthServerIn(t, authtest.NewTokenServer(t))
 	browserThat(t, func(authURL string) { go authtest.CompleteAuthorization(t, authURL, "test-auth-code") })
 	contacted := false
 	useDaemon(t, func() (string, string, error) { contacted = true; return unreachableDaemon() })
 
-	login, err := initLoginStarter(t.TempDir(), &pagesToOpen{})(t.Context(), stage, "svc")
+	login, err := initLoginStarter(t.TempDir())(t.Context(), stage, "svc")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +128,7 @@ func TestInitLoginStarter_aServerInMiniLogsInThroughTheDaemonPrintingNothing(t *
 
 	stderr := testutil.CaptureStderr(t, func() {
 		stdout = testutil.CaptureStdout(t, func() {
-			login, startErr = initLoginStarter(dir, &pagesToOpen{})(t.Context(), dir, "svc")
+			login, startErr = initLoginStarter(dir)(t.Context(), dir, "svc")
 			if startErr == nil {
 				waitErr = login.Wait()
 			}
@@ -153,66 +150,11 @@ func TestInitLoginStarter_aServerInMiniLogsInThroughTheDaemonPrintingNothing(t *
 	}
 }
 
-func TestInitLoginStarter_aLoginWithoutTheDaemonIsQueuedForItsPage(t *testing.T) {
-	stage := oauthServerIn(t, authtest.NewTokenServer(t))
-	browserThat(t, func(authURL string) { go authtest.CompleteAuthorization(t, authURL, "test-auth-code") })
-	pages := &pagesToOpen{}
+func TestReportFullScreenInit_aQuitNamesTheServersKeptForTheirLogins(t *testing.T) {
+	err := reportFullScreenInit(t.TempDir(), tui.Outcome{Kept: []string{"linear", "notes"}}, nil)
 
-	login, err := initLoginStarter(t.TempDir(), pages)(t.Context(), stage, "svc")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := login.Wait(); err != nil {
-		t.Fatalf("Wait: %v", err)
-	}
-
-	if got := pages.list(); !slices.Equal(got, []string{"svc"}) {
-		t.Errorf("pages to open = %v, want [svc]: its browser stopped on the sign-in page", got)
-	}
-}
-
-func TestInitLoginStarter_aLoginThroughTheDaemonIsNotQueued(t *testing.T) {
-	dir := oauthServerIn(t, authtest.NewTokenServer(t))
-	browserThat(t, func(string) {})
-	useDaemon(t, fakeLoginDaemon(t, streamLoginLines(daemonLoginURL, `{"ok":true}`)))
-	pages := &pagesToOpen{}
-
-	login, err := initLoginStarter(dir, pages)(t.Context(), dir, "svc")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := login.Wait(); err != nil {
-		t.Fatalf("Wait: %v", err)
-	}
-
-	if got := pages.list(); len(got) != 0 {
-		t.Errorf("pages to open = %v, want none: the daemon already sent the browser to the page", got)
-	}
-}
-
-func TestOpenSignedInPages_opensSavedServersAndSaysHowToOpenOneThatFails(t *testing.T) {
-	dir := t.TempDir()
-	configtest.WriteServer(t, dir, config.ServerConfig{Name: "linear", Transport: "http", URL: "https://example.com"})
-	configtest.WriteServer(t, dir, config.ServerConfig{Name: "sentry", Transport: "http", URL: "https://example.com"})
-	var opened []string
-	var out bytes.Buffer
-
-	openSignedInPages(openPagesParams{
-		configDir: dir, names: []string{"linear", "unsaved", "sentry"}, out: &out,
-		open: func(_, name string, _ io.Writer) error {
-			opened = append(opened, name)
-			if name == "sentry" {
-				return errors.New("boom")
-			}
-			return nil
-		},
-	})
-
-	if !slices.Equal(opened, []string{"linear", "sentry"}) {
-		t.Errorf("opened %v, want the saved servers [linear sentry]", opened)
-	}
-	want := "note: couldn't open sentry's page: boom\nRun `mini config sentry` to see its tools.\n"
-	if out.String() != want {
-		t.Errorf("output = %q, want %q", out.String(), want)
+	want := "init quit; kept linear, notes, which you signed in to, but added no other servers and changed no agent"
+	if err == nil || err.Error() != want {
+		t.Errorf("quit error = %v, want %q", err, want)
 	}
 }

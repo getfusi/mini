@@ -23,7 +23,7 @@ mini auth linear
 
 mini opens your browser on the provider's sign-in page, and prints the link in case the browser doesn't open. After you approve, the browser comes back to mini on `http://localhost:6464/callback`, then the terminal prints `authorized linear` and the browser opens linear's page in mini, which says it's connected and how many of its tools are enabled; press Review there to choose which ones your agents see. If mini isn't running yet, `mini auth` starts it, as an agent would. mini waits 15 minutes for you to finish. If that runs out, it says so and prints the command to try again. Sign-ins come back on the same port, so starting another cancels one still waiting, and its terminal says so.
 
-`mini add` and `mini init` start the same login for a server that needs one. A server `mini init` adds is saved only when init finishes, so init opens its page then.
+`mini add` and `mini init` start the same login for a server that needs one, and the browser lands on the server's page the same way. `mini init` saves the servers it adds when it finishes, except one you log in to, which it saves as the login starts. If you quit init, it keeps the servers whose login finished and removes the rest.
 
 mini keeps the login in `~/.mini/internal/linear.token.json`, readable only by you, and refreshes it when it expires. A running mini uses a new login without a restart: it reconnects the server with it, whether the server was waiting for a login or already connected.
 

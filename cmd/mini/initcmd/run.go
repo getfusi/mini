@@ -6,11 +6,13 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/getfusi/mini/internal/auth"
 	"github.com/getfusi/mini/internal/config"
+	"github.com/getfusi/mini/internal/ops"
 )
 
 // Run is one init run, from its first save to its report. The servers it adds wait in a stage until
-// Finish commits them to mini. Checking and ChecksChanged are safe from any goroutine; the other
+// Finish commits them to mini, or a login moves one there first. Checking and ChecksChanged are safe from any goroutine; the other
 // methods belong to one.
 type Run struct {
 	Plan    Plan
@@ -18,6 +20,8 @@ type Run struct {
 	stage   *stage
 	session *session
 	last    syncResult
+	// finished: Finish committed the run, so Close keeps everything in mini.
+	finished bool
 }
 
 func (s Setup) Start(p Plan) *Run {
@@ -59,11 +63,18 @@ func (r *Run) Added() []string {
 	return r.session.Written()
 }
 
-// ConfigDirFor is where a server's login is saved: the stage for one this run adds, mini for the rest.
-func (r *Run) ConfigDirFor(server string) string {
-	if slices.Contains(r.session.Written(), server) {
+// PrepareLogin returns the config dir server's login saves to. A server this run adds moves from the
+// stage into mini first, so mini runs the login and sends the browser on to the server's tools; one
+// that can't move logs in to the stage.
+func (r *Run) PrepareLogin(server string) string {
+	if !slices.Contains(r.session.Staged(), server) {
+		return r.setup.ConfigDir
+	}
+	if err := r.stage.moveToMini(server); err != nil {
+		log.Printf("init: move %s into mini for its login: %v", server, err)
 		return r.stage.dir
 	}
+	r.session.markInMini(server)
 	return r.setup.ConfigDir
 }
 
@@ -94,7 +105,9 @@ func (r *Run) ChecksChanged() <-chan struct{} {
 // reporting: the report reads both the servers and the agents' configs.
 func (r *Run) Finish(ctx context.Context, connect ConnectParams) Report {
 	r.session.WaitChecks()
-	committed := r.stage.commit(r.session.Written())
+	committed := r.stage.commit(r.session.Staged())
+	committed.committed = slices.Sorted(slices.Values(slices.Concat(committed.committed, r.session.MovedToMini())))
+	r.finished = true
 	r.discardStage()
 	connected := r.setup.connectAgents(ctx, connect)
 	report := r.report(committed)
@@ -102,10 +115,30 @@ func (r *Run) Finish(ctx context.Context, connect ConnectParams) Report {
 	return report
 }
 
-// Close cancels any check still running and discards what Finish didn't commit.
-func (r *Run) Close() {
+// Close cancels any check still running and discards what Finish didn't commit. A run that quits keeps
+// the servers it moved into mini whose login was saved, and returns their names; the others go.
+func (r *Run) Close() (kept []string) {
 	r.session.Close()
+	if !r.finished {
+		kept = r.keepSignedIn()
+	}
 	r.discardStage()
+	return kept
+}
+
+func (r *Run) keepSignedIn() (kept []string) {
+	for _, name := range r.session.MovedToMini() {
+		_, err := auth.LoadLogin(r.setup.ConfigDir, name)
+		if !auth.IsNotFound(err) {
+			kept = append(kept, name)
+			continue
+		}
+		if err := ops.RemoveServer(r.setup.ConfigDir, name); err != nil {
+			log.Printf("init: remove %s, whose login didn't finish: %v", name, err)
+			kept = append(kept, name)
+		}
+	}
+	return kept
 }
 
 func (r *Run) discardStage() {

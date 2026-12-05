@@ -19,9 +19,9 @@ import (
 	"github.com/getfusi/mini/internal/ops"
 )
 
-// stage holds the servers a run adds, and their logins, so neither mini nor its daemon sees them
-// until commit. Servers mini already has stay where they are: a token refreshed while probing one
-// must reach mini even when the run quits.
+// stage holds the servers a run adds, so neither mini nor its daemon sees them until commit, or until
+// the user logs in to one. Servers mini already has stay where they are: a token refreshed while
+// probing one must reach mini even when the run quits.
 type stage struct {
 	configDir string
 	dir       string
@@ -134,6 +134,18 @@ func (s *stage) commitServer(name string) error {
 		return errAddedOutsideInit
 	}
 	return err
+}
+
+// moveToMini commits one server ahead of the rest. Its stage copy goes, so the run sees it only in mini.
+func (s *stage) moveToMini(name string) error {
+	if err := s.commitServer(name); err != nil {
+		return err
+	}
+	// The server is in mini now either way; a copy left behind goes with the stage.
+	if err := ops.RemoveServer(s.dir, name); err != nil {
+		log.Printf("init: remove %s from the stage: %v", name, err)
+	}
+	return nil
 }
 
 func (s *stage) copyState(name string) error {

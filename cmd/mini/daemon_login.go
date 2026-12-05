@@ -61,7 +61,7 @@ func startDaemonLogin(ctx context.Context, p pkceFlowParams) (browserLogin, erro
 		defer stream.close()
 		return stream.readOutcome()
 	}
-	return browserLogin{url: url, wait: wait, viaDaemon: true}, nil
+	return browserLogin{url: url, wait: wait}, nil
 }
 
 type daemonLoginRequest struct {

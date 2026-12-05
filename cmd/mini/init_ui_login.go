@@ -7,7 +7,6 @@ import (
 	"log"
 	"path/filepath"
 	"strings"
-	"sync"
 
 	"github.com/getfusi/mini/cmd/mini/initcmd/tui"
 	"github.com/getfusi/mini/internal/auth"
@@ -15,25 +14,7 @@ import (
 
 type initLoginStart func(ctx context.Context, configDir, name string) (tui.Login, error)
 
-// pagesToOpen collects the servers whose login ended on the bare sign-in page, which init opens once it saves.
-type pagesToOpen struct {
-	mu    sync.Mutex
-	names []string
-}
-
-func (p *pagesToOpen) add(name string) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.names = append(p.names, name)
-}
-
-func (p *pagesToOpen) list() []string {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return append([]string(nil), p.names...)
-}
-
-func initLoginStarter(rootConfigDir string, pages *pagesToOpen) initLoginStart {
+func initLoginStarter(rootConfigDir string) initLoginStart {
 	return func(ctx context.Context, configDir, name string) (tui.Login, error) {
 		cfg, sc, err := loadOAuthServerAndConfig(
 			ctx, oauthServerLookup{configDir: configDir, name: name, warnings: log.Writer()},
@@ -42,7 +23,7 @@ func initLoginStarter(rootConfigDir string, pages *pagesToOpen) initLoginStart {
 			return tui.Login{}, err
 		}
 		params := pkceFlowParamsFor(configDir, cfg, sc)
-		// A server this run adds saves its login to the stage, which the daemon must not see before init saves.
+		// A server that couldn't move into mini logs in to the stage, which the daemon must not see before init saves.
 		if filepath.Clean(configDir) == filepath.Clean(rootConfigDir) {
 			params.locateDaemon = daemonLocatorFor(configDir)
 		}
@@ -50,14 +31,7 @@ func initLoginStarter(rootConfigDir string, pages *pagesToOpen) initLoginStart {
 		if err != nil {
 			return tui.Login{}, err
 		}
-		wait := func() error {
-			err := waitForInitLogin(name, login)
-			if err == nil && !login.viaDaemon {
-				pages.add(name)
-			}
-			return err
-		}
-		return tui.Login{URL: login.url, Wait: wait}, nil
+		return tui.Login{URL: login.url, Wait: func() error { return waitForInitLogin(name, login) }}, nil
 	}
 }
 

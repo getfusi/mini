@@ -25,8 +25,9 @@ type loginsParams struct {
 	checking   func() map[string]bool
 	changed    <-chan struct{}
 	startLogin func(ctx context.Context, configDir, name string) (Login, error)
-	// configDirFor runs on the UI goroutine, which the run belongs to; the login runs on its own.
-	configDirFor func(name string) string
+	// prepareLogin returns the config dir the login saves to. It runs on the UI goroutine, which the run
+	// belongs to; the login runs on its own.
+	prepareLogin func(name string) string
 	steps        serverSteps
 	copy         func(text string) error
 	// describe is what the catalog says a server URL does, or nothing for one it doesn't list.

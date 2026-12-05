@@ -31,7 +31,7 @@ func newFakeChecks(statuses ...initcmd.ServerStatus) *fakeChecks {
 
 func (f *fakeChecks) screen() *loginsScreen {
 	return newLoginsScreen(loginsParams{
-		configDirFor: func(string) string { return "testconfig" },
+		prepareLogin: func(string) string { return "testconfig" },
 		steps:        testSteps,
 		statuses:     func() ([]initcmd.ServerStatus, error) { return f.statuses, nil },
 		checking:     func() map[string]bool { return maps.Clone(f.checking) },
@@ -285,7 +285,7 @@ func TestLoginsScreen_aCheckFinishingWhileTheStatusesAreReadIsNotLost(t *testing
 	checks := newFakeChecks()
 	checks.checking["open"] = true
 	s := newLoginsScreen(loginsParams{
-		configDirFor: func(string) string { return "testconfig" },
+		prepareLogin: func(string) string { return "testconfig" },
 		steps:        testSteps,
 		statuses: func() ([]initcmd.ServerStatus, error) {
 			delete(checks.checking, "open")
@@ -360,7 +360,7 @@ func loginScreen(logins *fakeLogins, names ...string) *loginsScreen {
 func loginScreenWithStatuses(logins *fakeLogins, statuses ...initcmd.ServerStatus) *loginsScreen {
 	checks := newFakeChecks(statuses...)
 	s := newLoginsScreen(loginsParams{
-		configDirFor: func(string) string { return "testconfig" },
+		prepareLogin: func(string) string { return "testconfig" },
 		steps:        testSteps,
 		statuses:     func() ([]initcmd.ServerStatus, error) { return checks.statuses, nil },
 		checking:     func() map[string]bool { return nil },
@@ -726,7 +726,7 @@ func TestLoginsScreen_showingItAgainPutsTheCursorOnTheNextLogin(t *testing.T) {
 
 func TestLoginsScreen_aReadErrorLeavesOnlyTheNavigation(t *testing.T) {
 	s := newLoginsScreen(loginsParams{
-		configDirFor: func(string) string { return "testconfig" },
+		prepareLogin: func(string) string { return "testconfig" },
 		steps:        testSteps,
 		statuses:     func() ([]initcmd.ServerStatus, error) { return nil, errors.New("permission denied") },
 		checking:     func() map[string]bool { return nil },

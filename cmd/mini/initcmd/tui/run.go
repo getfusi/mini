@@ -22,22 +22,23 @@ type Params struct {
 	Program func(m tea.Model) error
 }
 
-// Outcome is how the UI ended. A run that quits or fails saves nothing.
+// Outcome is how the UI ended. A run that quits or fails saves only the servers signed in to, named in Kept.
 type Outcome struct {
 	Saved  bool
 	Report initcmd.Report
+	Kept   []string
 }
 
 // Run shows the screens, stages the picks on leaving Catalog, and on finishing saves them and connects
 // the picked agents.
-func Run(p Params) (Outcome, error) {
+func Run(p Params) (out Outcome, err error) {
 	plan, err := p.Setup.Plan()
 	if err != nil {
 		return Outcome{}, err
 	}
 	run := p.Setup.Start(plan)
 	f := &flow{run: run}
-	defer f.run.Close()
+	defer func() { out.Kept = f.run.Close() }()
 	f.ui = newScreens(p, f.run)
 	a := newApp(f.ui.list())
 	a.saves = savePoint{after: f.ui.savePoint(), save: f.save}
@@ -116,7 +117,7 @@ func newLogins(p Params, run *initcmd.Run, shared loginsParams) *loginsScreen {
 	shared.checking = run.Checking
 	shared.changed = run.ChecksChanged()
 	shared.startLogin = p.StartLogin
-	shared.configDirFor = run.ConfigDirFor
+	shared.prepareLogin = run.PrepareLogin
 	shared.copy = copyLinkToClipboard
 	return newLoginsScreen(shared)
 }
