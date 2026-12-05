@@ -121,13 +121,13 @@ function noteTabStop(e: FocusEvent, onTabStop: ToolListView["setTabStop"]): void
 }
 
 // The list is one Tab stop: arrows move a row's button to the same button in another row, and Escape
-// closes the open row from anywhere inside it, a Try it field included.
+// closes the open row from anywhere inside it but a Try it field, where it would lose the user's place.
 function listKey(e: KeyboardEvent, onToggle: (name: string) => void): void {
   const row = rowOf(e.target);
   const name = row?.dataset["tool"];
   if (!row || name === undefined || !(e.currentTarget instanceof HTMLElement)) return;
   if (e.key === "Escape") {
-    if (!row.classList.contains("open")) return;
+    if (!row.classList.contains("open") || isFormControl(e.target)) return;
     e.preventDefault();
     onToggle(name);
     row.querySelector<HTMLElement>(".tool-row")?.focus();
@@ -160,4 +160,8 @@ function ToolFilter({ id, query, onQuery }: ToolFilterProps) {
       onInput={(e) => onQuery(e.currentTarget.value)}
     />
   );
+}
+
+function isFormControl(target: EventTarget | null): boolean {
+  return target instanceof Element && target.matches("input, textarea, select");
 }
