@@ -55,7 +55,7 @@ export function ConfigureCardLoading() {
         <h2 id="configure-heading">Configure tools</h2>
         <span class="optional">Optional</span>
       </header>
-      <p class="configure-summary loading-line" role="status">
+      <p class="configure-summary loading-line">
         <span class="spinner" aria-hidden="true" />
         Loading tools…
       </p>

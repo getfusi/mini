@@ -45,15 +45,20 @@ test("after a sign-in the greeting shows at once, and a loading card takes the t
   const { api } = renderApp({ ...linear(), state: "logging_in", tools: [] });
   await screen.findByText("mcp.linear.app");
   expect(screen.getByText("linear is now connected to mini.")).toBeTruthy();
-  expect(screen.queryByRole("status")).toBeNull();
+  const status = screen.getByRole("status");
+  expect(status.textContent).toBe("");
   await finishGreeting();
   const loading = screen.getByRole("region", { name: "Configure tools" });
-  expect(within(loading).getByRole("status").textContent).toBe("Loading tools…");
+  expect(within(loading).getByText("Loading tools…")).toBeTruthy();
+  expect(status.textContent).toBe("Loading tools…");
   expect(screen.queryByRole("link", { name: "mini is by fusi" })).toBeNull();
   api.queue("/api/server", linear());
   await pollNow(api);
   expect(await screen.findByText("3 of 4 tools are enabled.")).toBeTruthy();
-  expect(screen.queryByText("Loading tools…")).toBeNull();
+  expect(screen.queryByText("Loading tools…", { ignore: ".visually-hidden" })).toBeNull();
+  expect(screen.getByRole("status")).toBe(status);
+  expect(status.textContent).toBe("Tools loaded.");
+  expect(document.activeElement).toBe(document.body);
   // The card's frame was already on screen, so only what it holds fades in.
   const card = screen.getByRole("region", { name: "Configure tools" });
   expect(card.closest(".fade-in")).toBeNull();
@@ -70,6 +75,38 @@ test("after a sign-in the tools card and credit wait for the greeting to finish 
   await finishGreeting();
   expect(screen.getByRole("region", { name: "Configure tools" })).toBeTruthy();
   expect(screen.getByRole("link", { name: "mini is by fusi" })).toBeTruthy();
+});
+
+test("the tools card shows when the greeting's animation is cancelled", async () => {
+  openedFrom("linear", { signIn: true });
+  renderApp(linear());
+  await screen.findByText("mcp.linear.app");
+  await finishGreeting("animationcancel");
+  expect(screen.getByRole("region", { name: "Configure tools" })).toBeTruthy();
+});
+
+test("the tools card shows soon after the greeting's length even when its animation never ends", async () => {
+  openedFrom("linear", { signIn: true });
+  renderApp(linear());
+  await screen.findByText("mcp.linear.app");
+  expect(screen.queryByRole("region", { name: "Configure tools" })).toBeNull();
+  expect(await screen.findByRole("region", { name: "Configure tools" }, { timeout: 2500 })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "mini is by fusi" })).toBeTruthy();
+});
+
+test("the tools fade in only when they first show, so the list Review opens later just appears", async () => {
+  openedFrom("linear", { signIn: true });
+  const { api, user } = renderApp({ ...linear(), state: "logging_in", tools: [] });
+  await finishGreeting();
+  await screen.findByText("Loading tools…", { ignore: ".visually-hidden" });
+  api.queue("/api/server", linear());
+  await pollNow(api);
+  const card = await screen.findByRole("region", { name: "Configure tools" });
+  expect(card.classList.contains("fade-contents")).toBe(true);
+  await waitFor(() => expect(card.classList.contains("fade-contents")).toBe(false));
+  await user.click(screen.getByRole("button", { name: "Review" }));
+  const filter = screen.getByRole("searchbox", { name: "Filter tools" });
+  expect(filter.closest(".fade-in, .fade-contents")).toBeNull();
 });
 
 test("with reduced motion the tools card shows with the greeting, since nothing plays", async () => {
@@ -140,10 +177,11 @@ test("a server that can't start says why and what to fix, and keeps its header",
 });
 
 test("the greeting says the server is connected before its tools are in, and names the host only when there is one", () => {
-  render(<SignedInPanel name="linear" server={null} onPlayed={() => {}} />);
+  const tools = { shown: false, loading: false, onGreetingPlayed: () => {} };
+  render(<SignedInPanel name="linear" server={null} tools={tools} />);
   expect(screen.getByText("linear is now connected to mini.")).toBeTruthy();
   expect(screen.queryByText(/\b0\b/)).toBeNull();
-  render(<SignedInPanel name="stdio" server={readyServer("stdio", [])} onPlayed={() => {}} />);
+  render(<SignedInPanel name="stdio" server={readyServer("stdio", [])} tools={tools} />);
   expect(screen.getAllByRole("region")[1]?.textContent).toBe(
     "Connectedstdiostdio is now connected to mini.Go back to your terminal or agent. You can close this tab.",
   );
