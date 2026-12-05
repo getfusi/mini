@@ -1,7 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { useRef } from "preact/hooks";
 import type { ServerView } from "../api/types.ts";
-import { useFittedName, useFocusRecovery, useReviewing } from "../hooks/page.ts";
+import { useFittedName, useFocusRecovery, useToolsAfterGreeting, useReviewing } from "../hooks/page.ts";
 import { usePermissionEditor, type PermissionEditor } from "../hooks/permission_editor.ts";
 import { usePolledServer } from "../hooks/polled_server.ts";
 import { useToolList, type ToolListView } from "../hooks/tool_list.ts";
@@ -11,7 +11,7 @@ import { hasEdits } from "../model/permission_edits.ts";
 import { signInOutcome } from "../model/server_status.ts";
 import { ApplyBar } from "./apply_bar.tsx";
 import { ByFusi } from "./by_fusi.tsx";
-import { ConfigureCard } from "./configure_card.tsx";
+import { ConfigureCard, ConfigureCardLoading } from "./configure_card.tsx";
 import { HeadingsAt } from "./headings.tsx";
 import { NewToolsSetting } from "./new_tools_setting.tsx";
 import { AbsentNote, DroppedNote } from "./permission_notes.tsx";
@@ -34,6 +34,7 @@ export function ServerPage({ name, openedBySignIn, onFatal }: ServerPageProps) {
   const runs = useToolRuns();
   useFittedName(server?.state, openedBySignIn);
   const greeted = openedBySignIn && signInOutcome(server) !== "failed";
+  const [toolsShown, onGreetingPlayed] = useToolsAfterGreeting(greeted);
   const refresh = lastRefreshError !== null && (
     <RefreshNotice name={name} error={lastRefreshError} loaded={server !== null} />
   );
@@ -41,11 +42,14 @@ export function ServerPage({ name, openedBySignIn, onFatal }: ServerPageProps) {
   // Keep the greeting first in every fragment so it stays mounted and its animation plays once.
   return (
     <>
-      {greeted && <SignedInPanel name={name} server={server} />}
+      {greeted && <SignedInPanel name={name} server={server} onPlayed={onGreetingPlayed} />}
       {!ready && refresh}
       {!ready && !greeted && <NotReady name={name} server={server} signedIn={openedBySignIn} />}
-      {ready && <ReadyServer name={name} greeted={greeted} refresh={refresh} tools={{ server, editor, list, runs }} />}
-      {greeted && ready && <ByFusi />}
+      {!ready && greeted && toolsShown && <ConfigureCardLoading />}
+      {ready && toolsShown && (
+        <ReadyServer name={name} greeted={greeted} refresh={refresh} tools={{ server, editor, list, runs }} />
+      )}
+      {greeted && ready && toolsShown && <ByFusi />}
     </>
   );
 }
@@ -71,7 +75,7 @@ function ReadyServer({ name, greeted, refresh, tools }: ReadyServerProps) {
   const noteFocus = useFocusRecovery(sectionRef);
   const { server } = tools;
   return (
-    <section class="server" ref={sectionRef} onFocusIn={noteFocus}>
+    <section class={greeted ? "server fade-in" : "server"} ref={sectionRef} onFocusIn={noteFocus}>
       {layout === "page" && <ServerHeader server={server} />}
       {layout === "page" && <p class="purpose">{PURPOSE}</p>}
       {refresh}

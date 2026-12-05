@@ -23,6 +23,13 @@ export function useReviewing(name: string): readonly [boolean, () => void] {
   return [reviewing, review];
 }
 
+// Returns whether the tools may show yet, and the greeting's handler for its last animation's end. The
+// greeting animates only when motion is welcome.
+export function useToolsAfterGreeting(greeted: boolean): readonly [boolean, () => void] {
+  const [played, setPlayed] = useState(() => !matchMedia("(prefers-reduced-motion: no-preference)").matches);
+  return [!greeted || played, () => setPlayed(true)];
+}
+
 export function useFittedName(state: string | undefined, signedIn: boolean): void {
   useEffect(() => {
     const heading = document.getElementById("sign-in-heading");

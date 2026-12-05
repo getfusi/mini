@@ -44,6 +44,21 @@ export function ConfigureCard({ server, open, onReview, onExpand, children }: Co
   );
 }
 
+export function ConfigureCardLoading() {
+  return (
+    <section class="card configure configure-loading fade-in" aria-labelledby="configure-heading" aria-busy="true">
+      <header class="configure-header">
+        <h2 id="configure-heading">Configure tools</h2>
+        <span class="optional">Optional</span>
+      </header>
+      <p class="configure-summary loading-line" role="status">
+        <span class="spinner" aria-hidden="true" />
+        Loading tools…
+      </p>
+    </section>
+  );
+}
+
 interface KindCountsProps extends Pick<ConfigureCardProps, "server" | "open" | "onExpand"> {
   readonly counts: ToolCounts;
 }
