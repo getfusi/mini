@@ -146,25 +146,40 @@ test("every argument gets a labelled field, a name with a space included, but mi
   expect(screen.getByText("required")).toBeTruthy();
 });
 
-test("a field sends nothing until set, can send null or empty text, and the JSON view keeps what was typed", async () => {
+test("an empty field sends nothing, null and empty text go through the JSON view, and typing takes over", async () => {
   const { user } = await openPanel({
     name: "s",
     annotations: { readOnlyHint: true },
     inputSchema: {
-      properties: { q: { type: ["string", "null"] }, tags: { type: "array", items: { enum: ["bug", "ui"] } } },
+      properties: { q: { type: ["string", "null"] }, state: { enum: ["open", "closed"] } },
     },
   });
-  expect(screen.getAllByText("not sent")).toHaveLength(2);
-  expect(screen.getByText(`"bug", "ui"`)).toBeTruthy();
-  await user.click(screen.getByRole("button", { name: "Send null" }));
-  expect(screen.getByText("sends null")).toBeTruthy();
-  await user.type(screen.getByRole("textbox", { name: /q/ }), "x");
-  await user.clear(screen.getByRole("textbox", { name: /q/ }));
-  expect(screen.getByText("sends empty text")).toBeTruthy();
-  await user.type(screen.getByRole("textbox", { name: /q/ }), "hi");
+  expect(screen.queryByText("not sent")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Send null" })).toBeNull();
+  const q = screen.getByRole("textbox", { name: /q/ });
+  await user.type(q, "x");
+  await user.clear(q);
+  await user.selectOptions(screen.getByRole("combobox", { name: /state/ }), '"closed"');
+  await user.selectOptions(screen.getByRole("combobox", { name: /state/ }), "choose…");
   await user.click(screen.getByRole("button", { name: "Edit as JSON" }));
   const json = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Arguments as JSON" });
-  expect(JSON.parse(json.value)).toEqual({ q: "hi" });
+  expect(JSON.parse(json.value)).toEqual({});
+  await user.clear(json);
+  await user.type(json, '{{"q": null}');
+  await user.click(screen.getByRole("button", { name: "Edit as a form" }));
+  expect(screen.getByText("Also sent, from the JSON view: q")).toBeTruthy();
+  await user.type(screen.getByRole("textbox", { name: /q/ }), "hi");
+  expect(screen.queryByText(/Also sent/)).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Edit as JSON" }));
+  expect(JSON.parse(screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Arguments as JSON" }).value)).toEqual({
+    q: "hi",
+  });
+});
+
+test("the JSON view says when it can't be read back into the form", async () => {
+  const { user } = await openPanel({ name: "s", inputSchema: { properties: { q: { type: "string" } } } });
+  await user.click(screen.getByRole("button", { name: "Edit as JSON" }));
+  const json = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Arguments as JSON" });
   await user.clear(json);
   await user.type(json, "[[");
   await user.click(screen.getByRole("button", { name: "Edit as a form" }));
@@ -188,7 +203,7 @@ test("Try it fills in the values a schema supplies, and a reopened row keeps wha
   });
   expect(screen.getByRole<HTMLSelectElement>("combobox", { name: /team/ }).selectedOptions[0]?.text).toBe('"ops"');
   expect(screen.getByRole<HTMLInputElement>("textbox", { name: /priority/ }).value).toBe("2");
-  expect(screen.getAllByText("not sent")).toHaveLength(2);
+  expect(screen.getByRole<HTMLInputElement>("textbox", { name: /title/ }).value).toBe("");
   await user.type(screen.getByRole("textbox", { name: /title/ }), "Crash on save");
   await user.click(screen.getByRole("button", { name: "Fold" }));
   await user.click(screen.getByRole("button", { name: "Fold" }));
@@ -198,7 +213,30 @@ test("Try it fills in the values a schema supplies, and a reopened row keeps wha
   expect(JSON.parse(json.value)).toEqual({ title: "Crash on save", team: "ops", priority: 2, due: "2026-01-01" });
 });
 
-test("a required argument with only a type stays empty, hints at its type, and Run says it's required", async () => {
+test("the form and the JSON view list required arguments first, then optional ones, in the schema's order", async () => {
+  const { user } = await openPanel({
+    name: "search",
+    inputSchema: {
+      properties: {
+        page: { type: "integer" },
+        query: { type: "string" },
+        sort: { type: "string" },
+        org: { type: "string" },
+      },
+      required: ["org", "query"],
+    },
+  });
+  const names = [...document.querySelectorAll(".arg .field-name")].map((el) => el.textContent);
+  expect(names).toEqual(["query", "org", "page", "sort"]);
+  for (const name of ["sort", "org", "query", "page"]) {
+    await user.type(screen.getByRole("textbox", { name: new RegExp(`^${name}`) }), "1");
+  }
+  await user.click(screen.getByRole("button", { name: "Edit as JSON" }));
+  const json = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Arguments as JSON" });
+  expect(json.value.match(/"\w+":/g)).toEqual(['"query":', '"org":', '"page":', '"sort":']);
+});
+
+test("a required argument with only a type stays empty, hints at its type, and Run says it's required, after clearing too", async () => {
   const { api, user } = await openPanel({
     name: "get_issue",
     annotations: { readOnlyHint: true },
@@ -207,6 +245,8 @@ test("a required argument with only a type stays empty, hints at its type, and R
   const field = screen.getByRole<HTMLInputElement>("textbox", { name: /number/ });
   expect(field.value).toBe("");
   expect(field.placeholder).toBe("whole number, at least 1");
+  await user.type(field, "3");
+  await user.clear(field);
   await user.click(screen.getByRole("button", { name: "Run get_issue" }));
   expect(screen.getByText("number is required.")).toBeTruthy();
   expect(api.paths()).not.toContain("/api/call");

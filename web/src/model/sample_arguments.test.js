@@ -113,3 +113,8 @@ test("sampleArguments keeps an argument named __proto__ as an argument", () => {
   assert.equal(Object.hasOwn(args, "__proto__"), true);
   assert.equal(Object.getPrototypeOf(args), Object.prototype);
 });
+
+test("sampleArguments lists arguments in the schema's order, not the required list's", () => {
+  const args = sampleArguments({ properties: { a: { default: 1 }, b: { default: 2 } }, required: ["b", "a"] });
+  assert.deepEqual(Object.keys(args), ["a", "b"]);
+});

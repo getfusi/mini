@@ -1,6 +1,6 @@
 import { errorMessage } from "./error_copy.ts";
 import { message, type Message } from "./message.ts";
-import { isSchema } from "./schema.ts";
+import { isSchema, orderedProperties } from "./schema.ts";
 import type { CallResult } from "../api/types.ts";
 import { field, isArray, isObject, text } from "./util.ts";
 
@@ -60,23 +60,18 @@ export function inputHint(kind: InputKind, prop: unknown): string {
   return KIND_HINTS[kind];
 }
 
-export function nullable(prop: unknown): boolean {
-  return isSchema(prop) && isArray(prop.type) && prop.type.includes("null");
-}
-
 function nonNullType(type: unknown): unknown {
   return isArray(type) ? type.find((t) => t !== "null") : type;
 }
 
-// Each input is unset (no key sent), null, or set to its text: an empty string is a value an
-// upstream can tell from a missing argument.
-export type Input = { state: "unset"; text: "" } | { state: "null"; text: "" } | { state: "set"; text: string };
+// An empty field sends no key; an empty string or null, which an upstream can tell from a missing argument,
+// is sent from the JSON view.
+export type Input = { state: "unset"; text: "" } | { state: "set"; text: string };
 export type Inputs = Record<string, Input>;
 export type Args = Record<string, unknown>;
 
 export const UNSET: Input = { state: "unset", text: "" };
-export const NULL: Input = { state: "null", text: "" };
-export const setTo = (text: string): Input => ({ state: "set", text });
+export const setTo = (text: string): Input => (text === "" ? UNSET : { state: "set", text });
 
 export function formProps(schema: unknown): Record<string, unknown> {
   return isSchema(schema) && isObject(schema.properties) ? schema.properties : {};
@@ -92,17 +87,18 @@ export interface Collected {
 
 // Names come from the upstream's schema, so they're collected in a Map: assigning "__proto__" to a plain
 // object would set its prototype instead of adding the argument.
+// Arguments only the JSON view holds come after the fields, which win if a name is in both.
 export function argumentsFrom(schema: unknown, inputs: Inputs, jsonOnlyArgs: Args = {}): Collected {
-  const args = new Map(Object.entries(jsonOnlyArgs));
+  const args = new Map<string, unknown>();
   const errors = new Map<string, string>();
-  for (const [name, prop] of Object.entries(formProps(schema))) {
+  for (const [name, prop] of orderedProperties(schema)) {
     const input = (Object.hasOwn(inputs, name) ? inputs[name] : undefined) ?? UNSET;
-    if (input.state === "null") args.set(name, null);
     if (input.state !== "set") continue;
     const parsed = parseInput(inputKind(prop), input.text, prop);
     if ("error" in parsed) errors.set(name, parsed.error);
     else args.set(name, parsed.value);
   }
+  for (const [name, value] of Object.entries(jsonOnlyArgs)) if (!args.has(name)) args.set(name, value);
   return { args: Object.fromEntries(args), errors: Object.fromEntries(errors) };
 }
 
@@ -142,7 +138,8 @@ function enumValues(prop: unknown): readonly unknown[] {
 }
 
 // inputsFrom reads arguments back into the form, so the form and the JSON view stay in sync. A value
-// its field can't hold, like an enum value off the list, stays in extra and is sent unchanged.
+// its field can't hold, like an enum value off the list, or one an empty field would show as not sent,
+// like null or "", stays in extra and is sent unchanged.
 export function inputsFrom(schema: unknown, args: unknown): { inputs: Inputs; extra: Args } {
   const props = formProps(schema);
   const inputs = new Map<string, Input>();
@@ -150,8 +147,7 @@ export function inputsFrom(schema: unknown, args: unknown): { inputs: Inputs; ex
   for (const [name, value] of Object.entries(isObject(args) ? args : {})) {
     const hasField = Object.hasOwn(props, name);
     const fieldText = hasField && value !== null ? textFor(inputKind(props[name]), value, props[name]) : null;
-    if (hasField && value === null) inputs.set(name, NULL);
-    else if (fieldText !== null) inputs.set(name, setTo(fieldText));
+    if (fieldText) inputs.set(name, setTo(fieldText));
     else extra.set(name, value);
   }
   return { inputs: Object.fromEntries(inputs), extra: Object.fromEntries(extra) };

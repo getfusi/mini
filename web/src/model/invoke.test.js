@@ -8,7 +8,6 @@ import {
   callErrorMessage,
   confirmLevel,
   inputsFrom,
-  NULL,
   parseArgumentsJSON,
   planCall,
   setTo,
@@ -42,10 +41,9 @@ test("confirmLevel runs read-only tools at once and warns strongly only for a de
   assert.equal(confirmLevel({ readOnlyHint: "true" }), "confirm", "only a real true counts");
 });
 
-test("argumentsFrom parses each kind of field, and keeps unset, empty and null apart", () => {
+test("argumentsFrom parses each kind of field, and an emptied field sends no key", () => {
   const inputs = {
     q: setTo(""),
-    note: NULL,
     limit: setTo("20"),
     open: setTo("false"),
     state: setTo("1"),
@@ -57,8 +55,6 @@ test("argumentsFrom parses each kind of field, and keeps unset, empty and null a
   assert.deepEqual(
     args,
     {
-      q: "",
-      note: null,
       limit: 20,
       open: false,
       state: "closed",
@@ -74,10 +70,10 @@ test("argumentsFrom names what's wrong with a field in plain words", () => {
   assert.deepEqual(errors, { limit: "Enter a whole number.", filter: "This isn't valid JSON." });
 });
 
-test("the form and the JSON view round-trip, keeping keys the form has no field for", () => {
+test("the form and the JSON view round-trip, keeping what no field holds, empty text and null included", () => {
   const args = { q: "", note: null, limit: 3, state: "open", labels: ["a"], filter: { b: [1] }, extra: true };
   const { inputs, extra } = inputsFrom(schema, args);
-  assert.deepEqual(extra, { extra: true });
+  assert.deepEqual(extra, { q: "", note: null, extra: true });
   assert.deepEqual(argumentsFrom(schema, inputs, extra).args, args);
 });
 
@@ -225,4 +221,14 @@ test("an argument named __proto__ is sent as an argument, not taken as the objec
   assert.equal(JSON.stringify(missing.errors), '{"__proto__":"__proto__ is required."}');
   const { inputs } = inputsFrom(schema, JSON.parse('{"__proto__": "y"}'));
   assert.deepEqual(Object.entries(inputs), [["__proto__", { state: "set", text: "y" }]]);
+});
+
+test("argumentsFrom puts required arguments first, then optional ones, then what only the JSON view holds", () => {
+  const ordered = { properties: { opt: { type: "string" }, req: { type: "string" } }, required: ["req"] };
+  const { args } = argumentsFrom(ordered, { opt: setTo("o"), req: setTo("r") }, { extra: 1, req: "old" });
+  assert.deepEqual(Object.entries(args), [
+    ["req", "r"],
+    ["opt", "o"],
+    ["extra", 1],
+  ]);
 });

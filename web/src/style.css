@@ -792,12 +792,6 @@ pre {
   background: var(--surface);
   font: 14px var(--mono);
 }
-.arg-state {
-  display: flex;
-  gap: 10px;
-  color: var(--muted);
-  font-size: 13px;
-}
 /* WCAG 2.5.8: 24px minimum target. */
 .link {
   min-height: 24px;

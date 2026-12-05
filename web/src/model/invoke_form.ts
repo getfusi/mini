@@ -52,9 +52,11 @@ export function collectArguments(schema: unknown, form: ArgumentForm): Collected
   return withRequired(schema, { args: parsed.args, errors: {} }, { byField: false });
 }
 
+// Typing in a field takes over a value the JSON view held for it.
 export function withInput(form: ArgumentForm, name: string, input: Input): ArgumentForm {
   const { [name]: _, ...errors } = form.errors;
-  return { ...form, inputs: { ...form.inputs, [name]: input }, errors };
+  const { [name]: _held, ...jsonOnlyArgs } = form.jsonOnlyArgs;
+  return { ...form, inputs: { ...form.inputs, [name]: input }, jsonOnlyArgs, errors };
 }
 
 // A field that won't parse keeps the form, so switching views never drops what the user typed.

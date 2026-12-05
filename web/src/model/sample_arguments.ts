@@ -1,5 +1,5 @@
 import type { Args } from "./invoke.ts";
-import { isSchema, type JSONSchema } from "./schema.ts";
+import { isSchema, orderedProperties, type JSONSchema } from "./schema.ts";
 import { isArray, isObject } from "./util.ts";
 
 // Deep enough for the nested objects tools take, shallow enough to end a $ref that refers to itself.
@@ -33,12 +33,11 @@ interface Walk {
 // Names come from the upstream's schema, so they're collected in a Map: assigning "__proto__" to a plain
 // object would set its prototype instead of adding the argument.
 function sampleObject(walk: Walk, schema: JSONSchema): Args {
-  const props = isObject(schema.properties) ? schema.properties : {};
-  const required = isArray(schema.required) ? schema.required : [];
+  const required = new Set(isArray(schema.required) ? schema.required : []);
   const sample = new Map<string, unknown>();
-  for (const name of required) {
-    if (typeof name !== "string" || !Object.hasOwn(props, name)) continue;
-    const value = sampleValue({ root: walk.root, depth: walk.depth + 1 }, props[name]);
+  for (const [name, prop] of orderedProperties(schema)) {
+    if (!required.has(name)) continue;
+    const value = sampleValue({ root: walk.root, depth: walk.depth + 1 }, prop);
     if (value !== undefined) sample.set(name, value);
   }
   return Object.fromEntries(sample);
