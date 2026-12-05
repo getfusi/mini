@@ -1,7 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { useRef } from "preact/hooks";
 import type { ServerView } from "../api/types.ts";
-import { useFittedName, useFocusRecovery, useToolsAfterGreeting, useReviewing } from "../hooks/page.ts";
+import { useFittedName, useFocusRecovery, useReviewing, useToolsAfterGreeting, type ToolsFade } from "../hooks/page.ts";
 import { usePermissionEditor, type PermissionEditor } from "../hooks/permission_editor.ts";
 import { usePolledServer } from "../hooks/polled_server.ts";
 import { useToolList, type ToolListView } from "../hooks/tool_list.ts";
@@ -34,22 +34,22 @@ export function ServerPage({ name, openedBySignIn, onFatal }: ServerPageProps) {
   const runs = useToolRuns();
   useFittedName(server?.state, openedBySignIn);
   const greeted = openedBySignIn && signInOutcome(server) !== "failed";
-  const [toolsShown, onGreetingPlayed] = useToolsAfterGreeting(greeted);
+  const ready = server?.state === "ready";
+  const after = useToolsAfterGreeting({ greeted, ready });
   const refresh = lastRefreshError !== null && (
     <RefreshNotice name={name} error={lastRefreshError} loaded={server !== null} />
   );
-  const ready = server?.state === "ready";
   // Keep the greeting first in every fragment so it stays mounted and its animation plays once.
   return (
     <>
-      {greeted && <SignedInPanel name={name} server={server} onPlayed={onGreetingPlayed} />}
+      {greeted && <SignedInPanel name={name} server={server} onPlayed={after.onGreetingPlayed} />}
       {!ready && refresh}
       {!ready && !greeted && <NotReady name={name} server={server} signedIn={openedBySignIn} />}
-      {!ready && greeted && toolsShown && <ConfigureCardLoading />}
-      {ready && toolsShown && (
-        <ReadyServer name={name} greeted={greeted} refresh={refresh} tools={{ server, editor, list, runs }} />
+      {after.loading && <ConfigureCardLoading />}
+      {ready && after.shown && (
+        <ReadyServer {...{ name, greeted, refresh }} fade={after.fade} tools={{ server, editor, list, runs }} />
       )}
-      {greeted && ready && toolsShown && <ByFusi />}
+      {greeted && ready && after.shown && <ByFusi />}
     </>
   );
 }
@@ -64,18 +64,19 @@ interface ToolsProps {
 interface ReadyServerProps {
   readonly name: string;
   readonly greeted: boolean;
+  readonly fade: ToolsFade;
   readonly refresh: ComponentChildren;
   readonly tools: ToolsProps;
 }
 
-function ReadyServer({ name, greeted, refresh, tools }: ReadyServerProps) {
+function ReadyServer({ name, greeted, fade, refresh, tools }: ReadyServerProps) {
   const [reviewing, onReview] = useReviewing(name);
   const layout = configureLayout({ greeted, reviewing });
   const sectionRef = useRef<HTMLElement>(null);
   const noteFocus = useFocusRecovery(sectionRef);
   const { server } = tools;
   return (
-    <section class={greeted ? "server fade-in" : "server"} ref={sectionRef} onFocusIn={noteFocus}>
+    <section class={fade === "card" ? "server fade-in" : "server"} ref={sectionRef} onFocusIn={noteFocus}>
       {layout === "page" && <ServerHeader server={server} />}
       {layout === "page" && <p class="purpose">{PURPOSE}</p>}
       {refresh}
@@ -85,7 +86,7 @@ function ReadyServer({ name, greeted, refresh, tools }: ReadyServerProps) {
           <ToolsEditor {...tools} />
         </HeadingsAt>
       ) : (
-        <ToolsCard tools={tools} open={layout === "open"} onReview={onReview} />
+        <ToolsCard tools={tools} open={layout === "open"} fadeContents={fade === "contents"} onReview={onReview} />
       )}
     </section>
   );
@@ -93,17 +94,16 @@ function ReadyServer({ name, greeted, refresh, tools }: ReadyServerProps) {
 
 const PURPOSE = `Choose which tools your agents can use. ${APPLY_NOTE}`;
 
-function ToolsCard({
-  tools,
-  open,
-  onReview,
-}: {
+interface ToolsCardProps {
   readonly tools: ToolsProps;
   readonly open: boolean;
+  readonly fadeContents: boolean;
   readonly onReview: () => void;
-}) {
+}
+
+function ToolsCard({ tools, open, fadeContents, onReview }: ToolsCardProps) {
   return (
-    <ConfigureCard server={tools.server} open={open} onReview={onReview} onExpand={tools.list.openSection}>
+    <ConfigureCard {...{ open, fadeContents, onReview }} server={tools.server} onExpand={tools.list.openSection}>
       {open && (
         <HeadingsAt level={3}>
           <ToolsEditor {...tools} />
