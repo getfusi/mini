@@ -42,10 +42,10 @@ function isSectionToggle(button: HTMLElement): boolean {
 }
 
 // Ends the greeting's animation, which the tools under it wait for.
-export async function finishGreeting(): Promise<void> {
+export async function finishGreeting(how: "animationend" | "animationcancel" = "animationend"): Promise<void> {
   const rule = await waitFor(() => document.querySelector(".sign-in-rule") ?? fail("no greeting"));
   await act(() => {
-    rule.dispatchEvent(new Event("animationend", { bubbles: true }));
+    rule.dispatchEvent(new Event(how, { bubbles: true }));
   });
 }
 

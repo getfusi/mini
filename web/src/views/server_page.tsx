@@ -42,7 +42,7 @@ export function ServerPage({ name, openedBySignIn, onFatal }: ServerPageProps) {
   // Keep the greeting first in every fragment so it stays mounted and its animation plays once.
   return (
     <>
-      {greeted && <SignedInPanel name={name} server={server} onPlayed={after.onGreetingPlayed} />}
+      {greeted && <SignedInPanel name={name} server={server} tools={after} />}
       {!ready && refresh}
       {!ready && !greeted && <NotReady name={name} server={server} signedIn={openedBySignIn} />}
       {after.loading && <ConfigureCardLoading />}
