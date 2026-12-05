@@ -9,14 +9,16 @@ import (
 )
 
 type logFile struct {
-	path string
-	mu   sync.Mutex
-	file *os.File
-	err  error
+	path  string
+	level slog.Level
+	mu    sync.Mutex
+	file  *os.File
+	err   error
 }
 
-func newLogFile(configDir, name string) *logFile {
-	return &logFile{path: filepath.Join(configDir, "internal", name)}
+// newLogFile keeps what is logged at level or above; lines from the log package count as that level.
+func newLogFile(configDir, name string, level slog.Level) *logFile {
+	return &logFile{path: filepath.Join(configDir, "internal", name), level: level}
 }
 
 func (l *logFile) Write(p []byte) (int, error) {
@@ -41,8 +43,10 @@ func openLogFile(path string) (*os.File, error) {
 
 func (l *logFile) redirect() (restore func()) {
 	previousLogger, previousOutput, previousFlags := slog.Default(), log.Writer(), log.Flags()
-	slog.SetDefault(textLogger(l, slog.LevelInfo))
+	slog.SetDefault(textLogger(l, l.level))
+	previousBridgeLevel := slog.SetLogLoggerLevel(l.level)
 	return func() {
+		slog.SetLogLoggerLevel(previousBridgeLevel)
 		slog.SetDefault(previousLogger)
 		log.SetOutput(previousOutput)
 		log.SetFlags(previousFlags)
