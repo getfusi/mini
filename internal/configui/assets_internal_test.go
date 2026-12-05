@@ -124,7 +124,11 @@ func TestPage_servesEveryThemeFileTheBundleUses(t *testing.T) {
 	}
 	for _, link := range links {
 		if resp := get(t, p.base+"/"+string(link[1])); resp.StatusCode != http.StatusOK {
-			t.Errorf("dist/app.js uses %s, which is %d; want it served from internal/webtheme", link[1], resp.StatusCode)
+			t.Errorf(
+				"dist/app.js uses %s, which is %d; want it served from internal/webtheme",
+				link[1],
+				resp.StatusCode,
+			)
 		}
 	}
 }

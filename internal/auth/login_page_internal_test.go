@@ -74,11 +74,17 @@ func TestLoginPage_footerCreditsFusiAfterTheGitHubLinkWithAnInlinedLogo(t *testi
 
 	body := rec.Body.String()
 	github := strings.Index(body, `<a href="https://github.com/getfusi/mini">mini on GitHub</a>`)
-	credit := strings.Index(body, `<a class="by-fusi" href="https://getfusi.com">mini is by <img src="data:image/webp;base64,`)
+	credit := strings.Index(
+		body,
+		`<a class="by-fusi" href="https://getfusi.com">mini is by <img src="data:image/webp;base64,`,
+	)
 	footerEnd := strings.Index(body, "</footer>")
 	if github < 0 || credit < github || footerEnd < credit {
-		t.Errorf("want the footer to end with a getfusi.com credit holding the fusi logo inline, after the GitHub link; "+
-			"page ends %.3000q", body[max(0, len(body)-3000):])
+		t.Errorf(
+			"want the footer to end with a getfusi.com credit holding the fusi logo inline, after the GitHub link; "+
+				"page ends %.3000q",
+			body[max(0, len(body)-3000):],
+		)
 	}
 	if csp := rec.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "img-src data:") {
 		t.Errorf("Content-Security-Policy = %q, want img-src data: so the inlined logo loads", csp)
