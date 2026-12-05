@@ -65,3 +65,11 @@ test("Try it runs a tool through mini and shows its result", async ({ page, mini
   await expect(page.getByRole("heading", { name: "What an agent gets" })).toBeVisible();
   await expect(page.getByText("Buy milk").filter({ visible: true })).toBeVisible();
 });
+
+test("after a sign-in the page greets the server and loads the fusi credit's logo", async ({ page, mini }) => {
+  await page.goto(await mini.signedInLink());
+
+  await expect(page.getByText(`${SERVER} is now connected to mini.`)).toBeVisible();
+  const logo = page.getByRole("link", { name: "mini is by fusi" }).locator("img");
+  await expect.poll(() => logo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+});

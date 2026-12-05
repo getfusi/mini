@@ -10,6 +10,7 @@ import { APPLY_NOTE, configureLayout } from "../model/configure.ts";
 import { hasEdits } from "../model/permission_edits.ts";
 import { signInOutcome } from "../model/server_status.ts";
 import { ApplyBar } from "./apply_bar.tsx";
+import { ByFusi } from "./by_fusi.tsx";
 import { ConfigureCard } from "./configure_card.tsx";
 import { HeadingsAt } from "./headings.tsx";
 import { NewToolsSetting } from "./new_tools_setting.tsx";
@@ -44,6 +45,7 @@ export function ServerPage({ name, openedBySignIn, onFatal }: ServerPageProps) {
       {!ready && refresh}
       {!ready && !greeted && <NotReady name={name} server={server} signedIn={openedBySignIn} />}
       {ready && <ReadyServer name={name} greeted={greeted} refresh={refresh} tools={{ server, editor, list, runs }} />}
+      {greeted && ready && <ByFusi />}
     </>
   );
 }

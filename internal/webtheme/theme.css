@@ -41,6 +41,10 @@ html { -webkit-tap-highlight-color: transparent; }
 .sign-in-rule { height: 0; margin: 0; border: 0; border-top: 2px solid var(--line-strong); }
 .sign-in-rule-success { border-top-color: var(--success); }
 .sign-in-rule-danger { border-top-color: var(--danger); }
+.by-fusi { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: 13px; text-decoration: none; }
+.by-fusi img { flex: none; display: block; width: auto; height: 14px; }
+.by-fusi span { text-decoration: underline; text-underline-offset: 3px; }
+.by-fusi:hover { color: var(--ink); }
 /* One pass: the mark draws, its label slides in, the name and host rise, then the message, then the rule. */
 @media (prefers-reduced-motion: no-preference) {
   .sign-in-status path { stroke-dasharray: 24; stroke-dashoffset: 24; animation: draw .45s .1s ease-out forwards; }

@@ -11,6 +11,12 @@ main {
   padding-block: 4px 64px;
 }
 
+.page-credit {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 32px;
+}
+
 .server + .server {
   margin-top: 48px;
 }

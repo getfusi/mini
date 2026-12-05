@@ -15,7 +15,7 @@ main { padding-block: 4px 0; }
 .detail { margin: 16px 0 0; padding: 10px 14px; border: var(--bw) solid var(--danger); border-radius: 8px; background: var(--danger-soft); font: 13px/1.55 var(--mono); overflow-wrap: anywhere; }
 .detail strong { display: block; margin-bottom: 2px; font: 600 12px/1.5 var(--display); color: var(--muted); }
 .tone-neutral .detail { border-color: var(--line-strong); background: var(--hover); }
-footer { color: var(--muted); font-size: 13px; }
+footer { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 24px; color: var(--muted); font-size: 13px; }
 footer a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 footer a:hover { color: var(--ink); }
 </style>
@@ -39,7 +39,10 @@ footer a:hover { color: var(--ink); }
   {{- end}}
   <hr class="sign-in-rule sign-in-rule-{{.Status.Tone}}">
 </main>
-<footer><a href="https://github.com/getfusi/mini">mini on GitHub</a></footer>
+<footer>
+  <a href="https://github.com/getfusi/mini">mini on GitHub</a>
+  <a class="by-fusi" href="https://getfusi.com">mini is by <img src="{{fusiIcon}}" alt="" width="10" height="14"><span>fusi</span></a>
+</footer>
 <script type="module">{{fitNameScript}}</script>
 </body>
 </html>
