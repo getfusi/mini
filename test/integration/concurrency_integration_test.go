@@ -5,6 +5,7 @@ package integration_test
 import (
 	"encoding/json"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -139,9 +140,8 @@ func TestIntegrationConcurrency_parallel(t *testing.T) {
 	}
 }
 
-func runNParallelExecs(client *mcpClient, n int) ([]bool, time.Duration) {
+func runNParallelExecs(client *mcpClient, n int) []bool {
 	results := make(chan bool, n)
-	start := time.Now()
 	for range n {
 		go func() { results <- !client.execResult("svc", "get_item", nil).IsError }()
 	}
@@ -149,26 +149,63 @@ func runNParallelExecs(client *mcpClient, n int) ([]bool, time.Duration) {
 	for i := range n {
 		oks[i] = <-results
 	}
-	return oks, time.Since(start)
+	return oks
+}
+
+// inFlight holds each call at the upstream until n have arrived, so the test sees whether mini sends
+// calls on together without timing them: a slow, loaded runner stretches durations, not overlap.
+type inFlight struct {
+	n   int
+	mu  sync.Mutex
+	now int
+	all chan struct{}
+}
+
+func newInFlight(n int) *inFlight {
+	return &inFlight{n: n, all: make(chan struct{})}
+}
+
+func (f *inFlight) hold(int) (int, []byte) {
+	f.mu.Lock()
+	f.now++
+	if f.now == f.n {
+		close(f.all)
+	}
+	f.mu.Unlock()
+	select {
+	case <-f.all:
+	case <-time.After(5 * time.Second):
+	}
+	f.mu.Lock()
+	f.now--
+	f.mu.Unlock()
+	return 0, nil
+}
+
+func (f *inFlight) allArrivedTogether() bool {
+	select {
+	case <-f.all:
+		return true
+	default:
+		return false
+	}
 }
 
 func TestIntegrationConcurrency_pipelinedRequests(t *testing.T) {
 	t.Parallel()
-	const delay = 300 * time.Millisecond
-	f := newFakeHTTPMCP(t, func(int) (int, []byte) {
-		time.Sleep(delay)
-		return 0, nil
-	})
+	const n = 3
+	upstream := newInFlight(n)
+	f := newFakeHTTPMCP(t, upstream.hold)
 	cfg := t.TempDir()
 	writeHTTPServer(t, cfg, httpServerParams{ServerName: "svc", URL: f.srv.URL})
-	oks, elapsed := runNParallelExecs(startServer(t, cfg), 3)
+	oks := runNParallelExecs(startServer(t, cfg), n)
 	for _, ok := range oks {
 		if !ok {
 			t.Error("pipelined request failed")
 		}
 	}
-	if elapsed > 2*delay {
-		t.Errorf("requests appear serialized: took %v, expected ~%v", elapsed, delay)
+	if !upstream.allArrivedTogether() {
+		t.Errorf("the upstream never had all %d calls in flight at once; mini sent them one at a time", n)
 	}
 }
 
