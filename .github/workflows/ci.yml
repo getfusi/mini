@@ -209,8 +209,24 @@ jobs:
       - name: Unit tests
         run: go test -race -tags test -timeout 180s ./...
 
+      - name: Processes before integration (diagnostic)
+        run: ps -axo pid,ppid,pcpu,etime,command | grep -v grep | grep -iE 'mini|\.test|fakemcp|echomcp' || true
+
       - name: Integration tests
-        run: go test -race -count=1 -parallel 16 -tags integration,test -run '^TestIntegration' -timeout 300s ./...
+        run: go test -race -count=1 -parallel 16 -tags integration,test -run '^TestIntegration' -timeout 300s -json ./... > "$RUNNER_TEMP/integ.json" || (grep -E '"Action":"(fail)"' "$RUNNER_TEMP/integ.json" | head -50; exit 1)
+
+      - name: Test timeline (diagnostic)
+        if: always()
+        run: |
+          python3 - "$RUNNER_TEMP/integ.json" <<'PY'
+          import json, sys
+          for line in open(sys.argv[1]):
+              try: e = json.loads(line)
+              except Exception: continue
+              if e.get("Action") in ("run", "pass", "fail") and e.get("Test") and ("Concurrency" in e["Test"] or "InitUI" in e["Test"] or "Daemon_" in e["Test"]):
+                  print(e["Time"], e["Action"], e.get("Package","").split("/")[-1], e["Test"], e.get("Elapsed",""))
+          PY
+          ps -axo pid,ppid,pcpu,etime,command | grep -v grep | grep -iE 'mini|\.test|fakemcp|echomcp' || true
 
   ci:
     runs-on: ubuntu-latest
