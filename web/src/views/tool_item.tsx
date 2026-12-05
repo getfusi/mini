@@ -38,7 +38,7 @@ export function ToolItem({ tool, server, panelID, hintID, list, editor, runs }: 
         </RowButton>
         <EnabledSwitch tool={tool} enabled={enabled} tabIndex={hintID === null ? -1 : 0} onFlip={editor.flip} />
       </div>
-      {open && <ToolDetails id={panelID} tool={tool} server={server} run={runs(tool.name)} query={list.query} />}
+      {open && <ToolDetails id={panelID} tool={tool} server={server} run={runs(tool)} query={list.query} />}
     </li>
   );
 }

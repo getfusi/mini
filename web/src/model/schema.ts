@@ -5,6 +5,10 @@ export interface JSONSchema {
   enum?: unknown;
   const?: unknown;
   default?: unknown;
+  examples?: unknown;
+  format?: unknown;
+  minimum?: unknown;
+  exclusiveMinimum?: unknown;
   description?: unknown;
   items?: unknown;
   properties?: unknown;

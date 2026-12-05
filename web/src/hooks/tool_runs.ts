@@ -5,7 +5,7 @@ import {
   collectArguments,
   formFromJSON,
   formToJSON,
-  FRESH_RUN,
+  freshRun,
   withInput,
   type ArgumentForm,
   type CallStep,
@@ -14,15 +14,16 @@ import {
 import type { ToolView } from "../model/tools.ts";
 
 export type RunUpdate = (change: (run: ToolRun) => ToolRun) => void;
-export type ToolRuns = (tool: string) => readonly [ToolRun, RunUpdate];
+export type ToolRuns = (tool: Pick<ToolView, "name" | "inputSchema">) => readonly [ToolRun, RunUpdate];
 
 // Each tool's form and call live above its row, so a collapsed or filtered-out row keeps a running
-// call, and opening it again shows how the call ended.
+// call, and opening it again shows how the call ended. A run is kept from its first change on, so the
+// sample arguments never replace what the user typed.
 export function useToolRuns(): ToolRuns {
   const [runs, setRuns] = useState<ReadonlyMap<string, ToolRun>>(() => new Map());
-  return (tool) => [
-    runs.get(tool) ?? FRESH_RUN,
-    (change) => setRuns((all) => new Map(all).set(tool, change(all.get(tool) ?? FRESH_RUN))),
+  return ({ name, inputSchema }) => [
+    runs.get(name) ?? freshRun(inputSchema),
+    (change) => setRuns((all) => new Map(all).set(name, change(all.get(name) ?? freshRun(inputSchema)))),
   ];
 }
 

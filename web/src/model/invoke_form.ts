@@ -11,6 +11,7 @@ import {
   type Inputs,
 } from "./invoke.ts";
 import type { Message } from "./message.ts";
+import { sampleArguments } from "./sample_arguments.ts";
 
 export interface ArgumentForm {
   readonly inputs: Inputs;
@@ -32,10 +33,11 @@ export interface ToolRun {
   readonly step: CallStep;
 }
 
-export const FRESH_RUN: ToolRun = {
-  form: { inputs: {}, jsonOnlyArgs: {}, json: null, errors: {} },
-  step: { phase: "idle" },
-};
+// A tool's first Try it starts from sample arguments, so the user edits values instead of looking up names.
+export function freshRun(schema: unknown): ToolRun {
+  const { inputs, extra } = inputsFrom(schema, sampleArguments(schema));
+  return { form: { inputs, jsonOnlyArgs: extra, json: null, errors: {} }, step: { phase: "idle" } };
+}
 
 export function prettyJSON(value: unknown): string {
   return JSON.stringify(value, null, 2);

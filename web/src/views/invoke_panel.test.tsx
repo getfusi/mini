@@ -18,7 +18,7 @@ function Row({ spec }: { readonly spec: ToolSpec }) {
       <button type="button" onClick={() => setShown(!shown)}>
         Fold
       </button>
-      {shown && <InvokePanel server="linear" tool={tool} idPrefix="row" run={runs(tool.name)} />}
+      {shown && <InvokePanel server="linear" tool={tool} idPrefix="row" run={runs(tool)} />}
     </div>
   );
 }
@@ -39,8 +39,9 @@ async function openPanel(spec: ToolSpec) {
   return { api, user };
 }
 
-test("Run with a required argument left out names it on its field, focuses it, and asks nothing", async () => {
+test("Run with a required argument not sent names it on its field, focuses it, and asks nothing", async () => {
   const { user } = await openPanel(deleteIssue);
+  await user.click(screen.getByRole("button", { name: "Don't send" }));
   await user.click(screen.getByRole("button", { name: "Run delete_issue" }));
   const field = screen.getByRole("textbox", { name: /id/ });
   expect(screen.getByText("id is required.").id).toBe(field.getAttribute("aria-describedby"));
@@ -170,6 +171,33 @@ test("a field sends nothing until set, can send null or empty text, and the JSON
   await user.click(screen.getByRole("button", { name: "Edit as a form" }));
   expect(screen.getByRole("alert").textContent).toBe("This isn't valid JSON.");
   expect(json.getAttribute("aria-describedby")).toBe(screen.getByRole("alert").id);
+});
+
+test("Try it starts the required arguments at sample values, and a reopened row keeps what was typed", async () => {
+  const { user } = await openPanel({
+    name: "create_issue",
+    inputSchema: {
+      properties: {
+        title: { type: "string" },
+        team: { type: "string", enum: ["eng", "ops"] },
+        priority: { type: "integer", minimum: 1 },
+        due: { type: "string", format: "date" },
+        labels: { type: "array", items: { type: "string" } },
+        project: { type: "string" },
+      },
+      required: ["title", "team", "priority", "due"],
+    },
+  });
+  expect(screen.getByRole<HTMLSelectElement>("combobox", { name: /team/ }).selectedOptions[0]?.text).toBe('"eng"');
+  expect(screen.getByRole<HTMLInputElement>("textbox", { name: /priority/ }).value).toBe("1");
+  expect(screen.getAllByText("not sent")).toHaveLength(2);
+  await user.type(screen.getByRole("textbox", { name: /title/ }), "Crash on save");
+  await user.click(screen.getByRole("button", { name: "Fold" }));
+  await user.click(screen.getByRole("button", { name: "Fold" }));
+  await user.click(screen.getByText("Try it"));
+  await user.click(screen.getByRole("button", { name: "Edit as JSON" }));
+  const json = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Arguments as JSON" });
+  expect(JSON.parse(json.value)).toEqual({ title: "Crash on save", team: "eng", priority: 1, due: "2026-01-01" });
 });
 
 test("a composed schema says the form can't list its arguments; a schema without any says so", async () => {
