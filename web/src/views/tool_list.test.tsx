@@ -48,28 +48,23 @@ test("a filter that matches nothing says so", async () => {
 });
 
 test("a row opens to its details, which say what the tool is and drop the preview", async () => {
-  const { user } = await openUnfoldedList(
-    readyServer("linear", [{ name: "a", description: "Does **one** thing.", annotations: { readOnlyHint: true } }]),
-  );
+  const { user } = await openUnfoldedList(readyServer("linear", [{ name: "a", description: "Does **one** thing." }]));
   expect(within(row("a")).getByText("Does one thing.")).toBeTruthy();
   await user.click(rowButton("a"));
   expect(rowButton("a").getAttribute("aria-expanded")).toBe("true");
   const details = document.getElementById(rowButton("a").getAttribute("aria-controls") ?? "");
   expect(details?.textContent).toContain("Does **one** thing.");
   expect(within(row("a")).queryByText("Does one thing.", { selector: ".tool-preview *" })).toBeNull();
-  await user.click(within(row("a")).getByText("Annotations"));
-  expect(within(row("a")).getByText('{ "readOnlyHint": true }', { normalizer: squash })).toBeTruthy();
   await user.click(rowButton("a"));
   expect(rowButton("a").getAttribute("aria-expanded")).toBe("false");
 });
 
-test("an open tool says None when the server sent no annotations, and shows the output schema only when there is one", async () => {
+test("an open tool shows the output schema only when there is one", async () => {
   const { user } = await openUnfoldedList(
     readyServer("linear", [{ name: "a" }, { name: "b", outputSchema: { properties: { id: { type: "string" } } } }]),
   );
   await user.click(rowButton("a"));
   await user.click(rowButton("b"));
-  expect(within(row("a")).getByText("None")).toBeTruthy();
   expect(within(row("a")).queryByRole("heading", { name: "Output" })).toBeNull();
   expect(within(row("b")).getByRole("heading", { name: "Output", level: 3 })).toBeTruthy();
 });
@@ -191,7 +186,3 @@ test("the changes-only view lists only staged tools, and a folded section counts
   await user.click(screen.getByRole("button", { name: /^Destructive/ }));
   expect(screen.getByRole("button", { name: /^Destructive/ }).textContent).toContain("2 of 2 enabled · 1 pending");
 });
-
-function squash(text: string): string {
-  return text.replace(/\s+/g, " ").trim();
-}

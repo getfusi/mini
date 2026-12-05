@@ -25,10 +25,6 @@ export function ToolDetails({ id, tool, server, run, query }: ToolDetailsProps) 
         </p>
       )}
       <SchemaJSON summary="Input JSON schema" schema={tool.inputSchema} />
-      <details>
-        <summary>Annotations</summary>
-        <pre>{Object.keys(tool.annotations).length > 0 ? formatSchema(tool.annotations) : "None"}</pre>
-      </details>
       <Subheadings>
         <InvokePanel server={server} tool={tool} idPrefix={id} run={run} />
         {tool.outputSchema !== undefined && <OutputSchema schema={tool.outputSchema} />}

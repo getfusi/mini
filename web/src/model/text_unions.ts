@@ -46,10 +46,12 @@ export function textUnionHint(others: readonly OtherType[]): string {
 }
 
 // Typed text that reads as JSON of one of the union's other types is sent as that value; anything else,
-// invalid JSON included, is sent as the text itself.
+// invalid JSON included, is sent as the text itself. A number counts only when it reads back as the same
+// text, so an ID too long for a float, or 1e3, stays text instead of turning into a different number.
 export function textUnionValue(text: string, others: readonly OtherType[]): unknown {
   const value = jsonValue(text);
-  return value !== undefined && others.some((t) => hasType(value, t)) ? value : text;
+  if (value === undefined || !others.some((t) => hasType(value, t))) return text;
+  return typeof value === "number" && String(value) !== text.trim() ? text : value;
 }
 
 // textUnionText is what the field shows for a value, or null when typing that text back wouldn't send the

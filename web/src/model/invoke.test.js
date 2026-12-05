@@ -258,6 +258,19 @@ test("the form and the JSON view round-trip a text-or-list field, keeping text t
   assert.deepEqual(held, { inputs: {}, extra: { repoName: '["a"]' } }, "typing it back would send a list");
 });
 
+test("a text-or-number field sends a number only when it reads back as the typed text", () => {
+  const send = (type, text) => argumentsFrom({ properties: { id: { type: ["string", type] } } }, { id: setTo(text) });
+  for (const type of ["number", "integer"]) {
+    assert.deepEqual(send(type, "42").args, { id: 42 });
+    assert.deepEqual(send(type, " 42 ").args, { id: 42 }, "surrounding spaces don't make it text");
+    const snowflake = "1234567890123456789012";
+    assert.deepEqual(send(type, snowflake).args, { id: snowflake }, "an ID a float would round stays text");
+    assert.deepEqual(send(type, "1e3").args, { id: "1e3" }, "exponent notation stays text");
+  }
+  assert.deepEqual(send("number", "2.5").args, { id: 2.5 });
+  assert.deepEqual(send("number", "2.50").args, { id: "2.50" });
+});
+
 test("a union without a plain-text branch still takes JSON, and text-or-null is a text field", () => {
   const limit = { anyOf: [{ type: "integer" }, { type: "array" }] };
   assert.equal(inputKind(limit), "json");
