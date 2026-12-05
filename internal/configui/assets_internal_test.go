@@ -110,3 +110,21 @@ func hasSecurityHeaders(h http.Header) bool {
 	return h.Get("Content-Security-Policy") == contentSecurityPolicy &&
 		h.Get("X-Content-Type-Options") == "nosniff" && h.Get("Referrer-Policy") == "no-referrer"
 }
+
+func TestPage_servesEveryThemeFileTheBundleUses(t *testing.T) {
+	p := newPage(t)
+	p.open("svc")
+	bundle, err := distFiles.ReadFile("dist/app.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	links := regexp.MustCompile("[\"`'](theme/[\\w.-]+)[\"`']").FindAllSubmatch(bundle, -1)
+	if len(links) == 0 {
+		t.Fatal("dist/app.js names no theme/ file; want at least the fusi logo of the sign-in credit")
+	}
+	for _, link := range links {
+		if resp := get(t, p.base+"/"+string(link[1])); resp.StatusCode != http.StatusOK {
+			t.Errorf("dist/app.js uses %s, which is %d; want it served from internal/webtheme", link[1], resp.StatusCode)
+		}
+	}
+}

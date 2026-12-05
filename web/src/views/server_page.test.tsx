@@ -39,6 +39,22 @@ test("after a sign-in the page greets the server and folds its tools into a card
   expect(within(card).queryByRole("switch")).toBeNull();
 });
 
+test("after a sign-in the page ends with a quiet fusi credit under the tools card", async () => {
+  openedFrom("linear", { signIn: true });
+  renderApp(linear());
+  const card = await screen.findByRole("region", { name: "Configure tools" });
+  const credit = screen.getByRole("link", { name: "mini is by fusi" });
+  expect(credit.getAttribute("href")).toBe("https://getfusi.com");
+  expect(credit.querySelector("img")?.getAttribute("src")).toBe("theme/fusi-icon.webp");
+  expect(card.compareDocumentPosition(credit) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+test("opened by mini config, the page has no fusi credit", async () => {
+  renderApp(linear());
+  await screen.findByRole("heading", { level: 1, name: "linear" });
+  expect(screen.queryByRole("link", { name: "mini is by fusi" })).toBeNull();
+});
+
 test("Review opens the list for good, with section headings under the card's, and focus in the filter", async () => {
   openedFrom("linear", { signIn: true });
   const { user } = renderApp(linear());
