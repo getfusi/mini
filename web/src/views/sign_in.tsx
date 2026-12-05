@@ -1,6 +1,6 @@
 import signInScreen from "../../../internal/webtheme/sign_in.json";
 import type { ServerView } from "../api/types.ts";
-import { serverStatus, signInOutcome } from "../model/server_status.ts";
+import { serverStatus } from "../model/server_status.ts";
 import { ServerHeader, StatusNotice } from "./server_status.tsx";
 
 interface SignInStatusProps {
@@ -30,25 +30,24 @@ function SignInHeading({ name, host }: { readonly name: string; readonly host: s
   );
 }
 
-export function SignedInPanel({ name, server }: { readonly name: string; readonly server: ServerView | null }) {
-  const ready = signInOutcome(server) === "ready";
+export interface SignedInPanelProps {
+  readonly name: string;
+  readonly server: ServerView | null;
+  readonly onPlayed: () => void;
+}
+
+export function SignedInPanel({ name, server, onPlayed }: SignedInPanelProps) {
   return (
     <>
       <section class="sign-in" aria-labelledby="sign-in-status sign-in-heading">
         <SignInStatus tone="success" label={signInScreen.labels.connected} />
         <SignInHeading name={name} host={server?.host} />
-        <div class="rise" aria-live="polite">
-          {ready ? (
-            <>
-              <p class="sign-in-message">{signInScreen.connected.message.replace("{name}", name)}</p>
-              <p class="sign-in-hint">{signInScreen.connected.hint}</p>
-            </>
-          ) : (
-            <p class="sign-in-message muted">Loading tools…</p>
-          )}
+        <div class="rise">
+          <p class="sign-in-message">{signInScreen.connected.message.replace("{name}", name)}</p>
+          <p class="sign-in-hint">{signInScreen.connected.hint}</p>
         </div>
       </section>
-      <hr class="sign-in-rule sign-in-rule-success" />
+      <hr class="sign-in-rule sign-in-rule-success" onAnimationEnd={onPlayed} />
     </>
   );
 }

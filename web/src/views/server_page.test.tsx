@@ -2,7 +2,7 @@ import { act, render, screen, waitFor, within } from "@testing-library/preact";
 import { expect, test } from "vitest";
 import type { ServerView } from "../api/types.ts";
 import { readyServer } from "../testing/fake_api.ts";
-import { openedFrom, pollNow, renderApp, toolSwitch } from "../testing/page.tsx";
+import { finishGreeting, openedFrom, pollNow, preferReducedMotion, renderApp, toolSwitch } from "../testing/page.tsx";
 import { ServerHeader, StatusNotice } from "./server_status.tsx";
 import { SignedInPanel } from "./sign_in.tsx";
 
@@ -26,6 +26,7 @@ test("opened by mini config, the page is the server's: its name, state, purpose 
 test("after a sign-in the page greets the server and folds its tools into a card under the greeting", async () => {
   openedFrom("linear", { signIn: true });
   renderApp(linear());
+  await finishGreeting();
   expect(await screen.findByText("linear is now connected to mini.")).toBeTruthy();
   expect(screen.getByText("Go back to your terminal or agent. You can close this tab.")).toBeTruthy();
   expect(screen.getByRole("heading", { level: 1, name: "linear" })).toBeTruthy();
@@ -39,14 +40,40 @@ test("after a sign-in the page greets the server and folds its tools into a card
   expect(within(card).queryByRole("switch")).toBeNull();
 });
 
-test("after a sign-in the fusi credit waits for the tools, so it never shows under the loading greeting", async () => {
+test("after a sign-in the greeting shows at once, and a loading card takes the tools' place until they're in", async () => {
   openedFrom("linear", { signIn: true });
   const { api } = renderApp({ ...linear(), state: "logging_in", tools: [] });
-  expect(await screen.findByText("Loading tools…")).toBeTruthy();
+  await screen.findByText("mcp.linear.app");
+  expect(screen.getByText("linear is now connected to mini.")).toBeTruthy();
+  expect(screen.queryByRole("status")).toBeNull();
+  await finishGreeting();
+  const loading = screen.getByRole("region", { name: "Configure tools" });
+  expect(within(loading).getByRole("status").textContent).toBe("Loading tools…");
   expect(screen.queryByRole("link", { name: "mini is by fusi" })).toBeNull();
   api.queue("/api/server", linear());
   await pollNow(api);
-  expect(await screen.findByRole("link", { name: "mini is by fusi" })).toBeTruthy();
+  expect(await screen.findByText("3 of 4 tools are enabled.")).toBeTruthy();
+  expect(screen.queryByText("Loading tools…")).toBeNull();
+  expect(screen.getByRole("link", { name: "mini is by fusi" })).toBeTruthy();
+});
+
+test("after a sign-in the tools card and credit wait for the greeting to finish playing", async () => {
+  openedFrom("linear", { signIn: true });
+  renderApp(linear());
+  await screen.findByText("mcp.linear.app");
+  expect(screen.queryByRole("region", { name: "Configure tools" })).toBeNull();
+  expect(screen.queryByRole("link", { name: "mini is by fusi" })).toBeNull();
+  await finishGreeting();
+  expect(screen.getByRole("region", { name: "Configure tools" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "mini is by fusi" })).toBeTruthy();
+});
+
+test("with reduced motion the tools card shows with the greeting, since nothing plays", async () => {
+  preferReducedMotion();
+  openedFrom("linear", { signIn: true });
+  renderApp(linear());
+  expect(await screen.findByRole("region", { name: "Configure tools" })).toBeTruthy();
+  expect(screen.getByText("linear is now connected to mini.")).toBeTruthy();
 });
 
 test("opened by mini config, the page has no fusi credit", async () => {
@@ -58,6 +85,7 @@ test("opened by mini config, the page has no fusi credit", async () => {
 test("Review opens the list for good, with section headings under the card's, and focus in the filter", async () => {
   openedFrom("linear", { signIn: true });
   const { user } = renderApp(linear());
+  await finishGreeting();
   await user.click(await screen.findByRole("button", { name: "Review" }));
   const filter = screen.getByRole("searchbox", { name: "Filter tools" });
   await waitFor(() => expect(document.activeElement).toBe(filter));
@@ -76,6 +104,7 @@ test("Review opens the list for good, with section headings under the card's, an
 test("/ on the folded card opens the list and focuses its filter", async () => {
   openedFrom("linear", { signIn: true });
   const { user } = renderApp(linear());
+  await finishGreeting();
   await screen.findByRole("button", { name: "Review" });
   await user.keyboard("/");
   await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("searchbox", { name: "Filter tools" })));
@@ -106,11 +135,11 @@ test("a server that can't start says why and what to fix, and keeps its header",
   expect(notice.textContent).not.toContain("`");
 });
 
-test("the greeting waits for the tools, never counting zero, and names the host only when there is one", () => {
-  render(<SignedInPanel name="linear" server={null} />);
-  expect(screen.getByText("Loading tools…")).toBeTruthy();
+test("the greeting says the server is connected before its tools are in, and names the host only when there is one", () => {
+  render(<SignedInPanel name="linear" server={null} onPlayed={() => {}} />);
+  expect(screen.getByText("linear is now connected to mini.")).toBeTruthy();
   expect(screen.queryByText(/\b0\b/)).toBeNull();
-  render(<SignedInPanel name="stdio" server={readyServer("stdio", [])} />);
+  render(<SignedInPanel name="stdio" server={readyServer("stdio", [])} onPlayed={() => {}} />);
   expect(screen.getAllByRole("region")[1]?.textContent).toBe(
     "Connectedstdiostdio is now connected to mini.Go back to your terminal or agent. You can close this tab.",
   );
