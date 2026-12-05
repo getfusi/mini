@@ -5,6 +5,9 @@ export interface JSONSchema {
   enum?: unknown;
   const?: unknown;
   default?: unknown;
+  examples?: unknown;
+  format?: unknown;
+  minimum?: unknown;
   description?: unknown;
   items?: unknown;
   properties?: unknown;
@@ -39,9 +42,21 @@ export interface SchemaField {
 }
 
 export function schemaFields(schema: unknown): SchemaField[] {
+  const required = requiredNames(schema);
+  return orderedProperties(schema).map(([name, prop]) => schemaField(name, prop, required.has(name)));
+}
+
+// orderedProperties lists required properties first, each group in the schema's order, so the fields,
+// the JSON view and the sample arguments all list a tool's arguments alike.
+export function orderedProperties(schema: unknown): [string, unknown][] {
   if (!isSchema(schema) || !isSchema(schema.properties)) return [];
-  const required = new Set(isArray(schema.required) ? schema.required : []);
-  return Object.entries(schema.properties).map(([name, prop]) => schemaField(name, prop, required.has(name)));
+  const required = requiredNames(schema);
+  const entries = Object.entries(schema.properties);
+  return [...entries.filter(([n]) => required.has(n)), ...entries.filter(([n]) => !required.has(n))];
+}
+
+function requiredNames(schema: unknown): ReadonlySet<unknown> {
+  return new Set(isSchema(schema) && isArray(schema.required) ? schema.required : []);
 }
 
 function schemaField(name: string, prop: unknown, required: boolean): SchemaField {

@@ -1,7 +1,8 @@
 import { errorMessage } from "./error_copy.ts";
 import { message, type Message } from "./message.ts";
-import { isSchema } from "./schema.ts";
+import { isSchema, orderedProperties } from "./schema.ts";
 import type { CallResult } from "../api/types.ts";
+import { textUnionHint, textUnionText, textUnionTypes, textUnionValue, type OtherType } from "./text_unions.ts";
 import { field, isArray, isObject, text } from "./util.ts";
 
 export type ConfirmLevel = "none" | "confirm" | "strong";
@@ -22,7 +23,7 @@ export function runNote(annotations: unknown): string | null {
   return "This tool may change things, so Run asks before calling it.";
 }
 
-export type InputKind = "string" | "number" | "integer" | "boolean" | "enum" | "lines" | "json";
+export type InputKind = "string" | "number" | "integer" | "boolean" | "enum" | "lines" | "textOrJSON" | "json";
 
 const SCALAR_KINDS: ReadonlySet<unknown> = new Set(["string", "number", "integer", "boolean"]);
 
@@ -33,6 +34,8 @@ function isScalarKind(type: unknown): type is "string" | "number" | "integer" | 
 export function inputKind(prop: unknown): InputKind {
   if (!isSchema(prop)) return "json";
   if (isArray(prop.enum) && prop.enum.length > 0) return "enum";
+  const others = textUnionTypes(prop);
+  if (others !== null) return others.length > 0 ? "textOrJSON" : "string";
   const type = nonNullType(prop.type);
   if (isScalarKind(type)) return type;
   const items = isSchema(prop.items) ? prop.items : {};
@@ -40,23 +43,40 @@ export function inputKind(prop: unknown): InputKind {
   return "json";
 }
 
-export function nullable(prop: unknown): boolean {
-  return isSchema(prop) && isArray(prop.type) && prop.type.includes("null");
+const KIND_HINTS: Record<InputKind, string> = {
+  string: "text",
+  number: "number",
+  integer: "whole number",
+  boolean: "",
+  enum: "",
+  lines: "one per line",
+  textOrJSON: "text",
+  json: "JSON",
+};
+
+// inputHint is the greyed text an empty field shows, saying what to type without filling in a value.
+export function inputHint(kind: InputKind, prop: unknown): string {
+  const p = isSchema(prop) ? prop : {};
+  if (kind === "string" && typeof p.format === "string") return p.format;
+  if (kind === "textOrJSON") return textUnionHint(otherTypes(p));
+  if ((kind === "number" || kind === "integer") && typeof p.minimum === "number") {
+    return `${KIND_HINTS[kind]}, at least ${p.minimum}`;
+  }
+  return KIND_HINTS[kind];
 }
 
 function nonNullType(type: unknown): unknown {
   return isArray(type) ? type.find((t) => t !== "null") : type;
 }
 
-// Each input is unset (no key sent), null, or set to its text: an empty string is a value an
-// upstream can tell from a missing argument.
-export type Input = { state: "unset"; text: "" } | { state: "null"; text: "" } | { state: "set"; text: string };
+// An empty field sends no key; an empty string or null, which an upstream can tell from a missing argument,
+// is sent from the JSON view.
+export type Input = { state: "unset"; text: "" } | { state: "set"; text: string };
 export type Inputs = Record<string, Input>;
 export type Args = Record<string, unknown>;
 
 export const UNSET: Input = { state: "unset", text: "" };
-export const NULL: Input = { state: "null", text: "" };
-export const setTo = (text: string): Input => ({ state: "set", text });
+export const setTo = (text: string): Input => (text === "" ? UNSET : { state: "set", text });
 
 export function formProps(schema: unknown): Record<string, unknown> {
   return isSchema(schema) && isObject(schema.properties) ? schema.properties : {};
@@ -72,17 +92,18 @@ export interface Collected {
 
 // Names come from the upstream's schema, so they're collected in a Map: assigning "__proto__" to a plain
 // object would set its prototype instead of adding the argument.
+// Arguments only the JSON view holds come after the fields, which win if a name is in both.
 export function argumentsFrom(schema: unknown, inputs: Inputs, jsonOnlyArgs: Args = {}): Collected {
-  const args = new Map(Object.entries(jsonOnlyArgs));
+  const args = new Map<string, unknown>();
   const errors = new Map<string, string>();
-  for (const [name, prop] of Object.entries(formProps(schema))) {
+  for (const [name, prop] of orderedProperties(schema)) {
     const input = (Object.hasOwn(inputs, name) ? inputs[name] : undefined) ?? UNSET;
-    if (input.state === "null") args.set(name, null);
     if (input.state !== "set") continue;
     const parsed = parseInput(inputKind(prop), input.text, prop);
     if ("error" in parsed) errors.set(name, parsed.error);
     else args.set(name, parsed.value);
   }
+  for (const [name, value] of Object.entries(jsonOnlyArgs)) if (!args.has(name)) args.set(name, value);
   return { args: Object.fromEntries(args), errors: Object.fromEntries(errors) };
 }
 
@@ -95,6 +116,7 @@ const PARSERS: Record<InputKind, (text: string, prop: unknown) => Parsed> = {
   boolean: (text) => ({ value: text === "true" }),
   enum: (text, prop) => ({ value: enumValues(prop)[Number(text)] }),
   lines: (text) => ({ value: text.split("\n").filter((line) => line !== "") }),
+  textOrJSON: (text, prop) => ({ value: textUnionValue(text, otherTypes(prop)) }),
   json: (text) => parseJSONInput(text),
 };
 
@@ -117,12 +139,17 @@ function parseJSONInput(text: string): Parsed {
   }
 }
 
+function otherTypes(prop: unknown): readonly OtherType[] {
+  return (isSchema(prop) ? textUnionTypes(prop) : null) ?? [];
+}
+
 function enumValues(prop: unknown): readonly unknown[] {
   return isSchema(prop) && isArray(prop.enum) ? prop.enum : [];
 }
 
 // inputsFrom reads arguments back into the form, so the form and the JSON view stay in sync. A value
-// its field can't hold, like an enum value off the list, stays in extra and is sent unchanged.
+// its field can't hold, like an enum value off the list, or one an empty field would show as not sent,
+// like null or "", stays in extra and is sent unchanged.
 export function inputsFrom(schema: unknown, args: unknown): { inputs: Inputs; extra: Args } {
   const props = formProps(schema);
   const inputs = new Map<string, Input>();
@@ -130,8 +157,7 @@ export function inputsFrom(schema: unknown, args: unknown): { inputs: Inputs; ex
   for (const [name, value] of Object.entries(isObject(args) ? args : {})) {
     const hasField = Object.hasOwn(props, name);
     const fieldText = hasField && value !== null ? textFor(inputKind(props[name]), value, props[name]) : null;
-    if (hasField && value === null) inputs.set(name, NULL);
-    else if (fieldText !== null) inputs.set(name, setTo(fieldText));
+    if (fieldText) inputs.set(name, setTo(fieldText));
     else extra.set(name, value);
   }
   return { inputs: Object.fromEntries(inputs), extra: Object.fromEntries(extra) };
@@ -145,6 +171,7 @@ const FIELD_TEXT: Record<InputKind, (value: unknown, prop: unknown) => string | 
   boolean: (value) => (typeof value === "boolean" ? String(value) : null),
   enum: (value, prop) => (enumIndex(prop, value) >= 0 ? String(enumIndex(prop, value)) : null),
   lines: (value) => (isLines(value) ? value.join("\n") : null),
+  textOrJSON: (value, prop) => textUnionText(value, otherTypes(prop)),
   json: (value) => JSON.stringify(value, null, 2),
 };
 

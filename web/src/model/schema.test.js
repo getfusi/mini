@@ -86,3 +86,14 @@ test("schemaFields ignores a non-string description", () => {
   const [field] = schemaFields({ properties: { a: { type: "string", description: ["<img>"] } } });
   assert.equal(field.description, "");
 });
+
+test("schemaFields lists required fields first, each group in the schema's order", () => {
+  const fields = schemaFields({
+    properties: { a: {}, b: {}, c: {}, d: {} },
+    required: ["d", "b"],
+  });
+  assert.deepEqual(
+    fields.map((f) => f.name),
+    ["b", "d", "a", "c"],
+  );
+});

@@ -7,8 +7,9 @@ import {
   withRequired,
   callErrorMessage,
   confirmLevel,
+  inputHint,
+  inputKind,
   inputsFrom,
-  NULL,
   parseArgumentsJSON,
   planCall,
   setTo,
@@ -42,10 +43,9 @@ test("confirmLevel runs read-only tools at once and warns strongly only for a de
   assert.equal(confirmLevel({ readOnlyHint: "true" }), "confirm", "only a real true counts");
 });
 
-test("argumentsFrom parses each kind of field, and keeps unset, empty and null apart", () => {
+test("argumentsFrom parses each kind of field, and an emptied field sends no key", () => {
   const inputs = {
     q: setTo(""),
-    note: NULL,
     limit: setTo("20"),
     open: setTo("false"),
     state: setTo("1"),
@@ -57,8 +57,6 @@ test("argumentsFrom parses each kind of field, and keeps unset, empty and null a
   assert.deepEqual(
     args,
     {
-      q: "",
-      note: null,
       limit: 20,
       open: false,
       state: "closed",
@@ -74,10 +72,10 @@ test("argumentsFrom names what's wrong with a field in plain words", () => {
   assert.deepEqual(errors, { limit: "Enter a whole number.", filter: "This isn't valid JSON." });
 });
 
-test("the form and the JSON view round-trip, keeping keys the form has no field for", () => {
+test("the form and the JSON view round-trip, keeping what no field holds, empty text and null included", () => {
   const args = { q: "", note: null, limit: 3, state: "open", labels: ["a"], filter: { b: [1] }, extra: true };
   const { inputs, extra } = inputsFrom(schema, args);
-  assert.deepEqual(extra, { extra: true });
+  assert.deepEqual(extra, { q: "", note: null, extra: true });
   assert.deepEqual(argumentsFrom(schema, inputs, extra).args, args);
 });
 
@@ -225,4 +223,49 @@ test("an argument named __proto__ is sent as an argument, not taken as the objec
   assert.equal(JSON.stringify(missing.errors), '{"__proto__":"__proto__ is required."}');
   const { inputs } = inputsFrom(schema, JSON.parse('{"__proto__": "y"}'));
   assert.deepEqual(Object.entries(inputs), [["__proto__", { state: "set", text: "y" }]]);
+});
+
+test("argumentsFrom puts required arguments first, then optional ones, then what only the JSON view holds", () => {
+  const ordered = { properties: { opt: { type: "string" }, req: { type: "string" } }, required: ["req"] };
+  const { args } = argumentsFrom(ordered, { opt: setTo("o"), req: setTo("r") }, { extra: 1, req: "old" });
+  assert.deepEqual(Object.entries(args), [
+    ["req", "r"],
+    ["opt", "o"],
+    ["extra", 1],
+  ]);
+});
+
+test("a field that takes text or a list sends typed text as text and a JSON list as the list", () => {
+  const repoName = { anyOf: [{ type: "string" }, { type: "array", items: { type: "string" } }] };
+  const wiki = { properties: { repoName } };
+  assert.equal(inputKind(repoName), "textOrJSON");
+  assert.equal(inputHint("textOrJSON", repoName), "text, or a JSON list");
+  const send = (text) => argumentsFrom(wiki, { repoName: setTo(text) });
+  assert.deepEqual(send("getfusi/mini"), { args: { repoName: "getfusi/mini" }, errors: {} });
+  assert.deepEqual(send('["getfusi/mini", "golang/go"]').args, { repoName: ["getfusi/mini", "golang/go"] });
+  assert.deepEqual(send('{"a": 1}').args, { repoName: '{"a": 1}' }, "JSON of a type the union lacks is text");
+  assert.deepEqual(send("[getfusi").args, { repoName: "[getfusi" }, "text that isn't JSON is sent as typed");
+});
+
+test("the form and the JSON view round-trip a text-or-list field, keeping text that would read as a list", () => {
+  const wiki = { properties: { repoName: { oneOf: [{ type: "string" }, { type: "array" }] } } };
+  for (const args of [{ repoName: "getfusi/mini" }, { repoName: ["a", "b"] }]) {
+    const { inputs, extra } = inputsFrom(wiki, args);
+    assert.deepEqual(extra, {});
+    assert.deepEqual(argumentsFrom(wiki, inputs, extra).args, args);
+  }
+  const held = inputsFrom(wiki, { repoName: '["a"]' });
+  assert.deepEqual(held, { inputs: {}, extra: { repoName: '["a"]' } }, "typing it back would send a list");
+});
+
+test("a union without a plain-text branch still takes JSON, and text-or-null is a text field", () => {
+  const limit = { anyOf: [{ type: "integer" }, { type: "array" }] };
+  assert.equal(inputKind(limit), "json");
+  assert.deepEqual(argumentsFrom({ properties: { limit } }, { limit: setTo("ten") }).errors, {
+    limit: "This isn't valid JSON.",
+  });
+  assert.equal(inputKind({ anyOf: [{ type: "string", enum: ["a"] }, { type: "array" }] }), "json");
+  assert.equal(inputKind({ anyOf: [{ type: "string" }, { $ref: "#/$defs/Repo" }] }), "json");
+  assert.equal(inputKind({ anyOf: [{ type: "string" }, { type: "null" }] }), "string");
+  assert.equal(inputKind({ type: ["string", "number"] }), "textOrJSON");
 });

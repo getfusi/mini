@@ -1,4 +1,4 @@
-import { inputKind, NULL, nullable, setTo, UNSET, formProps, type Input, type InputKind } from "../model/invoke.ts";
+import { inputHint, inputKind, setTo, UNSET, formProps, type Input, type InputKind } from "../model/invoke.ts";
 import type { ArgumentForm } from "../model/invoke_form.ts";
 import { hasUnlistedFields, isSchema, schemaFields, type SchemaField } from "../model/schema.ts";
 import { isArray } from "../model/util.ts";
@@ -65,42 +65,12 @@ function ArgumentField({ id, field, prop, input, error, onInput }: ArgumentField
       </label>
       <FieldNotes field={field} />
       <Control control={{ id, kind: inputKind(prop), prop, errorID }} input={input} onInput={onInput} />
-      <SendState kind={inputKind(prop)} prop={prop} input={input} onInput={onInput} />
       {error !== undefined && (
         <span class="field-error" id={errorID}>
           {error}
         </span>
       )}
     </div>
-  );
-}
-
-interface SendStateProps {
-  readonly kind: InputKind;
-  readonly prop: unknown;
-  readonly input: Input;
-  readonly onInput: (input: Input) => void;
-}
-
-const STATE_TEXT: Record<Input["state"], string> = { null: "sends null", unset: "not sent", set: "" };
-
-function SendState({ kind, prop, input, onInput }: SendStateProps) {
-  // Only a string field sends what's left when its text is cleared; other kinds parse it.
-  const empty = kind === "string" && input.state === "set" && input.text === "";
-  return (
-    <span class="arg-state">
-      {empty ? "sends empty text" : STATE_TEXT[input.state]}
-      {input.state !== "unset" && (
-        <button type="button" class="link" onClick={() => onInput(UNSET)}>
-          Don't send
-        </button>
-      )}
-      {nullable(prop) && input.state !== "null" && (
-        <button type="button" class="link" onClick={() => onInput(NULL)}>
-          Send null
-        </button>
-      )}
-    </span>
   );
 }
 
@@ -126,18 +96,16 @@ function Control({ control: { id, kind, prop, errorID }, input, onInput }: Contr
   if (kind === "boolean" || kind === "enum") {
     return (
       <select {...common} onChange={set}>
-        <option value="" disabled>
-          choose…
-        </option>
+        <option value="">choose…</option>
         <Choices kind={kind} prop={prop} />
       </select>
     );
   }
-  if (kind === "lines" || kind === "json") {
-    return <textarea {...common} rows={3} placeholder={kind === "lines" ? "one per line" : "JSON"} onInput={set} />;
-  }
-  const numeric = kind === "number" || kind === "integer";
-  return <input {...common} type="text" inputMode={numeric ? "decimal" : "text"} onInput={set} />;
+  const hint = inputHint(kind, prop);
+  if (kind === "lines" || kind === "textOrJSON" || kind === "json")
+    return <textarea {...common} rows={3} placeholder={hint} onInput={set} />;
+  const inputMode = kind === "number" || kind === "integer" ? "decimal" : "text";
+  return <input {...common} type="text" inputMode={inputMode} placeholder={hint} onInput={set} />;
 }
 
 function Choices({ kind, prop }: { readonly kind: "boolean" | "enum"; readonly prop: unknown }) {
