@@ -52,7 +52,8 @@ function ShownBar({ count, hintID }: { readonly count: string; readonly hintID: 
       <p class="tool-count" aria-live="polite" tabIndex={-1}>
         {count}
       </p>
-      <p class="tool-keys" id={hintID}>
+      {/* Hidden visually but kept for screen readers (aria-describedby), the only way they learn the arrow keys. */}
+      <p class="visually-hidden" id={hintID}>
         Up and down arrows move between tools within a section; Escape closes an open tool.
       </p>
     </div>
