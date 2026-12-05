@@ -188,8 +188,6 @@ func doPKCEFlow(p pkceFlowParams) (loginResult, error) {
 type browserLogin struct {
 	url  string
 	wait func() (loginResult, error)
-	// viaDaemon is set when the daemon runs the login, and so sends the browser on to the server's page.
-	viaDaemon bool
 }
 
 type loginResult struct {

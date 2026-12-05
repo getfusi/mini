@@ -45,6 +45,8 @@ type writtenServer struct {
 	// Bytes, not the config: the caller still shares its maps and pointers.
 	encoded      []byte
 	setupComment string
+	// inMini: the server moved from the stage into mini for its login, so removing it removes it there.
+	inMini bool
 }
 
 func newWrittenServer(sc config.ServerConfig, setupComment string) writtenServer {
@@ -106,7 +108,7 @@ func (s *session) removeUnwanted(want []config.ServerConfig, setupComments map[s
 				continue
 			}
 		}
-		if err := ops.RemoveServer(s.p.ConfigDir, name); err != nil {
+		if err := ops.RemoveServer(s.dirOf(name), name); err != nil {
 			result.Failed = append(result.Failed, ServerError{Name: name, Err: err})
 			continue
 		}
@@ -160,6 +162,39 @@ func prependSetupComment(path, comment string) error {
 
 func (s *session) Written() []string {
 	return slices.Sorted(maps.Keys(s.written))
+}
+
+// Staged names the servers this run wrote that still wait in the stage.
+func (s *session) Staged() []string {
+	return s.writtenWhere(false)
+}
+
+// MovedToMini names the servers this run wrote that moved into mini for their login.
+func (s *session) MovedToMini() []string {
+	return s.writtenWhere(true)
+}
+
+func (s *session) writtenWhere(inMini bool) []string {
+	var names []string
+	for _, name := range s.Written() {
+		if s.written[name].inMini == inMini {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+func (s *session) markInMini(name string) {
+	w := s.written[name]
+	w.inMini = true
+	s.written[name] = w
+}
+
+func (s *session) dirOf(name string) string {
+	if s.written[name].inMini {
+		return s.p.MiniDir
+	}
+	return s.p.ConfigDir
 }
 
 func (s *session) Changed() <-chan struct{} {
