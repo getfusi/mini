@@ -768,6 +768,9 @@ pre {
 .invoke > :not(summary) {
   margin-top: 10px;
 }
+.invoke > .arg-form {
+  margin-bottom: 16px;
+}
 .run-as-you {
   margin: 0;
   font-weight: 650;
