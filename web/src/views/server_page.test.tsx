@@ -1,5 +1,5 @@
 import { act, render, screen, waitFor, within } from "@testing-library/preact";
-import { expect, test } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 import type { ServerView } from "../api/types.ts";
 import { readyServer } from "../testing/fake_api.ts";
 import { finishGreeting, openedFrom, pollNow, preferReducedMotion, renderApp, toolSwitch } from "../testing/page.tsx";
@@ -86,24 +86,36 @@ test("the tools card shows when the greeting's animation is cancelled", async ()
 });
 
 test("the tools card shows soon after the greeting's length even when its animation never ends", async () => {
+  useFakeClock();
   openedFrom("linear", { signIn: true });
   renderApp(linear());
-  await screen.findByText("mcp.linear.app");
+  await settle();
+  expect(screen.getByText("mcp.linear.app")).toBeTruthy();
+  await advance(1700);
   expect(screen.queryByRole("region", { name: "Configure tools" })).toBeNull();
-  expect(await screen.findByRole("region", { name: "Configure tools" }, { timeout: 2500 })).toBeTruthy();
+  await advance(800);
+  expect(screen.getByRole("region", { name: "Configure tools" })).toBeTruthy();
   expect(screen.getByRole("link", { name: "mini is by fusi" })).toBeTruthy();
 });
 
 test("the tools fade in only when they first show, so the list Review opens later just appears", async () => {
+  useFakeClock();
   openedFrom("linear", { signIn: true });
   const { api, user } = renderApp({ ...linear(), state: "logging_in", tools: [] });
+  await settle();
   await finishGreeting();
-  await screen.findByText("Loading tools…", { ignore: ".visually-hidden" });
+  expect(screen.getByText("Loading tools…", { ignore: ".visually-hidden" })).toBeTruthy();
   api.queue("/api/server", linear());
-  await pollNow(api);
-  const card = await screen.findByRole("region", { name: "Configure tools" });
+  await act(() => {
+    // pollNow waits on a real timer, so poll by refocusing the window, as it does.
+    window.dispatchEvent(new Event("focus"));
+  });
+  await settle();
+  const card = screen.getByRole("region", { name: "Configure tools" });
   expect(card.classList.contains("fade-contents")).toBe(true);
-  await waitFor(() => expect(card.classList.contains("fade-contents")).toBe(false));
+  await advance(1000);
+  expect(card.classList.contains("fade-contents")).toBe(false);
+  vi.useRealTimers();
   await user.click(screen.getByRole("button", { name: "Review" }));
   const filter = screen.getByRole("searchbox", { name: "Filter tools" });
   expect(filter.closest(".fade-in, .fade-contents")).toBeNull();
@@ -218,3 +230,23 @@ test("a staged change survives a refresh that fails and a reconnect that lists n
   expect(toolSwitch("t0").getAttribute("aria-checked")).toBe("true");
   expect(screen.getByText("Enable 1 tool")).toBeTruthy();
 });
+
+// The greeting's fallback and the tools' fade end on timers; a fake clock steps past them instead of waiting.
+function useFakeClock(): void {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+}
+
+// With setTimeout faked, testing-library's find and waitFor don't see the page render; a few turns inside act do.
+async function settle(): Promise<void> {
+  for (let i = 0; i < 5; i++) await act(() => new Promise(setImmediate));
+}
+
+async function advance(ms: number): Promise<void> {
+  await act(() => {
+    vi.advanceTimersByTime(ms);
+  });
+  await settle();
+}
