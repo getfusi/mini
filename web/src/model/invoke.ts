@@ -40,6 +40,26 @@ export function inputKind(prop: unknown): InputKind {
   return "json";
 }
 
+const KIND_HINTS: Record<InputKind, string> = {
+  string: "text",
+  number: "number",
+  integer: "whole number",
+  boolean: "",
+  enum: "",
+  lines: "one per line",
+  json: "JSON",
+};
+
+// inputHint is the greyed text an empty field shows, saying what to type without filling in a value.
+export function inputHint(kind: InputKind, prop: unknown): string {
+  const p = isSchema(prop) ? prop : {};
+  if (kind === "string" && typeof p.format === "string") return p.format;
+  if ((kind === "number" || kind === "integer") && typeof p.minimum === "number") {
+    return `${KIND_HINTS[kind]}, at least ${p.minimum}`;
+  }
+  return KIND_HINTS[kind];
+}
+
 export function nullable(prop: unknown): boolean {
   return isSchema(prop) && isArray(prop.type) && prop.type.includes("null");
 }

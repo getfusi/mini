@@ -1,4 +1,14 @@
-import { inputKind, NULL, nullable, setTo, UNSET, formProps, type Input, type InputKind } from "../model/invoke.ts";
+import {
+  inputHint,
+  inputKind,
+  NULL,
+  nullable,
+  setTo,
+  UNSET,
+  formProps,
+  type Input,
+  type InputKind,
+} from "../model/invoke.ts";
 import type { ArgumentForm } from "../model/invoke_form.ts";
 import { hasUnlistedFields, isSchema, schemaFields, type SchemaField } from "../model/schema.ts";
 import { isArray } from "../model/util.ts";
@@ -133,11 +143,10 @@ function Control({ control: { id, kind, prop, errorID }, input, onInput }: Contr
       </select>
     );
   }
-  if (kind === "lines" || kind === "json") {
-    return <textarea {...common} rows={3} placeholder={kind === "lines" ? "one per line" : "JSON"} onInput={set} />;
-  }
-  const numeric = kind === "number" || kind === "integer";
-  return <input {...common} type="text" inputMode={numeric ? "decimal" : "text"} onInput={set} />;
+  const hint = inputHint(kind, prop);
+  if (kind === "lines" || kind === "json") return <textarea {...common} rows={3} placeholder={hint} onInput={set} />;
+  const inputMode = kind === "number" || kind === "integer" ? "decimal" : "text";
+  return <input {...common} type="text" inputMode={inputMode} placeholder={hint} onInput={set} />;
 }
 
 function Choices({ kind, prop }: { readonly kind: "boolean" | "enum"; readonly prop: unknown }) {

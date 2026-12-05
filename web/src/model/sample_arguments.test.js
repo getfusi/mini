@@ -4,70 +4,102 @@ import { sampleArguments } from "./sample_arguments.ts";
 
 const required = (properties) => ({ type: "object", properties, required: Object.keys(properties) });
 
-test("sampleArguments prefers the schema's default, then const, then its first example or allowed value", () => {
+test("sampleArguments prefers the schema's default, then const, then an example, then the first allowed value", () => {
   const args = sampleArguments(
     required({
       state: { type: "string", enum: ["open", "closed"], default: "closed" },
       kind: { const: "issue" },
-      repo: { type: "string", examples: ["golang/go"], enum: ["x"] },
+      repo: { type: "string", examples: ["golang/go"] },
       sort: { type: "string", enum: ["created", "updated"] },
+      limit: { type: "integer", examples: [30] },
     }),
   );
-  assert.deepEqual(args, { state: "closed", kind: "issue", repo: "golang/go", sort: "created" });
+  assert.deepEqual(args, { state: "closed", kind: "issue", repo: "golang/go", sort: "created", limit: 30 });
 });
 
-test("sampleArguments gives each type a placeholder, and a nested object its required properties", () => {
+test("sampleArguments takes an example only when it's one of the enum's values", () => {
+  const args = sampleArguments(
+    required({
+      off: { type: "string", enum: ["x"], examples: ["y"] },
+      on: { type: "string", enum: ["a", "b"], examples: ["z", "b"] },
+    }),
+  );
+  assert.deepEqual(args, { off: "x", on: "b" });
+});
+
+test("sampleArguments makes up no value for an argument with only a type", () => {
   const args = sampleArguments(
     required({
       q: { type: "string" },
-      since: { type: "string", format: "date-time" },
-      limit: { type: "integer", minimum: 1.5 },
-      ratio: { type: "number", exclusiveMinimum: 0 },
-      draft: { type: ["boolean", "null"] },
+      n: { type: "integer", minimum: 1 },
+      draft: { type: "boolean" },
       ids: { type: "array", items: { type: "string" } },
+      empty: { type: "object" },
+      half: { type: "object", properties: { a: { const: 1 }, b: { type: "string" } }, required: ["a", "b"] },
+    }),
+  );
+  assert.deepEqual(args, {});
+});
+
+test("sampleArguments samples a declared format, but not one named after an object's own keys", () => {
+  const args = sampleArguments(
+    required({
+      since: { type: "string", format: "date-time" },
+      mail: { type: ["string", "null"], format: "email" },
+      odd: { type: "string", format: "toString" },
+      proto: { type: "string", format: "__proto__" },
+    }),
+  );
+  assert.deepEqual(args, { since: "2026-01-01T00:00:00Z", mail: "name@example.com" });
+});
+
+test("sampleArguments fills a nested object only when each of its required properties has a value", () => {
+  const args = sampleArguments(
+    required({
       filter: {
         type: "object",
-        properties: { team: { type: "string" }, open: { type: "boolean" } },
+        properties: { team: { enum: ["eng"] }, open: { type: "boolean" } },
         required: ["team"],
       },
     }),
   );
-  assert.deepEqual(args, {
-    q: "",
-    since: "2026-01-01T00:00:00Z",
-    limit: 2,
-    ratio: 1,
-    draft: false,
-    ids: [],
-    filter: { team: "" },
-  });
+  assert.deepEqual(args, { filter: { team: "eng" } });
 });
 
-test("sampleArguments leaves out optional arguments, mini's own __mini, and ones it can't type", () => {
+test("sampleArguments leaves out optional arguments, mini's own __mini, and ones without a schema", () => {
   const schema = {
-    properties: { q: { type: "string" }, page: { type: "integer" }, __mini: { type: "object" }, any: {}, odd: 7 },
+    properties: { q: { default: "go" }, page: { default: 1 }, __mini: { default: {} }, any: {}, odd: 7 },
     required: ["q", "__mini", "any", "odd", "missing"],
   };
-  assert.deepEqual(sampleArguments(schema), { q: "" });
+  assert.deepEqual(sampleArguments(schema), { q: "go" });
 });
 
 test("sampleArguments follows local $refs and the first oneOf or anyOf branch, and stops on a cycle", () => {
   const schema = {
-    $defs: { Owner: required({ login: { type: "string" } }), Node: required({ next: { $ref: "#/$defs/Node" } }) },
+    $defs: {
+      Owner: required({ login: { examples: ["octocat"] } }),
+      Node: required({ next: { $ref: "#/$defs/Node" } }),
+    },
     ...required({
       owner: { $ref: "#/$defs/Owner" },
       remote: { $ref: "https://example.com/schema.json" },
       broken: { $ref: "#/$defs/Gone" },
-      id: { oneOf: [{ type: "integer" }, { type: "string" }] },
+      id: { oneOf: [{ type: "integer", default: 7 }, { type: "string" }] },
       label: { anyOf: [{ type: "string", format: "email" }, { type: "null" }] },
       node: { $ref: "#/$defs/Node" },
     }),
   };
-  const args = sampleArguments(schema);
-  assert.deepEqual(Object.keys(args), ["owner", "id", "label", "node"]);
-  assert.deepEqual(args.owner, { login: "" });
-  assert.equal(args.id, 0);
-  assert.equal(args.label, "name@example.com");
+  assert.deepEqual(sampleArguments(schema), { owner: { login: "octocat" }, id: 7, label: "name@example.com" });
+});
+
+test("sampleArguments follows a one-part allOf, and skips one of several parts", () => {
+  const args = sampleArguments(
+    required({
+      one: { allOf: [{ enum: ["a"] }] },
+      many: { allOf: [{ enum: ["a"] }, { enum: ["b"] }] },
+    }),
+  );
+  assert.deepEqual(args, { one: "a" });
 });
 
 test("sampleArguments of a missing, empty or non-object schema is no arguments", () => {
@@ -77,7 +109,7 @@ test("sampleArguments of a missing, empty or non-object schema is no arguments",
 });
 
 test("sampleArguments keeps an argument named __proto__ as an argument", () => {
-  const args = sampleArguments({ properties: { ["__proto__"]: { type: "string" } }, required: ["__proto__"] });
+  const args = sampleArguments({ properties: { ["__proto__"]: { default: "x" } }, required: ["__proto__"] });
   assert.equal(Object.hasOwn(args, "__proto__"), true);
   assert.equal(Object.getPrototypeOf(args), Object.prototype);
 });

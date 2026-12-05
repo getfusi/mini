@@ -39,9 +39,8 @@ async function openPanel(spec: ToolSpec) {
   return { api, user };
 }
 
-test("Run with a required argument not sent names it on its field, focuses it, and asks nothing", async () => {
+test("Run with a required argument left out names it on its field, focuses it, and asks nothing", async () => {
   const { user } = await openPanel(deleteIssue);
-  await user.click(screen.getByRole("button", { name: "Don't send" }));
   await user.click(screen.getByRole("button", { name: "Run delete_issue" }));
   const field = screen.getByRole("textbox", { name: /id/ });
   expect(screen.getByText("id is required.").id).toBe(field.getAttribute("aria-describedby"));
@@ -173,23 +172,22 @@ test("a field sends nothing until set, can send null or empty text, and the JSON
   expect(json.getAttribute("aria-describedby")).toBe(screen.getByRole("alert").id);
 });
 
-test("Try it starts the required arguments at sample values, and a reopened row keeps what was typed", async () => {
+test("Try it fills in the values a schema supplies, and a reopened row keeps what was typed", async () => {
   const { user } = await openPanel({
     name: "create_issue",
     inputSchema: {
       properties: {
         title: { type: "string" },
-        team: { type: "string", enum: ["eng", "ops"] },
-        priority: { type: "integer", minimum: 1 },
+        team: { type: "string", enum: ["eng", "ops"], examples: ["ops"] },
+        priority: { type: "integer", minimum: 1, examples: [2] },
         due: { type: "string", format: "date" },
-        labels: { type: "array", items: { type: "string" } },
-        project: { type: "string" },
+        project: { type: "string", default: "web" },
       },
       required: ["title", "team", "priority", "due"],
     },
   });
-  expect(screen.getByRole<HTMLSelectElement>("combobox", { name: /team/ }).selectedOptions[0]?.text).toBe('"eng"');
-  expect(screen.getByRole<HTMLInputElement>("textbox", { name: /priority/ }).value).toBe("1");
+  expect(screen.getByRole<HTMLSelectElement>("combobox", { name: /team/ }).selectedOptions[0]?.text).toBe('"ops"');
+  expect(screen.getByRole<HTMLInputElement>("textbox", { name: /priority/ }).value).toBe("2");
   expect(screen.getAllByText("not sent")).toHaveLength(2);
   await user.type(screen.getByRole("textbox", { name: /title/ }), "Crash on save");
   await user.click(screen.getByRole("button", { name: "Fold" }));
@@ -197,7 +195,21 @@ test("Try it starts the required arguments at sample values, and a reopened row 
   await user.click(screen.getByText("Try it"));
   await user.click(screen.getByRole("button", { name: "Edit as JSON" }));
   const json = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Arguments as JSON" });
-  expect(JSON.parse(json.value)).toEqual({ title: "Crash on save", team: "eng", priority: 1, due: "2026-01-01" });
+  expect(JSON.parse(json.value)).toEqual({ title: "Crash on save", team: "ops", priority: 2, due: "2026-01-01" });
+});
+
+test("a required argument with only a type stays empty, hints at its type, and Run says it's required", async () => {
+  const { api, user } = await openPanel({
+    name: "get_issue",
+    annotations: { readOnlyHint: true },
+    inputSchema: { properties: { number: { type: "integer", minimum: 1 } }, required: ["number"] },
+  });
+  const field = screen.getByRole<HTMLInputElement>("textbox", { name: /number/ });
+  expect(field.value).toBe("");
+  expect(field.placeholder).toBe("whole number, at least 1");
+  await user.click(screen.getByRole("button", { name: "Run get_issue" }));
+  expect(screen.getByText("number is required.")).toBeTruthy();
+  expect(api.paths()).not.toContain("/api/call");
 });
 
 test("a composed schema says the form can't list its arguments; a schema without any says so", async () => {

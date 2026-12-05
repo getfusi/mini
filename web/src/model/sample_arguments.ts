@@ -5,20 +5,20 @@ import { isArray, isObject } from "./util.ts";
 // Deep enough for the nested objects tools take, shallow enough to end a $ref that refers to itself.
 const MAX_DEPTH = 6;
 
-// A sample in the format a string declares shows the user what to type, where "" would only fail.
-const FORMAT_SAMPLES: Readonly<Record<string, string>> = {
-  date: "2026-01-01",
-  "date-time": "2026-01-01T00:00:00Z",
-  email: "name@example.com",
-  uri: "https://example.com",
-  url: "https://example.com",
-  uuid: "00000000-0000-0000-0000-000000000000",
-};
+// A sample in a declared format is a valid value that shows what to type.
+const FORMAT_SAMPLES: ReadonlyMap<unknown, string> = new Map([
+  ["date", "2026-01-01"],
+  ["date-time", "2026-01-01T00:00:00Z"],
+  ["email", "name@example.com"],
+  ["uri", "https://example.com"],
+  ["url", "https://example.com"],
+  ["uuid", "00000000-0000-0000-0000-000000000000"],
+]);
 
-// sampleArguments gives each required argument a value to edit: the schema's own default, example or first
-// allowed value, else a placeholder for its type. Optional arguments are left out, since a placeholder such
-// as a limit of 0 or an empty filter would change what the call does. An argument the schema doesn't type
-// well enough is left out too, so Run still says it's required.
+// sampleArguments fills in each required argument whose schema supplies a value: its default, const,
+// example or first allowed value, or a sample in its declared format. An argument with only a type is left
+// out, so Run still says it's required rather than sending a made-up "" or 0, and so are optional ones,
+// since even a supplied value would change what the call does.
 export function sampleArguments(schema: unknown): Args {
   const sample = sampleObject({ root: schema, depth: 0 }, isSchema(schema) ? schema : {});
   const { __mini: _, ...args } = sample;
@@ -49,11 +49,39 @@ function sampleValue(walk: Walk, prop: unknown): unknown {
   if (schema === undefined) return undefined;
   if ("default" in schema) return schema.default;
   if ("const" in schema) return schema.const;
-  const listed = isArray(schema.examples) ? schema.examples : isArray(schema.enum) ? schema.enum : [];
-  if (listed.length > 0) return listed[0];
-  const branches = schema.oneOf ?? schema.anyOf ?? schema.allOf;
-  if (isArray(branches)) return sampleValue({ ...walk, depth: walk.depth + 1 }, branches[0]);
-  return typePlaceholder(walk, schema);
+  const listed = listedValue(schema);
+  if (listed.found) return listed.value;
+  const branch = firstBranch(schema);
+  if (branch !== undefined) return sampleValue({ ...walk, depth: walk.depth + 1 }, branch);
+  if (FORMAT_SAMPLES.has(schema.format)) return FORMAT_SAMPLES.get(schema.format);
+  return nestedObject(walk, schema);
+}
+
+// An example off the enum's list wouldn't fit the field, which offers only the enum's values.
+function listedValue(schema: JSONSchema): { found: boolean; value?: unknown } {
+  const allowed = isArray(schema.enum) ? schema.enum : null;
+  const examples = isArray(schema.examples) ? schema.examples : [];
+  const fits = (v: unknown): boolean =>
+    allowed === null || allowed.some((a) => JSON.stringify(a) === JSON.stringify(v));
+  const example = examples.find(fits);
+  if (example !== undefined) return { found: true, value: example };
+  if (allowed !== null && allowed.length > 0) return { found: true, value: allowed[0] };
+  return { found: false };
+}
+
+// An allOf of several parts constrains one value from each part, so no single part's sample would do.
+function firstBranch(schema: JSONSchema): unknown {
+  const union = schema.oneOf ?? schema.anyOf;
+  if (isArray(union)) return union[0];
+  return isArray(schema.allOf) && schema.allOf.length === 1 ? schema.allOf[0] : undefined;
+}
+
+// An object is filled in only when each of its required properties has a supplied value, so no part is made up.
+function nestedObject(walk: Walk, schema: JSONSchema): Args | undefined {
+  const required = isArray(schema.required) ? schema.required : [];
+  if (!isObject(schema.properties) || required.length === 0) return undefined;
+  const sample = sampleObject(walk, schema);
+  return required.every((n) => typeof n === "string" && Object.hasOwn(sample, n)) ? sample : undefined;
 }
 
 function resolved(walk: Walk, prop: unknown): JSONSchema | undefined {
@@ -72,21 +100,4 @@ function localRef(root: unknown, ref: string): unknown {
     node = node[token];
   }
   return node;
-}
-
-function typePlaceholder(walk: Walk, schema: JSONSchema): unknown {
-  const type = isArray(schema.type) ? schema.type.find((t) => t !== "null") : schema.type;
-  if (type === "string") return typeof schema.format === "string" ? (FORMAT_SAMPLES[schema.format] ?? "") : "";
-  if (type === "integer") return Math.ceil(lowest(schema));
-  if (type === "number") return lowest(schema);
-  if (type === "boolean") return false;
-  if (type === "array") return [];
-  if (type === "object" || (type === undefined && isObject(schema.properties))) return sampleObject(walk, schema);
-  return undefined;
-}
-
-function lowest(schema: JSONSchema): number {
-  if (typeof schema.minimum === "number") return schema.minimum;
-  if (typeof schema.exclusiveMinimum === "number") return schema.exclusiveMinimum + 1;
-  return 0;
 }

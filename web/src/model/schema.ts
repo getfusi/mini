@@ -8,7 +8,6 @@ export interface JSONSchema {
   examples?: unknown;
   format?: unknown;
   minimum?: unknown;
-  exclusiveMinimum?: unknown;
   description?: unknown;
   items?: unknown;
   properties?: unknown;
