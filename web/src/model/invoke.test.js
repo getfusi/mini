@@ -7,6 +7,8 @@ import {
   withRequired,
   callErrorMessage,
   confirmLevel,
+  inputHint,
+  inputKind,
   inputsFrom,
   parseArgumentsJSON,
   planCall,
@@ -231,4 +233,39 @@ test("argumentsFrom puts required arguments first, then optional ones, then what
     ["opt", "o"],
     ["extra", 1],
   ]);
+});
+
+test("a field that takes text or a list sends typed text as text and a JSON list as the list", () => {
+  const repoName = { anyOf: [{ type: "string" }, { type: "array", items: { type: "string" } }] };
+  const wiki = { properties: { repoName } };
+  assert.equal(inputKind(repoName), "textOrJSON");
+  assert.equal(inputHint("textOrJSON", repoName), "text, or a JSON list");
+  const send = (text) => argumentsFrom(wiki, { repoName: setTo(text) });
+  assert.deepEqual(send("getfusi/mini"), { args: { repoName: "getfusi/mini" }, errors: {} });
+  assert.deepEqual(send('["getfusi/mini", "golang/go"]').args, { repoName: ["getfusi/mini", "golang/go"] });
+  assert.deepEqual(send('{"a": 1}').args, { repoName: '{"a": 1}' }, "JSON of a type the union lacks is text");
+  assert.deepEqual(send("[getfusi").args, { repoName: "[getfusi" }, "text that isn't JSON is sent as typed");
+});
+
+test("the form and the JSON view round-trip a text-or-list field, keeping text that would read as a list", () => {
+  const wiki = { properties: { repoName: { oneOf: [{ type: "string" }, { type: "array" }] } } };
+  for (const args of [{ repoName: "getfusi/mini" }, { repoName: ["a", "b"] }]) {
+    const { inputs, extra } = inputsFrom(wiki, args);
+    assert.deepEqual(extra, {});
+    assert.deepEqual(argumentsFrom(wiki, inputs, extra).args, args);
+  }
+  const held = inputsFrom(wiki, { repoName: '["a"]' });
+  assert.deepEqual(held, { inputs: {}, extra: { repoName: '["a"]' } }, "typing it back would send a list");
+});
+
+test("a union without a plain-text branch still takes JSON, and text-or-null is a text field", () => {
+  const limit = { anyOf: [{ type: "integer" }, { type: "array" }] };
+  assert.equal(inputKind(limit), "json");
+  assert.deepEqual(argumentsFrom({ properties: { limit } }, { limit: setTo("ten") }).errors, {
+    limit: "This isn't valid JSON.",
+  });
+  assert.equal(inputKind({ anyOf: [{ type: "string", enum: ["a"] }, { type: "array" }] }), "json");
+  assert.equal(inputKind({ anyOf: [{ type: "string" }, { $ref: "#/$defs/Repo" }] }), "json");
+  assert.equal(inputKind({ anyOf: [{ type: "string" }, { type: "null" }] }), "string");
+  assert.equal(inputKind({ type: ["string", "number"] }), "textOrJSON");
 });

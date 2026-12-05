@@ -260,3 +260,31 @@ test("a composed schema says the form can't list its arguments; a schema without
   await user.click(screen.getAllByText("Try it").at(-1) ?? document.body);
   expect(screen.getByText("Takes no arguments.")).toBeTruthy();
 });
+
+test("a text-or-list field sends what's typed as text, and a JSON list as the list", async () => {
+  const { user } = await openPanel({
+    name: "ask_wiki_question",
+    annotations: { readOnlyHint: true },
+    inputSchema: {
+      properties: { repoName: { anyOf: [{ type: "string" }, { type: "array", items: { type: "string" } }] } },
+      required: ["repoName"],
+    },
+  });
+  const field = screen.getByRole<HTMLTextAreaElement>("textbox", { name: /repoName/ });
+  expect(field.placeholder).toBe("text, or a JSON list");
+  await user.type(field, "getfusi/mini");
+  await user.click(screen.getByRole("button", { name: "Edit as JSON" }));
+  const json = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Arguments as JSON" });
+  expect(JSON.parse(json.value)).toEqual({ repoName: "getfusi/mini" });
+  await user.clear(json);
+  await user.type(json, '{{"repoName": [["a/b", "c/d"]}');
+  await user.click(screen.getByRole("button", { name: "Edit as a form" }));
+  expect(JSON.parse(screen.getByRole<HTMLTextAreaElement>("textbox", { name: /repoName/ }).value)).toEqual([
+    "a/b",
+    "c/d",
+  ]);
+  await user.click(screen.getByRole("button", { name: "Edit as JSON" }));
+  expect(JSON.parse(screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Arguments as JSON" }).value)).toEqual({
+    repoName: ["a/b", "c/d"],
+  });
+});

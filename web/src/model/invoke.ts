@@ -2,6 +2,7 @@ import { errorMessage } from "./error_copy.ts";
 import { message, type Message } from "./message.ts";
 import { isSchema, orderedProperties } from "./schema.ts";
 import type { CallResult } from "../api/types.ts";
+import { textUnionHint, textUnionText, textUnionTypes, textUnionValue, type OtherType } from "./text_unions.ts";
 import { field, isArray, isObject, text } from "./util.ts";
 
 export type ConfirmLevel = "none" | "confirm" | "strong";
@@ -22,7 +23,7 @@ export function runNote(annotations: unknown): string | null {
   return "This tool may change things, so Run asks before calling it.";
 }
 
-export type InputKind = "string" | "number" | "integer" | "boolean" | "enum" | "lines" | "json";
+export type InputKind = "string" | "number" | "integer" | "boolean" | "enum" | "lines" | "textOrJSON" | "json";
 
 const SCALAR_KINDS: ReadonlySet<unknown> = new Set(["string", "number", "integer", "boolean"]);
 
@@ -33,6 +34,8 @@ function isScalarKind(type: unknown): type is "string" | "number" | "integer" | 
 export function inputKind(prop: unknown): InputKind {
   if (!isSchema(prop)) return "json";
   if (isArray(prop.enum) && prop.enum.length > 0) return "enum";
+  const others = textUnionTypes(prop);
+  if (others !== null) return others.length > 0 ? "textOrJSON" : "string";
   const type = nonNullType(prop.type);
   if (isScalarKind(type)) return type;
   const items = isSchema(prop.items) ? prop.items : {};
@@ -47,6 +50,7 @@ const KIND_HINTS: Record<InputKind, string> = {
   boolean: "",
   enum: "",
   lines: "one per line",
+  textOrJSON: "text",
   json: "JSON",
 };
 
@@ -54,6 +58,7 @@ const KIND_HINTS: Record<InputKind, string> = {
 export function inputHint(kind: InputKind, prop: unknown): string {
   const p = isSchema(prop) ? prop : {};
   if (kind === "string" && typeof p.format === "string") return p.format;
+  if (kind === "textOrJSON") return textUnionHint(otherTypes(p));
   if ((kind === "number" || kind === "integer") && typeof p.minimum === "number") {
     return `${KIND_HINTS[kind]}, at least ${p.minimum}`;
   }
@@ -111,6 +116,7 @@ const PARSERS: Record<InputKind, (text: string, prop: unknown) => Parsed> = {
   boolean: (text) => ({ value: text === "true" }),
   enum: (text, prop) => ({ value: enumValues(prop)[Number(text)] }),
   lines: (text) => ({ value: text.split("\n").filter((line) => line !== "") }),
+  textOrJSON: (text, prop) => ({ value: textUnionValue(text, otherTypes(prop)) }),
   json: (text) => parseJSONInput(text),
 };
 
@@ -131,6 +137,10 @@ function parseJSONInput(text: string): Parsed {
   } catch {
     return { error: "This isn't valid JSON." };
   }
+}
+
+function otherTypes(prop: unknown): readonly OtherType[] {
+  return (isSchema(prop) ? textUnionTypes(prop) : null) ?? [];
 }
 
 function enumValues(prop: unknown): readonly unknown[] {
@@ -161,6 +171,7 @@ const FIELD_TEXT: Record<InputKind, (value: unknown, prop: unknown) => string | 
   boolean: (value) => (typeof value === "boolean" ? String(value) : null),
   enum: (value, prop) => (enumIndex(prop, value) >= 0 ? String(enumIndex(prop, value)) : null),
   lines: (value) => (isLines(value) ? value.join("\n") : null),
+  textOrJSON: (value, prop) => textUnionText(value, otherTypes(prop)),
   json: (value) => JSON.stringify(value, null, 2),
 };
 

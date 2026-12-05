@@ -102,7 +102,8 @@ function Control({ control: { id, kind, prop, errorID }, input, onInput }: Contr
     );
   }
   const hint = inputHint(kind, prop);
-  if (kind === "lines" || kind === "json") return <textarea {...common} rows={3} placeholder={hint} onInput={set} />;
+  if (kind === "lines" || kind === "textOrJSON" || kind === "json")
+    return <textarea {...common} rows={3} placeholder={hint} onInput={set} />;
   const inputMode = kind === "number" || kind === "integer" ? "decimal" : "text";
   return <input {...common} type="text" inputMode={inputMode} placeholder={hint} onInput={set} />;
 }
