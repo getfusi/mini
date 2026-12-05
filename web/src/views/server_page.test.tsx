@@ -54,6 +54,10 @@ test("after a sign-in the greeting shows at once, and a loading card takes the t
   await pollNow(api);
   expect(await screen.findByText("3 of 4 tools are enabled.")).toBeTruthy();
   expect(screen.queryByText("Loading tools…")).toBeNull();
+  // The card's frame was already on screen, so only what it holds fades in.
+  const card = screen.getByRole("region", { name: "Configure tools" });
+  expect(card.closest(".fade-in")).toBeNull();
+  expect(card.classList.contains("fade-contents")).toBe(true);
   expect(screen.getByRole("link", { name: "mini is by fusi" })).toBeTruthy();
 });
 

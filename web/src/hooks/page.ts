@@ -23,11 +23,25 @@ export function useReviewing(name: string): readonly [boolean, () => void] {
   return [reviewing, review];
 }
 
-// Returns whether the tools may show yet, and the greeting's handler for its last animation's end. The
-// greeting animates only when motion is welcome.
-export function useToolsAfterGreeting(greeted: boolean): readonly [boolean, () => void] {
+export type ToolsFade = false | "card" | "contents";
+
+export interface ToolsAfterGreeting {
+  readonly shown: boolean;
+  readonly loading: boolean;
+  /** The tools fade in after a sign-in: the whole card, or only what it holds when it replaces the loading card. */
+  readonly fade: ToolsFade;
+  readonly onGreetingPlayed: () => void;
+}
+
+// The greeting animates only when motion is welcome.
+export function useToolsAfterGreeting({ greeted, ready }: { greeted: boolean; ready: boolean }): ToolsAfterGreeting {
   const [played, setPlayed] = useState(() => !matchMedia("(prefers-reduced-motion: no-preference)").matches);
-  return [!greeted || played, () => setPlayed(true)];
+  const [loadingShown, setLoadingShown] = useState(false);
+  const shown = !greeted || played;
+  const loading = greeted && shown && !ready;
+  if (loading && !loadingShown) setLoadingShown(true);
+  const fade = greeted && (loading || loadingShown ? "contents" : "card");
+  return { shown, loading, fade, onGreetingPlayed: () => setPlayed(true) };
 }
 
 export function useFittedName(state: string | undefined, signedIn: boolean): void {
