@@ -115,7 +115,7 @@ function Choices({ kind, prop }: { readonly kind: "boolean" | "enum"; readonly p
       {values.map((v, i) => (
         // An enum's option values are indexes, since its values can be any JSON.
         <option key={i} value={kind === "boolean" ? String(v) : String(i)}>
-          {JSON.stringify(v)}
+          {typeof v === "string" ? v : JSON.stringify(v)}
         </option>
       ))}
     </>

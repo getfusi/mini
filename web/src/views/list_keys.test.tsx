@@ -36,11 +36,17 @@ test("arrows, Home and End move between rows, keeping to the same control", asyn
   expect(document.activeElement).toBe(toolSwitch("a"));
 });
 
-test("Escape closes the open row from inside it, a Try it field included, and focuses its button", async () => {
+test("Escape in a Try it field keeps the row open; elsewhere in the row it closes it and focuses its button", async () => {
   const { user } = await openUnfoldedList(three);
   await user.click(rowButton("c"));
   await user.click(within(row("c")).getByText("Try it"));
-  await user.click(within(row("c")).getByRole("textbox", { name: /q/ }));
+  const q = within(row("c")).getByRole("textbox", { name: /q/ });
+  await user.type(q, "half typed");
+  await user.keyboard("{Escape}");
+  expect(rowButton("c").getAttribute("aria-expanded")).toBe("true");
+  expect(document.activeElement).toBe(q);
+  expect(q).toHaveProperty("value", "half typed");
+  within(row("c")).getByRole("button", { name: /^Run/ }).focus();
   await user.keyboard("{Escape}");
   expect(rowButton("c").getAttribute("aria-expanded")).toBe("false");
   expect(document.activeElement).toBe(rowButton("c"));

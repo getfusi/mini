@@ -1,5 +1,5 @@
 import type { Args } from "./invoke.ts";
-import { isSchema, orderedProperties, type JSONSchema } from "./schema.ts";
+import { isSchema, orderedProperties, resolveRef, type JSONSchema } from "./schema.ts";
 import { isArray, isObject } from "./util.ts";
 
 // Deep enough for the nested objects tools take, shallow enough to end a $ref that refers to itself.
@@ -84,19 +84,7 @@ function nestedObject(walk: Walk, schema: JSONSchema): Args | undefined {
 }
 
 function resolved(walk: Walk, prop: unknown): JSONSchema | undefined {
-  if (walk.depth > MAX_DEPTH || !isSchema(prop)) return undefined;
-  if (typeof prop.$ref !== "string") return prop;
-  return resolved({ ...walk, depth: walk.depth + 1 }, localRef(walk.root, prop.$ref));
-}
-
-// Only a reference into the tool's own schema, like Pydantic's "#/$defs/Model", can be followed offline.
-function localRef(root: unknown, ref: string): unknown {
-  if (!ref.startsWith("#")) return undefined;
-  const tokens = ref.slice(1).split("/").slice(1);
-  let node = root;
-  for (const token of tokens.map((t) => t.replaceAll("~1", "/").replaceAll("~0", "~"))) {
-    if (!isObject(node) || !Object.hasOwn(node, token)) return undefined;
-    node = node[token];
-  }
-  return node;
+  if (walk.depth > MAX_DEPTH) return undefined;
+  const schema = resolveRef(walk.root, prop);
+  return isSchema(schema) && typeof schema.$ref !== "string" ? schema : undefined;
 }

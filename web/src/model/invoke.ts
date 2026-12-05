@@ -1,6 +1,6 @@
 import { errorMessage } from "./error_copy.ts";
 import { message, type Message } from "./message.ts";
-import { isSchema, orderedProperties } from "./schema.ts";
+import { isSchema, orderedProperties, resolveRef } from "./schema.ts";
 import type { CallResult } from "../api/types.ts";
 import { textUnionHint, textUnionText, textUnionTypes, textUnionValue, type OtherType } from "./text_unions.ts";
 import { field, isArray, isObject, text } from "./util.ts";
@@ -79,7 +79,7 @@ export const UNSET: Input = { state: "unset", text: "" };
 export const setTo = (text: string): Input => (text === "" ? UNSET : { state: "set", text });
 
 export function formProps(schema: unknown): Record<string, unknown> {
-  return isSchema(schema) && isObject(schema.properties) ? schema.properties : {};
+  return Object.fromEntries(orderedProperties(schema).map(([name, prop]) => [name, resolveRef(schema, prop)]));
 }
 
 export const WHOLE_CALL = "";
@@ -96,8 +96,9 @@ export interface Collected {
 export function argumentsFrom(schema: unknown, inputs: Inputs, jsonOnlyArgs: Args = {}): Collected {
   const args = new Map<string, unknown>();
   const errors = new Map<string, string>();
-  for (const [name, prop] of orderedProperties(schema)) {
+  for (const [name, ref] of orderedProperties(schema)) {
     const input = (Object.hasOwn(inputs, name) ? inputs[name] : undefined) ?? UNSET;
+    const prop = resolveRef(schema, ref);
     if (input.state !== "set") continue;
     const parsed = parseInput(inputKind(prop), input.text, prop);
     if ("error" in parsed) errors.set(name, parsed.error);
