@@ -21,6 +21,8 @@ var miniIconURL = template.URL(webtheme.IconDataURI())
 
 var miniMarkURL = template.URL(webtheme.MarkDataURI())
 
+var fusiIconURL = template.URL(webtheme.FusiIconDataURI())
+
 // The policy allows fitNameScript by its hash, so no other script can run.
 var fitNameScript = webtheme.FitNameModule + `
 const name = document.querySelector(".sign-in-name");
@@ -35,6 +37,7 @@ var fitNameScriptHash = func() string {
 var loginPageTemplate = template.Must(template.New("login").
 	Funcs(template.FuncMap{
 		"fitNameScript": func() template.JS { return template.JS(fitNameScript) },
+		"fusiIcon":      func() template.URL { return fusiIconURL },
 		"miniIcon":      func() template.URL { return miniIconURL },
 		"miniMark":      func() template.URL { return miniMarkURL },
 		"signIn":        webtheme.SignInScreen,

@@ -39,6 +39,22 @@ test("after a sign-in the page greets the server and folds its tools into a card
   expect(within(card).queryByRole("switch")).toBeNull();
 });
 
+test("after a sign-in the fusi credit waits for the tools, so it never shows under the loading greeting", async () => {
+  openedFrom("linear", { signIn: true });
+  const { api } = renderApp({ ...linear(), state: "logging_in", tools: [] });
+  expect(await screen.findByText("Loading tools…")).toBeTruthy();
+  expect(screen.queryByRole("link", { name: "mini is by fusi" })).toBeNull();
+  api.queue("/api/server", linear());
+  await pollNow(api);
+  expect(await screen.findByRole("link", { name: "mini is by fusi" })).toBeTruthy();
+});
+
+test("opened by mini config, the page has no fusi credit", async () => {
+  renderApp(linear());
+  await screen.findByRole("heading", { level: 1, name: "linear" });
+  expect(screen.queryByRole("link", { name: "mini is by fusi" })).toBeNull();
+});
+
 test("Review opens the list for good, with section headings under the card's, and focus in the filter", async () => {
   openedFrom("linear", { signIn: true });
   const { user } = renderApp(linear());

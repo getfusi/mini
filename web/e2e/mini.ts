@@ -1,11 +1,13 @@
 import { execFileSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { setTimeout as sleep } from "node:timers/promises";
 
 export interface Mini {
   readonly serverFile: string;
   launcherLink(): Promise<string>;
+  signedInLink(): Promise<string>;
   stop(): void;
 }
 
@@ -30,12 +32,14 @@ export function startMini(): Mini {
       env: { ...process.env, HOME: dirs.home },
       encoding: "utf8",
     });
+  const launcherLink = async (): Promise<string> => {
+    mini("config", SERVER);
+    return await waitForFirstLine(dirs.opened);
+  };
   return {
     serverFile: join(dirs.config, "servers", `${SERVER}.yaml`),
-    launcherLink: async () => {
-      mini("config", SERVER);
-      return await waitForFirstLine(dirs.opened);
-    },
+    launcherLink,
+    signedInLink: async () => `${launcherContinueLink(await launcherLink())}&login=1`,
     stop: () => {
       try {
         mini("daemon", "stop");
@@ -44,6 +48,12 @@ export function startMini(): Mini {
       }
     },
   };
+}
+
+function launcherContinueLink(launcher: string): string {
+  const href = /<a href="([^"]+)">/.exec(readFileSync(fileURLToPath(launcher), "utf8"))?.[1];
+  if (!href) throw new Error(`the launcher ${launcher} has no Continue link`);
+  return href.replaceAll("&amp;", "&");
 }
 
 function writeSetup(root: string): Dirs {

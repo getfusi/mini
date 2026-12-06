@@ -18,7 +18,7 @@ import (
 	"sync"
 )
 
-//go:embed palette.css theme.css archivo.woff2 ARCHIVO-OFL.txt mini-mark.webp mini-icon.png
+//go:embed palette.css theme.css archivo.woff2 ARCHIVO-OFL.txt mini-mark.webp mini-icon.png fusi-icon.webp
 var Files embed.FS
 
 // FitNameModule is fit_name.js, an ES module exporting keepNameFitted(name).
@@ -52,6 +52,11 @@ var MarkDataURI = sync.OnceValue(func() string {
 // browser never asks for /favicon.ico.
 var IconDataURI = sync.OnceValue(func() string {
 	return "data:image/png;base64," + base64.StdEncoding.EncodeToString([]byte(mustRead("mini-icon.png")))
+})
+
+// FusiIconDataURI is the fusi logo as a data URL, for a page whose server may be gone before the browser fetches it.
+var FusiIconDataURI = sync.OnceValue(func() string {
+	return "data:image/webp;base64," + base64.StdEncoding.EncodeToString([]byte(mustRead("fusi-icon.webp")))
 })
 
 // SignIn is sign_in.json: the status marks' path data by tone (success, danger, neutral), and the
