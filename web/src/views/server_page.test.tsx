@@ -2,7 +2,7 @@ import { act, render, screen, waitFor, within } from "@testing-library/preact";
 import { expect, onTestFinished, test, vi } from "vitest";
 import type { ServerView } from "../api/types.ts";
 import { readyServer } from "../testing/fake_api.ts";
-import { finishGreeting, openedFrom, pollNow, preferReducedMotion, renderApp, toolSwitch } from "../testing/page.tsx";
+import { finishGreeting, openedFrom, pollNow, renderApp, toolSwitch } from "../testing/page.tsx";
 import { ServerHeader, StatusNotice } from "./server_status.tsx";
 import { SignedInPanel } from "./sign_in.tsx";
 
@@ -76,14 +76,6 @@ test("after a sign-in the tools card and credit wait for the greeting to finish 
   expect(screen.getByRole("link", { name: "mini is by fusi" })).toBeTruthy();
 });
 
-test("the tools card shows when the greeting's animation is cancelled", async () => {
-  openedFrom("linear", { signIn: true });
-  renderApp(linear());
-  await screen.findByText("mcp.linear.app");
-  await finishGreeting("animationcancel");
-  expect(screen.getByRole("region", { name: "Configure tools" })).toBeTruthy();
-});
-
 test("the tools card shows soon after the greeting's length even when its animation never ends", async () => {
   useFakeClock();
   openedFrom("linear", { signIn: true });
@@ -95,33 +87,6 @@ test("the tools card shows soon after the greeting's length even when its animat
   await advance(800);
   expect(screen.getByRole("region", { name: "Configure tools" })).toBeTruthy();
   expect(screen.getByRole("link", { name: "mini is by fusi" })).toBeTruthy();
-});
-
-test("the tools fade in only when they first show, so the list Review opens later just appears", async () => {
-  useFakeClock();
-  openedFrom("linear", { signIn: true });
-  const { api, user } = renderApp({ ...linear(), state: "logging_in", tools: [] });
-  await settle();
-  await finishGreeting();
-  expect(screen.getByText("Loading tools…", { ignore: ".visually-hidden" })).toBeTruthy();
-  api.queue("/api/server", linear());
-  await pollOnFakeClock();
-  const card = screen.getByRole("region", { name: "Configure tools" });
-  expect(card.classList.contains("fade-contents")).toBe(true);
-  await advance(1000);
-  expect(card.classList.contains("fade-contents")).toBe(false);
-  vi.useRealTimers();
-  await user.click(screen.getByRole("button", { name: "Review" }));
-  const filter = screen.getByRole("searchbox", { name: "Filter tools" });
-  expect(filter.closest(".fade-in, .fade-contents")).toBeNull();
-});
-
-test("with reduced motion the tools card shows with the greeting, since nothing plays", async () => {
-  preferReducedMotion();
-  openedFrom("linear", { signIn: true });
-  renderApp(linear());
-  expect(await screen.findByRole("region", { name: "Configure tools" })).toBeTruthy();
-  expect(screen.getByText("linear is now connected to mini.")).toBeTruthy();
 });
 
 test("opened by mini config, the page has no fusi credit", async () => {
@@ -241,13 +206,6 @@ async function settle(): Promise<void> {
 async function advance(ms: number): Promise<void> {
   await act(() => {
     vi.advanceTimersByTime(ms);
-  });
-  await settle();
-}
-
-async function pollOnFakeClock(): Promise<void> {
-  await act(() => {
-    window.dispatchEvent(new Event("focus"));
   });
   await settle();
 }

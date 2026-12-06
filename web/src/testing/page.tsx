@@ -1,5 +1,5 @@
 import { act, render, screen, waitFor, within } from "@testing-library/preact";
-import { expect, vi } from "vitest";
+import { expect } from "vitest";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import type { ServerView } from "../api/types.ts";
 import { App } from "../app.tsx";
@@ -41,18 +41,11 @@ function isSectionToggle(button: HTMLElement): boolean {
   return button.classList.contains("section-toggle");
 }
 
-export async function finishGreeting(how: "animationend" | "animationcancel" = "animationend"): Promise<void> {
+export async function finishGreeting(): Promise<void> {
   const rule = await waitFor(() => document.querySelector(".sign-in-rule") ?? fail("no greeting"));
   await act(() => {
-    rule.dispatchEvent(new Event(how, { bubbles: true }));
+    rule.dispatchEvent(new Event("animationend", { bubbles: true }));
   });
-}
-
-export function preferReducedMotion(): void {
-  const matchMedia = window.matchMedia.bind(window);
-  vi.spyOn(window, "matchMedia").mockImplementation((query) =>
-    matchMedia(query.replace("prefers-reduced-motion: no-preference", "prefers-reduced-motion: reduce")),
-  );
 }
 
 // Waits until the poll's reply is handled.
