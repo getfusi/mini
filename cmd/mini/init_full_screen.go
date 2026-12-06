@@ -25,7 +25,6 @@ func runFullScreenInit(configDir string) error {
 	if err != nil {
 		return err
 	}
-	// Only warnings: a pointer to the file after a setup that went fine would send the user looking for a problem.
 	logs := newLogFile(configDir, "init.log", slog.LevelWarn)
 	restore := logs.redirect()
 	out, runErr := tui.Run(tui.Params{
