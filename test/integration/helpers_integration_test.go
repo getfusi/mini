@@ -54,7 +54,7 @@ func TestMain(m *testing.M) {
 	flag.Parse()
 	sweepBeforeTimeout()
 	code := m.Run()
-	if sweepDaemons() && code == 0 {
+	if killLeakedDaemons() && code == 0 {
 		code = 1
 	}
 	os.Exit(code)

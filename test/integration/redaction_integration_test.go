@@ -326,7 +326,7 @@ func startDebugDaemon(t *testing.T, cfg string) *syncBuffer {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { stopProcess(cmd) })
+	t.Cleanup(func() { stopDaemonProcess(cmd) })
 	waitForDaemon(t, cfg)
 	return out
 }
@@ -451,7 +451,7 @@ func TestIntegrationRedaction_failedTokenExchange_showsNoCredentials(t *testing.
 	}
 	t.Cleanup(func() {
 		cmd.Process.Kill() //nolint:errcheck // it has exited unless the test failed first
-		cmd.Wait()         //nolint:errcheck // killed above
+		cmd.Wait()         //nolint:errcheck
 	})
 	waitFor(t, "mini auth to print the login URL", func() bool { return strings.Contains(output.String(), "http") })
 	authURL := loginURLIn(t, output.String())

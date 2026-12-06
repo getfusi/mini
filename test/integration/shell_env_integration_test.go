@@ -49,7 +49,7 @@ func startDaemonWithEnv(t *testing.T, cfg string, env []string) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { stopProcess(cmd) })
+	t.Cleanup(func() { stopDaemonProcess(cmd) })
 	deadline := time.Now().Add(20 * time.Second)
 	for !daemonHealthy(cfg) {
 		if time.Now().After(deadline) {

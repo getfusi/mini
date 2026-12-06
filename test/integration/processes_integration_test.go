@@ -17,23 +17,17 @@ import (
 
 const daemonStopTimeout = 5 * time.Second
 
-// daemonConfigs holds every config dir a test may have started a daemon for. mini auth, add,
-// config and connect start one detached, in a session of its own, so it outlives the test binary
-// unless a cleanup, or the sweep in TestMain, stops it.
-var daemonConfigs sync.Map // config dir → struct{}
+var configDirsWithDaemons sync.Map
 
-// stopDaemonsAtCleanup must be called before the process that may start a daemon, so that its
-// cleanup runs after that process's own: a connect still running would start the daemon again.
+// Call before starting mini: cleanups run in reverse order, and a connect still running would respawn the daemon.
 func stopDaemonsAtCleanup(t *testing.T, cfg string) {
 	t.Helper()
 	if cfg != "" {
-		daemonConfigs.Store(cfg, struct{}{})
+		configDirsWithDaemons.Store(cfg, struct{}{})
 	}
 	t.Cleanup(func() { stopDaemons(cfg) })
 }
 
-// stopDaemons asks each daemon serving cfg to shut down, as mini daemon stop does, so it stops
-// its upstream servers too, and kills the ones still running after daemonStopTimeout.
 func stopDaemons(cfg string) {
 	pids := daemonPIDs(cfg)
 	signalAll(pids, syscall.SIGTERM)
@@ -68,18 +62,17 @@ func pgrep(pattern string) []int {
 
 func signalAll(pids []int, sig syscall.Signal) {
 	for _, pid := range pids {
-		syscall.Kill(pid, sig) //nolint:errcheck // it may have exited since pgrep listed it
+		syscall.Kill(pid, sig) //nolint:errcheck
 	}
 }
 
-// stopProcess stops a daemon the test started itself the way stopDaemons does, then reaps it.
-func stopProcess(cmd *exec.Cmd) {
+func stopDaemonProcess(cmd *exec.Cmd) {
 	exited := make(chan struct{})
 	go func() {
-		cmd.Wait() //nolint:errcheck // killed, or already waited for by the test
+		cmd.Wait() //nolint:errcheck
 		close(exited)
 	}()
-	cmd.Process.Signal(syscall.SIGTERM) //nolint:errcheck // it may have exited already
+	cmd.Process.Signal(syscall.SIGTERM) //nolint:errcheck
 	select {
 	case <-exited:
 	case <-time.After(daemonStopTimeout):
@@ -88,9 +81,8 @@ func stopProcess(cmd *exec.Cmd) {
 	}
 }
 
-// sweepDaemons kills every daemon a cleanup missed, says which and reports whether there were any.
-func sweepDaemons() (leaked bool) {
-	daemonConfigs.Range(func(key, _ any) bool {
+func killLeakedDaemons() (leaked bool) {
+	configDirsWithDaemons.Range(func(key, _ any) bool {
 		cfg, _ := key.(string)
 		if pids := daemonPIDs(cfg); len(pids) > 0 {
 			fmt.Fprintf(os.Stderr, "killing %d mini daemon(s) for %s that outlived their test\n", len(pids), cfg)
@@ -102,9 +94,6 @@ func sweepDaemons() (leaked bool) {
 	return leaked
 }
 
-// sweepBeforeTimeout stops the suite's mini processes in the seconds before -timeout panics, since
-// a panicking test binary runs no cleanups. It keeps sweeping, because a connect still running
-// starts its daemon again, and it terminates before it kills, so daemons stop their upstreams.
 func sweepBeforeTimeout() {
 	f := flag.Lookup("test.timeout")
 	if f == nil {
@@ -114,14 +103,14 @@ func sweepBeforeTimeout() {
 	if !ok || timeout <= 10*time.Second {
 		return
 	}
-	time.AfterFunc(timeout-3*time.Second, func() {
+	time.AfterFunc(timeout-3*time.Second, func() { // a binary panicking on -timeout runs no cleanups
 		fmt.Fprintln(os.Stderr, "the suite is about to time out; stopping its mini processes first")
 		for start := time.Now(); ; time.Sleep(100 * time.Millisecond) {
 			sig := syscall.SIGTERM
 			if time.Since(start) > 1500*time.Millisecond {
 				sig = syscall.SIGKILL
 			}
-			daemonConfigs.Range(func(key, _ any) bool {
+			configDirsWithDaemons.Range(func(key, _ any) bool {
 				cfg, _ := key.(string)
 				signalAll(pgrep("config "+cfg+" "), sig)
 				return true

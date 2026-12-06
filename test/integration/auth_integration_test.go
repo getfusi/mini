@@ -107,15 +107,13 @@ func TestIntegrationAuth_noTokenNoAuthHeader(t *testing.T) {
 	}
 }
 
-// Test ports come from below the kernel's ephemeral range (from 32768 on Linux, 49152 on macOS). A port the kernel
-// picked for "127.0.0.1:0" goes back into that range once released, and another test's server or connection can
-// take it before mini binds it, so mini's sign-in would find its callback port in use.
 const (
 	firstTestPort = 20000
-	testPortCount = 32768 - firstTestPort
+	// A released ":0" port goes back to the ephemeral range, where another test can take it before mini binds it.
+	linuxEphemeralPortStart = 32768
+	testPortCount           = linuxEphemeralPortStart - firstTestPort
 )
 
-// Starting from the pid keeps concurrently running test binaries on different ports.
 var lastTestPort = func() *atomic.Int64 {
 	var last atomic.Int64
 	last.Store(int64(os.Getpid()))
@@ -126,7 +124,7 @@ func freeLoopbackPort(t *testing.T) int {
 	t.Helper()
 	for range testPortCount {
 		port := firstTestPort + int(lastTestPort.Add(1)%testPortCount)
-		if loopbackPortFree(port) {
+		if portFreeOnBothLoopbacks(port) {
 			return port
 		}
 	}
@@ -134,8 +132,7 @@ func freeLoopbackPort(t *testing.T) int {
 	return 0
 }
 
-// loopbackPortFree checks both loopback addresses, since mini binds both for a "localhost" callback.
-func loopbackPortFree(port int) bool {
+func portFreeOnBothLoopbacks(port int) bool {
 	for _, host := range []string{"127.0.0.1", "::1"} {
 		listener, err := net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
 		if errors.Is(err, syscall.EADDRINUSE) {
@@ -386,7 +383,7 @@ func startMini(t *testing.T, cfg string, args ...string) runningMini {
 	exited := sync.OnceValue(cmd.Wait)
 	t.Cleanup(func() {
 		cmd.Process.Kill() //nolint:errcheck // it has exited unless the test failed first
-		exited()           //nolint:errcheck // killed above
+		exited()           //nolint:errcheck
 	})
 	lines := make(chan string, 16)
 	go func() {

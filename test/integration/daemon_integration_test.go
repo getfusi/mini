@@ -82,7 +82,7 @@ func startHealthyDaemon(t *testing.T, cfg string) *exec.Cmd {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { stopProcess(cmd) })
+	t.Cleanup(func() { stopDaemonProcess(cmd) })
 	waitForDaemon(t, cfg)
 	return cmd
 }
