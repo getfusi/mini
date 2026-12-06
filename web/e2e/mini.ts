@@ -7,7 +7,6 @@ import { setTimeout as sleep } from "node:timers/promises";
 export interface Mini {
   readonly serverFile: string;
   launcherLink(): Promise<string>;
-  /** The config page's link as a finished sign-in sends the browser to it, which greets the server. */
   signedInLink(): Promise<string>;
   stop(): void;
 }
@@ -40,7 +39,7 @@ export function startMini(): Mini {
   return {
     serverFile: join(dirs.config, "servers", `${SERVER}.yaml`),
     launcherLink,
-    signedInLink: async () => `${pageLink(await launcherLink())}&login=1`,
+    signedInLink: async () => `${launcherContinueLink(await launcherLink())}&login=1`,
     stop: () => {
       try {
         mini("daemon", "stop");
@@ -51,8 +50,7 @@ export function startMini(): Mini {
   };
 }
 
-// The launcher is a file:// page that redirects to the config page; the link it redirects to is its Continue link.
-function pageLink(launcher: string): string {
+function launcherContinueLink(launcher: string): string {
   const href = /<a href="([^"]+)">/.exec(readFileSync(fileURLToPath(launcher), "utf8"))?.[1];
   if (!href) throw new Error(`the launcher ${launcher} has no Continue link`);
   return href.replaceAll("&amp;", "&");

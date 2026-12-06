@@ -7,7 +7,7 @@
 // imports both, so after changing either, rebuild it with npm run --prefix web build.
 //
 // archivo.woff2 is the Archivo variable font (Latin subset, widths 100–125%), under the SIL Open
-// Font License in ARCHIVO-OFL.txt. fusi-icon.webp is the logo of fusi, the team that makes mini.
+// Font License in ARCHIVO-OFL.txt.
 package webtheme
 
 import (
@@ -54,8 +54,7 @@ var IconDataURI = sync.OnceValue(func() string {
 	return "data:image/png;base64," + base64.StdEncoding.EncodeToString([]byte(mustRead("mini-icon.png")))
 })
 
-// FusiIconDataURI is the fusi logo of the login callback page's credit as a data URL, since that page's
-// server may be gone before the browser fetches anything else.
+// FusiIconDataURI is the fusi logo as a data URL, for a page whose server may be gone before the browser fetches it.
 var FusiIconDataURI = sync.OnceValue(func() string {
 	return "data:image/webp;base64," + base64.StdEncoding.EncodeToString([]byte(mustRead("fusi-icon.webp")))
 })
