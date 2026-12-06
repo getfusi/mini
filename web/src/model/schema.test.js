@@ -1,6 +1,6 @@
 import { test } from "vitest";
 import assert from "node:assert/strict";
-import { hasUnlistedFields, schemaFields } from "./schema.ts";
+import { hasUnlistedFields, resolveRef, schemaFields } from "./schema.ts";
 
 test("schemaFields lists an enum array's allowed values", () => {
   const [field] = schemaFields({ properties: { tags: { type: "array", items: { enum: ["a", "b"] } } } });
@@ -96,4 +96,14 @@ test("schemaFields lists required fields first, each group in the schema's order
     fields.map((f) => f.name),
     ["b", "d", "a", "c"],
   );
+});
+
+test("resolveRef reads a local $ref as its definition, with keywords beside the $ref winning, and leaves another as it is", () => {
+  const remote = { $ref: "https://example.com/repo.json" };
+  const root = {
+    properties: { repo: { $ref: "#/$defs/Repo", description: "Where to look." }, remote },
+    $defs: { Repo: { type: "string", description: "A GitHub repository." } },
+  };
+  assert.deepEqual(resolveRef(root, root.properties.repo), { type: "string", description: "Where to look." });
+  assert.deepEqual(resolveRef(root, remote), remote);
 });

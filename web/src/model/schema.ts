@@ -47,9 +47,6 @@ export function schemaFields(schema: unknown): SchemaField[] {
   return orderedProperties(schema).map(([name, prop]) => schemaField({ name, prop, root: schema }, required.has(name)));
 }
 
-// resolveRef follows a property's $ref into the tool's own schema, like Pydantic's "#/$defs/Repo", so the
-// field reads as the schema it names, with keywords beside the $ref, such as its own description, winning.
-// A $ref it can't follow is left as it is.
 export function resolveRef(root: unknown, prop: unknown): unknown {
   let schema = prop;
   for (let depth = 0; depth < MAX_REF_DEPTH && isSchema(schema) && typeof schema.$ref === "string"; depth++) {
@@ -105,7 +102,6 @@ function schemaField({ name, prop, root }: FieldSource, required: boolean): Sche
   };
 }
 
-// A model's name, like Repo, says more than "object" does.
 function fieldType(prop: unknown, resolved: JSONSchema): string {
   const label = typeLabel(resolved, 0);
   return label === "object" && isSchema(prop) && typeof prop.$ref === "string" ? typeLabel(prop, 0) : label;

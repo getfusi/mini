@@ -120,8 +120,7 @@ function noteTabStop(e: FocusEvent, onTabStop: ToolListView["setTabStop"]): void
     onTabStop({ name, index: [...row.parentElement.children].indexOf(row) });
 }
 
-// The list is one Tab stop: arrows move a row's button to the same button in another row, and Escape
-// closes the open row from anywhere inside it but a Try it field, where it would lose the user's place.
+// The list is one Tab stop: arrows move a row's button to the same button in another row.
 function listKey(e: KeyboardEvent, onToggle: (name: string) => void): void {
   const row = rowOf(e.target);
   const name = row?.dataset["tool"];
