@@ -59,7 +59,6 @@ test("after a sign-in the greeting shows at once, and a loading card takes the t
   expect(screen.getByRole("status")).toBe(status);
   expect(status.textContent).toBe("Tools loaded.");
   expect(document.activeElement).toBe(document.body);
-  // The card's frame was already on screen, so only what it holds fades in.
   const card = screen.getByRole("region", { name: "Configure tools" });
   expect(card.closest(".fade-in")).toBeNull();
   expect(card.classList.contains("fade-contents")).toBe(true);
@@ -106,11 +105,7 @@ test("the tools fade in only when they first show, so the list Review opens late
   await finishGreeting();
   expect(screen.getByText("Loading tools…", { ignore: ".visually-hidden" })).toBeTruthy();
   api.queue("/api/server", linear());
-  await act(() => {
-    // pollNow waits on a real timer, so poll by refocusing the window, as it does.
-    window.dispatchEvent(new Event("focus"));
-  });
-  await settle();
+  await pollOnFakeClock();
   const card = screen.getByRole("region", { name: "Configure tools" });
   expect(card.classList.contains("fade-contents")).toBe(true);
   await advance(1000);
@@ -231,7 +226,6 @@ test("a staged change survives a refresh that fails and a reconnect that lists n
   expect(screen.getByText("Enable 1 tool")).toBeTruthy();
 });
 
-// The greeting's fallback and the tools' fade end on timers; a fake clock steps past them instead of waiting.
 function useFakeClock(): void {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   onTestFinished(() => {
@@ -239,7 +233,7 @@ function useFakeClock(): void {
   });
 }
 
-// With setTimeout faked, testing-library's find and waitFor don't see the page render; a few turns inside act do.
+// testing-library's find and waitFor don't work with setTimeout faked; turns inside act let the page render.
 async function settle(): Promise<void> {
   for (let i = 0; i < 5; i++) await act(() => new Promise(setImmediate));
 }
@@ -247,6 +241,13 @@ async function settle(): Promise<void> {
 async function advance(ms: number): Promise<void> {
   await act(() => {
     vi.advanceTimersByTime(ms);
+  });
+  await settle();
+}
+
+async function pollOnFakeClock(): Promise<void> {
+  await act(() => {
+    window.dispatchEvent(new Event("focus"));
   });
   await settle();
 }

@@ -1,7 +1,7 @@
 import signInScreen from "../../../internal/webtheme/sign_in.json";
 import { useRef } from "preact/hooks";
 import type { ServerView } from "../api/types.ts";
-import { useGreetingCancelled, type ToolsAfterGreeting } from "../hooks/page.ts";
+import { useGreetingEndFallbacks, type ToolsAfterGreeting } from "../hooks/page.ts";
 import { serverStatus } from "../model/server_status.ts";
 import { ServerHeader, StatusNotice } from "./server_status.tsx";
 
@@ -38,10 +38,9 @@ export interface SignedInPanelProps {
   readonly tools: Pick<ToolsAfterGreeting, "shown" | "loading" | "onGreetingPlayed">;
 }
 
-// The tools' status lives in the greeting, which is there from the start, so screen readers hear it change.
 export function SignedInPanel({ name, server, tools }: SignedInPanelProps) {
   const ruleRef = useRef<HTMLHRElement>(null);
-  useGreetingCancelled(ruleRef, tools.onGreetingPlayed);
+  useGreetingEndFallbacks(ruleRef, tools.onGreetingPlayed);
   return (
     <>
       <section class="sign-in" aria-labelledby="sign-in-status sign-in-heading">
@@ -51,6 +50,7 @@ export function SignedInPanel({ name, server, tools }: SignedInPanelProps) {
           <p class="sign-in-message">{signInScreen.connected.message.replace("{name}", name)}</p>
           <p class="sign-in-hint">{signInScreen.connected.hint}</p>
         </div>
+        {/* Screen readers announce only changes to a live region, so it is mounted from the start. */}
         <p class="visually-hidden" role="status">
           {tools.shown && (tools.loading ? "Loading tools…" : "Tools loaded.")}
         </p>

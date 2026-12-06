@@ -28,27 +28,27 @@ export type ToolsFade = "none" | "card" | "contents";
 export interface ToolsAfterGreeting {
   readonly shown: boolean;
   readonly loading: boolean;
-  /** How the tools fade in on their first reveal after a sign-in: the whole card, or only what it holds when it
-   * replaces the loading card. */
   readonly fade: ToolsFade;
   readonly onGreetingPlayed: () => void;
 }
 
-// The greeting animates only when motion is welcome.
 export function useToolsAfterGreeting({ greeted, ready }: { greeted: boolean; ready: boolean }): ToolsAfterGreeting {
-  const [played, setPlayed] = useState(() => !matchMedia("(prefers-reduced-motion: no-preference)").matches);
+  const [played, setPlayed] = useState(() => !greetingAnimates());
   const onGreetingPlayed = useCallback(() => setPlayed(true), []);
   const shown = !greeted || played;
   const loading = greeted && shown && !ready;
-  const fade = useRevealFade({ revealing: greeted && shown, loading });
+  const fade = useFirstRevealFade({ revealing: greeted && shown, loading });
   return { shown, loading, fade, onGreetingPlayed };
 }
 
-// A little longer than the fade in style.css, so dropping its class changes nothing on screen.
+function greetingAnimates(): boolean {
+  return matchMedia("(prefers-reduced-motion: no-preference)").matches;
+}
+
+// Outlasts the 0.3s fade-in in style.css, so dropping its class changes nothing on screen.
 const FADE_MS = 400;
 
-// The fade belongs to the first reveal only; what mounts later, such as the list Review opens, just appears.
-function useRevealFade({ revealing, loading }: { revealing: boolean; loading: boolean }): ToolsFade {
+function useFirstRevealFade({ revealing, loading }: { revealing: boolean; loading: boolean }): ToolsFade {
   const [loadingShown, setLoadingShown] = useState(false);
   const [done, setDone] = useState(false);
   if (loading && !loadingShown) setLoadingShown(true);
@@ -62,12 +62,10 @@ function useRevealFade({ revealing, loading }: { revealing: boolean; loading: bo
   return loading || loadingShown ? "contents" : "card";
 }
 
-// The rule is the greeting's last animation, ending 1.7s in (theme.css). Besides its animationend, a cancelled
-// animation (Preact has no prop for that event) or, failing any event, a timer ends the wait, so the tools never
-// stay hidden, as when a user style turns animations off.
+// Outlasts the greeting's last animation, the rule's, which ends 1.7s in (theme.css).
 const GREETING_FALLBACK_MS = 2000;
 
-export function useGreetingCancelled(rule: RefObject<HTMLElement | null>, onPlayed: () => void): void {
+export function useGreetingEndFallbacks(rule: RefObject<HTMLElement | null>, onPlayed: () => void): void {
   useEffect(() => {
     const el = rule.current;
     if (!el) return undefined;

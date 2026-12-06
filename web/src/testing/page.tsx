@@ -41,7 +41,6 @@ function isSectionToggle(button: HTMLElement): boolean {
   return button.classList.contains("section-toggle");
 }
 
-// Ends the greeting's animation, which the tools under it wait for.
 export async function finishGreeting(how: "animationend" | "animationcancel" = "animationend"): Promise<void> {
   const rule = await waitFor(() => document.querySelector(".sign-in-rule") ?? fail("no greeting"));
   await act(() => {
@@ -49,7 +48,6 @@ export async function finishGreeting(how: "animationend" | "animationcancel" = "
   });
 }
 
-// happy-dom's device has no preference; this one asks for reduced motion.
 export function preferReducedMotion(): void {
   const matchMedia = window.matchMedia.bind(window);
   vi.spyOn(window, "matchMedia").mockImplementation((query) =>

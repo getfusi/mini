@@ -99,7 +99,7 @@ main {
   margin: 6px 0 0;
   font-size: 15px;
 }
-/* The size of a card with a Review button and one line of counts, so the card replaces it without a jump. */
+/* Matches a card with a Review button and one line of counts, so swapping them doesn't jump. */
 .configure-loading {
   min-height: 132px;
 }
