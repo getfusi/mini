@@ -45,14 +45,11 @@ func startDaemonWithEnv(t *testing.T, cfg string, env []string) {
 	t.Helper()
 	cmd := exec.Command(miniBin, "--config", cfg, "daemon")
 	cmd.Env, cmd.Stdout, cmd.Stderr = env, io.Discard, io.Discard
+	stopDaemonsAtCleanup(t, cfg)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		cmd.Process.Kill() //nolint:errcheck
-		cmd.Wait()         //nolint:errcheck
-		reapDaemons(cfg)
-	})
+	t.Cleanup(func() { stopProcess(cmd) })
 	deadline := time.Now().Add(20 * time.Second)
 	for !daemonHealthy(cfg) {
 		if time.Now().After(deadline) {

@@ -12,7 +12,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -79,14 +78,11 @@ func startHealthyDaemon(t *testing.T, cfg string) *exec.Cmd {
 	cmd := exec.Command(miniBin, "--config", cfg, "daemon")
 	cmd.Stdout = io.Discard
 	cmd.Stderr = io.Discard
+	stopDaemonsAtCleanup(t, cfg)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		cmd.Process.Kill() //nolint:errcheck
-		cmd.Wait()         //nolint:errcheck
-		reapDaemons(cfg)
-	})
+	t.Cleanup(func() { stopProcess(cmd) })
 	waitForDaemon(t, cfg)
 	return cmd
 }
@@ -113,37 +109,6 @@ func killDaemonProc(t *testing.T, p killDaemonParams) {
 	t.Fatalf("daemon still healthy after %v", p.Signal)
 }
 
-func daemonPIDs(t *testing.T, cfg string) []int {
-	t.Helper()
-	// Proxy processes carry "<cfg> connect", so matching "<cfg> daemon" counts only daemons.
-	out, err := exec.Command("pgrep", "-f", cfg+" daemon").Output()
-	if err != nil {
-		return nil // pgrep exits 1 when nothing matches
-	}
-	var pids []int
-	for _, s := range strings.Fields(string(out)) {
-		if pid, err := strconv.Atoi(s); err == nil {
-			pids = append(pids, pid)
-		}
-	}
-	return pids
-}
-
-func reapDaemons(cfg string) {
-	if cfg == "" {
-		return // pgrep would match every mini daemon on the machine
-	}
-	out, err := exec.Command("pgrep", "-f", cfg+" daemon").Output()
-	if err != nil {
-		return
-	}
-	for _, s := range strings.Fields(string(out)) {
-		if pid, err := strconv.Atoi(s); err == nil {
-			syscall.Kill(pid, syscall.SIGKILL) //nolint:errcheck
-		}
-	}
-}
-
 func readDaemonToken(t *testing.T, cfg string) string {
 	t.Helper()
 	data := testutil.ReadFile(t, filepath.Join(cfg, "internal", "daemon", "daemon.token"))
@@ -161,6 +126,7 @@ func daemonForTest(t *testing.T) string {
 func startProxyCmd(t *testing.T, cfg string) (io.WriteCloser, *bufio.Scanner) {
 	t.Helper()
 	args := []string{"--config", cfg, "connect", "--log-level", "error"}
+	stopDaemonsAtCleanup(t, cfg)
 	cmd := exec.Command(miniBin, args...)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -210,7 +176,6 @@ func TestIntegrationDaemon_basicToolCall(t *testing.T) {
 func TestIntegrationDaemon_spawnsOnDemandAndReuses(t *testing.T) {
 	t.Parallel()
 	cfg := daemonForTest(t)
-	t.Cleanup(func() { reapDaemons(cfg) })
 
 	c1 := connectProxy(t, cfg)
 	c1.mustCall("tools/list", map[string]any{})
@@ -219,7 +184,7 @@ func TestIntegrationDaemon_spawnsOnDemandAndReuses(t *testing.T) {
 	}
 	c2 := connectProxy(t, cfg)
 	c2.mustCall("tools/list", map[string]any{})
-	if got := len(daemonPIDs(t, cfg)); got != 1 {
+	if got := len(daemonPIDs(cfg)); got != 1 {
 		t.Errorf("expected exactly 1 daemon shared by two proxies, got %d", got)
 	}
 }
@@ -313,7 +278,6 @@ func TestIntegrationDaemon_coldStartFirstToolsListIncludesASlowServer(t *testing
 		t,
 		faultServerParams{ConfigDir: cfg, ServerName: "slow", Fixtures: dir, FaultJSON: string(faultJSON)},
 	)
-	t.Cleanup(func() { reapDaemons(cfg) })
 
 	raw := connectProxy(t, cfg).mustCall("tools/list", map[string]any{})
 
@@ -417,7 +381,6 @@ func TestIntegrationDaemon_manyClientsRecoverSingleWinner(t *testing.T) {
 	const n = 20
 	cfg := daemonForTest(t)
 	cmd := startDaemon(t, cfg)
-	t.Cleanup(func() { reapDaemons(cfg) })
 	tokenBefore := readDaemonToken(t, cfg)
 
 	clients := make([]*mcpClient, n)
@@ -439,7 +402,7 @@ func TestIntegrationDaemon_manyClientsRecoverSingleWinner(t *testing.T) {
 		t.Errorf("daemon token rotated across respawn: before=%q after=%q", tokenBefore, got)
 	}
 	// net.Listen on the socket guarantees one daemon survives the herd; the flock only collapses wasted spawns.
-	if got := len(daemonPIDs(t, cfg)); got != 1 {
+	if got := len(daemonPIDs(cfg)); got != 1 {
 		t.Errorf("expected exactly one daemon after herd recovery, got %d", got)
 	}
 }

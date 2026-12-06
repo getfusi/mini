@@ -113,6 +113,7 @@ func startProxyServer(t *testing.T, configDir string) *mcpClient {
 
 func startProxyServerWithUnreachable(t *testing.T, configDir string, unreachable []string) *mcpClient {
 	t.Helper()
+	stopDaemonsAtCleanup(t, configDir)
 	cmd := exec.Command(miniBin, "--config", configDir, "connect", "--log-level", "error")
 	stdin, err := cmd.StdinPipe()
 	if err != nil {

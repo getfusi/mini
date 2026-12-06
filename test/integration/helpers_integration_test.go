@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"net/http"
@@ -50,7 +51,13 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	os.Exit(m.Run())
+	flag.Parse()
+	sweepBeforeTimeout()
+	code := m.Run()
+	if sweepDaemons() && code == 0 {
+		code = 1
+	}
+	os.Exit(code)
 }
 
 func moduleRoot() string {
@@ -111,7 +118,7 @@ func parseToolCallResult(raw json.RawMessage) (string, bool) {
 
 func runCLI(t *testing.T, configDir string, args ...string) (stdout, stderr string, exitCode int) {
 	t.Helper()
-	t.Cleanup(func() { reapDaemons(configDir) }) // mini auth, add and config start one
+	stopDaemonsAtCleanup(t, configDir) // mini auth, add and config start one
 	cmd := exec.Command(miniBin, cliArgs(configDir, args)...)
 	var outBuf, errBuf strings.Builder
 	cmd.Stdout = &outBuf
@@ -134,7 +141,7 @@ type cliStdinParams struct {
 
 func runCLIWithStdin(t *testing.T, p cliStdinParams, args ...string) (stdout, stderr string, exitCode int) {
 	t.Helper()
-	t.Cleanup(func() { reapDaemons(p.ConfigDir) })
+	stopDaemonsAtCleanup(t, p.ConfigDir)
 	cmd := exec.Command(miniBin, cliArgs(p.ConfigDir, args)...)
 	cmd.Stdin = strings.NewReader(p.Stdin)
 	var outBuf, errBuf strings.Builder

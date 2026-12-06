@@ -372,6 +372,7 @@ type runningMini struct {
 
 func startMini(t *testing.T, cfg string, args ...string) runningMini {
 	t.Helper()
+	stopDaemonsAtCleanup(t, cfg)
 	cmd := exec.Command(miniBin, append([]string{"--config", cfg}, args...)...)
 	stderr := &syncBuffer{}
 	cmd.Stderr = stderr
@@ -386,7 +387,6 @@ func startMini(t *testing.T, cfg string, args ...string) runningMini {
 	t.Cleanup(func() {
 		cmd.Process.Kill() //nolint:errcheck // it has exited unless the test failed first
 		exited()           //nolint:errcheck // killed above
-		reapDaemons(cfg)
 	})
 	lines := make(chan string, 16)
 	go func() {
