@@ -26,7 +26,7 @@ import (
 
 // One test covers both, since each run starts a daemon, and the macOS runner's timing tests feel the load.
 func TestIntegrationInitUI_aLoginSendsTheBrowserToTheServersToolsAndOutlivesAQuit(t *testing.T) {
-	login := signInDuringInit(t)
+	login := signInDuringInit(t, authtest.OAuthMCPServerParams{})
 
 	page, err := url.Parse(login.next)
 	if err != nil || !strings.HasPrefix(login.next, "http://127.0.0.1:") ||
@@ -47,6 +47,43 @@ func TestIntegrationInitUI_aLoginSendsTheBrowserToTheServersToolsAndOutlivesAQui
 	}
 }
 
+func TestIntegrationInitUI_aSetupThatWentFinePointsToNoLogFile(t *testing.T) {
+	login := signInDuringInit(t, authtest.OAuthMCPServerParams{})
+	login.term.waitFor("svc  ✓ logged in")
+	output := finishInit(login.term)
+
+	if strings.Contains(output, "init.log") {
+		t.Errorf("init's output points to a log file after a setup that went fine:\n%s", output)
+	}
+	if _, err := os.Stat(filepath.Join(login.configDir, "internal", "init.log")); !os.IsNotExist(err) {
+		t.Errorf("init.log: %v, want none written", err)
+	}
+}
+
+func TestIntegrationInitUI_aWarningDuringSetupPointsToTheLogFile(t *testing.T) {
+	login := signInDuringInit(t, authtest.OAuthMCPServerParams{FailConnecting: true})
+	login.term.waitFor("svc  ✓ logged in")
+	output := finishInit(login.term)
+
+	logFile := filepath.Join(login.configDir, "internal", "init.log")
+	if !strings.Contains(strings.ReplaceAll(output, "\n", ""), "warnings from setup are in "+logFile) {
+		t.Errorf("init's output doesn't point to %s:\n%s", logFile, output)
+	}
+	if logged := string(testutil.ReadFile(t, logFile)); !strings.Contains(logged, "couldn't connect to svc") {
+		t.Errorf("init.log = %q, want the failed connect after the login", logged)
+	}
+}
+
+func finishInit(term *terminal) string {
+	term.press("tab", "enter")
+	term.waitFor("Connect mini to Claude Code")
+	term.press("enter")
+	if code := term.exitCode(); code != 0 {
+		term.t.Fatalf("exit code = %d, want 0; screen:\n%s", code, term.text())
+	}
+	return term.text()
+}
+
 type initLogin struct {
 	term      *terminal
 	configDir string
@@ -54,10 +91,11 @@ type initLogin struct {
 	next string
 }
 
-func signInDuringInit(t *testing.T) initLogin {
+func signInDuringInit(t *testing.T, upstreamParams authtest.OAuthMCPServerParams) initLogin {
 	t.Helper()
 	tokens := authtest.NewTokenServer(t)
-	upstream := authtest.NewOAuthMCPServer(t, authtest.OAuthMCPServerParams{AuthServerURL: tokens.Srv.URL})
+	upstreamParams.AuthServerURL = tokens.Srv.URL
+	upstream := authtest.NewOAuthMCPServer(t, upstreamParams)
 	gate := newGatedProxy(t, upstream.URL)
 	configDir := shortConfigDir(t)
 	opened := filepath.Join(t.TempDir(), "opened")

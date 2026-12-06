@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"log/slog"
 	"os"
 
 	"github.com/spf13/cobra"
@@ -68,7 +69,7 @@ func logToFileWhileRunning(cmd *cobra.Command, opts *rootOptions) {
 	}
 	cmd.RunE = func(c *cobra.Command, args []string) error {
 		if opts.configDir != "" {
-			defer newLogFile(opts.configDir, "cli.log").redirect()()
+			defer newLogFile(opts.configDir, "cli.log", slog.LevelInfo).redirect()()
 		}
 		return run(c, args)
 	}

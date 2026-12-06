@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"strings"
 
@@ -24,7 +25,7 @@ func runFullScreenInit(configDir string) error {
 	if err != nil {
 		return err
 	}
-	logs := newLogFile(configDir, "init.log")
+	logs := newLogFile(configDir, "init.log", slog.LevelWarn)
 	restore := logs.redirect()
 	out, runErr := tui.Run(tui.Params{
 		Setup:       setup,
@@ -34,7 +35,7 @@ func runFullScreenInit(configDir string) error {
 	restore()
 	err = reportFullScreenInit(configDir, out, runErr)
 	if path, ok := logs.written(); ok {
-		fmt.Fprintf(os.Stderr, "mini: messages logged during setup are in %s\n", path)
+		fmt.Fprintf(os.Stderr, "mini: warnings from setup are in %s\n", path)
 	}
 	return err
 }
