@@ -44,7 +44,9 @@ func daemonHTTPClient(cfg string) *http.Client {
 }
 
 func daemonHealthy(cfg string) bool {
-	resp, err := daemonHTTPClient(cfg).Get("http://localhost/healthz")
+	client := daemonHTTPClient(cfg)
+	client.Timeout = 3 * time.Second
+	resp, err := client.Get("http://localhost/healthz")
 	if err != nil {
 		return false
 	}
@@ -52,16 +54,19 @@ func daemonHealthy(cfg string) bool {
 	return resp.StatusCode == http.StatusOK
 }
 
+// Generous for a loaded runner yet under stuckInitialize's 30s hold, so a /healthz that waits on upstreams fails.
+const daemonHealthyBound = 20 * time.Second
+
 func waitForDaemon(t *testing.T, cfg string) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(daemonHealthyBound)
 	for time.Now().Before(deadline) {
 		if daemonHealthy(cfg) {
 			return
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	t.Fatal("daemon did not become healthy within 5s")
+	t.Fatalf("daemon did not become healthy within %v", daemonHealthyBound)
 }
 
 // /healthz answers before the upstreams connect, and a call in that window is told the server is
@@ -250,21 +255,16 @@ func TestIntegrationDaemon_tooLongConfigPathSaysWhyItServesOnItsOwn(t *testing.T
 func TestIntegrationDaemon_healthyBeforeSlowUpstreamConnects(t *testing.T) {
 	t.Parallel()
 	cfg := shortConfigDir(t)
-	dir := mockFixtureDir(t, map[string]string{"get_item": `{"id":1}`})
-	fault := map[string]any{"method": "initialize", "type": "slow_initialize", "delay_ms": 5000}
-	faultJSON, _ := json.Marshal(fault)
 	writeFaultServer(t, faultServerParams{
-		ConfigDir:        cfg,
-		ServerName:       "slow",
-		Fixtures:         dir,
-		FaultJSON:        string(faultJSON),
-		HandshakeTimeout: "1s",
+		ConfigDir: cfg, ServerName: "slow", Fixtures: mockFixtureDir(t, map[string]string{"get_item": `{"id":1}`}),
+		FaultJSON: stuckInitialize, HandshakeTimeout: "60s",
 	})
 
-	start := time.Now()
 	startHealthyDaemon(t, cfg)
-	if elapsed := time.Since(start); elapsed > 2*time.Second {
-		t.Fatalf("daemon took %v to become healthy; want well under the upstream's 5s slow_initialize delay", elapsed)
+
+	stdout, _, _ := runCLI(t, cfg, "status")
+	if line := statusLine(stdout, "slow"); !strings.Contains(line, "connecting") {
+		t.Errorf("status once the daemon is healthy = %q, want slow still connecting", line)
 	}
 }
 

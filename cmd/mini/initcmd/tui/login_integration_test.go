@@ -50,7 +50,7 @@ func TestIntegrationInitUI_aLoginSendsTheBrowserToTheServersToolsAndOutlivesAQui
 func TestIntegrationInitUI_aSetupThatWentFinePointsToNoLogFile(t *testing.T) {
 	login := signInDuringInit(t, authtest.OAuthMCPServerParams{})
 	login.term.waitFor("svc  ✓ logged in")
-	output := finishInit(login.term)
+	output := finishInit(login.term, "Claude Code: Removing svc")
 
 	if strings.Contains(output, "init.log") {
 		t.Errorf("init's output points to a log file after a setup that went fine:\n%s", output)
@@ -63,7 +63,7 @@ func TestIntegrationInitUI_aSetupThatWentFinePointsToNoLogFile(t *testing.T) {
 func TestIntegrationInitUI_aWarningDuringSetupPointsToTheLogFile(t *testing.T) {
 	login := signInDuringInit(t, authtest.OAuthMCPServerParams{FailConnecting: true})
 	login.term.waitFor("svc  ✓ logged in")
-	output := finishInit(login.term)
+	output := finishInit(login.term, "> Just connect mini")
 
 	logFile := filepath.Join(login.configDir, "internal", "init.log")
 	if !strings.Contains(strings.ReplaceAll(output, "\n", ""), "warnings from setup are in "+logFile) {
@@ -74,9 +74,10 @@ func TestIntegrationInitUI_aWarningDuringSetupPointsToTheLogFile(t *testing.T) {
 	}
 }
 
-func finishInit(term *terminal) string {
+func finishInit(term *terminal, settled string) string {
 	term.press("tab", "enter")
 	term.waitFor("Connect mini to Claude Code")
+	term.waitFor(settled) // Connect ignores enter on its first choice until its checks finish.
 	term.press("enter")
 	if code := term.exitCode(); code != 0 {
 		term.t.Fatalf("exit code = %d, want 0; screen:\n%s", code, term.text())
