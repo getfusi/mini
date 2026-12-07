@@ -96,8 +96,8 @@ test("a running call keeps Run in place but inert, and Cancel aborts it and says
       }),
   );
   await user.click(screen.getByRole("button", { name: "Run slow" }));
-  const run = screen.getByRole("button", { name: "Running…" });
-  expect(run.getAttribute("aria-disabled")).toBe("true");
+  expect(screen.getByRole("status").textContent).toBe("Running…");
+  expect(screen.getByRole("button", { name: "Run slow" }).getAttribute("aria-disabled")).toBe("true");
   await user.click(screen.getByRole("button", { name: "Cancel" }));
   expect((await screen.findByRole("alert")).textContent).toBe(
     "Cancelled. slow may already have run on the server; check before running it again.",

@@ -117,7 +117,7 @@ function RunButtons({ tool, call, idPrefix, running }: PanelPartProps & { readon
         aria-disabled={running}
         onClick={running ? undefined : call.submit}
       >
-        {running ? "Running…" : `Run ${tool.name}`}
+        {`Run ${tool.name}`}
       </button>
       {running && (
         <button type="button" class="button secondary" onClick={call.cancel}>
