@@ -72,7 +72,6 @@ declare global {
   }
 }
 
-// A phone's window, where a few open sections make the page scroll.
 async function openOnPhone(page: Page, { mini, sections }: { mini: Mini; sections: string[] }): Promise<void> {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(await mini.launcherLink());
@@ -80,7 +79,6 @@ async function openOnPhone(page: Page, { mini, sections }: { mini: Mini; section
   for (const section of sections) await page.getByRole("button", { name: new RegExp(`^${section}`) }).click();
 }
 
-// Scrolls the page and records every position it moves to from there, even for an instant.
 async function scrollAndWatch(page: Page, to: number | "end"): Promise<() => Promise<number[]>> {
   const at = await page.evaluate((y) => {
     window.scrollTo(0, y === "end" ? document.documentElement.scrollHeight : y);
@@ -93,9 +91,9 @@ async function scrollAndWatch(page: Page, to: number | "end"): Promise<() => Pro
     window.scrollMoves = moves;
     addEventListener("scroll", () => window.scrollY !== y && moves.push(window.scrollY));
   }, at);
-  // Scroll events fire with the next frame, so a jump the last render caused shows up two frames on.
   return () =>
     page.evaluate(async () => {
+      // Scroll events fire with the next frame, so a jump the last render caused shows up two frames on.
       for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame);
       return window.scrollMoves ?? [];
     });

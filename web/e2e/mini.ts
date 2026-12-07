@@ -24,8 +24,7 @@ const FIXTURES: Readonly<Record<string, Fixture>> = {
   clear_notes: { result: { cleared: 1 }, annotations: { destructiveHint: true } },
 };
 
-// Calls take as long as a real server's, so the page paints while one runs.
-const SLOW_CALLS = { tool: "*", method: "tools/call", type: "delay", delay_ms: 300 };
+const CALLS_SLOW_ENOUGH_TO_SHOW_RUNNING = { tool: "*", method: "tools/call", type: "delay", delay_ms: 300 };
 
 interface Dirs {
   readonly root: string;
@@ -78,7 +77,7 @@ function writeSetup(root: string): Dirs {
   writeFileSync(
     join(dirs.config, "servers", `${SERVER}.yaml`),
     `command: ${yamlString(binary("FAKEMCP_BIN"))}\nargs:\n  - --fixtures\n  - ${yamlString(fixtures)}\n` +
-      `  - --initial-fault\n  - ${yamlString(JSON.stringify(SLOW_CALLS))}\n`,
+      `  - --initial-fault\n  - ${yamlString(JSON.stringify(CALLS_SLOW_ENOUGH_TO_SHOW_RUNNING))}\n`,
   );
   return dirs;
 }
