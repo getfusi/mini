@@ -86,7 +86,10 @@ func TestProxy_MiniRead_RejectsPathTraversal(t *testing.T) {
 
 func TestProxy_MiniRead_FileNotFound(t *testing.T) {
 	cfg := config.DefaultConfig()
-	cfg.ResponseDir = t.TempDir()
+	cfg.ResponseDir = filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(t.TempDir(), cfg.ResponseDir); err != nil {
+		t.Fatal(err)
+	}
 	srv := newTestServer(t, server.Params{Config: cfg})
 
 	resp := serve(t, srv, callTool("read", map[string]any{"file": "9999999999999"}))
