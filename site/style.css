@@ -97,6 +97,8 @@ pre .n { color: var(--code-number); }
 pre .p { color: var(--code-comment); }
 pre del { color: var(--code-comment); text-decoration: line-through; }
 .caption { margin-top: 10px; color: var(--muted); font-size: 14px; }
+.demo { margin: 0; }
+.demo video { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
 
 .points { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 20px 28px; margin: 32px 0 0; padding: 0; list-style: none; max-width: 820px; }
 .points li { color: var(--muted); font-size: 16px; }
