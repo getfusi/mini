@@ -132,7 +132,6 @@ func resolveSymlinks(path string) (string, error) {
 	if resolved, err := filepath.EvalSymlinks(path); err == nil {
 		return resolved, nil
 	}
-	// A missing file resolves through its directory, so an expired response reads as not found, not outside the store.
 	if dir, err := filepath.EvalSymlinks(filepath.Dir(path)); err == nil {
 		return filepath.Join(dir, filepath.Base(path)), nil
 	}
