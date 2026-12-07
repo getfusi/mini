@@ -41,6 +41,13 @@ function isSectionToggle(button: HTMLElement): boolean {
   return button.classList.contains("section-toggle");
 }
 
+export async function finishGreeting(): Promise<void> {
+  const rule = await waitFor(() => document.querySelector(".sign-in-rule") ?? fail("no greeting"));
+  await act(() => {
+    rule.dispatchEvent(new Event("animationend", { bubbles: true }));
+  });
+}
+
 // Waits until the poll's reply is handled.
 export async function pollNow(api: FakeAPI): Promise<void> {
   const polls = (): number => api.paths().filter((p) => p === "/api/server").length;

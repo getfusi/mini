@@ -47,8 +47,28 @@ main {
 .sign-in .notice {
   margin-top: 18px;
 }
-.sign-in-rule + .server {
+.sign-in-rule + .server,
+.sign-in-rule ~ .configure-loading {
   margin-top: 28px;
+}
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .fade-in,
+  .fade-contents > * {
+    animation: fade-in 0.3s ease-out both;
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
 }
 
 .configure {
@@ -78,6 +98,37 @@ main {
 .configure-summary {
   margin: 6px 0 0;
   font-size: 15px;
+}
+/* Matches a card with a Review button and one line of counts, so swapping them doesn't jump. */
+.configure-loading {
+  min-height: 132px;
+}
+.configure-loading .configure-header {
+  min-height: 36px;
+}
+.loading-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+}
+.spinner {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--line-strong);
+  border-top-color: var(--muted);
+  border-radius: 50%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .spinner {
+    animation: spin 0.8s linear infinite;
+  }
+}
+@keyframes spin {
+  to {
+    transform: rotate(1turn);
+  }
 }
 .configure-absent {
   margin: 4px 0 0;

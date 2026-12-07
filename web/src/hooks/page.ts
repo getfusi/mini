@@ -1,5 +1,5 @@
 import type { RefObject } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { touch, touchThrottle } from "../api/client.ts";
 import { keepNameFitted } from "../../../internal/webtheme/fit_name.js";
 
@@ -21,6 +21,61 @@ export function useReviewing(name: string): readonly [boolean, () => void] {
     setReviewing(true);
   };
   return [reviewing, review];
+}
+
+export type ToolsFade = "none" | "card" | "contents";
+
+export interface ToolsAfterGreeting {
+  readonly shown: boolean;
+  readonly loading: boolean;
+  readonly fade: ToolsFade;
+  readonly onGreetingPlayed: () => void;
+}
+
+export function useToolsAfterGreeting({ greeted, ready }: { greeted: boolean; ready: boolean }): ToolsAfterGreeting {
+  const [played, setPlayed] = useState(() => !greetingAnimates());
+  const onGreetingPlayed = useCallback(() => setPlayed(true), []);
+  const shown = !greeted || played;
+  const loading = greeted && shown && !ready;
+  const fade = useFirstRevealFade({ revealing: greeted && shown, loading });
+  return { shown, loading, fade, onGreetingPlayed };
+}
+
+function greetingAnimates(): boolean {
+  return matchMedia("(prefers-reduced-motion: no-preference)").matches;
+}
+
+// Outlasts the 0.3s fade-in in style.css, so dropping its class changes nothing on screen.
+const FADE_MS = 400;
+
+function useFirstRevealFade({ revealing, loading }: { revealing: boolean; loading: boolean }): ToolsFade {
+  const [loadingShown, setLoadingShown] = useState(false);
+  const [done, setDone] = useState(false);
+  if (loading && !loadingShown) setLoadingShown(true);
+  const revealed = revealing && !loading;
+  useEffect(() => {
+    if (!revealed) return undefined;
+    const timer = setTimeout(() => setDone(true), FADE_MS);
+    return () => clearTimeout(timer);
+  }, [revealed]);
+  if (!revealing || done) return "none";
+  return loading || loadingShown ? "contents" : "card";
+}
+
+// Outlasts the greeting's last animation, the rule's, which ends 1.7s in (theme.css).
+const GREETING_FALLBACK_MS = 2000;
+
+export function useGreetingEndFallbacks(rule: RefObject<HTMLElement | null>, onPlayed: () => void): void {
+  useEffect(() => {
+    const el = rule.current;
+    if (!el) return undefined;
+    const timer = setTimeout(onPlayed, GREETING_FALLBACK_MS);
+    el.addEventListener("animationcancel", onPlayed);
+    return () => {
+      clearTimeout(timer);
+      el.removeEventListener("animationcancel", onPlayed);
+    };
+  }, [rule, onPlayed]);
 }
 
 export function useFittedName(state: string | undefined, signedIn: boolean): void {
