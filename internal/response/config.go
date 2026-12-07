@@ -10,7 +10,7 @@ import (
 func StoreConfigFrom(cfg *config.Config, configDir string) StoreConfig {
 	return StoreConfig{
 		Dir:             responseDir(cfg, configDir),
-		TTL:             parseOrDefaultDuration(cfg.ResponseTTL, time.Hour),
+		TTL:             parseOrDefaultDuration(cfg.ResponseTTL, 24*time.Hour),
 		BudgetMB:        cfg.ResponseDiskBudgetMB,
 		CleanupInterval: time.Hour,
 	}

@@ -35,7 +35,7 @@ func resolveResponseDir(cfg *config.Config, configDir string) (string, time.Dura
 	}
 	ttl, err := time.ParseDuration(cfg.ResponseTTL)
 	if err != nil {
-		ttl = time.Hour
+		ttl = 24 * time.Hour
 	}
 	return dir, ttl
 }

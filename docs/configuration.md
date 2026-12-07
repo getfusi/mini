@@ -166,4 +166,4 @@ A trimmed result carries a `__mini` note with a `file` and the paths that were c
 }
 ```
 
-Your agent calls `read` with that `file` and a listed path to get the full value. mini keeps full results in `~/.mini/internal/responses/` for an hour (`response_ttl` in `config.yaml`), and deletes the oldest first once they pass 500 MB (`response_disk_budget_mb`). A result mini didn't change has no note and isn't stored.
+Your agent calls `read` with that `file` and a listed path to get the full value. mini keeps full results in `~/.mini/internal/responses/` for a day (`response_ttl` in `config.yaml`), and deletes the oldest first once they pass 500 MB (`response_disk_budget_mb`). A result mini didn't change has no note and isn't stored.

@@ -97,7 +97,7 @@ type Config struct {
 	// Defaults to ~/.mini/internal/responses/
 	ResponseDir string `yaml:"response_dir"`
 
-	// ResponseTTL is how long response files live (e.g. "1h"). Default: 1h.
+	// ResponseTTL is how long response files live (e.g. "1h"). Default: 24h.
 	ResponseTTL string `yaml:"response_ttl"`
 
 	// ResponseDiskBudgetMB is the max disk usage for response files. Default: 500.
@@ -146,7 +146,7 @@ func DefaultConfig() *Config {
 	return &Config{
 		DefaultStringLimit:   2000,
 		AutoStripThreshold:   0,
-		ResponseTTL:          "1h",
+		ResponseTTL:          "24h",
 		ResponseDiskBudgetMB: 500,
 		LogLevel:             "info",
 		ContentFields:        DefaultContentFields,
