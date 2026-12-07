@@ -49,7 +49,8 @@ export function textUnionHint(others: readonly OtherType[]): string {
 // invalid JSON included, is sent as the text itself.
 export function textUnionValue(text: string, others: readonly OtherType[]): unknown {
   const value = jsonValue(text);
-  return value !== undefined && others.some((t) => hasType(value, t)) ? value : text;
+  if (value === undefined || !others.some((t) => hasType(value, t))) return text;
+  return typeof value === "number" && String(value) !== text.trim() ? text : value;
 }
 
 // textUnionText is what the field shows for a value, or null when typing that text back wouldn't send the

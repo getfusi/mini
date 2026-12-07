@@ -23,6 +23,7 @@ export interface JSONSchema {
 export const isSchema: (value: unknown) => value is JSONSchema = isObject;
 
 const MAX_TYPE_DEPTH = 4;
+const MAX_REF_DEPTH = 8;
 const UNLISTED = ["allOf", "anyOf", "oneOf", "$ref", "patternProperties"];
 
 // schemaFields reads only direct properties, so these schemas can still take arguments it doesn't list.
@@ -43,7 +44,30 @@ export interface SchemaField {
 
 export function schemaFields(schema: unknown): SchemaField[] {
   const required = requiredNames(schema);
-  return orderedProperties(schema).map(([name, prop]) => schemaField(name, prop, required.has(name)));
+  return orderedProperties(schema).map(([name, prop]) => schemaField({ name, prop, root: schema }, required.has(name)));
+}
+
+export function resolveRef(root: unknown, prop: unknown): unknown {
+  let schema = prop;
+  for (let depth = 0; depth < MAX_REF_DEPTH && isSchema(schema) && typeof schema.$ref === "string"; depth++) {
+    const { $ref, ...beside } = schema;
+    const target = localRef(root, $ref);
+    if (!isSchema(target)) return schema;
+    schema = { ...target, ...beside };
+  }
+  return schema;
+}
+
+// Only a reference into the tool's own schema can be followed offline.
+function localRef(root: unknown, ref: string): unknown {
+  if (!ref.startsWith("#")) return undefined;
+  const tokens = ref.slice(1).split("/").slice(1);
+  let node = root;
+  for (const token of tokens.map((t) => t.replaceAll("~1", "/").replaceAll("~0", "~"))) {
+    if (!isObject(node) || !Object.hasOwn(node, token)) return undefined;
+    node = node[token];
+  }
+  return node;
 }
 
 // orderedProperties lists required properties first, each group in the schema's order, so the fields,
@@ -59,16 +83,28 @@ function requiredNames(schema: unknown): ReadonlySet<unknown> {
   return new Set(isSchema(schema) && isArray(schema.required) ? schema.required : []);
 }
 
-function schemaField(name: string, prop: unknown, required: boolean): SchemaField {
-  const p = isSchema(prop) ? prop : {};
+interface FieldSource {
+  readonly name: string;
+  readonly prop: unknown;
+  readonly root: unknown;
+}
+
+function schemaField({ name, prop, root }: FieldSource, required: boolean): SchemaField {
+  const resolved = resolveRef(root, prop);
+  const p = isSchema(resolved) ? resolved : {};
   return {
     name,
-    type: typeLabel(p, 0),
+    type: fieldType(prop, p),
     required,
     description: text(p.description),
     values: allowedValues(p),
     defaultValue: "default" in p ? formatValue(p.default) : null,
   };
+}
+
+function fieldType(prop: unknown, resolved: JSONSchema): string {
+  const label = typeLabel(resolved, 0);
+  return label === "object" && isSchema(prop) && typeof prop.$ref === "string" ? typeLabel(prop, 0) : label;
 }
 
 // An array of enum values lists them on its items.

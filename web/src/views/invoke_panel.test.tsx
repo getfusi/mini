@@ -159,7 +159,7 @@ test("an empty field sends nothing, null and empty text go through the JSON view
   const q = screen.getByRole("textbox", { name: /q/ });
   await user.type(q, "x");
   await user.clear(q);
-  await user.selectOptions(screen.getByRole("combobox", { name: /state/ }), '"closed"');
+  await user.selectOptions(screen.getByRole("combobox", { name: /state/ }), "closed");
   await user.selectOptions(screen.getByRole("combobox", { name: /state/ }), "choose…");
   await user.click(screen.getByRole("button", { name: "Edit as JSON" }));
   const json = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Arguments as JSON" });
@@ -201,7 +201,7 @@ test("Try it fills in the values a schema supplies, and a reopened row keeps wha
       required: ["title", "team", "priority", "due"],
     },
   });
-  expect(screen.getByRole<HTMLSelectElement>("combobox", { name: /team/ }).selectedOptions[0]?.text).toBe('"ops"');
+  expect(screen.getByRole<HTMLSelectElement>("combobox", { name: /team/ }).selectedOptions[0]?.text).toBe("ops");
   expect(screen.getByRole<HTMLInputElement>("textbox", { name: /priority/ }).value).toBe("2");
   expect(screen.getByRole<HTMLInputElement>("textbox", { name: /title/ }).value).toBe("");
   await user.type(screen.getByRole("textbox", { name: /title/ }), "Crash on save");
@@ -287,4 +287,41 @@ test("a text-or-list field sends what's typed as text, and a JSON list as the li
   expect(JSON.parse(screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Arguments as JSON" }).value)).toEqual({
     repoName: ["a/b", "c/d"],
   });
+});
+
+test("an enum offers its text values as plain words and still sends the value picked", async () => {
+  const { user } = await openPanel({
+    name: "set_priority",
+    annotations: { readOnlyHint: true },
+    inputSchema: { properties: { level: { enum: ["low", "high", 3] } } },
+  });
+  const level = screen.getByRole<HTMLSelectElement>("combobox", { name: /level/ });
+  expect([...level.options].map((o) => o.text)).toEqual(["choose…", "low", "high", "3"]);
+  await user.selectOptions(level, "high");
+  await user.click(screen.getByRole("button", { name: "Edit as JSON" }));
+  const json = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Arguments as JSON" });
+  expect(JSON.parse(json.value)).toEqual({ level: "high" });
+});
+
+test("a field whose schema is a local $ref to text is a plain text field with the definition's description", async () => {
+  const { user } = await openPanel({
+    name: "read_wiki",
+    annotations: { readOnlyHint: true },
+    inputSchema: {
+      properties: { repo: { $ref: "#/$defs/Repo" }, owner: { $ref: "#/$defs/Owner" } },
+      $defs: {
+        Repo: { type: "string", description: "A GitHub repository, like owner/name." },
+        Owner: { type: "object", properties: { login: { type: "string" } } },
+      },
+    },
+  });
+  const repo = screen.getByRole("textbox", { name: /repo/ });
+  expect(repo.tagName).toBe("INPUT");
+  expect(document.querySelector(`label[for="${repo.id}"] .field-type`)?.textContent).toBe("string");
+  expect(screen.getByText("A GitHub repository, like owner/name.")).toBeTruthy();
+  expect(screen.getByText("Owner", { selector: ".field-type" })).toBeTruthy();
+  await user.type(repo, "getfusi/mini");
+  await user.click(screen.getByRole("button", { name: "Edit as JSON" }));
+  const json = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Arguments as JSON" });
+  expect(JSON.parse(json.value)).toEqual({ repo: "getfusi/mini" });
 });
