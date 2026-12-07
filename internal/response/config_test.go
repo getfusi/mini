@@ -34,12 +34,12 @@ func TestStoreConfigFrom(t *testing.T) {
 		}
 	})
 
-	t.Run("defaults TTL to 1h on empty or invalid", func(t *testing.T) {
+	t.Run("defaults TTL to 24h on empty or invalid", func(t *testing.T) {
 		for _, spec := range []string{"", "notaduration"} {
 			cfg := &config.Config{ResponseTTL: spec}
 			sc := StoreConfigFrom(cfg, "/any/configdir")
-			if sc.TTL != time.Hour {
-				t.Errorf("TTL with %q = %v, want 1h", spec, sc.TTL)
+			if sc.TTL != 24*time.Hour {
+				t.Errorf("TTL with %q = %v, want 24h", spec, sc.TTL)
 			}
 		}
 	})

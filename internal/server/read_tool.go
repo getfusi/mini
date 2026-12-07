@@ -3,7 +3,9 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -23,8 +25,11 @@ func (s *Server) handleRead(ctx context.Context, raw json.RawMessage) (any, erro
 		return nil, validationErr
 	}
 	b, err := os.ReadFile(file)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("%w: response file not found; call the tool again", errInvalidParams)
+	}
 	if err != nil {
-		return nil, fmt.Errorf("%w: response file not found or unreadable", errInvalidParams)
+		return nil, fmt.Errorf("%w: response file unreadable; call the tool again", errInvalidParams)
 	}
 	if filter == "" {
 		return s.capStoredResponse(strings.TrimSuffix(filepath.Base(file), ".json"), b)
@@ -126,6 +131,10 @@ func validateStorePathWith(p validateStorePathParams) error {
 func resolveSymlinks(path string) (string, error) {
 	if resolved, err := filepath.EvalSymlinks(path); err == nil {
 		return resolved, nil
+	}
+	// A missing file resolves through its directory, so an expired response reads as not found, not outside the store.
+	if dir, err := filepath.EvalSymlinks(filepath.Dir(path)); err == nil {
+		return filepath.Join(dir, filepath.Base(path)), nil
 	}
 	return filepath.Abs(path)
 }

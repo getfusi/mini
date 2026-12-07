@@ -24,7 +24,7 @@ Everything mini keeps is in `~/.mini`:
 |---|---|
 | Your settings | `~/.mini/config.yaml` and `~/.mini/servers/*.yaml` |
 | Browser logins | `~/.mini/internal/NAME.token.json` |
-| Full results, so your agent can fetch what mini cut | `~/.mini/internal/responses/`, deleted after an hour |
+| Full results, so your agent can fetch what mini cut | `~/.mini/internal/responses/`, deleted after a day |
 | mini's log | `~/.mini/internal/daemon/daemon.log` |
 
 mini writes logins and the files it creates so only your user can read them. They're stored as plain files, not in your system's keychain, so anyone who can read your home folder can read them.

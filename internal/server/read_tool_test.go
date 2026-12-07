@@ -94,7 +94,11 @@ func TestProxy_MiniRead_FileNotFound(t *testing.T) {
 	if !rejected(resp) {
 		t.Fatalf("expected error for non-existent file, got: %v", resp)
 	}
-	if text, _ := json.Marshal(resp); strings.Contains(string(text), cfg.ResponseDir) {
+	text, _ := json.Marshal(resp)
+	if !strings.Contains(string(text), "response file not found; call the tool again") {
+		t.Errorf("error should tell the agent to call the tool again, got: %s", text)
+	}
+	if strings.Contains(string(text), cfg.ResponseDir) {
 		t.Errorf("error message must not expose store path, got: %s", text)
 	}
 }
