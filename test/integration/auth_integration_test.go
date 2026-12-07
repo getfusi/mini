@@ -5,12 +5,18 @@ package integration_test
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"os/exec"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -101,32 +107,42 @@ func TestIntegrationAuth_noTokenNoAuthHeader(t *testing.T) {
 	}
 }
 
+const (
+	firstTestPort = 20000
+	// A released ":0" port goes back to the ephemeral range, where another test can take it before mini binds it.
+	linuxEphemeralPortStart = 32768
+	testPortCount           = linuxEphemeralPortStart - firstTestPort
+)
+
+var lastTestPort = func() *atomic.Int64 {
+	var last atomic.Int64
+	last.Store(int64(os.Getpid()))
+	return &last
+}()
+
 func freeLoopbackPort(t *testing.T) int {
 	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer listener.Close()
-	return listener.Addr().(*net.TCPAddr).Port
-}
-
-func waitForLine(t *testing.T, lines <-chan string, prefix string) string {
-	t.Helper()
-	timeout := time.After(30 * time.Second)
-	for {
-		select {
-		case line, open := <-lines:
-			if !open {
-				t.Fatalf("output ended before a line starting %q", prefix)
-			}
-			if strings.HasPrefix(line, prefix) {
-				return line
-			}
-		case <-timeout:
-			t.Fatalf("no output line starting %q within 30s", prefix)
+	for range testPortCount {
+		port := firstTestPort + int(lastTestPort.Add(1)%testPortCount)
+		if portFreeOnBothLoopbacks(port) {
+			return port
 		}
 	}
+	t.Fatalf("no free loopback port from %d to %d", firstTestPort, firstTestPort+testPortCount-1)
+	return 0
+}
+
+func portFreeOnBothLoopbacks(port int) bool {
+	for _, host := range []string{"127.0.0.1", "::1"} {
+		listener, err := net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
+		if errors.Is(err, syscall.EADDRINUSE) {
+			return false
+		}
+		if err == nil {
+			listener.Close()
+		}
+	}
+	return true
 }
 
 func TestIntegrationAuth_miniAuthLogsInThroughTheRunningDaemon(t *testing.T) {
@@ -330,7 +346,33 @@ type miniAuthRun struct {
 
 func runMiniAuth(t *testing.T, cfg string) (miniAuthRun, error) {
 	t.Helper()
-	cmd := exec.Command(miniBin, "--config", cfg, "auth", "svc")
+	mini := startMini(t, cfg, "auth", "svc")
+	var run miniAuthRun
+	run.authURL = mini.waitForLine(t, "http")
+	if resp := authtest.Authorize(t, run.authURL, "test-auth-code"); resp != nil {
+		resp.Body.Close()
+		run.callbackStatus = resp.StatusCode
+		run.nextPage = resp.Header.Get("Location")
+	}
+	run.authorized = mini.waitForLine(t, "authorized")
+	for line := range mini.lines { // Wait closes the pipe, so the output is read to its end first
+		run.after = append(run.after, line)
+	}
+	return run, mini.exited()
+}
+
+type runningMini struct {
+	lines  <-chan string
+	stderr *syncBuffer
+	exited func() error
+}
+
+func startMini(t *testing.T, cfg string, args ...string) runningMini {
+	t.Helper()
+	stopDaemonsAtCleanup(t, cfg)
+	cmd := exec.Command(miniBin, append([]string{"--config", cfg}, args...)...)
+	stderr := &syncBuffer{}
+	cmd.Stderr = stderr
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -338,9 +380,10 @@ func runMiniAuth(t *testing.T, cfg string) (miniAuthRun, error) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
+	exited := sync.OnceValue(cmd.Wait)
 	t.Cleanup(func() {
 		cmd.Process.Kill() //nolint:errcheck // it has exited unless the test failed first
-		reapDaemons(cfg)
+		exited()           //nolint:errcheck
 	})
 	lines := make(chan string, 16)
 	go func() {
@@ -349,18 +392,33 @@ func runMiniAuth(t *testing.T, cfg string) (miniAuthRun, error) {
 			lines <- scanner.Text()
 		}
 	}()
-	var run miniAuthRun
-	run.authURL = waitForLine(t, lines, "http")
-	if resp := authtest.Authorize(t, run.authURL, "test-auth-code"); resp != nil {
-		resp.Body.Close()
-		run.callbackStatus = resp.StatusCode
-		run.nextPage = resp.Header.Get("Location")
+	return runningMini{lines: lines, stderr: stderr, exited: exited}
+}
+
+func (m runningMini) waitForLine(t *testing.T, prefix string) string {
+	t.Helper()
+	timeout := time.After(30 * time.Second)
+	for {
+		select {
+		case line, open := <-m.lines:
+			if !open {
+				t.Fatalf("mini's output ended before a line starting %q: it exited with %s and stderr:\n%s",
+					prefix, m.exitStatus(), m.stderr.String())
+			}
+			if strings.HasPrefix(line, prefix) {
+				return line
+			}
+		case <-timeout:
+			t.Fatalf("no output line starting %q within 30s; mini's stderr so far:\n%s", prefix, m.stderr.String())
+		}
 	}
-	run.authorized = waitForLine(t, lines, "authorized")
-	for line := range lines { // Wait closes the pipe, so the output is read to its end first
-		run.after = append(run.after, line)
+}
+
+func (m runningMini) exitStatus() string {
+	if err := m.exited(); err != nil {
+		return err.Error()
 	}
-	return run, cmd.Wait()
+	return "exit status 0"
 }
 
 type configPage struct {

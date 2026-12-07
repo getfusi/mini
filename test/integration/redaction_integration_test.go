@@ -322,14 +322,11 @@ func startDebugDaemon(t *testing.T, cfg string) *syncBuffer {
 	out := &syncBuffer{}
 	cmd := exec.Command(miniBin, "--config", cfg, "daemon", "--log-level", "debug")
 	cmd.Stdout, cmd.Stderr = out, out
+	stopDaemonsAtCleanup(t, cfg)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		cmd.Process.Kill() //nolint:errcheck
-		cmd.Wait()         //nolint:errcheck
-		reapDaemons(cfg)
-	})
+	t.Cleanup(func() { stopDaemonProcess(cmd) })
 	waitForDaemon(t, cfg)
 	return out
 }
@@ -448,12 +445,13 @@ func TestIntegrationRedaction_failedTokenExchange_showsNoCredentials(t *testing.
 	cmd := exec.Command(miniBin, "--config", cfg, "auth", "svc")
 	output := &syncBuffer{}
 	cmd.Stdout, cmd.Stderr = output, output
+	stopDaemonsAtCleanup(t, cfg)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
 		cmd.Process.Kill() //nolint:errcheck // it has exited unless the test failed first
-		reapDaemons(cfg)
+		cmd.Wait()         //nolint:errcheck
 	})
 	waitFor(t, "mini auth to print the login URL", func() bool { return strings.Contains(output.String(), "http") })
 	authURL := loginURLIn(t, output.String())

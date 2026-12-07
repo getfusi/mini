@@ -18,14 +18,13 @@ var pageURL = regexp.MustCompile(`http://127\.0\.0\.1:\d+/#t=\S+`)
 func TestIntegrationConfigPage_startsMiniWhenNoneRunsAndReusesItTheNextTime(t *testing.T) {
 	t.Parallel()
 	cfg := shortConfigDir(t)
-	t.Cleanup(func() { reapDaemons(cfg) })
 	settings := config.DefaultConfig()
 	settings.DisableAuthBrowserOpen = true
 	configtest.WriteConfig(t, cfg, settings)
 	writeFakeServer(t, cfg, fakeServerParams{ServerName: "svc", Fixtures: filepath.Join(fixturesDir, "github")})
 
 	first, stderr, code := runCLI(t, cfg, "config", "svc")
-	started := daemonPIDs(t, cfg)
+	started := daemonPIDs(cfg)
 	again, _, againCode := runCLI(t, cfg, "config", "svc")
 
 	link := pageURL.FindString(first)
@@ -38,16 +37,15 @@ func TestIntegrationConfigPage_startsMiniWhenNoneRunsAndReusesItTheNextTime(t *t
 	if tools := page.waitForTools(); len(tools) == 0 {
 		t.Error("the page lists no tools for svc")
 	}
-	if againCode != 0 || pageURL.FindString(again) == "" || !slices.Equal(daemonPIDs(t, cfg), started) {
+	if againCode != 0 || pageURL.FindString(again) == "" || !slices.Equal(daemonPIDs(cfg), started) {
 		t.Errorf("second mini config = exit %d, %q, minis %v; want a new link from the same mini %v",
-			againCode, again, daemonPIDs(t, cfg), started)
+			againCode, again, daemonPIDs(cfg), started)
 	}
 }
 
 func TestIntegrationConfigPage_aToolDisabledFromThePageLeavesTheAgentsToolList(t *testing.T) {
 	t.Parallel()
 	cfg := shortConfigDir(t)
-	t.Cleanup(func() { reapDaemons(cfg) })
 	settings := config.DefaultConfig()
 	settings.DisableAuthBrowserOpen = true
 	configtest.WriteConfig(t, cfg, settings)

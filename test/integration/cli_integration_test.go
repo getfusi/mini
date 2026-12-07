@@ -3,7 +3,6 @@
 package integration_test
 
 import (
-	"bufio"
 	"encoding/json"
 	"net/http"
 	"os"
@@ -708,36 +707,10 @@ func TestIntegrationCLI_auth_findsTheLoginOfAServerAddedWithoutConnecting(t *tes
 		Name: "fresh", Transport: "http", URL: unprobed.URL,
 	})
 
-	cmd := exec.Command(miniBin, "--config", cfg, "auth", "fresh")
-	var stderr syncBuffer
-	cmd.Stderr = &stderr
-	t.Cleanup(func() {
-		if t.Failed() {
-			t.Logf("mini auth's stderr: %s", stderr.String())
-		}
-	})
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		cmd.Process.Kill() //nolint:errcheck // the login is left waiting for a browser
-		cmd.Wait()         //nolint:errcheck // killed above
-		reapDaemons(cfg)
-	})
-	lines := make(chan string, 16)
-	go func() {
-		defer close(lines)
-		for scanner := bufio.NewScanner(stdout); scanner.Scan(); {
-			lines <- scanner.Text()
-		}
-	}()
+	mini := startMini(t, cfg, "auth", "fresh")
 
 	// The test's authorization server can't register mini, so the login stops after it starts.
-	waitForLine(t, lines, "Authorizing fresh")
+	mini.waitForLine(t, "Authorizing fresh")
 }
 
 func TestIntegrationCLI_add_DetectsOAuthAndStartsAuthorization(t *testing.T) {
