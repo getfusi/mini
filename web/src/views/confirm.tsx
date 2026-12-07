@@ -7,12 +7,11 @@ export interface ConfirmProps {
   readonly tool: ToolView;
   readonly args: Args;
   readonly idPrefix: string;
-  readonly running: boolean;
   readonly onRun: () => void;
   readonly onCancel: () => void;
 }
 
-export function Confirm({ tool, args, idPrefix, running, onRun, onCancel }: ConfirmProps) {
+export function Confirm({ tool, args, idPrefix, onRun, onCancel }: ConfirmProps) {
   const strong = confirmLevel(tool.annotations) === "strong";
   return (
     // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Escape bubbles up from its buttons
@@ -25,16 +24,16 @@ export function Confirm({ tool, args, idPrefix, running, onRun, onCancel }: Conf
     >
       <ConfirmQuestion id={`${idPrefix}-confirm`} tool={tool.name} strong={strong} />
       <pre>{prettyJSON(args)}</pre>
-      <ConfirmButtons strong={strong} running={running} onRun={onRun} onCancel={onCancel} />
+      <ConfirmButtons strong={strong} onRun={onRun} onCancel={onCancel} />
     </div>
   );
 }
 
-interface ConfirmButtonsProps extends Pick<ConfirmProps, "running" | "onRun" | "onCancel"> {
-  readonly strong: boolean;
-}
-
-function ConfirmButtons({ strong, running, onRun, onCancel }: ConfirmButtonsProps) {
+function ConfirmButtons({
+  strong,
+  onRun,
+  onCancel,
+}: Pick<ConfirmProps, "onRun" | "onCancel"> & { readonly strong: boolean }) {
   const runRef = useRef<HTMLButtonElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
   // Focus lands where Enter is safe: on Cancel when the tool says it's destructive.
@@ -43,14 +42,8 @@ function ConfirmButtons({ strong, running, onRun, onCancel }: ConfirmButtonsProp
   }, [strong]);
   return (
     <>
-      <button
-        type="button"
-        ref={runRef}
-        class={strong ? "button danger" : "button"}
-        aria-disabled={running}
-        onClick={running ? undefined : onRun}
-      >
-        {running ? "Running…" : "Run it"}
+      <button type="button" ref={runRef} class={strong ? "button danger" : "button"} onClick={onRun}>
+        Run it
       </button>
       <button type="button" ref={cancelRef} class="button secondary" onClick={onCancel}>
         Cancel

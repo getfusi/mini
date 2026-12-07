@@ -1,6 +1,6 @@
 import { useInvoke, type Invoke, type RunUpdate } from "../hooks/tool_runs.ts";
 import { runNote, WHOLE_CALL } from "../model/invoke.ts";
-import { shownStep, type SettledStep, type ToolRun } from "../model/invoke_form.ts";
+import type { CallStep, ToolRun } from "../model/invoke_form.ts";
 import type { ToolView } from "../model/tools.ts";
 import { ArgumentFields } from "./argument_fields.tsx";
 import { CallResultView } from "./call_result.tsx";
@@ -26,7 +26,7 @@ export function InvokePanel({ server, tool, idPrefix, run }: InvokePanelProps) {
       {note && <p class="muted">{note}</p>}
       {!tool.enabled && <p class="run-as-you">Disabled for agents: this runs as you.</p>}
       <RunControls tool={tool} call={call} idPrefix={idPrefix} />
-      <RunOutcome step={shownStep(step)} forAgents={tool.enabled} />
+      <RunOutcome step={step} forAgents={tool.enabled} />
     </details>
   );
 }
@@ -56,11 +56,7 @@ interface PanelPartProps {
 // While the confirmation is up, it shows the arguments Run it sends, so the form can't change them.
 function Arguments({ tool, call, idPrefix }: PanelPartProps) {
   return (
-    <fieldset
-      class="arg-form"
-      disabled={shownStep(call.step).phase === "confirming"}
-      data-refocus={`${idPrefix}-args-view`}
-    >
+    <fieldset class="arg-form" disabled={call.step.phase === "confirming"} data-refocus={`${idPrefix}-args-view`}>
       {call.form.json === null ? (
         <FormArguments {...{ tool, call, idPrefix }} />
       ) : (
@@ -103,14 +99,12 @@ function JSONArguments({ call, idPrefix }: Omit<PanelPartProps, "tool">) {
 
 // Run stays in place, inert while a call runs, so focus stays on it; whatever replaces it hands focus back.
 function RunControls({ tool, call, idPrefix }: PanelPartProps) {
-  const running = call.step.phase === "running";
-  const shown = shownStep(call.step);
-  if (shown.phase === "confirming") {
-    const onRun = (): void => void call.run(shown.args);
-    const onCancel = running ? call.cancel : call.reset;
-    return <Confirm {...{ tool, idPrefix, running, onRun, onCancel }} args={shown.args} />;
+  const { step } = call;
+  if (step.phase === "confirming") {
+    const onRun = (): void => void call.run(step.args);
+    return <Confirm tool={tool} idPrefix={idPrefix} args={step.args} onRun={onRun} onCancel={call.reset} />;
   }
-  return <RunButtons tool={tool} call={call} idPrefix={idPrefix} running={running} />;
+  return <RunButtons tool={tool} call={call} idPrefix={idPrefix} running={step.phase === "running"} />;
 }
 
 function RunButtons({ tool, call, idPrefix, running }: PanelPartProps & { readonly running: boolean }) {
@@ -134,7 +128,15 @@ function RunButtons({ tool, call, idPrefix, running }: PanelPartProps & { readon
   );
 }
 
-function RunOutcome({ step, forAgents }: { readonly step: SettledStep; readonly forAgents: boolean }) {
+function RunOutcome({ step, forAgents }: { readonly step: CallStep; readonly forAgents: boolean }) {
+  if (step.phase === "running") {
+    return (
+      <p class="loading-line" role="status">
+        <span class="spinner" aria-hidden="true" />
+        Running…
+      </p>
+    );
+  }
   if (step.phase === "done") return <CallResultView result={step.result} forAgents={forAgents} />;
   if (step.phase !== "failed") return null;
   return (

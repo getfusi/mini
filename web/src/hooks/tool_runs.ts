@@ -6,7 +6,6 @@ import {
   formFromJSON,
   formToJSON,
   freshRun,
-  shownStep,
   withInput,
   type ArgumentForm,
   type CallStep,
@@ -84,7 +83,7 @@ interface RecordedCall {
 async function callAndRecord({ server, tool, args, update }: RecordedCall): Promise<void> {
   const setStep = (step: CallStep): void => update((r) => ({ ...r, step }));
   const abort = new AbortController();
-  update((r) => ({ ...r, step: { phase: "running", args, abort, shown: shownStep(r.step) } }));
+  setStep({ phase: "running", args, abort });
   try {
     setStep({ phase: "done", args, result: await callTool({ tool, args, signal: abort.signal }) });
   } catch (err) {

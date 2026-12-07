@@ -21,7 +21,6 @@ interface Fixture {
 const FIXTURES: Readonly<Record<string, Fixture>> = {
   list_notes: { result: { notes: ["Buy milk"] } },
   delete_note: { result: { deleted: true } },
-  count_notes: { result: { count: 1 }, annotations: { readOnlyHint: true } },
   clear_notes: { result: { cleared: 1 }, annotations: { destructiveHint: true } },
 };
 

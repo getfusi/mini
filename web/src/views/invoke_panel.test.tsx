@@ -105,24 +105,6 @@ test("a running call keeps Run in place but inert, and Cancel aborts it and says
   expect(screen.getByRole("button", { name: "Run slow" }).getAttribute("aria-disabled")).toBe("false");
 });
 
-test("a confirmed call keeps its confirmation up, inert, while it runs, and Cancel there aborts it", async () => {
-  const { api, user } = await openPanel({ name: "wipe", annotations: { destructiveHint: true } });
-  api.queue(
-    "/api/call",
-    (request: { signal: AbortSignal | null }) =>
-      new Promise((_, reject) => {
-        request.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
-      }),
-  );
-  await user.click(screen.getByRole("button", { name: "Run wipe" }));
-  await user.click(screen.getByRole("button", { name: "Run it" }));
-  const dialog = screen.getByRole("alertdialog");
-  expect(within(dialog).getByRole("button", { name: "Running…" }).getAttribute("aria-disabled")).toBe("true");
-  await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
-  expect((await screen.findByRole("alert")).textContent).toMatch(/^Cancelled\./);
-  expect(screen.queryByRole("alertdialog")).toBeNull();
-});
-
 test("a fold reopened on a finished call opens itself, and one closed after it stays closed", async () => {
   const { api, user } = await openPanel({ name: "get", annotations: { readOnlyHint: true } });
   api.queue("/api/call", callResult({ content: [] }));

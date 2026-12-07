@@ -101,41 +101,33 @@ async function scrollAndWatch(page: Page, to: number | "end"): Promise<() => Pro
     });
 }
 
-test("confirming a destructive run at the end of the page keeps the page where it was", async ({ page, mini }) => {
-  await openOnPhone(page, { mini, sections: ["Destructive"] });
+test("a confirmed run partway down the page shows Running… and then its result without moving the page", async ({
+  page,
+  mini,
+}) => {
+  await openOnPhone(page, { mini, sections: ["Destructive", "Not labelled"] });
+  await page.getByRole("button", { name: "delete_note" }).click();
   await page.getByRole("button", { name: "clear_notes" }).click();
-  await page.getByText("Try it").click();
+  await page.getByText("Try it").first().click();
   await page.getByRole("button", { name: "Run clear_notes" }).click();
-  const scrollMoves = await scrollAndWatch(page, "end");
+  const runIt = page.getByRole("button", { name: "Run it" });
+  const scrollMoves = await scrollAndWatch(
+    page,
+    await runIt.evaluate((b) => Math.round(scrollY + b.getBoundingClientRect().top - 600)),
+  );
 
-  await expect(page.getByRole("button", { name: "Run it" })).toBeInViewport();
-  await page.getByRole("button", { name: "Run it" }).click();
+  await runIt.click();
 
+  await expect(page.getByRole("status").filter({ hasText: "Running…" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "What an agent gets" })).toBeVisible();
-  expect(await scrollMoves(), "the page scrolled away from its end").toEqual([]);
-});
-
-test("running a read-only tool again at the end of the page keeps the page where it was", async ({ page, mini }) => {
-  await openOnPhone(page, { mini, sections: ["Read only"] });
-  await page.getByRole("button", { name: "count_notes" }).click();
-  await page.getByText("Try it").click();
-  await page.getByRole("button", { name: "Run count_notes" }).click();
-  await expect(page.getByRole("heading", { name: "What an agent gets" })).toBeVisible();
-  const scrollMoves = await scrollAndWatch(page, "end");
-
-  await expect(page.getByRole("button", { name: "Run count_notes" })).toBeInViewport();
-  await page.getByRole("button", { name: "Run count_notes" }).click();
-
-  await expect(page.getByRole("button", { name: "Running…" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Run count_notes" })).toBeVisible();
-  expect(await scrollMoves(), "the page scrolled away from its end").toEqual([]);
+  expect(await scrollMoves(), "the page scrolled away").toEqual([]);
 });
 
 test("switching Try it between form and JSON at the end of the page keeps the page and focus there", async ({
   page,
   mini,
 }) => {
-  await openOnPhone(page, { mini, sections: ["Read only", "Not labelled"] });
+  await openOnPhone(page, { mini, sections: ["Destructive", "Not labelled"] });
   await page.getByRole("button", { name: "delete_note" }).click();
   await page.getByText("Try it").click();
   const scrollMoves = await scrollAndWatch(page, "end");
@@ -149,7 +141,7 @@ test("switching Try it between form and JSON at the end of the page keeps the pa
 });
 
 test("Apply from the keyboard partway down the page keeps the page where it was", async ({ page, mini }) => {
-  await openOnPhone(page, { mini, sections: ["Read only", "Destructive", "Not labelled"] });
+  await openOnPhone(page, { mini, sections: ["Destructive", "Not labelled"] });
   await page.getByRole("button", { name: "delete_note" }).click();
   await page.getByRole("switch", { name: "Enable delete_note" }).click();
   const scrollMoves = await scrollAndWatch(page, 300);

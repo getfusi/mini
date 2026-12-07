@@ -21,21 +21,12 @@ export interface ArgumentForm {
   readonly errors: Readonly<Record<string, string>>;
 }
 
-export type SettledStep =
+export type CallStep =
   | { readonly phase: "idle" }
   | { readonly phase: "confirming"; readonly args: Args }
+  | { readonly phase: "running"; readonly args: Args; readonly abort: AbortController }
   | { readonly phase: "done"; readonly args: Args; readonly result: CallResult }
   | { readonly phase: "failed"; readonly args: Args; readonly message: Message };
-
-// A running call keeps the step it started from on screen until it ends: dropping it would shrink the page
-// for an instant, and a reader at its end would be scrolled up to fit.
-export type CallStep =
-  | SettledStep
-  | { readonly phase: "running"; readonly args: Args; readonly abort: AbortController; readonly shown: SettledStep };
-
-export function shownStep(step: CallStep): SettledStep {
-  return step.phase === "running" ? step.shown : step;
-}
 
 export interface ToolRun {
   readonly form: ArgumentForm;
