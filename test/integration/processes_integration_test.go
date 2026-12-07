@@ -3,7 +3,6 @@
 package integration_test
 
 import (
-	"flag"
 	"fmt"
 	"os"
 	"os/exec"
@@ -92,29 +91,4 @@ func killLeakedDaemons() (leaked bool) {
 		return true
 	})
 	return leaked
-}
-
-func sweepBeforeTimeout() {
-	f := flag.Lookup("test.timeout")
-	if f == nil {
-		return
-	}
-	timeout, ok := f.Value.(flag.Getter).Get().(time.Duration)
-	if !ok || timeout <= 10*time.Second {
-		return
-	}
-	time.AfterFunc(timeout-3*time.Second, func() { // a binary panicking on -timeout runs no cleanups
-		fmt.Fprintln(os.Stderr, "the suite is about to time out; stopping its mini processes first")
-		for start := time.Now(); ; time.Sleep(100 * time.Millisecond) {
-			sig := syscall.SIGTERM
-			if time.Since(start) > 1500*time.Millisecond {
-				sig = syscall.SIGKILL
-			}
-			configDirsWithDaemons.Range(func(key, _ any) bool {
-				cfg, _ := key.(string)
-				signalAll(pgrep("config "+cfg+" "), sig)
-				return true
-			})
-		}
-	})
 }
