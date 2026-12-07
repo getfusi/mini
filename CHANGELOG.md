@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.1.1 — 2026-12-07
+
+- **Straight to a server's tools after signing in** — when `mini init` runs a login, the browser lands on that server's tools. The page says the server is connected at once and shows a loading card while its tools are listed, then fades the tools card in.
+- **Try it starts from the schema's values** — required arguments are filled in with the defaults a tool's schema supplies, and small snags in an open tool and Try it are fixed.
+- **A quieter tool list** — the arrow-key hint is gone from the config page; screen readers still hear it.
+- **Results stay readable for a day** — mini keeps full results for 24 hours instead of one hour (`response_ttl`). When a result has expired, `read` tells the agent to call the tool again.
+- **Less noise after `mini init`** — it points to `init.log` only when setup logged a warning.
+- Sign-in pages credit fusi.
+
 ## v0.1.0 — 2026-12-04
 
 First public release. mini is a local MCP proxy: your agents connect to mini, mini connects to your MCP servers, and tool results come back trimmed the way you set them up, so you decide what your agents spend tokens on.
