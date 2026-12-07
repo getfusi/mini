@@ -189,14 +189,12 @@ jobs:
   macos:
     # GitHub's arm64 macOS runners are capacity-constrained: a job there went unassigned for 15 minutes and
     # blocked the release, while an Intel runner picked one up in seconds.
-    # Only the black-box integration tests run here: they are where macOS differs, and the unit tests are pure logic.
     runs-on: macos-26-intel
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        # A hung runner has stalled here before; fail fast rather than burn the job's whole timeout.
         timeout-minutes: 5
         with:
           go-version-file: go.mod

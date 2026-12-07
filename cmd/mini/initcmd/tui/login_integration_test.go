@@ -74,11 +74,10 @@ func TestIntegrationInitUI_aWarningDuringSetupPointsToTheLogFile(t *testing.T) {
 	}
 }
 
-// Connect ignores enter on its first choice until its checks finish, so wait for what they settle to.
 func finishInit(term *terminal, settled string) string {
 	term.press("tab", "enter")
 	term.waitFor("Connect mini to Claude Code")
-	term.waitFor(settled)
+	term.waitFor(settled) // Connect ignores enter on its first choice until its checks finish.
 	term.press("enter")
 	if code := term.exitCode(); code != 0 {
 		term.t.Fatalf("exit code = %d, want 0; screen:\n%s", code, term.text())

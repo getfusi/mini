@@ -44,7 +44,9 @@ func daemonHTTPClient(cfg string) *http.Client {
 }
 
 func daemonHealthy(cfg string) bool {
-	resp, err := daemonHTTPClient(cfg).Get("http://localhost/healthz")
+	client := daemonHTTPClient(cfg)
+	client.Timeout = 3 * time.Second
+	resp, err := client.Get("http://localhost/healthz")
 	if err != nil {
 		return false
 	}
@@ -52,7 +54,7 @@ func daemonHealthy(cfg string) bool {
 	return resp.StatusCode == http.StatusOK
 }
 
-// Generous for a loaded runner, yet under stuckInitialize's hold, so a /healthz that waited on upstreams fails.
+// Generous for a loaded runner yet under stuckInitialize's 30s hold, so a /healthz that waits on upstreams fails.
 const daemonHealthyBound = 20 * time.Second
 
 func waitForDaemon(t *testing.T, cfg string) {
