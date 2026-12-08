@@ -18,17 +18,10 @@ export function InvokePanel({ server, tool, idPrefix, run }: InvokePanelProps) {
   const call = useInvoke({ server, tool, run, fieldsID: idPrefix });
   const { step } = call;
   const note = runNote(tool.annotations);
-  // While the confirmation is up, it shows the arguments Run it sends, so the form can't change them.
   return (
     <details class="invoke" data-called={step.phase !== "idle"} ref={openIfCalled}>
       <summary>Try it</summary>
-      <fieldset class="arg-form" disabled={step.phase === "confirming"}>
-        {call.form.json === null ? (
-          <FormArguments {...{ tool, call, idPrefix }} />
-        ) : (
-          <JSONArguments {...{ call, idPrefix }} />
-        )}
-      </fieldset>
+      <Arguments {...{ tool, call, idPrefix }} />
       <CallError id={`${idPrefix}-args-error`} error={call.form.errors[WHOLE_CALL]} />
       {note && <p class="muted">{note}</p>}
       {!tool.enabled && <p class="run-as-you">Disabled for agents: this runs as you.</p>}
@@ -60,11 +53,24 @@ interface PanelPartProps {
   readonly idPrefix: string;
 }
 
+// While the confirmation is up, it shows the arguments Run it sends, so the form can't change them.
+function Arguments({ tool, call, idPrefix }: PanelPartProps) {
+  return (
+    <fieldset class="arg-form" disabled={call.step.phase === "confirming"} data-refocus={`${idPrefix}-args-view`}>
+      {call.form.json === null ? (
+        <FormArguments {...{ tool, call, idPrefix }} />
+      ) : (
+        <JSONArguments {...{ call, idPrefix }} />
+      )}
+    </fieldset>
+  );
+}
+
 function FormArguments({ tool, call, idPrefix }: PanelPartProps) {
   return (
     <>
       <ArgumentFields schema={tool.inputSchema} form={call.form} idPrefix={idPrefix} onInput={call.setInput} />
-      <button type="button" class="link" onClick={call.toJSON}>
+      <button type="button" id={`${idPrefix}-args-view`} class="link" onClick={call.toJSON}>
         Edit as JSON
       </button>
     </>
@@ -84,7 +90,7 @@ function JSONArguments({ call, idPrefix }: Omit<PanelPartProps, "tool">) {
         value={call.form.json ?? ""}
         onInput={(e) => call.setJSON(e.currentTarget.value)}
       />
-      <button type="button" class="link" onClick={call.toForm}>
+      <button type="button" id={`${idPrefix}-args-view`} class="link" onClick={call.toForm}>
         Edit as a form
       </button>
     </>
@@ -111,7 +117,7 @@ function RunButtons({ tool, call, idPrefix, running }: PanelPartProps & { readon
         aria-disabled={running}
         onClick={running ? undefined : call.submit}
       >
-        {running ? "Running…" : `Run ${tool.name}`}
+        {`Run ${tool.name}`}
       </button>
       {running && (
         <button type="button" class="button secondary" onClick={call.cancel}>
@@ -123,6 +129,14 @@ function RunButtons({ tool, call, idPrefix, running }: PanelPartProps & { readon
 }
 
 function RunOutcome({ step, forAgents }: { readonly step: CallStep; readonly forAgents: boolean }) {
+  if (step.phase === "running") {
+    return (
+      <p class="loading-line" role="status">
+        <span class="spinner" aria-hidden="true" />
+        Running…
+      </p>
+    );
+  }
   if (step.phase === "done") return <CallResultView result={step.result} forAgents={forAgents} />;
   if (step.phase !== "failed") return null;
   return (

@@ -66,6 +66,93 @@ test("Try it runs a tool through mini and shows its result", async ({ page, mini
   await expect(page.getByText("Buy milk").filter({ visible: true })).toBeVisible();
 });
 
+declare global {
+  interface Window {
+    scrollMoves?: number[];
+  }
+}
+
+async function openOnPhone(page: Page, { mini, sections }: { mini: Mini; sections: string[] }): Promise<void> {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(await mini.launcherLink());
+  await expect(page.getByRole("heading", { level: 1, name: SERVER })).toBeVisible();
+  for (const section of sections) await page.getByRole("button", { name: new RegExp(`^${section}`) }).click();
+}
+
+async function scrollAndWatch(page: Page, to: number | "end"): Promise<() => Promise<number[]>> {
+  const at = await page.evaluate((y) => {
+    window.scrollTo(0, y === "end" ? document.documentElement.scrollHeight : y);
+    return window.scrollY;
+  }, to);
+  if (to === "end") expect(at, "the page is too short to scroll").toBeGreaterThan(0);
+  else expect(at, "the page is too short to scroll there").toBe(to);
+  await page.evaluate((y) => {
+    const moves: number[] = [];
+    window.scrollMoves = moves;
+    addEventListener("scroll", () => window.scrollY !== y && moves.push(window.scrollY));
+  }, at);
+  return () =>
+    page.evaluate(async () => {
+      // Scroll events fire with the next frame, so a jump the last render caused shows up two frames on.
+      for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame);
+      return window.scrollMoves ?? [];
+    });
+}
+
+test("a confirmed run partway down the page shows Running… and then its result without moving the page", async ({
+  page,
+  mini,
+}) => {
+  await openOnPhone(page, { mini, sections: ["Destructive", "Not labelled"] });
+  await page.getByRole("button", { name: "delete_note" }).click();
+  await page.getByRole("button", { name: "clear_notes" }).click();
+  await page.getByText("Try it").first().click();
+  await page.getByRole("button", { name: "Run clear_notes" }).click();
+  const runIt = page.getByRole("button", { name: "Run it" });
+  const scrollMoves = await scrollAndWatch(
+    page,
+    await runIt.evaluate((b) => Math.round(scrollY + b.getBoundingClientRect().top - 600)),
+  );
+
+  await runIt.click();
+
+  await expect(page.getByRole("status").filter({ hasText: "Running…" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "What an agent gets" })).toBeVisible();
+  expect(await scrollMoves(), "the page scrolled away").toEqual([]);
+});
+
+test("switching Try it between form and JSON at the end of the page keeps the page and focus there", async ({
+  page,
+  mini,
+}) => {
+  await openOnPhone(page, { mini, sections: ["Destructive", "Not labelled"] });
+  await page.getByRole("button", { name: "delete_note" }).click();
+  await page.getByText("Try it").click();
+  const scrollMoves = await scrollAndWatch(page, "end");
+
+  await page.getByRole("button", { name: "Edit as JSON" }).click();
+  await expect(page.getByRole("button", { name: "Edit as a form" })).toBeFocused();
+  await page.getByRole("button", { name: "Edit as a form" }).click();
+
+  await expect(page.getByRole("button", { name: "Edit as JSON" })).toBeFocused();
+  expect(await scrollMoves(), "the page scrolled away from its end").toEqual([]);
+});
+
+test("Apply from the keyboard partway down the page keeps the page where it was", async ({ page, mini }) => {
+  await openOnPhone(page, { mini, sections: ["Destructive", "Not labelled"] });
+  await page.getByRole("button", { name: "delete_note" }).click();
+  await page.getByRole("switch", { name: "Enable delete_note" }).click();
+  const scrollMoves = await scrollAndWatch(page, 300);
+
+  await page
+    .getByRole("button", { name: `Apply changes to ${SERVER}` })
+    .evaluate((b) => b.focus({ preventScroll: true }));
+  await page.keyboard.press("Enter");
+
+  await expect(page.getByRole("status")).toHaveText("Saved. Agents see the change now.");
+  expect(await scrollMoves(), "the page scrolled away").toEqual([]);
+});
+
 test("after a sign-in the page greets the server and loads the fusi credit's logo", async ({ page, mini }) => {
   await page.goto(await mini.signedInLink());
 

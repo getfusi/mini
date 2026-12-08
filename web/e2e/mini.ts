@@ -13,10 +13,18 @@ export interface Mini {
 
 export const SERVER = "notes";
 
-const FIXTURES: Readonly<Record<string, unknown>> = {
-  list_notes: { notes: ["Buy milk"] },
-  delete_note: { deleted: true },
+interface Fixture {
+  readonly result: unknown;
+  readonly annotations?: Readonly<Record<string, boolean>>;
+}
+
+const FIXTURES: Readonly<Record<string, Fixture>> = {
+  list_notes: { result: { notes: ["Buy milk"] } },
+  delete_note: { result: { deleted: true } },
+  clear_notes: { result: { cleared: 1 }, annotations: { destructiveHint: true } },
 };
+
+const CALLS_SLOW_ENOUGH_TO_SHOW_RUNNING = { tool: "*", method: "tools/call", type: "delay", delay_ms: 300 };
 
 interface Dirs {
   readonly root: string;
@@ -60,14 +68,16 @@ function writeSetup(root: string): Dirs {
   const dirs = { root, home: join(root, "home"), config: join(root, "config"), opened: join(root, "opened") };
   const fixtures = join(root, "fixtures");
   for (const dir of [dirs.home, join(dirs.config, "servers"), fixtures]) mkdirSync(dir, { recursive: true });
-  for (const [tool, result] of Object.entries(FIXTURES)) {
+  for (const [tool, { result, annotations }] of Object.entries(FIXTURES)) {
     writeFileSync(join(fixtures, `${tool}.json`), JSON.stringify(result));
+    if (annotations) writeFileSync(join(fixtures, `${tool}.schema.json`), JSON.stringify({ annotations }));
   }
   const browser = writeRecordingBrowser(root, dirs.opened);
   writeFileSync(join(dirs.config, "config.yaml"), `browser_command: ${yamlString(browser)}\n`);
   writeFileSync(
     join(dirs.config, "servers", `${SERVER}.yaml`),
-    `command: ${yamlString(binary("FAKEMCP_BIN"))}\nargs:\n  - --fixtures\n  - ${yamlString(fixtures)}\n`,
+    `command: ${yamlString(binary("FAKEMCP_BIN"))}\nargs:\n  - --fixtures\n  - ${yamlString(fixtures)}\n` +
+      `  - --initial-fault\n  - ${yamlString(JSON.stringify(CALLS_SLOW_ENOUGH_TO_SHOW_RUNNING))}\n`,
   );
   return dirs;
 }

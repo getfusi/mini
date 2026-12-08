@@ -99,7 +99,7 @@ export function useFocusRecovery(section: RefObject<HTMLElement | null>): (e: Fo
     if (!lost || lost.target.isConnected || document.activeElement !== document.body) return;
     const home = lost.home === undefined ? null : document.getElementById(lost.home);
     const find = (selector: string): HTMLElement | null | undefined => section.current?.querySelector(selector);
-    (home ?? find('.tool-row[tabindex="0"]') ?? find(".tool-count"))?.focus();
+    (home ?? find('.tool-row[tabindex="0"]') ?? find(".tool-count"))?.focus({ preventScroll: true });
   });
   return (e) => {
     if (!(e.target instanceof HTMLElement)) return;
