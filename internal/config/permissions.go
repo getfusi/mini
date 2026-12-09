@@ -16,6 +16,14 @@ func (p *PermissionsConfig) Hides(toolName string) bool {
 	return containsFold(p.Hidden, toolName)
 }
 
+// HidesAtLeast reports whether p hides every tool other hides, whatever tools the server lists.
+func (p *PermissionsConfig) HidesAtLeast(other *PermissionsConfig) bool {
+	if other.NewToolsMode() == NewToolsHidden {
+		return p.NewToolsMode() == NewToolsHidden && !slices.ContainsFunc(p.Visible, other.Hides)
+	}
+	return !slices.ContainsFunc(other.Listed(), func(tool string) bool { return !p.Hides(tool) })
+}
+
 func (p *PermissionsConfig) NewToolsMode() NewTools {
 	if p == nil || p.NewTools == "" {
 		return NewToolsVisible

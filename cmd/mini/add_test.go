@@ -638,3 +638,25 @@ func addWithHeader(t *testing.T, dir, header string) string {
 	}
 	return out.String()
 }
+
+func TestAddFromCodex_aRerunWithToolLimitsMiniLacksSaysSo(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(t.TempDir(), "config.toml")
+	testutil.WriteFile(t, path, "[mcp_servers.svc]\ncommand = \"svc-server\"\n")
+	if err := runAdd(dir, []string{"--from-codex", path}, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	testutil.WriteFile(t, path, "[mcp_servers.svc]\ncommand = \"svc-server\"\ndisabled_tools = [\"delete\"]\n")
+	var out bytes.Buffer
+
+	if err := runAdd(dir, []string{"--from-codex", path}, &out); err != nil {
+		t.Fatalf("rerun: %v", err)
+	}
+
+	if want := ": svc not imported, mini's config has a different tool visibility"; !strings.Contains(
+		out.String(),
+		want,
+	) {
+		t.Errorf("output:\n%s\nwant %q, not already configured", out.String(), want)
+	}
+}

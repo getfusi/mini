@@ -32,7 +32,7 @@ func readWrittenServers(configDir string) (WrittenServers, error) {
 }
 
 func (w WrittenServers) same(sc config.ServerConfig) (config.ServerConfig, bool) {
-	i := slices.IndexFunc(w, func(written config.ServerConfig) bool { return agents.SameServer(written, sc) })
+	i := slices.IndexFunc(w, func(written config.ServerConfig) bool { return agents.StandsInFor(written, sc) })
 	if i < 0 {
 		return config.ServerConfig{}, false
 	}

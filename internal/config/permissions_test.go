@@ -66,3 +66,43 @@ func TestServerFile_refusesPermissionsTheModeWouldIgnore(t *testing.T) {
 		})
 	}
 }
+
+func TestPermissionsHidesAtLeast(t *testing.T) {
+	hide := func(tools ...string) *PermissionsConfig { return &PermissionsConfig{Hidden: tools} }
+	only := func(tools ...string) *PermissionsConfig {
+		return &PermissionsConfig{NewTools: NewToolsHidden, Visible: tools}
+	}
+	tests := []struct {
+		name        string
+		mini, agent *PermissionsConfig
+		want        bool
+	}{
+		{name: "an agent without limits is covered by anything", mini: nil, agent: nil, want: true},
+		{name: "mini hiding more than the agent asks", mini: hide("delete"), agent: nil, want: true},
+		{name: "a hidden tool mini shows", mini: nil, agent: hide("delete"), want: false},
+		{
+			name:  "the same hidden tools in another case",
+			mini:  hide("Delete", "write"),
+			agent: hide("delete"),
+			want:  true,
+		},
+		{name: "an allow-list that excludes the hidden tool", mini: only("read"), agent: hide("delete"), want: true},
+		{
+			name:  "an allow-list that includes the hidden tool",
+			mini:  only("read", "delete"),
+			agent: hide("delete"),
+			want:  false,
+		},
+		{name: "a hide list can't keep an allow-list", mini: hide("delete"), agent: only("read"), want: false},
+		{name: "a narrower allow-list", mini: only("read"), agent: only("read", "write"), want: true},
+		{name: "a wider allow-list", mini: only("read", "write"), agent: only("read"), want: false},
+		{name: "an empty allow-list keeps any allow-list", mini: only(), agent: only("read"), want: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.mini.HidesAtLeast(tt.agent); got != tt.want {
+				t.Errorf("%+v.HidesAtLeast(%+v) = %t, want %t", tt.mini, tt.agent, got, tt.want)
+			}
+		})
+	}
+}

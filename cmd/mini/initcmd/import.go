@@ -188,9 +188,12 @@ func (plan *ImportPlan) foundInMini(written config.ServerConfig, from AgentEntry
 	plan.InMini[i].From = append(plan.InMini[i].From, from)
 }
 
-// One server under several names is imported once: twice would expose its tools twice.
+// One server under several names is imported once: twice would expose its tools twice. Entries
+// that limit its tools differently stay apart, so one entry's limits never drop another's.
 func addToGroup(groups []*serverGroup, e agentEntry) []*serverGroup {
-	i := slices.IndexFunc(groups, func(g *serverGroup) bool { return agents.SameServer(g.config, e.server.Config) })
+	i := slices.IndexFunc(groups, func(g *serverGroup) bool {
+		return agents.StandsInFor(g.config, e.server.Config) && agents.StandsInFor(e.server.Config, g.config)
+	})
 	if i >= 0 {
 		groups[i].entries = append(groups[i].entries, e)
 		return groups

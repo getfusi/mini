@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"github.com/BurntSushi/toml"
+
+	"github.com/getfusi/mini/internal/config"
 )
 
 type codexMCPEntry struct {
@@ -16,6 +18,9 @@ type codexMCPEntry struct {
 	EnvHTTPHeaders    map[string]string `toml:"env_http_headers"`
 	BearerTokenEnvVar string            `toml:"bearer_token_env_var"`
 	Enabled           *bool             `toml:"enabled"`
+	// Set but empty, enabled_tools lets no tool through, so unset and empty differ.
+	EnabledTools  *[]string `toml:"enabled_tools"`
+	DisabledTools []string  `toml:"disabled_tools"`
 }
 
 var codexFormat = entryFormat{
@@ -68,14 +73,39 @@ func decodeCodexEntries(data []byte) (map[string]codexMCPEntry, map[string][]str
 }
 
 func (e codexMCPEntry) server(name string) Server {
-	disabled := switchedOff(e.Enabled)
+	s := e.connection(name)
+	s.Disabled = switchedOff(e.Enabled)
+	s.Config.Permissions = codexToolLimits(e.EnabledTools, e.DisabledTools)
+	return s
+}
+
+func (e codexMCPEntry) connection(name string) Server {
 	if e.URL == "" {
-		return Server{Config: e.stdioServer(name), Disabled: disabled}
+		return Server{Config: e.stdioServer(name)}
 	}
 	fields := e.clientEntryFields
 	var unusedOverrides map[string]string
 	fields.Headers, unusedOverrides = e.headers()
-	return Server{Config: fields.httpServer(name, e.URL), Disabled: disabled, UnusedEnvHeaders: unusedOverrides}
+	return Server{Config: fields.httpServer(name, e.URL), UnusedEnvHeaders: unusedOverrides}
+}
+
+// codexToolLimits gives the tools Codex exposes as mini's visibility: Codex keeps only enabled_tools
+// when it is set, then removes disabled_tools.
+func codexToolLimits(enabled *[]string, disabled []string) *config.PermissionsConfig {
+	if enabled == nil {
+		if len(disabled) == 0 {
+			return nil
+		}
+		return &config.PermissionsConfig{Hidden: slices.Clone(disabled)}
+	}
+	hidden := config.PermissionsConfig{Hidden: disabled}
+	var visible []string
+	for _, tool := range *enabled {
+		if !hidden.Hides(tool) {
+			visible = append(visible, tool)
+		}
+	}
+	return &config.PermissionsConfig{NewTools: config.NewToolsHidden, Visible: visible}
 }
 
 func (e codexMCPEntry) headers() (map[string]string, map[string]string) {

@@ -2,6 +2,7 @@ package initcmd
 
 import (
 	"errors"
+	"fmt"
 	"reflect"
 	"slices"
 	"testing"
@@ -426,6 +427,33 @@ func TestPlanImport_aSecondConfigIsSuffixedFromItsOwnName(t *testing.T) {
 		t.Errorf(
 			"candidates = %+v; want gh-2, suffixed from gh rather than the github mini already has",
 			plan.Candidates,
+		)
+	}
+}
+
+func TestPlanImport_entriesThatLimitToolsDifferentlyAreSeparateConfigs(t *testing.T) {
+	full := agents.Server{Config: config.ServerConfig{Command: "files-server"}}
+	limited := full
+	limited.Config.Permissions = &config.PermissionsConfig{NewTools: config.NewToolsHidden, Visible: []string{"read"}}
+	plan := planFor([]agents.Agent{
+		agentWith("Claude Code", map[string]agents.Server{"files": full}),
+		agentWith("Codex", map[string]agents.Server{"files": limited, "fs": limited}),
+	})
+
+	var got []string
+	for _, c := range plan.Candidates {
+		got = append(got, fmt.Sprintf("%s %v %+v", c.Server.Name, c.From, c.Server.Permissions))
+	}
+
+	want := []string{
+		"files [{Claude Code files}] <nil>",
+		"fs [{Codex files} {Codex fs}] &{NewTools:hidden Hidden:[] Visible:[read]}",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf(
+			"candidates = %q\nwant %q: Codex's limits must not be folded into Claude Code's unlimited entry",
+			got,
+			want,
 		)
 	}
 }

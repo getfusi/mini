@@ -75,6 +75,33 @@ func TestMiniServersDuplicates(t *testing.T) {
 	}
 }
 
+func TestMiniServersDuplicates_anEntryKeepsToolLimitsMinisCopyDoesNot(t *testing.T) {
+	configDir := t.TempDir()
+	configtest.WriteServer(t, configDir, config.ServerConfig{Name: "files", Command: "files-server"})
+	configtest.WriteServer(t, configDir, config.ServerConfig{
+		Name: "tickets", Command: "tickets-server", Permissions: &config.PermissionsConfig{Hidden: []string{"delete"}},
+	})
+	mini, err := loadMiniServers(configDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	limited := func(command string, hidden ...string) agents.Server {
+		return agents.Server{Config: config.ServerConfig{
+			Command: command, Permissions: &config.PermissionsConfig{Hidden: hidden},
+		}}
+	}
+	entries := map[string]agents.Server{
+		"files":   limited("files-server", "delete"),
+		"tickets": limited("tickets-server", "delete"),
+	}
+
+	got := mini.Duplicates(entries, testSelf)
+
+	if want := map[string]string{"tickets": "tickets"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("duplicates = %v, want %v: removing files would expose the delete tool the agent hides", got, want)
+	}
+}
+
 func TestMiniServersCheck(t *testing.T) {
 	configDir := t.TempDir()
 	configtest.WriteServer(t, configDir, config.ServerConfig{Name: "up", Command: "up-server"})

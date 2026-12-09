@@ -109,5 +109,9 @@ func configuredDifferences(configDir string, imported config.ServerConfig) ([]st
 	if err != nil {
 		return nil, fmt.Errorf("could not compare it: %w", err)
 	}
-	return agents.ConnectionDifferences(configured, imported), nil
+	differences := agents.ConnectionDifferences(configured, imported)
+	if !configured.Permissions.HidesAtLeast(imported.Permissions) {
+		differences = append(differences, "tool visibility")
+	}
+	return differences, nil
 }

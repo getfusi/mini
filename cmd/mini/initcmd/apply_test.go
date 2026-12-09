@@ -246,6 +246,39 @@ func TestApply_disablesInCodex(t *testing.T) {
 	}
 }
 
+func TestApply_codexToolLimits_stayInMiniOrInCodex(t *testing.T) {
+	f := newApplyFixture(t)
+	configtest.WriteServer(t, f.configDir, config.ServerConfig{Name: "files", Command: "files-server"})
+	codex := f.write(t, "Codex", "[mcp_servers.files]\ncommand = \"files-server\"\ndisabled_tools = [\"delete\"]\n\n"+
+		"[mcp_servers.tickets]\ncommand = \"tickets-server\"\nenabled_tools = [\"read\"]\n")
+	written, err := readWrittenServers(f.configDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := PlanImport(ImportParams{Agents: []agents.Agent{codex}, Written: written, SelfPath: testSelf})
+	for _, sc := range plan.picked() {
+		if _, err = config.CreateServerFile(f.configDir, sc); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	results := f.apply(ConnectAndRemove, map[string]error{"files": nil, "tickets": nil}, codex)
+
+	tickets, err := config.ReadUnexpandedServer(f.configDir, "tickets")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tickets.Permissions.Hides("read") || !tickets.Permissions.Hides("delete") {
+		t.Errorf("tickets permissions = %+v, want only read visible, as in Codex", tickets.Permissions)
+	}
+	if got := results[0].Removed; !reflect.DeepEqual(got, []string{"tickets"}) {
+		t.Errorf("removed = %v, want only tickets: mini's files shows the delete tool Codex hides", got)
+	}
+	if got := entryNamesIn(t, codex); !reflect.DeepEqual(got, []string{"files", "mini"}) {
+		t.Errorf("Codex entries left on = %v, want files and mini", got)
+	}
+}
+
 func TestApply_choices(t *testing.T) {
 	setup := func(t *testing.T) (applyFixture, agents.Agent) {
 		f := newApplyFixture(t)

@@ -2,6 +2,7 @@ package agents
 
 import (
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"github.com/getfusi/mini/internal/config"
@@ -107,7 +108,7 @@ func TestCodexReader(t *testing.T) {
 		{
 			name: "codex settings mini doesn't carry over are dropped, including ones it has never seen",
 			file: "config.toml",
-			config: "[mcp_servers.s]\ncommand = \"run\"\ntool_timeout_sec = 60\nenabled_tools = [\"search\"]\n" +
+			config: "[mcp_servers.s]\ncommand = \"run\"\ntool_timeout_sec = 60\n" +
 				"default_tools_approval_mode = \"prompt\"\nsetting_added_later = true\n",
 			want: Server{Config: stdio("s", "run")},
 		},
@@ -120,6 +121,67 @@ func TestCodexReader(t *testing.T) {
 	t.Setenv("MINI_TEST_SET_KEY", "synthetic")
 	t.Setenv("MINI_TEST_BLANK_KEY", " ")
 	runReaderCases(t, ReadCodex, tests)
+}
+
+func TestParseCodex_toolLimits_exposeTheToolsCodexExposes(t *testing.T) {
+	tools := []string{"read", "write", "delete"}
+	tests := []struct {
+		name    string
+		limits  string
+		visible []string
+	}{
+		{name: "no limits", limits: "", visible: tools},
+		{name: "enabled_tools only", limits: `enabled_tools = ["read", "write"]`, visible: []string{"read", "write"}},
+		{name: "disabled_tools only", limits: `disabled_tools = ["delete"]`, visible: []string{"read", "write"}},
+		{
+			name:    "both: enabled_tools first, then disabled_tools hidden",
+			limits:  "enabled_tools = [\"read\", \"delete\"]\ndisabled_tools = [\"delete\", \"write\"]",
+			visible: []string{"read"},
+		},
+		{name: "an empty enabled_tools", limits: "enabled_tools = []", visible: nil},
+		{name: "an empty disabled_tools", limits: "disabled_tools = []", visible: tools},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			servers, err := ParseCodex([]byte("[mcp_servers.files]\ncommand = \"files-server\"\n" + tt.limits + "\n"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := visibleTools(servers["files"].Config, tools); !reflect.DeepEqual(got, tt.visible) {
+				t.Errorf("visible through mini = %v, want %v, the tools Codex exposes", got, tt.visible)
+			}
+		})
+	}
+}
+
+func TestParseCodex_toolLimitsSurviveTheServerFile(t *testing.T) {
+	servers, err := ParseCodex([]byte("[mcp_servers.files]\ncommand = \"files-server\"\nenabled_tools = [\"read\"]\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	configDir := t.TempDir()
+	if _, err = config.CreateServerFile(configDir, servers["files"].Config); err != nil {
+		t.Fatal(err)
+	}
+
+	written, err := config.ReadUnexpandedServer(configDir, "files")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := visibleTools(written, []string{"read", "delete"}); !reflect.DeepEqual(got, []string{"read"}) {
+		t.Errorf("visible after writing files.yaml = %v, want [read]", got)
+	}
+}
+
+func visibleTools(sc config.ServerConfig, tools []string) []string {
+	var visible []string
+	for _, tool := range tools {
+		if !sc.Permissions.Hides(tool) {
+			visible = append(visible, tool)
+		}
+	}
+	return visible
 }
 
 func TestReadCodex_aMalformedEntryIsAnError(t *testing.T) {
