@@ -78,9 +78,8 @@ func (m *miniServers) load(configDir string) error {
 }
 
 // Duplicates pairs each agent entry init may replace with the mini server it duplicates. Entries
-// that are switched off, weren't importable, or run mini are never replaced, and neither is one
-// whose tool limits mini's copy doesn't keep. Approval settings aren't carried into mini; a
-// replaced entry keeps them only in the backup.
+// that are switched off, weren't importable, or run mini are never replaced. Approval settings, and
+// tool limits mini's copy doesn't keep, stay only in the backup; the init summary names the limits.
 func (m miniServers) Duplicates(entries map[string]agents.Server, selfPath string) map[string]string {
 	duplicates := map[string]string{}
 	for name, entry := range entries {
@@ -90,7 +89,7 @@ func (m miniServers) Duplicates(entries map[string]agents.Server, selfPath strin
 		}
 		i := slices.IndexFunc(
 			m.written,
-			func(sc config.ServerConfig) bool { return agents.StandsInFor(sc, entry.Config) },
+			func(sc config.ServerConfig) bool { return agents.SameServer(sc, entry.Config) },
 		)
 		if i >= 0 {
 			duplicates[name] = m.written[i].Name

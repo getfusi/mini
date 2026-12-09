@@ -23,13 +23,13 @@ type ImportPlan struct {
 	// StaticHeaders holds, per imported server, each static header kept over the variable the
 	// agent would read it from once that is set.
 	StaticHeaders map[string]map[string]string
-	// ToolLimitsKept lists the entries left on in their agent because mini's copy of their server
-	// shows tools they hide.
-	ToolLimitsKept []KeptEntry
+	// LoosenedLimits lists the entries that hide tools mini's copy of their server shows. mini's
+	// visibility is the same for every agent, so one entry's tighter limits can't be kept.
+	LoosenedLimits []LoosenedEntry
 }
 
-// KeptEntry is an agent entry, and the mini server whose tool visibility can't stand in for it.
-type KeptEntry struct {
+// LoosenedEntry is an agent entry, and the mini server that shows tools the entry hides.
+type LoosenedEntry struct {
 	Entry  AgentEntry
 	Server string
 }
@@ -199,19 +199,28 @@ func (plan *ImportPlan) foundInMini(written config.ServerConfig, from AgentEntry
 }
 
 // One server under several names is imported once: twice would expose its tools twice. It takes
-// the loosest tool limits among its entries, so no agent loses a tool by switching to mini; an
-// entry that hides more stays on in its agent.
+// limits that hide nothing any of its entries shows, so no agent loses a tool by switching to mini.
 func addToGroup(groups []*serverGroup, e agentEntry) []*serverGroup {
 	i := slices.IndexFunc(groups, func(g *serverGroup) bool { return agents.SameServer(g.config, e.server.Config) })
 	if i >= 0 {
 		g := groups[i]
 		g.entries = append(g.entries, e)
-		if g.config.Permissions.HidesAtLeast(e.server.Config.Permissions) {
-			g.config.Permissions = e.server.Config.Permissions
-		}
+		g.config.Permissions = looser(g.config.Permissions, e.server.Config.Permissions)
 		return groups
 	}
 	return append(groups, &serverGroup{config: e.server.Config, entries: []agentEntry{e}})
+}
+
+// Limits where neither hides all the other hides are dropped rather than merged: a merge of an
+// allow-list with a hide list has no simple form, and only Codex entries carry limits.
+func looser(a, b *config.PermissionsConfig) *config.PermissionsConfig {
+	switch {
+	case a.HidesAtLeast(b):
+		return b
+	case b.HidesAtLeast(a):
+		return a
+	}
+	return nil
 }
 
 func (g *serverGroup) enabled() bool {
@@ -323,10 +332,9 @@ func (plan *ImportPlan) noteCaveats(name string, g *serverGroup) {
 	}
 }
 
-// Connect leaves such an entry on, since removing it would let its agent call tools it hides.
 func (plan *ImportPlan) noteToolLimits(miniCopy config.ServerConfig, e agentEntry) {
-	if !e.server.Disabled && !agents.StandsInFor(miniCopy, e.server.Config) {
-		plan.ToolLimitsKept = append(plan.ToolLimitsKept, KeptEntry{
+	if !e.server.Disabled && !miniCopy.Permissions.HidesAtLeast(e.server.Config.Permissions) {
+		plan.LoosenedLimits = append(plan.LoosenedLimits, LoosenedEntry{
 			Entry: AgentEntry{Agent: e.agent, Name: e.name}, Server: miniCopy.Name,
 		})
 	}

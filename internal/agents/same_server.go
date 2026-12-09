@@ -36,12 +36,6 @@ func SameServer(a, b config.ServerConfig) bool {
 	return len(ConnectionDifferences(a, b)) == 0
 }
 
-// StandsInFor reports whether mini's copy of a server can replace an agent's entry: the same
-// connection, hiding at least the tools the entry hides.
-func StandsInFor(miniCopy, entry config.ServerConfig) bool {
-	return SameServer(miniCopy, entry) && miniCopy.Permissions.HidesAtLeast(entry.Permissions)
-}
-
 func transportOrStdio(transport config.TransportKind) config.TransportKind {
 	if transport == "" {
 		return config.TransportStdio

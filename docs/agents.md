@@ -15,7 +15,7 @@ Every agent talks to mini the same way: it runs `mini connect` as an MCP server.
 
 It adds a `mini` entry and turns off the servers it imported into mini, so their tools don't show up twice. Before changing a file, it saves a copy next to it, named like `~/.claude.minibackup.json`.
 
-A Codex server's `enabled_tools` and `disabled_tools` come along as the server's tool visibility in mini, so mini shows the same tools Codex did. When the same server appears in several agents, mini takes the loosest limits, and an entry that hides tools mini's copy shows stays on in its agent; init names each one.
+A Codex server's `enabled_tools` and `disabled_tools` come along as the server's tool visibility in mini, so mini shows the same tools Codex did. mini's tool visibility is the same for every agent, so when agents list one server with different limits, mini keeps limits that hide nothing any of them shows, and init names each entry whose limits weren't kept.
 
 Start a new chat or restart the agent after that, so it loads mini.
 

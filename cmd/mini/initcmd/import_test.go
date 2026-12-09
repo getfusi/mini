@@ -439,21 +439,19 @@ func TestPlanImport_aServerIsImportedOnceWithItsLoosestToolLimits(t *testing.T) 
 		agentWith("Claude Code", map[string]agents.Server{"files": full}),
 	})
 
-	if names := importedNames(
-		plan,
-	); !reflect.DeepEqual(names, []string{"files"}) ||
-		plan.Candidates[0].Server.Permissions != nil {
+	names := importedNames(plan)
+	if !reflect.DeepEqual(names, []string{"files"}) || plan.Candidates[0].Server.Permissions != nil {
 		t.Errorf(
 			"candidates = %+v, want files alone with no tool limits, so Claude Code keeps every tool",
 			plan.Candidates,
 		)
 	}
-	want := []KeptEntry{
+	want := []LoosenedEntry{
 		{Entry: AgentEntry{Agent: "Codex", Name: "files"}, Server: "files"},
 		{Entry: AgentEntry{Agent: "Codex", Name: "fs"}, Server: "files"},
 	}
-	if !reflect.DeepEqual(plan.ToolLimitsKept, want) {
-		t.Errorf("kept = %+v, want %+v: Codex's entries hide tools mini's files shows", plan.ToolLimitsKept, want)
+	if !reflect.DeepEqual(plan.LoosenedLimits, want) {
+		t.Errorf("kept = %+v, want %+v: Codex's entries hide tools mini's files shows", plan.LoosenedLimits, want)
 	}
 }
 
@@ -470,8 +468,26 @@ func TestPlanImport_anEntryHidingToolsMinisCopyShowsIsNamedNotImported(t *testin
 	if len(plan.Candidates) != 0 || len(plan.InMini) != 1 {
 		t.Errorf("candidates = %+v, in mini = %+v; want no second copy of files", plan.Candidates, plan.InMini)
 	}
-	want := []KeptEntry{{Entry: AgentEntry{Agent: "Codex", Name: "fs"}, Server: "files"}}
-	if !reflect.DeepEqual(plan.ToolLimitsKept, want) {
-		t.Errorf("kept = %+v, want %+v", plan.ToolLimitsKept, want)
+	want := []LoosenedEntry{{Entry: AgentEntry{Agent: "Codex", Name: "fs"}, Server: "files"}}
+	if !reflect.DeepEqual(plan.LoosenedLimits, want) {
+		t.Errorf("kept = %+v, want %+v", plan.LoosenedLimits, want)
+	}
+}
+
+func TestPlanImport_limitsNeitherOfWhichCoversTheOtherAreDropped(t *testing.T) {
+	hiding := func(tool string) agents.Server {
+		return agents.Server{Config: config.ServerConfig{
+			Command: "files-server", Permissions: &config.PermissionsConfig{Hidden: []string{tool}},
+		}}
+	}
+	plan := planFor(
+		[]agents.Agent{agentWith("Codex", map[string]agents.Server{"files": hiding("a"), "fs": hiding("b")})},
+	)
+
+	if len(plan.Candidates) != 1 || plan.Candidates[0].Server.Permissions != nil {
+		t.Errorf(
+			"candidates = %+v, want one files with no limits: either entry's limits would hide a tool the other shows",
+			plan.Candidates,
+		)
 	}
 }

@@ -82,17 +82,10 @@ func writeImportNotes(b *strings.Builder, r Report) {
 		file := config.ServerPath(r.ConfigDir, name)
 		fmt.Fprintln(b, IgnoredSettingsNote(name, r.Import.DroppedSettings[name], file))
 	}
-	for _, kept := range r.Import.ToolLimitsKept {
-		fmt.Fprintf(
-			b,
-			"%s stays on in %s: mini's %s shows tools it hides there; to hide them in mini too, edit %s\n",
-			PrintableEntryName(
-				kept.Entry.Name,
-			),
-			kept.Entry.Agent,
-			kept.Server,
-			config.ServerPath(r.ConfigDir, kept.Server),
-		)
+	for _, l := range r.Import.LoosenedLimits {
+		entry, file := PrintableEntryName(l.Entry.Name), config.ServerPath(r.ConfigDir, l.Server)
+		fmt.Fprintf(b, "%s in %s hides tools that mini's %s shows to every agent; to hide them, edit %s\n",
+			entry, l.Entry.Agent, l.Server, file)
 	}
 	for _, name := range slices.Sorted(maps.Keys(r.Import.StaticHeaders)) {
 		for _, note := range StaticHeaderNotes(name, r.Import.StaticHeaders[name], config.ServerPath(r.ConfigDir, name)) {
