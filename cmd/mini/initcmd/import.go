@@ -199,13 +199,12 @@ func (plan *ImportPlan) foundInMini(written config.ServerConfig, from AgentEntry
 }
 
 // One server under several names is imported once: twice would expose its tools twice. It takes
-// limits that hide nothing any of its entries shows, so no agent loses a tool by switching to mini.
+// limits that hide nothing any of its switched-on entries shows, so no agent loses a tool by
+// switching to mini.
 func addToGroup(groups []*serverGroup, e agentEntry) []*serverGroup {
 	i := slices.IndexFunc(groups, func(g *serverGroup) bool { return agents.SameServer(g.config, e.server.Config) })
 	if i >= 0 {
-		g := groups[i]
-		g.entries = append(g.entries, e)
-		g.config.Permissions = looser(g.config.Permissions, e.server.Config.Permissions)
+		groups[i].add(e)
 		return groups
 	}
 	return append(groups, &serverGroup{config: e.server.Config, entries: []agentEntry{e}})
@@ -221,6 +220,17 @@ func looser(a, b *config.PermissionsConfig) *config.PermissionsConfig {
 		return a
 	}
 	return nil
+}
+
+func (g *serverGroup) add(e agentEntry) {
+	switch {
+	case e.server.Disabled:
+	case !g.enabled():
+		g.config.Permissions = e.server.Config.Permissions
+	default:
+		g.config.Permissions = looser(g.config.Permissions, e.server.Config.Permissions)
+	}
+	g.entries = append(g.entries, e)
 }
 
 func (g *serverGroup) enabled() bool {
