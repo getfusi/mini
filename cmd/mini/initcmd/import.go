@@ -23,6 +23,15 @@ type ImportPlan struct {
 	// StaticHeaders holds, per imported server, each static header kept over the variable the
 	// agent would read it from once that is set.
 	StaticHeaders map[string]map[string]string
+	// ToolLimitsKept lists the entries left on in their agent because mini's copy of their server
+	// shows tools they hide.
+	ToolLimitsKept []KeptEntry
+}
+
+// KeptEntry is an agent entry, and the mini server whose tool visibility can't stand in for it.
+type KeptEntry struct {
+	Entry  AgentEntry
+	Server string
 }
 
 type Candidate struct {
@@ -162,6 +171,7 @@ func (p ImportParams) candidatesIn(plan *ImportPlan, agent string, servers map[s
 		}
 		if written, ok := p.Written.same(e.server.Config); ok {
 			plan.foundInMini(written, AgentEntry{Agent: agent, Name: name})
+			plan.noteToolLimits(written, e)
 			continue
 		}
 		if !e.server.Candidate() {
@@ -188,14 +198,17 @@ func (plan *ImportPlan) foundInMini(written config.ServerConfig, from AgentEntry
 	plan.InMini[i].From = append(plan.InMini[i].From, from)
 }
 
-// One server under several names is imported once: twice would expose its tools twice. Entries
-// that limit its tools differently stay apart, so one entry's limits never drop another's.
+// One server under several names is imported once: twice would expose its tools twice. It takes
+// the loosest tool limits among its entries, so no agent loses a tool by switching to mini; an
+// entry that hides more stays on in its agent.
 func addToGroup(groups []*serverGroup, e agentEntry) []*serverGroup {
-	i := slices.IndexFunc(groups, func(g *serverGroup) bool {
-		return agents.StandsInFor(g.config, e.server.Config) && agents.StandsInFor(e.server.Config, g.config)
-	})
+	i := slices.IndexFunc(groups, func(g *serverGroup) bool { return agents.SameServer(g.config, e.server.Config) })
 	if i >= 0 {
-		groups[i].entries = append(groups[i].entries, e)
+		g := groups[i]
+		g.entries = append(g.entries, e)
+		if g.config.Permissions.HidesAtLeast(e.server.Config.Permissions) {
+			g.config.Permissions = e.server.Config.Permissions
+		}
 		return groups
 	}
 	return append(groups, &serverGroup{config: e.server.Config, entries: []agentEntry{e}})
@@ -292,7 +305,10 @@ func (plan *ImportPlan) skipAll(g *serverGroup, cause func(agentEntry) SkipCause
 }
 
 func (plan *ImportPlan) noteCaveats(name string, g *serverGroup) {
+	imported := g.config
+	imported.Name = name
 	for _, e := range g.entries {
+		plan.noteToolLimits(imported, e)
 		for _, setting := range e.server.IgnoredRunSettings {
 			if !slices.Contains(plan.DroppedSettings[name], setting) {
 				plan.DroppedSettings[name] = append(plan.DroppedSettings[name], setting)
@@ -304,6 +320,15 @@ func (plan *ImportPlan) noteCaveats(name string, g *serverGroup) {
 			}
 			plan.StaticHeaders[name][header] = envVar
 		}
+	}
+}
+
+// Connect leaves such an entry on, since removing it would let its agent call tools it hides.
+func (plan *ImportPlan) noteToolLimits(miniCopy config.ServerConfig, e agentEntry) {
+	if !e.server.Disabled && !agents.StandsInFor(miniCopy, e.server.Config) {
+		plan.ToolLimitsKept = append(plan.ToolLimitsKept, KeptEntry{
+			Entry: AgentEntry{Agent: e.agent, Name: e.name}, Server: miniCopy.Name,
+		})
 	}
 }
 

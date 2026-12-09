@@ -2,7 +2,6 @@ package initcmd
 
 import (
 	"errors"
-	"fmt"
 	"reflect"
 	"slices"
 	"testing"
@@ -431,29 +430,48 @@ func TestPlanImport_aSecondConfigIsSuffixedFromItsOwnName(t *testing.T) {
 	}
 }
 
-func TestPlanImport_entriesThatLimitToolsDifferentlyAreSeparateConfigs(t *testing.T) {
+func TestPlanImport_aServerIsImportedOnceWithItsLoosestToolLimits(t *testing.T) {
 	full := agents.Server{Config: config.ServerConfig{Command: "files-server"}}
 	limited := full
 	limited.Config.Permissions = &config.PermissionsConfig{NewTools: config.NewToolsHidden, Visible: []string{"read"}}
 	plan := planFor([]agents.Agent{
-		agentWith("Claude Code", map[string]agents.Server{"files": full}),
 		agentWith("Codex", map[string]agents.Server{"files": limited, "fs": limited}),
+		agentWith("Claude Code", map[string]agents.Server{"files": full}),
 	})
 
-	var got []string
-	for _, c := range plan.Candidates {
-		got = append(got, fmt.Sprintf("%s %v %+v", c.Server.Name, c.From, c.Server.Permissions))
-	}
-
-	want := []string{
-		"files [{Claude Code files}] <nil>",
-		"fs [{Codex files} {Codex fs}] &{NewTools:hidden Hidden:[] Visible:[read]}",
-	}
-	if !reflect.DeepEqual(got, want) {
+	if names := importedNames(
+		plan,
+	); !reflect.DeepEqual(names, []string{"files"}) ||
+		plan.Candidates[0].Server.Permissions != nil {
 		t.Errorf(
-			"candidates = %q\nwant %q: Codex's limits must not be folded into Claude Code's unlimited entry",
-			got,
-			want,
+			"candidates = %+v, want files alone with no tool limits, so Claude Code keeps every tool",
+			plan.Candidates,
 		)
+	}
+	want := []KeptEntry{
+		{Entry: AgentEntry{Agent: "Codex", Name: "files"}, Server: "files"},
+		{Entry: AgentEntry{Agent: "Codex", Name: "fs"}, Server: "files"},
+	}
+	if !reflect.DeepEqual(plan.ToolLimitsKept, want) {
+		t.Errorf("kept = %+v, want %+v: Codex's entries hide tools mini's files shows", plan.ToolLimitsKept, want)
+	}
+}
+
+func TestPlanImport_anEntryHidingToolsMinisCopyShowsIsNamedNotImported(t *testing.T) {
+	limited := agents.Server{Config: config.ServerConfig{
+		Command: "files-server", Permissions: &config.PermissionsConfig{Hidden: []string{"delete"}},
+	}}
+	plan := PlanImport(ImportParams{
+		Agents:   []agents.Agent{agentWith("Codex", map[string]agents.Server{"fs": limited})},
+		Written:  WrittenServers{{Name: "files", Command: "files-server"}},
+		SelfPath: testSelf,
+	})
+
+	if len(plan.Candidates) != 0 || len(plan.InMini) != 1 {
+		t.Errorf("candidates = %+v, in mini = %+v; want no second copy of files", plan.Candidates, plan.InMini)
+	}
+	want := []KeptEntry{{Entry: AgentEntry{Agent: "Codex", Name: "fs"}, Server: "files"}}
+	if !reflect.DeepEqual(plan.ToolLimitsKept, want) {
+		t.Errorf("kept = %+v, want %+v", plan.ToolLimitsKept, want)
 	}
 }
