@@ -59,7 +59,7 @@ headers:
     Authorization: Bearer ${GITHUB_TOKEN}
 ```
 
-The header is sent as written. Most providers want `Bearer ` before the token, but check the provider's MCP documentation: PagerDuty, for example, wants `Authorization: Token token=${PAGERDUTY_API_KEY}`.
+The header is sent as written. Most providers want `Bearer ` before the token, but check the provider's MCP documentation.
 
 For a provider that wants its own header, such as `X-API-Key`, use an `auth:` block:
 
