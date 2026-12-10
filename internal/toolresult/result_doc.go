@@ -38,7 +38,6 @@ func (u *projectUnit) project(cfg *config.ProjectionConfig, defaults *projection
 	u.changed = !reflect.DeepEqual(u.result.Summary, u.value)
 }
 
-// holdsWholeText is true where the block is the tool's answer, not a value inside JSON that mini parsed.
 func (u *projectUnit) holdsWholeText() bool {
 	return u.kind != unitJSONText
 }

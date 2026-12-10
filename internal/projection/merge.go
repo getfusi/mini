@@ -6,8 +6,7 @@ import (
 	"github.com/getfusi/mini/internal/config"
 )
 
-// WholeTextLimit caps a string that is the tool's whole answer (a file, a page): about 6-8K tokens, which stays
-// under the 10K tokens Codex keeps of a tool result. Strings inside JSON keep the default string limit.
+// About 6-8K tokens, under the 10K tokens Codex keeps of a tool result.
 const WholeTextLimit = 25_000
 
 // Defaults are the global fallback limits when no projection config exists.
@@ -39,8 +38,6 @@ type effectiveConfig struct {
 	wholeText          *wholeTextTarget
 }
 
-// wholeTextTarget is where the tool's whole answer sits in the projected value: the empty path for a bare string,
-// or the path of the single field that wraps it.
 type wholeTextTarget struct{ path []string }
 
 func (c *effectiveConfig) stringLimitFor(field string, path []string) int {

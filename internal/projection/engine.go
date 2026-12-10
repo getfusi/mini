@@ -51,9 +51,6 @@ func Apply(value any, cfg *config.ProjectionConfig, defaults *Defaults) Result {
 	return apply(value, mergeWithDefaults(cfg, defaults))
 }
 
-// ApplyWholeText is Apply for a value that is the tool's whole answer: a string, or the {"result": string}
-// object that wraps a tool's text in structuredContent. That string gets WholeTextLimit instead of the default
-// string limit, unless a string_limits rule names its field.
 func ApplyWholeText(value any, cfg *config.ProjectionConfig, defaults *Defaults) Result {
 	effective := mergeWithDefaults(cfg, defaults)
 	effective.wholeText = wholeTextTargetOf(value)
@@ -64,7 +61,7 @@ func wholeTextTargetOf(value any) *wholeTextTarget {
 	switch v := value.(type) {
 	case string:
 		return &wholeTextTarget{}
-	case map[string]any:
+	case map[string]any: // servers wrap a text return as {"result": text} in structuredContent
 		if _, isText := v["result"].(string); isText && len(v) == 1 {
 			return &wholeTextTarget{path: []string{"result"}}
 		}
