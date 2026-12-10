@@ -194,18 +194,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Read Go version
-        id: go
-        run: echo "version=$(sed -n 's/^go //p' go.mod)" >> "$GITHUB_OUTPUT"
-
-      # The runner image lacks this Go, and setup-go spends ~45s on this disk extracting it and then copying it
-      # into the tool cache. Restoring the tool cache directory lets setup-go find it in place.
-      - name: Restore Go toolchain
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.tool_cache }}/go/${{ steps.go.outputs.version }}
-          key: go-toolchain-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}
-
       # setup-go's own cache is keyed on go.sum alone, so it is never saved again once that key exists and its
       # build cache goes stale; the per-commit key below keeps it current.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
