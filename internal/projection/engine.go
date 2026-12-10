@@ -1,6 +1,7 @@
 package projection
 
 import (
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -53,16 +54,32 @@ func Apply(value any, cfg *config.ProjectionConfig, defaults *Defaults) Result {
 
 func ApplyWholeText(value any, cfg *config.ProjectionConfig, defaults *Defaults) Result {
 	effective := mergeWithDefaults(cfg, defaults)
-	effective.wholeText = wholeTextTargetOf(value)
+	effective.wholeText = wholeTextTargetOf(value, effective.defaultStringLimit)
 	return apply(value, effective)
 }
 
 // IsWholeText reports whether value is a bare string or a lone {"result": text} wrapper.
 func IsWholeText(value any) bool {
-	return wholeTextTargetOf(value) != nil
+	return wholeTextTargetOf(value, 0) != nil
 }
 
-func wholeTextTargetOf(value any) *wholeTextTarget {
+// SoleLongText returns the index of the only length above limit, or -1 when none or several are.
+// Only a lone long text is the answer; each of several keeps the string limit.
+func SoleLongText(lengths []int, limit int) int {
+	sole := -1
+	for i, n := range lengths {
+		if n <= limit {
+			continue
+		}
+		if sole >= 0 {
+			return -1
+		}
+		sole = i
+	}
+	return sole
+}
+
+func wholeTextTargetOf(value any, limit int) *wholeTextTarget {
 	switch v := value.(type) {
 	case string:
 		return &wholeTextTarget{}
@@ -70,8 +87,44 @@ func wholeTextTargetOf(value any) *wholeTextTarget {
 		if _, isText := v["result"].(string); isText && len(v) == 1 {
 			return &wholeTextTarget{path: []string{"result"}}
 		}
+	case []any:
+		return soleLongBlock(v, limit)
 	}
 	return nil
+}
+
+func soleLongBlock(blocks []any, limit int) *wholeTextTarget {
+	var paths [][]string
+	var lengths []int
+	for i, block := range blocks {
+		path, text, ok := blockText(block, i)
+		if ok {
+			paths = append(paths, path)
+			lengths = append(lengths, utf8.RuneCountInString(text))
+		}
+	}
+	if sole := SoleLongText(lengths, limit); sole >= 0 {
+		return &wholeTextTarget{path: paths[sole]}
+	}
+	return nil
+}
+
+func blockText(block any, index int) (path []string, text string, ok bool) {
+	m, isMap := block.(map[string]any)
+	if !isMap {
+		return nil, "", false
+	}
+	at := fmt.Sprintf("[%d]", index)
+	switch m["type"] {
+	case "text":
+		text, ok = m["text"].(string)
+		path = []string{at, "text"}
+	case "resource":
+		resource, _ := m["resource"].(map[string]any)
+		text, ok = resource["text"].(string)
+		path = []string{at, "resource", "text"}
+	}
+	return path, text, ok && !json.Valid([]byte(strings.TrimSpace(text)))
 }
 
 func apply(value any, effective *effectiveConfig) Result {

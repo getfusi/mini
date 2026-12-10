@@ -428,6 +428,16 @@ func TestShape_wholeTextLimit(t *testing.T) {
 	}
 }
 
+func TestShape_aShortNoteBesideALongFileLeavesTheFileWhole(t *testing.T) {
+	file := strings.Repeat("z", 10000)
+	note := textBlock(strings.Repeat("n", 81))
+	runProxyResultCase(t, proxyResultCase{
+		name:     "note and file",
+		upstream: map[string]any{"content": []any{note, resourceBlock(file)}},
+		want:     map[string]any{"content": []any{note, resourceBlock(file)}},
+	})
+}
+
 func TestShape_severalTextBlocksKeepTheStringLimit(t *testing.T) {
 	blocks := make([]any, 4)
 	for i := range blocks {
