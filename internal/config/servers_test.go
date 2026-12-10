@@ -382,16 +382,46 @@ func TestLoadServer_matchesLoadServersWithoutNeedingTheOtherFiles(t *testing.T) 
 	}
 }
 
-func TestLoadServer_aNameDifferingOnlyInCaseIsNotFound(t *testing.T) {
+func TestLoadServer_aNameDifferingOnlyInCase_findsTheServerUnderItsSavedName(t *testing.T) {
 	dir := t.TempDir()
 	configtest.WriteServer(
 		t,
 		dir,
-		config.ServerConfig{Name: "github", Transport: "http", URL: "https://api.githubcopilot.com/mcp/"},
+		config.ServerConfig{Name: "GitHub", Transport: "http", URL: "https://api.githubcopilot.com/mcp/"},
 	)
 
-	if sc, err := config.LoadServer(dir, "GitHub"); !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("LoadServer(GitHub) = %q, %v; want fs.ErrNotExist, not github.yaml under another name", sc.Name, err)
+	sc, err := config.LoadServer(dir, "github")
+	if err != nil || sc.Name != "GitHub" {
+		t.Errorf("LoadServer(github) = %q, %v; want GitHub.yaml, found under its saved name", sc.Name, err)
+	}
+}
+
+func TestLoadServers_twoFilesDifferingOnlyInCase_loadsTheFirstAndReportsTheOther(t *testing.T) {
+	dir := t.TempDir()
+	writeCaseVariants(t, dir)
+
+	servers, err := config.LoadServers(dir)
+
+	if err != nil || len(servers.Loaded) != 1 || servers.Loaded[0].Name != "GitHub" {
+		t.Fatalf("LoadServers = %+v, %v; want only GitHub loaded", servers.Loaded, err)
+	}
+	if len(servers.Broken) != 1 || servers.Broken[0].ServerName != "github" {
+		t.Fatalf("Broken = %+v; want github reported as a duplicate", servers.Broken)
+	}
+	testutil.ErrorContains(t, servers.Broken[0].Err, "matches GitHub.yaml in any case")
+}
+
+func TestFindServerFile_twoFilesDifferingOnlyInCase_resolvesEveryCaseToTheLoadedOne(t *testing.T) {
+	dir := t.TempDir()
+	writeCaseVariants(t, dir)
+
+	for _, name := range []string{"github", "GitHub", "GITHUB"} {
+		if got, err := config.FindServerFile(dir, name); err != nil || got.SavedName != "GitHub" {
+			t.Errorf("FindServerFile(%s) = %q, %v; want GitHub, the file LoadServers loads", name, got.SavedName, err)
+		}
+	}
+	if sc, err := config.LoadServer(dir, "github"); err != nil || sc.Name != "GitHub" {
+		t.Errorf("LoadServer(github) = %q, %v; want GitHub, not the file LoadServers rejects", sc.Name, err)
 	}
 }
 
@@ -404,8 +434,8 @@ func TestLookupServer_tellsAMissingFileFromOneItCannotLookFor(t *testing.T) {
 	if sc, found, err := config.LookupServer(dir, "svc"); !found || err != nil || sc.Command != "echo" {
 		t.Errorf("LookupServer(svc) = %+v, found %v, %v; want the saved server", sc, found, err)
 	}
-	if _, found, err := config.LookupServer(dir, "SVC"); found || err != nil {
-		t.Errorf("LookupServer(SVC) = found %v, %v; want not found, not svc.yaml under another name", found, err)
+	if _, found, err := config.LookupServer(dir, "SVC"); !found || err != nil {
+		t.Errorf("LookupServer(SVC) = found %v, %v; want svc.yaml", found, err)
 	}
 	testutil.WriteFile(t, filepath.Join(dir, "servers", "broken.yaml"), "bad: [yaml\n")
 	if _, found, err := config.LookupServer(dir, "broken"); !found || err == nil {
@@ -472,5 +502,36 @@ func TestReadUnexpandedServer(t *testing.T) {
 	); err == nil ||
 		strings.Contains(err.Error(), "secret-token-value") {
 		t.Errorf("err = %v, want a parse error that doesn't quote the file", err)
+	}
+}
+
+func TestReadUnexpandedServer_aNameDifferingOnlyInCase_readsTheSavedFile(t *testing.T) {
+	configDir := t.TempDir()
+	testutil.WriteFile(t, config.ServerPath(configDir, "GitHub"), "transport: http\nurl: https://example.com/mcp\n")
+
+	sc, err := config.ReadUnexpandedServer(configDir, "github")
+
+	if err != nil || sc.Name != "GitHub" || sc.URL != "https://example.com/mcp" {
+		t.Errorf("ReadUnexpandedServer(github) = %+v, %v; want GitHub.yaml under its saved name", sc, err)
+	}
+}
+
+func writeCaseVariants(t *testing.T, dir string) {
+	t.Helper()
+	for _, name := range []string{"GitHub", "github"} {
+		testutil.WriteFile(t, filepath.Join(dir, "servers", name+".yaml"), "command: echo\n")
+	}
+	if paths, _ := config.ServerDirFiles(dir); len(paths) != 2 {
+		t.Skip("this file system treats GitHub.yaml and github.yaml as one file")
+	}
+}
+
+func TestServersIsBroken_aCaseDuplicateOfALoadedServer_isNotBroken(t *testing.T) {
+	servers := config.Servers{
+		Loaded: []config.ServerConfig{{Name: "GitHub"}},
+		Broken: []config.SourceError{{ServerName: "github"}},
+	}
+	if servers.IsBroken("GitHub") {
+		t.Error("IsBroken(GitHub) = true; the broken github.yaml duplicate must not freeze the loaded GitHub server")
 	}
 }

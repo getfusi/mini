@@ -17,6 +17,7 @@ import (
 
 	"github.com/getfusi/mini/internal/auth/authtest"
 	"github.com/getfusi/mini/internal/config"
+	"github.com/getfusi/mini/internal/config/configtest"
 	"github.com/getfusi/mini/internal/mcptest"
 	"github.com/getfusi/mini/internal/server"
 	"github.com/getfusi/mini/internal/transport"
@@ -270,4 +271,49 @@ func TestConfigRemoveServer_whileATokenRefreshIsHeld_returnsAndLeavesNoToken(t *
 	refresh.release()
 
 	e.assertNoTokenOrTools()
+}
+
+func TestConfigRemoveServer_nameInAnotherCase_removesEverythingUnderTheSavedName(t *testing.T) {
+	t.Run("a server added as GitHub and removed as GitHub", func(t *testing.T) {
+		e := newConfigToolEnv(t)
+		upstream := mcptest.NewHTTP(t, mcptest.Upstream{Tools: pingTools})
+		if text, failed := e.addServer(
+			map[string]any{"name": "GitHub", "transport": "http", "url": upstream.URL},
+		); failed {
+			t.Fatalf("add_server: %s", text)
+		}
+		e.setServerProjection("GitHub", "ping")
+
+		if text, failed := e.removeServer("GitHub"); failed {
+			t.Fatalf("remove_server: %s", text)
+		}
+
+		e.assertGone("github")
+	})
+
+	t.Run("a server connected as GitHub and removed as github", func(t *testing.T) {
+		e := newConfigToolEnv(t)
+		configtest.WriteServer(t, e.dir, config.ServerConfig{Name: "GitHub", Command: "run"})
+		e.connectFake("GitHub")
+		e.setServerProjection("GitHub", "ping")
+
+		if text, failed := e.removeServer("github"); failed {
+			t.Fatalf("remove_server: %s", text)
+		}
+
+		e.assertGone("GitHub")
+	})
+}
+
+func (e configToolEnv) assertGone(savedName string) {
+	e.t.Helper()
+	if tools := toolListJSON(e.t, serve(e.t, e.srv, rpc("tools/list", nil))); strings.Contains(tools, savedName+"__") {
+		e.t.Errorf("tools/list = %s, want no %s tools after remove_server", tools, savedName)
+	}
+	if e.srv.LiveProjection(savedName, "ping") != nil {
+		e.t.Errorf("%s's projection is still live after remove_server", savedName)
+	}
+	if e.isSaved(savedName) {
+		e.t.Errorf("servers/%s.yaml is still saved", savedName)
+	}
 }

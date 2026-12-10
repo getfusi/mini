@@ -17,7 +17,7 @@ func (s *Server) handleStartAuth(ctx context.Context, serverName string) (any, e
 	if err != nil {
 		return nil, err
 	}
-	return authStartResponse(serverName, flow.login.AuthURL()), nil
+	return authStartResponse(flow.server, flow.login.AuthURL()), nil
 }
 
 func (s *Server) loadOAuthServerConfig(serverName string) (config.ServerConfig, error) {
@@ -40,6 +40,7 @@ func (s *Server) handleAuthStatus(serverName string) (any, error) {
 	if err := validateServerName(serverName); err != nil {
 		return nil, err
 	}
+	serverName = s.savedServerName(serverName)
 	sc, err := s.loadOAuthServerConfig(serverName)
 	if err != nil {
 		return nil, err

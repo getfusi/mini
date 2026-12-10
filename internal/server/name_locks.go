@@ -13,6 +13,7 @@ type nameLock struct {
 }
 
 func (l *nameLocks) lock(name string) (unlock func()) {
+	name = nameKey(name)
 	l.mu.Lock()
 	nl := l.entryLocked(name)
 	nl.refs++
@@ -22,6 +23,7 @@ func (l *nameLocks) lock(name string) (unlock func()) {
 }
 
 func (l *nameLocks) tryLock(name string) (unlock func(), ok bool) {
+	name = nameKey(name)
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	nl := l.entryLocked(name)

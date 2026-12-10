@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -288,6 +289,36 @@ func TestAddServer(t *testing.T) {
 	})
 }
 
+func TestAddServer_caseInsensitiveNames(t *testing.T) {
+	t.Run("saves the name in lowercase", func(t *testing.T) {
+		dir := tempDir(t)
+
+		added, err := ops.AddServer(dir, config.ServerConfig{Name: "GitHub", Command: "run"})
+
+		if err != nil || added.Config.Name != "github" {
+			t.Fatalf("AddServer(GitHub) = %q, %v; want github", added.Config.Name, err)
+		}
+		if !fileExists(filepath.Join(dir, "servers", "github.yaml")) {
+			t.Error("github.yaml was not written")
+		}
+	})
+
+	t.Run("refuses a name matching an existing server in any case, naming it", func(t *testing.T) {
+		dir := tempDir(t)
+		configtest.WriteServer(t, dir, config.ServerConfig{Name: "GitHub", Command: "run"})
+
+		_, err := ops.AddServer(dir, config.ServerConfig{Name: "github", Command: "other"})
+
+		if !errors.Is(err, ops.ErrAlreadyConfigured) {
+			t.Fatalf("err = %v, want ErrAlreadyConfigured", err)
+		}
+		testutil.ErrorContains(t, err, "a server named GitHub already exists; remove it with `mini rm GitHub`")
+		if names, _ := config.ServerNames(dir); !slices.Equal(names, []string{"GitHub"}) {
+			t.Errorf("servers = %v, want only GitHub", names)
+		}
+	})
+}
+
 func TestRemoveServer(t *testing.T) {
 	t.Run("removes the server file and forgets the token, registration and OAuth marker", func(t *testing.T) {
 		dir := tempDir(t)
@@ -363,18 +394,31 @@ func TestRemoveServer(t *testing.T) {
 		assertNoCredentials(t, dir, "stuck")
 	})
 
-	t.Run("a name differing only in case removes nothing", func(t *testing.T) {
+	t.Run("a name differing only in case removes the server and its credentials", func(t *testing.T) {
 		dir := tempDir(t)
-		if _, err := ops.AddServer(dir, config.ServerConfig{Name: "github", Command: "run"}); err != nil {
+		if _, err := ops.AddServer(dir, config.ServerConfig{Name: "GitHub", Command: "run"}); err != nil {
 			t.Fatal(err)
 		}
 		saveCredentials(t, dir, "github")
 
-		if err := ops.RemoveServer(dir, "GitHub"); !errors.Is(err, fs.ErrNotExist) {
-			t.Errorf("RemoveServer(GitHub) = %v, want fs.ErrNotExist", err)
+		if err := ops.RemoveServer(dir, "GITHUB"); err != nil {
+			t.Fatalf("RemoveServer(GITHUB): %v", err)
 		}
-		if !fileExists(filepath.Join(dir, "servers", "github.yaml")) {
-			t.Error("removing GitHub deleted github.yaml")
+		if fileExists(filepath.Join(dir, "servers", "github.yaml")) {
+			t.Error("github.yaml is still there")
+		}
+		assertNoCredentials(t, dir, "github")
+	})
+
+	t.Run("removes a mixed-case file saved before names were lowercased", func(t *testing.T) {
+		dir := tempDir(t)
+		configtest.WriteServer(t, dir, config.ServerConfig{Name: "GitHub", Command: "run"})
+
+		if err := ops.RemoveServer(dir, "github"); err != nil {
+			t.Fatalf("RemoveServer(github): %v", err)
+		}
+		if fileExists(filepath.Join(dir, "servers", "GitHub.yaml")) {
+			t.Error("GitHub.yaml is still there")
 		}
 	})
 

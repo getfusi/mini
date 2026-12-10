@@ -17,6 +17,7 @@ type discardRaw struct{}
 func (discardRaw) WriteRaw([]byte) (string, error) { return "preview", nil }
 
 func (b configPageBackend) Call(ctx context.Context, req configui.CallRequest) (configui.CallResult, error) {
+	req.Server = b.s.savedServerName(req.Server)
 	u, args, err := b.s.previewTarget(req)
 	if err != nil {
 		return configui.CallResult{}, err

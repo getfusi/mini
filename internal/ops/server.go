@@ -5,12 +5,21 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"strings"
 
 	"github.com/getfusi/mini/internal/auth"
 	"github.com/getfusi/mini/internal/config"
 )
 
 var ErrAlreadyConfigured = errors.New("already configured")
+
+type ExistingServerError struct{ SavedName string }
+
+func (e *ExistingServerError) Error() string {
+	return fmt.Sprintf("a server named %s already exists; remove it with `mini rm %s`", e.SavedName, e.SavedName)
+}
+
+func (e *ExistingServerError) Is(target error) bool { return target == ErrAlreadyConfigured }
 
 type AddedServer struct {
 	Config             config.ServerConfig
@@ -24,9 +33,15 @@ func AddServer(configDir string, sc config.ServerConfig) (AddedServer, error) {
 	if err := validServerName(sc.Name); err != nil {
 		return AddedServer{}, err
 	}
+	sc.Name = strings.ToLower(sc.Name)
+	if existing, err := config.FindServerFile(configDir, sc.Name); err == nil {
+		return AddedServer{}, &ExistingServerError{SavedName: existing.SavedName}
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return AddedServer{}, err
+	}
 	added, err := writeServer(configDir, sc)
 	if errors.Is(err, fs.ErrExist) {
-		err = fmt.Errorf("%s is %w", sc.Name, ErrAlreadyConfigured)
+		err = &ExistingServerError{SavedName: sc.Name}
 	}
 	if err != nil {
 		return AddedServer{}, err
@@ -41,20 +56,16 @@ func RemoveServer(configDir, name string) error {
 	if err := validServerName(name); err != nil {
 		return err
 	}
-	path := config.ServerPath(configDir, name)
-	exists, err := config.ServerFileExists(configDir, name)
+	file, err := config.FindServerFile(configDir, name)
 	if err != nil {
-		return fmt.Errorf("remove %s: %w", path, err)
-	}
-	if !exists {
-		return fmt.Errorf("remove %s: %w", path, fs.ErrNotExist)
-	}
-	// The server file goes last: if cleanup fails, the server stays configured and the remove can be retried.
-	if err := ForgetServerState(configDir, name); err != nil {
 		return err
 	}
-	if err := os.Remove(path); err != nil {
-		return fmt.Errorf("remove %s: %w", path, err)
+	// The server file goes last: if cleanup fails, the server stays configured and the remove can be retried.
+	if err := ForgetServerState(configDir, file.SavedName); err != nil {
+		return err
+	}
+	if err := os.Remove(file.Path); err != nil {
+		return fmt.Errorf("remove %s: %w", file.Path, err)
 	}
 	return nil
 }
