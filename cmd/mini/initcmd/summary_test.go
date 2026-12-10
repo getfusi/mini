@@ -116,6 +116,7 @@ func TestSummary_skipsImportNotesAndFailuresShowEvenAfterTheScreens(t *testing.T
 			},
 			DroppedSettings: map[string][]string{"files": {"cwd"}},
 			StaticHeaders:   map[string]map[string]string{"team": {"X-Team": "TEAM_VAR"}},
+			LoosenedLimits:  []LoosenedEntry{{Entry: AgentEntry{Agent: "Codex", Name: "fs"}, Server: "files"}},
 			Unreadable: []UnreadableAgent{
 				{Agent: "Cursor", ConfigPath: "/home/.cursor/mcp.json", Err: errors.New("invalid character")},
 			},
@@ -129,6 +130,7 @@ func TestSummary_skipsImportNotesAndFailuresShowEvenAfterTheScreens(t *testing.T
 		"Not imported: Linear in Codex: mini already has a different linear; to use this one, edit /config/servers/linear.yaml\n",
 		"files was imported without its cwd, which mini doesn't support yet; if it fails to start, edit /config/servers/files.yaml\n",
 		"team was imported with its static X-Team header, since TEAM_VAR wasn't set; to use TEAM_VAR instead, set X-Team: ${TEAM_VAR} in /config/servers/team.yaml\n",
+		"fs in Codex hides tools that mini's files shows to every agent; to hide them, edit /config/servers/files.yaml\n",
 		"Could not read Cursor's config (/home/.cursor/mcp.json), so none of its servers were imported: invalid character\n",
 		"Could not add broken: disk full\n",
 	)

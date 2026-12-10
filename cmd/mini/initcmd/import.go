@@ -22,7 +22,13 @@ type ImportPlan struct {
 	DroppedSettings map[string][]string
 	// StaticHeaders holds, per imported server, each static header kept over the variable the
 	// agent would read it from once that is set.
-	StaticHeaders map[string]map[string]string
+	StaticHeaders  map[string]map[string]string
+	LoosenedLimits []LoosenedEntry
+}
+
+type LoosenedEntry struct {
+	Entry  AgentEntry
+	Server string
 }
 
 type Candidate struct {
@@ -162,6 +168,7 @@ func (p ImportParams) candidatesIn(plan *ImportPlan, agent string, servers map[s
 		}
 		if written, ok := p.Written.same(e.server.Config); ok {
 			plan.foundInMini(written, AgentEntry{Agent: agent, Name: name})
+			plan.noteToolLimits(written, e)
 			continue
 		}
 		if !e.server.Candidate() {
@@ -192,10 +199,21 @@ func (plan *ImportPlan) foundInMini(written config.ServerConfig, from AgentEntry
 func addToGroup(groups []*serverGroup, e agentEntry) []*serverGroup {
 	i := slices.IndexFunc(groups, func(g *serverGroup) bool { return agents.SameServer(g.config, e.server.Config) })
 	if i >= 0 {
-		groups[i].entries = append(groups[i].entries, e)
+		groups[i].add(e)
 		return groups
 	}
 	return append(groups, &serverGroup{config: e.server.Config, entries: []agentEntry{e}})
+}
+
+func (g *serverGroup) add(e agentEntry) {
+	switch {
+	case e.server.Disabled:
+	case !g.enabled():
+		g.config.Permissions = e.server.Config.Permissions
+	default:
+		g.config.Permissions = config.MergeLimits(g.config.Permissions, e.server.Config.Permissions)
+	}
+	g.entries = append(g.entries, e)
 }
 
 func (g *serverGroup) enabled() bool {
@@ -289,7 +307,10 @@ func (plan *ImportPlan) skipAll(g *serverGroup, cause func(agentEntry) SkipCause
 }
 
 func (plan *ImportPlan) noteCaveats(name string, g *serverGroup) {
+	imported := g.config
+	imported.Name = name
 	for _, e := range g.entries {
+		plan.noteToolLimits(imported, e)
 		for _, setting := range e.server.IgnoredRunSettings {
 			if !slices.Contains(plan.DroppedSettings[name], setting) {
 				plan.DroppedSettings[name] = append(plan.DroppedSettings[name], setting)
@@ -301,6 +322,14 @@ func (plan *ImportPlan) noteCaveats(name string, g *serverGroup) {
 			}
 			plan.StaticHeaders[name][header] = envVar
 		}
+	}
+}
+
+func (plan *ImportPlan) noteToolLimits(miniCopy config.ServerConfig, e agentEntry) {
+	if !e.server.Disabled && !miniCopy.Permissions.HidesAtLeast(e.server.Config.Permissions) {
+		plan.LoosenedLimits = append(plan.LoosenedLimits, LoosenedEntry{
+			Entry: AgentEntry{Agent: e.agent, Name: e.name}, Server: miniCopy.Name,
+		})
 	}
 }
 
