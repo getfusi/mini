@@ -48,7 +48,31 @@ func (c projCtx) child(segment string, step config.ExcludeStep, depthDelta int) 
 // Apply projects a parsed JSON value using the given config.
 // Falls back to defaults when cfg is nil.
 func Apply(value any, cfg *config.ProjectionConfig, defaults *Defaults) Result {
+	return apply(value, mergeWithDefaults(cfg, defaults))
+}
+
+// ApplyWholeText is Apply for a value that is the tool's whole answer: a string, or the {"result": string}
+// object that wraps a tool's text in structuredContent. That string gets WholeTextLimit instead of the default
+// string limit, unless a string_limits rule names its field.
+func ApplyWholeText(value any, cfg *config.ProjectionConfig, defaults *Defaults) Result {
 	effective := mergeWithDefaults(cfg, defaults)
+	effective.wholeText = wholeTextTargetOf(value)
+	return apply(value, effective)
+}
+
+func wholeTextTargetOf(value any) *wholeTextTarget {
+	switch v := value.(type) {
+	case string:
+		return &wholeTextTarget{}
+	case map[string]any:
+		if _, isText := v["result"].(string); isText && len(v) == 1 {
+			return &wholeTextTarget{path: []string{"result"}}
+		}
+	}
+	return nil
+}
+
+func apply(value any, effective *effectiveConfig) Result {
 	var excluded []string
 	var truncated []Truncation
 	ctx := projCtx{cfg: effective, excluded: &excluded, truncated: &truncated}
@@ -141,7 +165,7 @@ func projectString(s string, ctx projCtx, fieldName string) string {
 		(ctx.cfg.autoStripThreshold > 0 && len(s) >= ctx.cfg.autoStripThreshold && ctx.cfg.contentFieldSet[fieldName]) {
 		s = StripMarkup(s)
 	}
-	limit := ctx.cfg.stringLimitFor(fieldName)
+	limit := ctx.cfg.stringLimitFor(fieldName, ctx.path)
 	if limit > 0 {
 		runeCount := utf8.RuneCountInString(s)
 		if runeCount > limit {

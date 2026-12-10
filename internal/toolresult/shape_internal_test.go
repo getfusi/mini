@@ -238,12 +238,12 @@ func TestShape_trimsContentBlocksInPlace(t *testing.T) {
 		},
 		{
 			name:     "prose over the limit is truncated with a trailing notice",
-			upstream: map[string]any{"content": []any{textBlock(strings.Repeat("x", 2500))}},
+			upstream: map[string]any{"content": []any{textBlock(strings.Repeat("x", 30000))}},
 			want: map[string]any{"content": []any{
-				textBlock(strings.Repeat("x", 2000)),
-				trailingNotice(t, miniNotice(truncatedChars(".content[0].text | .", 500))),
+				textBlock(strings.Repeat("x", 25000)),
+				trailingNotice(t, miniNotice(truncatedChars(".content[0].text | .", 5000))),
 			}},
-			recovered: map[string]any{".content[0].text | .": strings.Repeat("x", 2500)},
+			recovered: map[string]any{".content[0].text | .": strings.Repeat("x", 30000)},
 		},
 		{
 			name:       "notice goes in the one JSON object among text blocks",
@@ -281,7 +281,7 @@ func TestShape_trimsContentBlocksInPlace(t *testing.T) {
 					"resource": map[string]any{
 						"uri":      "file:///a.txt",
 						"mimeType": "text/plain",
-						"text":     strings.Repeat("y", 2500),
+						"text":     strings.Repeat("y", 30000),
 					},
 				},
 			}},
@@ -291,12 +291,12 @@ func TestShape_trimsContentBlocksInPlace(t *testing.T) {
 					"resource": map[string]any{
 						"uri":      "file:///a.txt",
 						"mimeType": "text/plain",
-						"text":     strings.Repeat("y", 2000),
+						"text":     strings.Repeat("y", 25000),
 					},
 				},
-				trailingNotice(t, miniNotice(truncatedChars(".content[0].resource.text | .", 500))),
+				trailingNotice(t, miniNotice(truncatedChars(".content[0].resource.text | .", 5000))),
 			}},
-			recovered: map[string]any{".content[0].resource.text | .": strings.Repeat("y", 2500)},
+			recovered: map[string]any{".content[0].resource.text | .": strings.Repeat("y", 30000)},
 		},
 		{
 			name: "members mini doesn't model survive a rewrite (adversarial)",
@@ -304,7 +304,7 @@ func TestShape_trimsContentBlocksInPlace(t *testing.T) {
 				"futureField": 1,
 				"content": []any{
 					map[string]any{
-						"type": "text", "text": strings.Repeat("x", 2500),
+						"type": "text", "text": strings.Repeat("x", 30000),
 						"annotations": map[string]any{"audience": []any{"user"}}, "_meta": map[string]any{"k": "v"},
 					},
 					map[string]any{
@@ -312,7 +312,7 @@ func TestShape_trimsContentBlocksInPlace(t *testing.T) {
 						"_meta": map[string]any{"b": 1},
 						"resource": map[string]any{
 							"uri":   "file:///a.txt",
-							"text":  strings.Repeat("y", 2500),
+							"text":  strings.Repeat("y", 30000),
 							"_meta": map[string]any{"r": 2},
 						},
 					},
@@ -328,7 +328,7 @@ func TestShape_trimsContentBlocksInPlace(t *testing.T) {
 				"futureField": 1,
 				"content": []any{
 					map[string]any{
-						"type": "text", "text": strings.Repeat("x", 2000),
+						"type": "text", "text": strings.Repeat("x", 25000),
 						"annotations": map[string]any{"audience": []any{"user"}}, "_meta": map[string]any{"k": "v"},
 					},
 					map[string]any{
@@ -336,7 +336,7 @@ func TestShape_trimsContentBlocksInPlace(t *testing.T) {
 						"_meta": map[string]any{"b": 1},
 						"resource": map[string]any{
 							"uri":   "file:///a.txt",
-							"text":  strings.Repeat("y", 2000),
+							"text":  strings.Repeat("y", 25000),
 							"_meta": map[string]any{"r": 2},
 						},
 					},
@@ -347,12 +347,80 @@ func TestShape_trimsContentBlocksInPlace(t *testing.T) {
 						"annotations": map[string]any{"priority": 1},
 					},
 					trailingNotice(t, miniNotice(
-						truncatedChars(".content[0].text | .", 500),
-						truncatedChars(".content[1].resource.text | .", 500),
+						truncatedChars(".content[0].text | .", 5000),
+						truncatedChars(".content[1].resource.text | .", 5000),
 					)),
 				},
 			},
-			recovered: map[string]any{".content[1].resource.text | .": strings.Repeat("y", 2500)},
+			recovered: map[string]any{".content[1].resource.text | .": strings.Repeat("y", 30000)},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) { runProxyResultCase(t, tc) })
+	}
+}
+
+func resourceBlock(text string) map[string]any {
+	return map[string]any{
+		"type":     "resource",
+		"resource": map[string]any{"uri": "file:///a.txt", "mimeType": "text/plain", "text": text},
+	}
+}
+
+func TestShape_wholeTextLimit(t *testing.T) {
+	smallFile := strings.Repeat("z", 10000)
+	bigText := strings.Repeat("x", 30000)
+	longString := strings.Repeat("s", 5000)
+	object := map[string]any{"id": 1, "body": longString}
+	cases := []proxyResultCase{
+		{
+			name:     "a 10000 character resource text comes back whole",
+			upstream: map[string]any{"content": []any{resourceBlock(smallFile)}},
+			want:     map[string]any{"content": []any{resourceBlock(smallFile)}},
+		},
+		{
+			name:     "a 30000 character plain text block is cut at 25000 with a note",
+			upstream: map[string]any{"content": []any{textBlock(bigText)}},
+			want: map[string]any{"content": []any{
+				textBlock(strings.Repeat("x", 25000)),
+				trailingNotice(t, miniNotice(truncatedChars(".content[0].text | .", 5000))),
+			}},
+			recovered: map[string]any{".content[0].text | .": bigText},
+		},
+		{
+			name: "text wrapped as the result of structuredContent gets the whole text limit",
+			upstream: map[string]any{
+				"structuredContent": map[string]any{"result": smallFile},
+				"content":           []any{textBlock(smallFile)},
+			},
+			want: map[string]any{
+				"structuredContent": map[string]any{"result": smallFile},
+				"content":           []any{textBlock(smallFile)},
+			},
+		},
+		{
+			name:     "a string field inside JSON text keeps the default limit",
+			upstream: map[string]any{"content": []any{textBlock(jsonText(t, object))}},
+			want: map[string]any{"content": []any{textBlock(jsonText(t, withMini(
+				map[string]any{"id": 1, "body": strings.Repeat("s", 2000)},
+				miniNotice(truncatedChars(".content[0].text | fromjson | .body", 3000)),
+			)))}},
+			recovered: map[string]any{".content[0].text | fromjson | .body": longString},
+		},
+		{
+			name:       "a string_limits rule for the wrapping field still wins",
+			upstream:   map[string]any{"structuredContent": map[string]any{"result": bigText}},
+			projection: &config.ProjectionConfig{StringLimits: map[string]int{"result": 100}},
+			want: map[string]any{
+				"structuredContent": withMini(
+					map[string]any{"result": strings.Repeat("x", 100)},
+					miniNotice(truncatedChars(".structuredContent | .result", 29900)),
+				),
+				"content": []any{
+					trailingNotice(t, miniNotice(truncatedChars(".structuredContent | .result", 29900))),
+				},
+			},
+			recovered: map[string]any{".structuredContent | .result": bigText},
 		},
 	}
 	for _, tc := range cases {

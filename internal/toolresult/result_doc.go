@@ -30,8 +30,17 @@ type projectUnit struct {
 }
 
 func (u *projectUnit) project(cfg *config.ProjectionConfig, defaults *projection.Defaults) {
-	u.result = projection.Apply(u.value, cfg, defaults)
+	apply := projection.Apply
+	if u.holdsWholeText() {
+		apply = projection.ApplyWholeText
+	}
+	u.result = apply(u.value, cfg, defaults)
 	u.changed = !reflect.DeepEqual(u.result.Summary, u.value)
+}
+
+// holdsWholeText is true where the block is the tool's answer, not a value inside JSON that mini parsed.
+func (u *projectUnit) holdsWholeText() bool {
+	return u.kind != unitJSONText
 }
 
 func (u *projectUnit) carry(notice *response.ProjectionMeta) {

@@ -93,7 +93,7 @@ projections:
 
 ## Cap long text
 
-Every string is capped at 2,000 characters unless a rule says otherwise. `string_limits` sets a cap for any field with that name, at any depth:
+Every string is capped at 2,000 characters unless a rule says otherwise, except a tool's whole answer when it is one text block or file, which is capped at 25,000. `string_limits` sets a cap for any field with that name, at any depth:
 
 ```yaml
 projections:
