@@ -240,10 +240,17 @@ func listenResponseOutcome(response Response) error {
 	if response.Error != nil {
 		return fmt.Errorf("%w: %w", errListenRejected, response.Error)
 	}
-	if len(response.Result) != 0 {
-		return errListenComplete
+	if len(response.Result) == 0 {
+		return nil
 	}
-	return nil
+	resultType, err := ResultTypeOf(response.Result)
+	if err != nil {
+		return fmt.Errorf("%w: %w", errListenRejected, err)
+	}
+	if resultType != ResultComplete {
+		return fmt.Errorf("%w: unexpected resultType %q", errListenRejected, resultType)
+	}
+	return errListenComplete
 }
 
 func (c *HTTPConnection) handleSubscriptionNotification(notification Notification) error {
