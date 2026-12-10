@@ -93,7 +93,7 @@ func (s Servers) Find(name string) (ServerConfig, bool) {
 }
 
 func (s Servers) IsBroken(name string) bool {
-	return slices.ContainsFunc(s.Broken, func(b SourceError) bool { return strings.EqualFold(b.ServerName, name) })
+	return slices.ContainsFunc(s.Broken, func(b SourceError) bool { return b.ServerName == name })
 }
 
 func (s Servers) BrokenProjections() []SourceError {

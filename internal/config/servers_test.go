@@ -525,3 +525,13 @@ func writeCaseVariants(t *testing.T, dir string) {
 		t.Skip("this file system treats GitHub.yaml and github.yaml as one file")
 	}
 }
+
+func TestServersIsBroken_aCaseDuplicateOfALoadedServer_isNotBroken(t *testing.T) {
+	servers := config.Servers{
+		Loaded: []config.ServerConfig{{Name: "GitHub"}},
+		Broken: []config.SourceError{{ServerName: "github"}},
+	}
+	if servers.IsBroken("GitHub") {
+		t.Error("IsBroken(GitHub) = true; the broken github.yaml duplicate must not freeze the loaded GitHub server")
+	}
+}
