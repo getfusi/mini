@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -154,14 +155,36 @@ func ServerPath(configDir, name string) string {
 	return filepath.Join(configDir, "servers", name+".yaml")
 }
 
-// ServerFileExists matches the name exactly: a case-insensitive disk would otherwise
-// treat "GitHub" as github.yaml, and act on that server under the wrong name.
-func ServerFileExists(configDir, name string) (bool, error) {
+// ServerFile is a server's file as it is on disk, so Name has the case the file was saved in.
+type ServerFile struct {
+	Name string
+	Path string
+}
+
+// FindServerFile resolves a typed name to its file ignoring case, which is the one place names are matched:
+// a file named exactly name wins, otherwise the first match in directory order, so two files that differ only
+// in case (possible on Linux) always resolve the same way. A miss wraps fs.ErrNotExist.
+func FindServerFile(configDir, name string) (ServerFile, error) {
 	paths, err := ServerDirFiles(configDir)
 	if err != nil {
-		return false, err
+		return ServerFile{}, err
 	}
-	return slices.Contains(paths, ServerPath(configDir, name)), nil
+	found := slices.IndexFunc(paths, func(p string) bool { return serverNameFromPath(p) == name })
+	if found < 0 {
+		found = slices.IndexFunc(paths, func(p string) bool { return strings.EqualFold(serverNameFromPath(p), name) })
+	}
+	if found < 0 {
+		return ServerFile{}, fmt.Errorf("read %s: %w", ServerPath(configDir, name), fs.ErrNotExist)
+	}
+	return ServerFile{Name: serverNameFromPath(paths[found]), Path: paths[found]}, nil
+}
+
+func ServerFileExists(configDir, name string) (bool, error) {
+	_, err := FindServerFile(configDir, name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 func serverNameFromPath(path string) string {

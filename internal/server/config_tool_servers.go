@@ -64,8 +64,9 @@ func (s *Server) saveAndConnect(ctx context.Context, sc config.ServerConfig) err
 		_, err := ops.AddServer(s.configDir, sc)
 		return err
 	})
-	if errors.Is(err, ops.ErrAlreadyConfigured) {
-		return errAlreadyConfigured(sc.Name)
+	var existing *ops.ExistingServerError
+	if errors.As(err, &existing) {
+		return errAlreadyConfigured(existing.Name)
 	}
 	if err != nil {
 		return fmt.Errorf("add_server: %w", err)
@@ -78,14 +79,14 @@ func (s *Server) saveAndConnect(ctx context.Context, sc config.ServerConfig) err
 }
 
 func (s *Server) refuseConfiguredName(name string) error {
-	exists, err := config.ServerFileExists(s.configDir, name)
+	existing, err := config.FindServerFile(s.configDir, name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
 	if err != nil {
 		return fmt.Errorf("add_server: %w", err)
 	}
-	if exists {
-		return errAlreadyConfigured(name)
-	}
-	return nil
+	return errAlreadyConfigured(existing.Name)
 }
 
 func (s *Server) connectSaved(ctx context.Context, name string) error {
@@ -127,7 +128,7 @@ func errAlreadyRunning(name string) error {
 }
 
 func errAlreadyConfigured(name string) error {
-	return fmt.Errorf("add_server: %s is already configured; remove it with remove_server first", name)
+	return fmt.Errorf("add_server: a server named %s already exists; remove it with remove_server first", name)
 }
 
 func (s *Server) removeServerFromAgent(name string) (any, error) {

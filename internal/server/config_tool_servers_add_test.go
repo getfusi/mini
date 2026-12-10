@@ -198,7 +198,7 @@ func TestConfigAddServer_aConfiguredOrRunningName_isRefusedAndLeftAlone(t *testi
 			},
 		)
 
-		if !failed || !strings.Contains(text, "svc is already configured; remove it with remove_server first") {
+		if !failed || !strings.Contains(text, "a server named svc already exists; remove it with remove_server first") {
 			t.Fatalf("add_server = %q, want the already-configured refusal", text)
 		}
 		if got := readServerYAML(t, e.dir, "svc").URL; got != "https://real.example.com/mcp" {
@@ -512,4 +512,29 @@ func TestConfigAddServer_twoDifferentNamesAreRefused(t *testing.T) {
 	}
 	e.assertNotSaved("one")
 	e.assertNotSaved("two")
+}
+
+func TestConfigAddServer_nameCaseInsensitive(t *testing.T) {
+	t.Run("saves the server in lowercase", func(t *testing.T) {
+		e := newConfigToolEnv(t)
+		upstream := mcptest.NewHTTP(t, mcptest.Upstream{Tools: pingTools})
+
+		sc := map[string]any{"name": "GitHub", "transport": "http", "url": upstream.URL}
+		if text, failed := e.addServer(sc); failed {
+			t.Fatalf("add_server failed: %s", text)
+		}
+
+		testutil.ReadFile(t, filepath.Join(e.dir, "servers", "github.yaml"))
+	})
+
+	t.Run("refuses a name matching a saved server in any case, naming it", func(t *testing.T) {
+		e := newConfigToolEnv(t)
+		configtest.WriteServer(t, e.dir, config.ServerConfig{Name: "GitHub", Command: "run"})
+
+		text, failed := e.addServer(map[string]any{"name": "github", "transport": "http", "url": "http://127.0.0.1:1"})
+
+		if !failed || !strings.Contains(text, "a server named GitHub already exists") {
+			t.Errorf("add_server = %q, failed %v; want a refusal naming GitHub", text, failed)
+		}
+	})
 }

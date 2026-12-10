@@ -2,6 +2,7 @@ package server
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/getfusi/mini/internal/config"
 )
@@ -14,3 +15,6 @@ func validateServerName(name string) error {
 	}
 	return nil
 }
+
+// nameKey makes server names case-insensitive wherever the daemon keys by name.
+func nameKey(name string) string { return strings.ToLower(name) }

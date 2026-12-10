@@ -330,7 +330,7 @@ func TestRunAdd(t *testing.T) {
 
 		err := runAdd(dir, []string{"svc", "--", "replacement"}, &bytes.Buffer{})
 
-		testutil.ErrorContains(t, err, "svc is already configured; run `mini rm svc` first to replace it")
+		testutil.ErrorContains(t, err, "a server named svc already exists; remove it with `mini rm svc`")
 		if after := string(testutil.ReadFile(t, filepath.Join(dir, "servers", "svc.yaml"))); after != before {
 			t.Errorf("svc.yaml changed from %q to %q", before, after)
 		}
@@ -659,4 +659,48 @@ func TestAddFromCodex_aRerunWithToolLimitsMiniLacksSaysSo(t *testing.T) {
 	) {
 		t.Errorf("output:\n%s\nwant %q, not already configured", out.String(), want)
 	}
+}
+
+func TestServerNames_areCaseInsensitive(t *testing.T) {
+	t.Run("a new server is saved in lowercase", func(t *testing.T) {
+		dir := t.TempDir()
+
+		if err := runAdd(dir, []string{"GitHub", "--", "run"}, &bytes.Buffer{}); err != nil {
+			t.Fatal(err)
+		}
+
+		testutil.ReadFile(t, filepath.Join(dir, "servers", "github.yaml"))
+	})
+
+	t.Run("adding a name that matches an existing server in any case is refused, naming it", func(t *testing.T) {
+		dir := t.TempDir()
+		configtest.WriteServer(t, dir, config.ServerConfig{Name: "GitHub", Command: "run"})
+
+		err := runAdd(dir, []string{"github", "--", "run"}, &bytes.Buffer{})
+
+		testutil.ErrorContains(t, err, "a server named GitHub already exists; remove it with `mini rm GitHub`")
+	})
+
+	t.Run("rm finds a mixed-case server by any case", func(t *testing.T) {
+		dir := t.TempDir()
+		configtest.WriteServer(t, dir, config.ServerConfig{Name: "GitHub", Command: "run"})
+
+		if err := runRemove(dir, []string{"github"}, &bytes.Buffer{}); err != nil {
+			t.Fatalf("runRemove(github): %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "servers", "GitHub.yaml")); err == nil {
+			t.Error("GitHub.yaml is still there")
+		}
+	})
+
+	t.Run("loading for auth, call and ls finds a mixed-case server by any case", func(t *testing.T) {
+		dir := t.TempDir()
+		configtest.WriteServer(t, dir, config.ServerConfig{Name: "GitHub", Command: "run"})
+
+		_, sc, err := loadOneServer(dir, "GITHUB", &bytes.Buffer{})
+
+		if err != nil || sc.Name != "GitHub" {
+			t.Errorf("loadOneServer(GITHUB) = %+v, %v; want GitHub", sc, err)
+		}
+	})
 }
