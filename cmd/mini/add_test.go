@@ -58,6 +58,17 @@ func TestRunAdd(t *testing.T) {
 		}
 	})
 
+	t.Run("a command that runs mini itself is refused and nothing is saved", func(t *testing.T) {
+		dir := t.TempDir()
+		err := runAdd(dir, []string{"self", "--", "mini", "connect"}, &bytes.Buffer{})
+		if err == nil || !strings.Contains(err.Error(), "runs mini itself") {
+			t.Fatalf("runAdd = %v, want the refusal", err)
+		}
+		if _, statErr := os.Stat(filepath.Join(dir, "servers", "self.yaml")); statErr == nil {
+			t.Error("servers/self.yaml was written for a server that runs mini")
+		}
+	})
+
 	t.Run("reports the server file and bundled projection it wrote", func(t *testing.T) {
 		dir := t.TempDir()
 		var out bytes.Buffer
