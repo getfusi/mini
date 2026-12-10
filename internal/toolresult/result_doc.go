@@ -27,19 +27,16 @@ type projectUnit struct {
 	value   any
 	result  projection.Result
 	changed bool
+	whole   bool
 }
 
 func (u *projectUnit) project(cfg *config.ProjectionConfig, defaults *projection.Defaults) {
 	apply := projection.Apply
-	if u.holdsWholeText() {
+	if u.whole {
 		apply = projection.ApplyWholeText
 	}
 	u.result = apply(u.value, cfg, defaults)
 	u.changed = !reflect.DeepEqual(u.result.Summary, u.value)
-}
-
-func (u *projectUnit) holdsWholeText() bool {
-	return u.kind != unitJSONText
 }
 
 func (u *projectUnit) carry(notice *response.ProjectionMeta) {
@@ -119,7 +116,24 @@ func (d *resultDoc) collectUnits() []projectUnit {
 	for i := range d.result.Content {
 		units = d.appendBlockUnit(units, i, d.result.Content[i])
 	}
+	d.markWholeText(units)
 	return units
+}
+
+// A tool's answer gets the whole-text limit only when it is one text; several blocks each keep the string limit.
+func (d *resultDoc) markWholeText(units []projectUnit) {
+	rest := units
+	if d.hasStructured {
+		rest = units[1:]
+		if !projection.IsWholeText(d.structured) {
+			return
+		}
+		units[0].whole = true
+	}
+	if len(rest) != 1 || rest[0].kind == unitJSONText {
+		return
+	}
+	rest[0].whole = true
 }
 
 func (d *resultDoc) appendBlockUnit(units []projectUnit, i int, b contentBlock) []projectUnit {

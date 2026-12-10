@@ -127,6 +127,8 @@ response_format: json        # json, or toon for a more compact text format
 log_level: info              # debug, info, warn or error
 ```
 
+A tool's whole answer, when it is a single text block or file, gets 25,000 characters instead of `default_string_limit`.
+
 Changes to `config.yaml` take effect after `mini daemon restart`.
 
 ## Trimming rules

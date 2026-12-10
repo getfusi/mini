@@ -57,6 +57,11 @@ func ApplyWholeText(value any, cfg *config.ProjectionConfig, defaults *Defaults)
 	return apply(value, effective)
 }
 
+// IsWholeText reports whether value is a bare string or a lone {"result": text} wrapper.
+func IsWholeText(value any) bool {
+	return wholeTextTargetOf(value) != nil
+}
+
 func wholeTextTargetOf(value any) *wholeTextTarget {
 	switch v := value.(type) {
 	case string:

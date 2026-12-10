@@ -328,7 +328,7 @@ func TestShape_trimsContentBlocksInPlace(t *testing.T) {
 				"futureField": 1,
 				"content": []any{
 					map[string]any{
-						"type": "text", "text": strings.Repeat("x", 25000),
+						"type": "text", "text": strings.Repeat("x", 2000),
 						"annotations": map[string]any{"audience": []any{"user"}}, "_meta": map[string]any{"k": "v"},
 					},
 					map[string]any{
@@ -336,7 +336,7 @@ func TestShape_trimsContentBlocksInPlace(t *testing.T) {
 						"_meta": map[string]any{"b": 1},
 						"resource": map[string]any{
 							"uri":   "file:///a.txt",
-							"text":  strings.Repeat("y", 25000),
+							"text":  strings.Repeat("y", 2000),
 							"_meta": map[string]any{"r": 2},
 						},
 					},
@@ -347,8 +347,8 @@ func TestShape_trimsContentBlocksInPlace(t *testing.T) {
 						"annotations": map[string]any{"priority": 1},
 					},
 					trailingNotice(t, miniNotice(
-						truncatedChars(".content[0].text | .", 5000),
-						truncatedChars(".content[1].resource.text | .", 5000),
+						truncatedChars(".content[0].text | .", 28000),
+						truncatedChars(".content[1].resource.text | .", 28000),
 					)),
 				},
 			},
@@ -425,6 +425,34 @@ func TestShape_wholeTextLimit(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) { runProxyResultCase(t, tc) })
+	}
+}
+
+func TestShape_severalTextBlocksKeepTheStringLimit(t *testing.T) {
+	blocks := make([]any, 4)
+	for i := range blocks {
+		blocks[i] = textBlock(strings.Repeat("x", 30000))
+	}
+	raw, err := json.Marshal(map[string]any{"content": blocks})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	shaped, err := Shape(ShapeParams{
+		Raw: raw, Defaults: projection.DefaultsFrom(config.DefaultConfig()), Writer: &recordingWriter{},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var got struct{ Content []struct{ Text string } }
+	if err := json.Unmarshal(shaped.Raw, &got); err != nil {
+		t.Fatal(err)
+	}
+	for i, b := range got.Content[:4] {
+		if n := len(b.Text); n != 2000 {
+			t.Errorf("block %d has %d characters, want 2000", i, n)
+		}
 	}
 }
 
