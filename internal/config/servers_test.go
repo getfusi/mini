@@ -411,14 +411,17 @@ func TestLoadServers_twoFilesDifferingOnlyInCase_loadsTheFirstAndReportsTheOther
 	testutil.ErrorContains(t, servers.Broken[0].Err, "matches GitHub.yaml in any case")
 }
 
-func TestFindServerFile_twoFilesDifferingOnlyInCase_prefersTheExactName(t *testing.T) {
+func TestFindServerFile_twoFilesDifferingOnlyInCase_resolvesEveryCaseToTheLoadedOne(t *testing.T) {
 	dir := t.TempDir()
 	writeCaseVariants(t, dir)
 
-	for name, want := range map[string]string{"github": "github", "GitHub": "GitHub", "GITHUB": "GitHub"} {
-		if got, err := config.FindServerFile(dir, name); err != nil || got.Name != want {
-			t.Errorf("FindServerFile(%s) = %q, %v; want %s", name, got.Name, err, want)
+	for _, name := range []string{"github", "GitHub", "GITHUB"} {
+		if got, err := config.FindServerFile(dir, name); err != nil || got.SavedName != "GitHub" {
+			t.Errorf("FindServerFile(%s) = %q, %v; want GitHub, the file LoadServers loads", name, got.SavedName, err)
 		}
+	}
+	if sc, err := config.LoadServer(dir, "github"); err != nil || sc.Name != "GitHub" {
+		t.Errorf("LoadServer(github) = %q, %v; want GitHub, not the file LoadServers rejects", sc.Name, err)
 	}
 }
 
@@ -502,7 +505,17 @@ func TestReadUnexpandedServer(t *testing.T) {
 	}
 }
 
-// writeCaseVariants skips on a case-insensitive disk, where the second file would replace the first.
+func TestReadUnexpandedServer_aNameDifferingOnlyInCase_readsTheSavedFile(t *testing.T) {
+	configDir := t.TempDir()
+	testutil.WriteFile(t, config.ServerPath(configDir, "GitHub"), "transport: http\nurl: https://example.com/mcp\n")
+
+	sc, err := config.ReadUnexpandedServer(configDir, "github")
+
+	if err != nil || sc.Name != "GitHub" || sc.URL != "https://example.com/mcp" {
+		t.Errorf("ReadUnexpandedServer(github) = %+v, %v; want GitHub.yaml under its saved name", sc, err)
+	}
+}
+
 func writeCaseVariants(t *testing.T, dir string) {
 	t.Helper()
 	for _, name := range []string{"GitHub", "github"} {

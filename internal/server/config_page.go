@@ -17,6 +17,7 @@ import (
 type configPageBackend struct{ s *Server }
 
 func (b configPageBackend) Server(name string) (configui.ServerView, error) {
+	name = b.s.savedServerName(name)
 	view, known := b.s.configPageView(name, true)
 	if !known {
 		return configui.ServerView{}, configui.ErrUnknownServer
@@ -32,6 +33,7 @@ func (b configPageBackend) ApplyVisibility(name string, p configui.Permissions) 
 	if err := validateServerName(name); err != nil {
 		return configui.ServerView{}, configui.ErrUnknownServer
 	}
+	name = s.savedServerName(name)
 	unlock := s.serverNames.lock(name)
 	err := s.savePermissions(name, p)
 	toolsChanged := err == nil && s.reconcileLocked(name)

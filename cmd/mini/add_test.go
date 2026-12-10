@@ -704,3 +704,28 @@ func TestServerNames_areCaseInsensitive(t *testing.T) {
 		}
 	})
 }
+
+func TestAddFromClaude_aMixedCaseEntry_savesItInLowercaseAndNamesThatFileOnARerun(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(t.TempDir(), "claude.json")
+	entry := `{"type":"http","url":"https://svc.example/mcp","headers":{"Authorization":"Bearer ${MINI_TEST_UNSET}"}}`
+	testutil.WriteFile(t, path, `{"mcpServers":{"GitHub":`+entry+`}}`)
+	saved := config.ServerPath(dir, "github")
+	var first, rerun bytes.Buffer
+
+	if err := runAdd(dir, []string{"--from-claude", path}, &first); err != nil {
+		t.Fatalf("runAdd: %v", err)
+	}
+	if !strings.Contains(first.String(), saved) || strings.Contains(first.String(), "GitHub.yaml") {
+		t.Errorf("first run:\n%s\nwant its caveats to name %s", first.String(), saved)
+	}
+	testutil.WriteFile(t, path, `{"mcpServers":{"GitHub":{"type":"http","url":"https://other.example/mcp"}}}`)
+	if err := runAdd(dir, []string{"--from-claude", path}, &rerun); err != nil {
+		t.Fatalf("rerun: %v", err)
+	}
+
+	want := ": github not imported, mini's config has a different url, headers (edit " + saved + " to change it)"
+	if !strings.Contains(rerun.String(), want) {
+		t.Errorf("rerun:\n%s\nwant %q", rerun.String(), want)
+	}
+}

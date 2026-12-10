@@ -13,11 +13,10 @@ import (
 
 var ErrAlreadyConfigured = errors.New("already configured")
 
-// ExistingServerError names the server a new one clashes with, which may differ from it in case.
-type ExistingServerError struct{ Name string }
+type ExistingServerError struct{ SavedName string }
 
 func (e *ExistingServerError) Error() string {
-	return fmt.Sprintf("a server named %s already exists; remove it with `mini rm %s`", e.Name, e.Name)
+	return fmt.Sprintf("a server named %s already exists; remove it with `mini rm %s`", e.SavedName, e.SavedName)
 }
 
 func (e *ExistingServerError) Is(target error) bool { return target == ErrAlreadyConfigured }
@@ -36,13 +35,13 @@ func AddServer(configDir string, sc config.ServerConfig) (AddedServer, error) {
 	}
 	sc.Name = strings.ToLower(sc.Name)
 	if existing, err := config.FindServerFile(configDir, sc.Name); err == nil {
-		return AddedServer{}, &ExistingServerError{Name: existing.Name}
+		return AddedServer{}, &ExistingServerError{SavedName: existing.SavedName}
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return AddedServer{}, err
 	}
 	added, err := writeServer(configDir, sc)
 	if errors.Is(err, fs.ErrExist) {
-		err = &ExistingServerError{Name: sc.Name}
+		err = &ExistingServerError{SavedName: sc.Name}
 	}
 	if err != nil {
 		return AddedServer{}, err
@@ -62,7 +61,7 @@ func RemoveServer(configDir, name string) error {
 		return err
 	}
 	// The server file goes last: if cleanup fails, the server stays configured and the remove can be retried.
-	if err := ForgetServerState(configDir, file.Name); err != nil {
+	if err := ForgetServerState(configDir, file.SavedName); err != nil {
 		return err
 	}
 	if err := os.Remove(file.Path); err != nil {

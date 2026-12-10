@@ -50,8 +50,6 @@ func LoadServers(configDir string) (Servers, error) {
 	return servers, nil
 }
 
-// errCaseDuplicate: server names are case-insensitive, so only the first of two files differing in case
-// (possible on a case-sensitive disk) is used; loading both would run two servers under one name.
 func errCaseDuplicate(kept string) error {
 	return fmt.Errorf("not loaded: its name matches %s in any case; delete or rename one of the two files", kept)
 }

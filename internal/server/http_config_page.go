@@ -33,6 +33,7 @@ func (s *Server) openConfigPage(name string) (int, daemon.ConfigPageResponse) {
 	if err := validateServerName(name); err != nil {
 		return http.StatusBadRequest, daemon.ConfigPageResponse{Error: "bad_request", Message: err.Error()}
 	}
+	name = s.savedServerName(name)
 	// the file, not what runs, so a server `mini add` has just written gets its page while mini loads it
 	if _, found, err := config.LookupServer(s.configDir, name); err == nil && !found {
 		return http.StatusNotFound, daemon.ConfigPageResponse{

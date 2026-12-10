@@ -138,12 +138,15 @@ func decodeServerFile(path, name string, data []byte) (*ServerConfig, error) {
 
 // ReadUnexpandedServer reads a server file as written, before ${VAR} expansion.
 func ReadUnexpandedServer(configDir, name string) (ServerConfig, error) {
-	path := ServerPath(configDir, name)
+	path, err := existingServerPath(configDir, name)
+	if err != nil {
+		return ServerConfig{}, err
+	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return ServerConfig{}, err
 	}
-	sc, err := decodeServerFile(path, name, data)
+	sc, err := decodeServerFile(path, serverNameFromPath(path), data)
 	if err != nil {
 		// yaml errors can quote the offending value, which may be a header token.
 		return ServerConfig{}, errors.New(path + " does not parse")
@@ -155,28 +158,22 @@ func ServerPath(configDir, name string) string {
 	return filepath.Join(configDir, "servers", name+".yaml")
 }
 
-// ServerFile is a server's file as it is on disk, so Name has the case the file was saved in.
 type ServerFile struct {
-	Name string
-	Path string
+	SavedName string
+	Path      string
 }
 
-// FindServerFile resolves a typed name to its file ignoring case, which is the one place names are matched:
-// a file named exactly name wins, otherwise the first match in directory order, so two files that differ only
-// in case (possible on Linux) always resolve the same way. A miss wraps fs.ErrNotExist.
+// A miss wraps fs.ErrNotExist.
 func FindServerFile(configDir, name string) (ServerFile, error) {
 	paths, err := ServerDirFiles(configDir)
 	if err != nil {
 		return ServerFile{}, err
 	}
-	found := slices.IndexFunc(paths, func(p string) bool { return serverNameFromPath(p) == name })
-	if found < 0 {
-		found = slices.IndexFunc(paths, func(p string) bool { return strings.EqualFold(serverNameFromPath(p), name) })
-	}
+	found := slices.IndexFunc(paths, func(p string) bool { return strings.EqualFold(serverNameFromPath(p), name) })
 	if found < 0 {
 		return ServerFile{}, fmt.Errorf("read %s: %w", ServerPath(configDir, name), fs.ErrNotExist)
 	}
-	return ServerFile{Name: serverNameFromPath(paths[found]), Path: paths[found]}, nil
+	return ServerFile{SavedName: serverNameFromPath(paths[found]), Path: paths[found]}, nil
 }
 
 func ServerFileExists(configDir, name string) (bool, error) {

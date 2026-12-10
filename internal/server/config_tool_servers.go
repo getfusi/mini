@@ -52,8 +52,8 @@ func ignoredCredentials(raw *config.ServerConfig) []string {
 }
 
 func (s *Server) saveAndConnect(ctx context.Context, sc config.ServerConfig) error {
-	if s.upstreams.get(sc.Name) != nil {
-		return errAlreadyRunning(sc.Name)
+	if u := s.upstreams.get(sc.Name); u != nil {
+		return errAlreadyRunning(u.cfg.Name)
 	}
 	if err := s.refuseConfiguredName(sc.Name); err != nil {
 		return err
@@ -66,7 +66,7 @@ func (s *Server) saveAndConnect(ctx context.Context, sc config.ServerConfig) err
 	})
 	var existing *ops.ExistingServerError
 	if errors.As(err, &existing) {
-		return errAlreadyConfigured(existing.Name)
+		return errAlreadyConfigured(existing.SavedName)
 	}
 	if err != nil {
 		return fmt.Errorf("add_server: %w", err)
@@ -86,7 +86,7 @@ func (s *Server) refuseConfiguredName(name string) error {
 	if err != nil {
 		return fmt.Errorf("add_server: %w", err)
 	}
-	return errAlreadyConfigured(existing.Name)
+	return errAlreadyConfigured(existing.SavedName)
 }
 
 func (s *Server) connectSaved(ctx context.Context, name string) error {
@@ -135,6 +135,7 @@ func (s *Server) removeServerFromAgent(name string) (any, error) {
 	if err := validateServerName(name); err != nil {
 		return nil, fmt.Errorf("remove_server: %w", err)
 	}
+	name = s.savedServerName(name)
 	unlock := s.serverNames.lock(name)
 	defer unlock()
 	// Stopped before the files go, so nothing it ran can write them back.
@@ -162,7 +163,7 @@ func (s *Server) agentServerConfig(req agentServerRequest) (config.ServerConfig,
 	// add_server's config runs on every start, so only the connection comes from the agent: it can't loosen
 	// credentials, permissions, projections or timeouts, including fields added later.
 	sc := config.ServerConfig{
-		Name:       name,
+		Name:       strings.ToLower(name),
 		Transport:  raw.Transport,
 		URL:        raw.URL,
 		Command:    raw.Command,

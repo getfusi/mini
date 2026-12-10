@@ -26,6 +26,7 @@ func (s *Server) getProjection(session *Session, p configureParams) (any, error)
 	if err := validateProjectionTarget(p); err != nil {
 		return nil, err
 	}
+	p.ServerName = s.savedServerName(p.ServerName)
 	if !s.isKnownServer(p.ServerName) {
 		return nil, fmt.Errorf("unknown server %q", p.ServerName)
 	}
@@ -74,6 +75,7 @@ func (s *Server) setProjection(session *Session, p configureParams) (any, error)
 	if err := config.ValidateProjection(p.Projection); err != nil {
 		return nil, err
 	}
+	p.ServerName = s.savedServerName(p.ServerName)
 	visibleTool := p.Tool
 	p.Tool, _ = s.upstreamToolName(p.ServerName, p.Tool)
 	if p.SessionOnly {
