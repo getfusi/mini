@@ -18,9 +18,8 @@ type codexMCPEntry struct {
 	EnvHTTPHeaders    map[string]string `toml:"env_http_headers"`
 	BearerTokenEnvVar string            `toml:"bearer_token_env_var"`
 	Enabled           *bool             `toml:"enabled"`
-	// Set but empty, enabled_tools lets no tool through, so unset and empty differ.
-	EnabledTools  *[]string `toml:"enabled_tools"`
-	DisabledTools []string  `toml:"disabled_tools"`
+	EnabledTools      *[]string         `toml:"enabled_tools"`
+	DisabledTools     []string          `toml:"disabled_tools"`
 }
 
 var codexFormat = entryFormat{
@@ -89,8 +88,6 @@ func (e codexMCPEntry) connection(name string) Server {
 	return Server{Config: fields.httpServer(name, e.URL), UnusedEnvHeaders: unusedOverrides}
 }
 
-// codexToolLimits gives the tools Codex exposes as mini's visibility: Codex keeps only enabled_tools
-// when it is set, then removes disabled_tools.
 func codexToolLimits(enabled *[]string, disabled []string) *config.PermissionsConfig {
 	if enabled == nil {
 		if len(disabled) == 0 {

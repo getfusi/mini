@@ -22,13 +22,10 @@ type ImportPlan struct {
 	DroppedSettings map[string][]string
 	// StaticHeaders holds, per imported server, each static header kept over the variable the
 	// agent would read it from once that is set.
-	StaticHeaders map[string]map[string]string
-	// LoosenedLimits lists the entries that hide tools mini's copy of their server shows. mini's
-	// visibility is the same for every agent, so one entry's tighter limits can't be kept.
+	StaticHeaders  map[string]map[string]string
 	LoosenedLimits []LoosenedEntry
 }
 
-// LoosenedEntry is an agent entry, and the mini server that shows tools the entry hides.
 type LoosenedEntry struct {
 	Entry  AgentEntry
 	Server string
@@ -198,9 +195,7 @@ func (plan *ImportPlan) foundInMini(written config.ServerConfig, from AgentEntry
 	plan.InMini[i].From = append(plan.InMini[i].From, from)
 }
 
-// One server under several names is imported once: twice would expose its tools twice. It takes
-// limits that hide nothing any of its switched-on entries shows, so no agent loses a tool by
-// switching to mini.
+// One server under several names is imported once: twice would expose its tools twice.
 func addToGroup(groups []*serverGroup, e agentEntry) []*serverGroup {
 	i := slices.IndexFunc(groups, func(g *serverGroup) bool { return agents.SameServer(g.config, e.server.Config) })
 	if i >= 0 {
@@ -210,8 +205,6 @@ func addToGroup(groups []*serverGroup, e agentEntry) []*serverGroup {
 	return append(groups, &serverGroup{config: e.server.Config, entries: []agentEntry{e}})
 }
 
-// Limits where neither hides all the other hides are dropped rather than merged: a merge of an
-// allow-list with a hide list has no simple form, and only Codex entries carry limits.
 func looser(a, b *config.PermissionsConfig) *config.PermissionsConfig {
 	switch {
 	case a.HidesAtLeast(b):
@@ -219,6 +212,7 @@ func looser(a, b *config.PermissionsConfig) *config.PermissionsConfig {
 	case b.HidesAtLeast(a):
 		return a
 	}
+	// Only Codex sets limits, so one server with limits neither of which covers the other is rare.
 	return nil
 }
 
