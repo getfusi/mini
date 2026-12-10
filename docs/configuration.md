@@ -93,7 +93,7 @@ projections:
 
 ## Cap long text
 
-Every string is capped at 2,000 characters unless a rule says otherwise. `string_limits` sets a cap for any field with that name, at any depth:
+Every string is capped at 2,000 characters unless a rule says otherwise, except the one long text block or file in a tool's answer, which is capped at 25,000. `string_limits` sets a cap for any field with that name, at any depth:
 
 ```yaml
 projections:
@@ -126,6 +126,8 @@ default_string_limit: 2000   # cap for every string; 0 means no cap
 response_format: json        # json, or toon for a more compact text format
 log_level: info              # debug, info, warn or error
 ```
+
+The one long text block or file in a tool's answer gets 25,000 characters instead of `default_string_limit`.
 
 Changes to `config.yaml` take effect after `mini daemon restart`.
 

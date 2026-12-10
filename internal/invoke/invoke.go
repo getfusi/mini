@@ -96,7 +96,8 @@ func BuildEnvelope(p BuildEnvelopeParams) (*response.Envelope, error) {
 	if err := dec.Decode(&value); err != nil {
 		return nil, fmt.Errorf("parse upstream response: %w", err)
 	}
-	result := projection.Apply(value, p.ProjCfg, p.ProjDefs)
+	// A one-block answer is a bare string; several blocks stay an array, where one long block still counts as the answer.
+	result := projection.ApplyWholeText(value, p.ProjCfg, p.ProjDefs)
 	return p.Builder.Build(buildResponseParams(p, result))
 }
 

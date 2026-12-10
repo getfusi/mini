@@ -1,6 +1,13 @@
 package projection
 
-import "github.com/getfusi/mini/internal/config"
+import (
+	"slices"
+
+	"github.com/getfusi/mini/internal/config"
+)
+
+// About 6-8K tokens, under the 10K tokens Codex keeps of a tool result.
+const WholeTextLimit = 25_000
 
 // Defaults are the global fallback limits when no projection config exists.
 type Defaults struct {
@@ -28,11 +35,17 @@ type effectiveConfig struct {
 	stripContent       bool
 	contentFieldSet    map[string]bool // precomputed set for O(1) lookup
 	autoStripThreshold int
+	wholeText          *wholeTextTarget
 }
 
-func (c *effectiveConfig) stringLimitFor(field string) int {
+type wholeTextTarget struct{ path []string }
+
+func (c *effectiveConfig) stringLimitFor(field string, path []string) int {
 	if v, ok := c.stringLimits[field]; ok {
 		return v
+	}
+	if c.wholeText != nil && slices.Equal(c.wholeText.path, path) && c.defaultStringLimit > 0 {
+		return max(c.defaultStringLimit, WholeTextLimit)
 	}
 	return c.defaultStringLimit
 }
