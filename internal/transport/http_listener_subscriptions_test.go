@@ -420,6 +420,28 @@ func TestListenResponseOutcome(t *testing.T) {
 	}
 }
 
+func TestListenResponseOutcome_ResultType_CompletesOnlyWhenComplete(t *testing.T) {
+	tests := []struct {
+		name   string
+		result string
+		want   error
+	}{
+		{"complete", `{"resultType":"complete"}`, errListenComplete},
+		{"absent", `{}`, errListenComplete},
+		{"unknown", `{"resultType":"future"}`, errListenRejected},
+		{"non-string", `{"resultType":42}`, errListenRejected},
+		{"input required", `{"resultType":"input_required"}`, errListenRejected},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := listenResponseOutcome(Response{ID: 1, Result: json.RawMessage(tt.result)})
+			if !errors.Is(got, tt.want) {
+				t.Fatalf("outcome for %s = %v, want %v", tt.result, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestHandleSubscriptionMessageIgnoresUnrecognizedMessages(t *testing.T) {
 	conn := &HTTPConnection{}
 	for _, message := range []string{`{}`, `[1]`, `"text"`, `{"id":null,"error":{"code":1}}`} {
