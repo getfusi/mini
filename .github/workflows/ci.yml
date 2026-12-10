@@ -194,10 +194,35 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Read Go version
+        id: go
+        run: echo "version=$(sed -n 's/^go //p' go.mod)" >> "$GITHUB_OUTPUT"
+
+      # The runner image lacks this Go, and setup-go spends ~45s on this disk extracting it and then copying it
+      # into the tool cache. Restoring the tool cache directory lets setup-go find it in place.
+      - name: Restore Go toolchain
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.tool_cache }}/go/${{ steps.go.outputs.version }}
+          key: go-toolchain-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}
+
+      # setup-go's own cache is keyed on go.sum alone, so it is never saved again once that key exists and its
+      # build cache goes stale; the per-commit key below keeps it current.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         timeout-minutes: 5
         with:
           go-version-file: go.mod
+          cache: false
+
+      - name: Restore go build and module cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/Library/Caches/go-build
+            ~/go/pkg/mod
+          key: go-macos-${{ runner.arch }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-macos-${{ runner.arch }}-${{ hashFiles('go.sum') }}-
 
       - name: Build
         run: go build ./...
@@ -208,7 +233,21 @@ jobs:
           scripts/test-bins.sh "$testbin" >> "$GITHUB_ENV"
 
       - name: Integration tests
-        run: go test -race -count=1 -parallel 16 -tags integration,test -run '^TestIntegration' -timeout 300s ./...
+        # Only packages with integration test files: the others have no TestIntegration tests, and building a race
+        # test binary for each of them is wasted work on this slow runner.
+        run: |
+          find . -name '*_integration_test.go' -not -path '*/node_modules/*' -exec dirname {} \; | sort -u |
+            xargs go test -race -count=1 -parallel 16 -tags integration,test -run '^TestIntegration' -timeout 300s
+
+      # Pull request runs read main's cache but don't write their own, which would only crowd it out.
+      - name: Save go build and module cache
+        if: always() && github.event_name != 'pull_request'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/Library/Caches/go-build
+            ~/go/pkg/mod
+          key: go-macos-${{ runner.arch }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
 
   ci:
     runs-on: ubuntu-latest
