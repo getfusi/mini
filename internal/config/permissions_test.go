@@ -1,6 +1,9 @@
 package config
 
-import "testing"
+import (
+	"reflect"
+	"testing"
+)
 
 func TestPermissionsHides(t *testing.T) {
 	tests := []struct {
@@ -102,6 +105,43 @@ func TestPermissionsHidesAtLeast(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := tt.mini.HidesAtLeast(tt.agent); got != tt.want {
 				t.Errorf("%+v.HidesAtLeast(%+v) = %t, want %t", tt.mini, tt.agent, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestMergeLimits(t *testing.T) {
+	hide := func(tools ...string) *PermissionsConfig { return &PermissionsConfig{Hidden: tools} }
+	only := func(tools ...string) *PermissionsConfig {
+		return &PermissionsConfig{NewTools: NewToolsHidden, Visible: tools}
+	}
+	tests := []struct {
+		name string
+		a, b *PermissionsConfig
+		want *PermissionsConfig
+	}{
+		{name: "both nil", a: nil, b: nil, want: nil},
+		{name: "nil with a hide list", a: nil, b: hide("x"), want: nil},
+		{name: "an allow-list with nil", a: only("x"), b: nil, want: nil},
+		{name: "a hide list hiding nothing with an allow-list", a: hide(), b: only("x"), want: nil},
+		{name: "two allow-lists union", a: only("a", "b"), b: only("b", "c"), want: only("a", "b", "c")},
+		{
+			name: "allow-lists dedupe by case, keeping the first",
+			a:    only("Read"),
+			b:    only("read", "write"),
+			want: only("Read", "write"),
+		},
+		{name: "overlapping hide lists intersect", a: hide("a", "b"), b: hide("b", "c"), want: hide("b")},
+		{name: "hide lists intersect by case", a: hide("Delete"), b: hide("delete"), want: hide("Delete")},
+		{name: "disjoint hide lists show everything", a: hide("a"), b: hide("b"), want: nil},
+		{name: "allow-list then hide list", a: only("a"), b: hide("a", "b"), want: hide("b")},
+		{name: "hide list then allow-list", a: hide("a", "b"), b: only("A"), want: hide("b")},
+		{name: "an allow-list covering the hide list", a: only("a", "b"), b: hide("a"), want: nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := MergeLimits(tt.a, tt.b); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("MergeLimits(%+v, %+v) = %+v, want %+v", tt.a, tt.b, got, tt.want)
 			}
 		})
 	}

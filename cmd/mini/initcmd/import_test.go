@@ -474,21 +474,21 @@ func TestPlanImport_anEntryHidingToolsMinisCopyShowsIsNamedNotImported(t *testin
 	}
 }
 
-func TestPlanImport_limitsNeitherOfWhichCoversTheOtherAreDropped(t *testing.T) {
-	hiding := func(tool string) agents.Server {
+func TestPlanImport_limitsNeitherOfWhichCoversTheOtherAreMerged(t *testing.T) {
+	hiding := func(tools ...string) agents.Server {
 		return agents.Server{Config: config.ServerConfig{
-			Command: "files-server", Permissions: &config.PermissionsConfig{Hidden: []string{tool}},
+			Command: "files-server", Permissions: &config.PermissionsConfig{Hidden: tools},
 		}}
 	}
 	plan := planFor(
-		[]agents.Agent{agentWith("Codex", map[string]agents.Server{"files": hiding("a"), "fs": hiding("b")})},
+		[]agents.Agent{agentWith("Codex", map[string]agents.Server{
+			"files": hiding("a", "c"), "fs": hiding("b", "c"),
+		})},
 	)
 
-	if len(plan.Candidates) != 1 || plan.Candidates[0].Server.Permissions != nil {
-		t.Errorf(
-			"candidates = %+v, want one files with no limits: either entry's limits would hide a tool the other shows",
-			plan.Candidates,
-		)
+	if len(plan.Candidates) != 1 || !reflect.DeepEqual(plan.Candidates[0].Server.Permissions.Hidden, []string{"c"}) {
+		t.Errorf("candidates = %+v, want one files hiding only c: a and b are each shown by the other entry",
+			plan.Candidates)
 	}
 }
 

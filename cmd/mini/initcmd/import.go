@@ -205,24 +205,13 @@ func addToGroup(groups []*serverGroup, e agentEntry) []*serverGroup {
 	return append(groups, &serverGroup{config: e.server.Config, entries: []agentEntry{e}})
 }
 
-func looser(a, b *config.PermissionsConfig) *config.PermissionsConfig {
-	switch {
-	case a.HidesAtLeast(b):
-		return b
-	case b.HidesAtLeast(a):
-		return a
-	}
-	// Only Codex sets limits, so one server with limits neither of which covers the other is rare.
-	return nil
-}
-
 func (g *serverGroup) add(e agentEntry) {
 	switch {
 	case e.server.Disabled:
 	case !g.enabled():
 		g.config.Permissions = e.server.Config.Permissions
 	default:
-		g.config.Permissions = looser(g.config.Permissions, e.server.Config.Permissions)
+		g.config.Permissions = config.MergeLimits(g.config.Permissions, e.server.Config.Permissions)
 	}
 	g.entries = append(g.entries, e)
 }
