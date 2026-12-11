@@ -80,8 +80,7 @@ test("the tools card shows soon after the greeting's length even when its animat
   useFakeClock();
   openedFrom("linear", { signIn: true });
   renderApp(linear());
-  await settle();
-  expect(screen.getByText("mcp.linear.app")).toBeTruthy();
+  await untilShown(() => screen.getByText("mcp.linear.app"));
   await advance(1700);
   expect(screen.queryByRole("region", { name: "Configure tools" })).toBeNull();
   await advance(800);
@@ -198,14 +197,23 @@ function useFakeClock(): void {
   });
 }
 
-// testing-library's find and waitFor don't work with setTimeout faked; turns inside act let the page render.
-async function settle(): Promise<void> {
-  for (let i = 0; i < 5; i++) await act(() => new Promise(setImmediate));
+async function advance(ms: number): Promise<void> {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
 }
 
-async function advance(ms: number): Promise<void> {
-  await act(() => {
-    vi.advanceTimersByTime(ms);
-  });
-  await settle();
+// Not vi.waitFor: it advances the fake clock before every check, which would blur the timings these tests pin down.
+async function untilShown(check: () => unknown): Promise<void> {
+  for (let tries = 0; tries < 50; tries++) {
+    try {
+      check();
+      return;
+    } catch {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+    }
+  }
+  check();
 }
