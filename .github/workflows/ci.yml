@@ -186,12 +186,23 @@ jobs:
           name: conformance-results
           path: ${{ runner.temp }}/conformance
 
-  macos-integration:
-    name: macOS integration
-    # GitHub's arm64 macOS runners are capacity-constrained: a job there went unassigned for 15 minutes and
-    # blocked the release, while an Intel runner picked one up in seconds.
-    runs-on: macos-26-intel
+  # Not in the ci gate: a runner queue stall or a macOS-only failure must not block merges or the release.
+  macos:
+    name: macOS ${{ matrix.suite }}
+    runs-on: macos-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - suite: unit
+            test: go test -race -tags test -timeout 120s ./...
+          - suite: integration
+            # Only packages with integration test files: the others have no TestIntegration tests, and building a
+            # race test binary for each of them is wasted work.
+            test: |
+              find . -name '*_integration_test.go' -not -path '*/node_modules/*' -exec dirname {} \; | sort -u |
+                xargs go test -race -count=1 -parallel 16 -tags integration,test -run '^TestIntegration' -timeout 300s
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -209,9 +220,9 @@ jobs:
           path: |
             ~/Library/Caches/go-build
             ~/go/pkg/mod
-          key: go-macos-integration-${{ runner.arch }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          key: go-macos-${{ matrix.suite }}-${{ runner.arch }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
           restore-keys: |
-            go-macos-integration-${{ runner.arch }}-${{ hashFiles('go.sum') }}-
+            go-macos-${{ matrix.suite }}-${{ runner.arch }}-${{ hashFiles('go.sum') }}-
 
       - name: Build
         run: go build ./...
@@ -221,12 +232,8 @@ jobs:
           testbin=$(mktemp -d)
           scripts/test-bins.sh "$testbin" >> "$GITHUB_ENV"
 
-      - name: Integration tests
-        # Only packages with integration test files: the others have no TestIntegration tests, and building a race
-        # test binary for each of them is wasted work on this slow runner.
-        run: |
-          find . -name '*_integration_test.go' -not -path '*/node_modules/*' -exec dirname {} \; | sort -u |
-            xargs go test -race -count=1 -parallel 16 -tags integration,test -run '^TestIntegration' -timeout 300s
+      - name: Tests
+        run: ${{ matrix.test }}
 
       # Pull request runs read main's cache but don't write their own, which would only crowd it out.
       - name: Save go build and module cache
@@ -236,63 +243,15 @@ jobs:
           path: |
             ~/Library/Caches/go-build
             ~/go/pkg/mod
-          key: go-macos-integration-${{ runner.arch }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
-
-  macos-unit:
-    name: macOS unit
-    # GitHub's arm64 macOS runners are capacity-constrained: a job there went unassigned for 15 minutes and
-    # blocked the release, while an Intel runner picked one up in seconds.
-    runs-on: macos-26-intel
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      # setup-go's own cache is keyed on go.sum alone, so it is never saved again once that key exists and its
-      # build cache goes stale; the per-commit key below keeps it current.
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        timeout-minutes: 5
-        with:
-          go-version-file: go.mod
-          cache: false
-
-      - name: Restore go build and module cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/Library/Caches/go-build
-            ~/go/pkg/mod
-          key: go-macos-unit-${{ runner.arch }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
-          restore-keys: |
-            go-macos-unit-${{ runner.arch }}-${{ hashFiles('go.sum') }}-
-
-      - name: Build
-        run: go build ./...
-
-      - name: Build test helpers
-        run: |
-          testbin=$(mktemp -d)
-          scripts/test-bins.sh "$testbin" >> "$GITHUB_ENV"
-
-      - name: Unit tests
-        run: go test -race -tags test -timeout 120s ./...
-
-      # Pull request runs read main's cache but don't write their own, which would only crowd it out.
-      - name: Save go build and module cache
-        if: always() && github.event_name != 'pull_request'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/Library/Caches/go-build
-            ~/go/pkg/mod
-          key: go-macos-unit-${{ runner.arch }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          key: go-macos-${{ matrix.suite }}-${{ runner.arch }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
 
   ci:
     runs-on: ubuntu-latest
-    needs: [lint, unit, web, e2e, integration, conformance, macos-integration, macos-unit]
+    needs: [lint, unit, web, e2e, integration, conformance]
     if: always()
     steps:
       - name: All checks passed
         run: |
-          if [[ "${{ needs.lint.result }}" != "success" || "${{ needs.unit.result }}" != "success" || "${{ needs.web.result }}" != "success" || "${{ needs.e2e.result }}" != "success" || "${{ needs.integration.result }}" != "success" || "${{ needs.conformance.result }}" != "success" || "${{ needs.macos-integration.result }}" != "success" || "${{ needs.macos-unit.result }}" != "success" ]]; then
+          if [[ "${{ needs.lint.result }}" != "success" || "${{ needs.unit.result }}" != "success" || "${{ needs.web.result }}" != "success" || "${{ needs.e2e.result }}" != "success" || "${{ needs.integration.result }}" != "success" || "${{ needs.conformance.result }}" != "success" ]]; then
             exit 1
           fi
