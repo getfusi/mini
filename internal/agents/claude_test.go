@@ -84,10 +84,37 @@ func TestClaudeReader(t *testing.T) {
 			want:   Server{Config: stdio("s", "run"), Disabled: true},
 		},
 		{
-			name:   "claude oauth client is dropped and named",
+			name:   "claude oauth client ID and callback port are kept",
 			file:   "claude.json",
-			config: `{"mcpServers":{"s":{"type":"http","url":"https://example.com/mcp","oauth":{"clientId":"synthetic"}}}}`,
-			want:   Server{Config: remote("s", "https://example.com/mcp", nil), IgnoredRunSettings: []string{"oauth"}},
+			config: `{"mcpServers":{"s":{"type":"http","url":"https://example.com/mcp","oauth":{"clientId":"abc123","callbackPort":3118}}}}`,
+			want: Server{Config: withAuth(remote("s", "https://example.com/mcp", nil), &config.AuthConfig{
+				Type: config.AuthTypeOAuth2, ClientID: "abc123", CallbackPort: 3118,
+			})},
+		},
+		{
+			name:   "claude oauth callback port alone is kept for dynamic registration",
+			file:   "claude.json",
+			config: `{"mcpServers":{"s":{"type":"http","url":"https://example.com/mcp","oauth":{"callbackPort":8080}}}}`,
+			want: Server{Config: withAuth(remote("s", "https://example.com/mcp", nil), &config.AuthConfig{
+				Type: config.AuthTypeOAuth2, CallbackPort: 8080,
+			})},
+		},
+		{
+			name:   "claude oauth keys mini has no counterpart for are named",
+			file:   "claude.json",
+			config: `{"mcpServers":{"s":{"type":"http","url":"https://example.com/mcp","oauth":{"clientId":"abc123","scopes":"a b"}}}}`,
+			want: Server{
+				Config: withAuth(remote("s", "https://example.com/mcp", nil), &config.AuthConfig{
+					Type: config.AuthTypeOAuth2, ClientID: "abc123",
+				}),
+				IgnoredRunSettings: []string{"oauth.scopes"},
+			},
+		},
+		{
+			name:   "claude entry without oauth is unchanged",
+			file:   "claude.json",
+			config: `{"mcpServers":{"s":{"type":"http","url":"https://example.com/mcp"}}}`,
+			want:   Server{Config: remote("s", "https://example.com/mcp", nil)},
 		},
 		{
 			name:   "cursor editor placeholders are kept in the agent",
@@ -137,4 +164,9 @@ func TestReadClaude_aMalformedEntryIsAnError(t *testing.T) {
 	); err == nil {
 		t.Fatal("expected a parse error")
 	}
+}
+
+func withAuth(sc config.ServerConfig, auth *config.AuthConfig) config.ServerConfig {
+	sc.Auth = auth
+	return sc
 }

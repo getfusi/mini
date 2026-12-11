@@ -132,6 +132,8 @@ func (plan ImportPlan) keepOnly(imported []Candidate) ImportPlan {
 	}
 	plan.DroppedSettings = maps.Clone(plan.DroppedSettings)
 	plan.StaticHeaders = maps.Clone(plan.StaticHeaders)
+	plan.OAuthClients = maps.Clone(plan.OAuthClients)
+	maps.DeleteFunc(plan.OAuthClients, func(name string, _ bool) bool { return notImported(name) })
 	maps.DeleteFunc(plan.DroppedSettings, func(name string, _ []string) bool { return notImported(name) })
 	maps.DeleteFunc(plan.StaticHeaders, func(name string, _ map[string]string) bool { return notImported(name) })
 	plan.LoosenedLimits = slices.DeleteFunc(slices.Clone(plan.LoosenedLimits), func(k LoosenedEntry) bool {

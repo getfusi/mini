@@ -39,6 +39,11 @@ func UseEphemeralCallbackPort() {
 	UseCallbackListenAddr("127.0.0.1:0")
 }
 
+// UseConfiguredCallbackPort undoes UseEphemeralCallbackPort, so a login listens on the port its config names.
+func UseConfiguredCallbackPort() {
+	callbackListenAddr = configuredCallbackAddr
+}
+
 func UseCallbackListenAddr(addr string) {
 	callbackListenAddr = func(*config.AuthConfig) string { return addr }
 }
