@@ -200,7 +200,7 @@ function useFakeClock(): void {
 
 // testing-library's find and waitFor don't work with setTimeout faked; turns inside act let the page render.
 async function settle(): Promise<void> {
-  for (let i = 0; i < 5; i++) await act(() => new Promise(setImmediate));
+  for (let i = 0; i < 5; i++) await act(() => new Promise<void>((resolve) => setImmediate(resolve)));
 }
 
 async function advance(ms: number): Promise<void> {
