@@ -80,8 +80,10 @@ test("the tools card shows soon after the greeting's length even when its animat
   useFakeClock();
   openedFrom("linear", { signIn: true });
   renderApp(linear());
-  await settle();
-  expect(screen.getByText("mcp.linear.app")).toBeTruthy();
+  await vi.waitFor(async () => {
+    await act(async () => {}); // flush Preact's renders before each check
+    screen.getByText("mcp.linear.app");
+  });
   await advance(1700);
   expect(screen.queryByRole("region", { name: "Configure tools" })).toBeNull();
   await advance(800);
@@ -198,14 +200,8 @@ function useFakeClock(): void {
   });
 }
 
-// testing-library's find and waitFor don't work with setTimeout faked; turns inside act let the page render.
-async function settle(): Promise<void> {
-  for (let i = 0; i < 5; i++) await act(() => new Promise(setImmediate));
-}
-
 async function advance(ms: number): Promise<void> {
-  await act(() => {
-    vi.advanceTimersByTime(ms);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
   });
-  await settle();
 }
