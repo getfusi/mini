@@ -49,7 +49,8 @@ async function advance(ms) {
 
 test("a failed poll keeps the page and its staged edits, retries, and picks up the next view", async () => {
   const page = startPoll([VIEW, offline(), { ...VIEW }]);
-  await vi.waitFor(() => assert.equal(page.views.length, 1));
+  await advance(0);
+  assert.equal(page.views.length, 1);
   let state = editor(EDITOR_START, { type: "offered", server: page.views[0] });
   state = editor(state, { type: "flip", tool: serverTools(page.views[0])[0], server: page.views[0] });
   await advance(5000);
@@ -63,14 +64,16 @@ test("a failed poll keeps the page and its staged edits, retries, and picks up t
 
 test("an ended session still ends the page and stops polling", async () => {
   const page = startPoll([new APIError({ error: "session_expired" })]);
-  await vi.waitFor(() => assert.equal(page.fatal?.code, "session_expired"));
+  await advance(0);
+  assert.equal(page.fatal?.code, "session_expired");
   await advance(60_000);
   assert.equal(page.fetches, 1, "an ended session must not keep polling");
 });
 
 test("a server removed from mini ends the page at once", async () => {
   const page = startPoll([VIEW, new APIError({ error: "not_found", message: "linear is no longer in mini." })]);
-  await vi.waitFor(() => assert.equal(page.views.length, 1));
+  await advance(0);
+  assert.equal(page.views.length, 1);
   await advance(5000);
   assert.equal(page.fatal?.code, "not_found");
   assert.deepEqual(page.troubles, []);
@@ -78,7 +81,8 @@ test("a server removed from mini ends the page at once", async () => {
 
 test("repeated failures surface the error inline, and a later success clears it", async () => {
   const page = startPoll([VIEW, internal(), offline(), offline(), offline()]);
-  await vi.waitFor(() => assert.equal(page.views.length, 1));
+  await advance(0);
+  assert.equal(page.views.length, 1);
   await advance(5000);
   await advance(1000);
   assert.deepEqual(page.troubles, [], "two failures in a row still say nothing");
@@ -96,7 +100,8 @@ test("a poll that began before Apply's reply is dropped, even when it follows a 
   let answer;
   const late = new Promise((resolve) => (answer = resolve));
   const page = startPoll([VIEW, offline(), late]);
-  await vi.waitFor(() => assert.equal(page.views.length, 1));
+  await advance(0);
+  assert.equal(page.views.length, 1);
   await advance(5000);
   await advance(1000);
   page.generation.current++;
@@ -109,7 +114,8 @@ test("a poll that began before Apply's reply is dropped, even when it follows a 
 
 test("a hidden tab stops polling and polls at once when shown again", async () => {
   const page = startPoll([VIEW, VIEW]);
-  await vi.waitFor(() => assert.equal(page.views.length, 1));
+  await advance(0);
+  assert.equal(page.views.length, 1);
   page.doc.hidden = true;
   await advance(5000);
   assert.equal(page.fetches, 2, "the poll already scheduled runs once");
@@ -117,16 +123,19 @@ test("a hidden tab stops polling and polls at once when shown again", async () =
   assert.equal(page.fetches, 2, "a hidden tab must not keep polling");
   page.doc.hidden = false;
   page.doc.dispatchEvent(new Event("visibilitychange"));
-  await vi.waitFor(() => assert.equal(page.fetches, 3, "showing the tab should poll at once"));
+  await advance(0);
+  assert.equal(page.fetches, 3, "showing the tab should poll at once");
   await advance(5000);
   assert.equal(page.fetches, 4, "and then resume the usual schedule");
 });
 
 test("focusing the window polls at once", async () => {
   const page = startPoll([VIEW]);
-  await vi.waitFor(() => assert.equal(page.views.length, 1));
+  await advance(0);
+  assert.equal(page.views.length, 1);
   page.win.dispatchEvent(new Event("focus"));
-  await vi.waitFor(() => assert.equal(page.fetches, 2));
+  await advance(0);
+  assert.equal(page.fetches, 2);
 });
 
 test("pollDelay polls every state, fast while something is in progress", () => {

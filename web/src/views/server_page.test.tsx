@@ -80,10 +80,7 @@ test("the tools card shows soon after the greeting's length even when its animat
   useFakeClock();
   openedFrom("linear", { signIn: true });
   renderApp(linear());
-  await vi.waitFor(async () => {
-    await act(async () => {}); // flush Preact's renders before each check
-    screen.getByText("mcp.linear.app");
-  });
+  await untilShown(() => screen.getByText("mcp.linear.app"));
   await advance(1700);
   expect(screen.queryByRole("region", { name: "Configure tools" })).toBeNull();
   await advance(800);
@@ -204,4 +201,19 @@ async function advance(ms: number): Promise<void> {
   await act(async () => {
     await vi.advanceTimersByTimeAsync(ms);
   });
+}
+
+// Not vi.waitFor: it advances the fake clock before every check, which would blur the timings these tests pin down.
+async function untilShown(check: () => unknown): Promise<void> {
+  for (let tries = 0; tries < 50; tries++) {
+    try {
+      check();
+      return;
+    } catch {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+    }
+  }
+  check();
 }
