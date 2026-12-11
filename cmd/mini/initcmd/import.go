@@ -24,6 +24,9 @@ type ImportPlan struct {
 	// agent would read it from once that is set.
 	StaticHeaders  map[string]map[string]string
 	LoosenedLimits []LoosenedEntry
+	// OAuthClients names the imported servers that kept an OAuth client ID, which still needs
+	// its issuer and, if the app has one, its secret.
+	OAuthClients map[string]bool
 }
 
 type LoosenedEntry struct {
@@ -121,7 +124,10 @@ type addCandidateParams struct {
 }
 
 func PlanImport(p ImportParams) ImportPlan {
-	plan := ImportPlan{DroppedSettings: map[string][]string{}, StaticHeaders: map[string]map[string]string{}}
+	plan := ImportPlan{
+		DroppedSettings: map[string][]string{}, StaticHeaders: map[string]map[string]string{},
+		OAuthClients: map[string]bool{},
+	}
 	var groups []*serverGroup
 	for _, e := range p.readCandidates(&plan) {
 		groups = addToGroup(groups, e)
@@ -309,6 +315,9 @@ func (plan *ImportPlan) skipAll(g *serverGroup, cause func(agentEntry) SkipCause
 func (plan *ImportPlan) noteCaveats(name string, g *serverGroup) {
 	imported := g.config
 	imported.Name = name
+	if imported.Auth != nil && imported.Auth.ClientID != "" {
+		plan.OAuthClients[name] = true
+	}
 	for _, e := range g.entries {
 		plan.noteToolLimits(imported, e)
 		for _, setting := range e.server.IgnoredRunSettings {

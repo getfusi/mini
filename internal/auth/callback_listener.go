@@ -11,9 +11,11 @@ import (
 	"github.com/getfusi/mini/internal/config"
 )
 
-var callbackListenAddr = func(ac *config.AuthConfig) string {
+func configuredCallbackAddr(ac *config.AuthConfig) string {
 	return net.JoinHostPort("localhost", strconv.Itoa(ResolvedCallbackPort(ac)))
 }
+
+var callbackListenAddr = configuredCallbackAddr
 
 // listenCallback binds every loopback address the redirect URI's "localhost" can name. Go alone would bind only
 // 127.0.0.1, and a browser that tries [::1] first would hand the code to any other app holding the port there.
