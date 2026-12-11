@@ -33,9 +33,9 @@ func (imp serverImport) addAll(servers map[string]agents.Server) (added []string
 			printNotice(imp.out, "  %s: %s %s\n", imp.source, initcmd.PrintableEntryName(name), reason)
 			continue
 		}
-		switch err := imp.add(server.Config); {
+		switch saved, err := imp.add(server.Config); {
 		case err == nil:
-			imp.reportCaveats(name, server)
+			imp.reportCaveats(saved, server)
 			added = append(added, name)
 		case !errors.Is(err, ops.ErrAlreadyConfigured):
 			failed++
@@ -54,8 +54,8 @@ func notImportedReason(server agents.Server) string {
 	return ""
 }
 
-func (imp serverImport) reportCaveats(name string, server agents.Server) {
-	path := config.ServerPath(imp.configDir, name)
+func (imp serverImport) reportCaveats(saved ops.AddedServer, server agents.Server) {
+	name, path := saved.Config.Name, saved.Path
 	if ignored := server.IgnoredRunSettings; len(ignored) > 0 {
 		printNotice(imp.out, "  %s: %s\n", imp.source, initcmd.IgnoredSettingsNote(name, ignored, path))
 	}
@@ -67,18 +67,20 @@ func (imp serverImport) reportCaveats(name string, server agents.Server) {
 	}
 }
 
-func (imp serverImport) add(sc config.ServerConfig) error {
+func (imp serverImport) add(sc config.ServerConfig) (ops.AddedServer, error) {
 	added, err := ops.AddServer(imp.configDir, sc)
-	if errors.Is(err, ops.ErrAlreadyConfigured) {
+	var existing *ops.ExistingServerError
+	if errors.As(err, &existing) {
+		sc.Name = existing.SavedName
 		imp.reportConfigured(sc)
-		return err
+		return added, err
 	}
 	if err != nil {
 		printNotice(imp.errOut, "  warning: %v\n", err)
-		return err
+		return added, err
 	}
 	printAdded(imp.out, added)
-	return nil
+	return added, nil
 }
 
 func printAdded(w io.Writer, added ops.AddedServer) {
@@ -109,5 +111,9 @@ func configuredDifferences(configDir string, imported config.ServerConfig) ([]st
 	if err != nil {
 		return nil, fmt.Errorf("could not compare it: %w", err)
 	}
-	return agents.ConnectionDifferences(configured, imported), nil
+	differences := agents.ConnectionDifferences(configured, imported)
+	if !configured.Permissions.HidesAtLeast(imported.Permissions) {
+		differences = append(differences, "tool visibility")
+	}
+	return differences, nil
 }

@@ -29,18 +29,29 @@ func LoadServers(configDir string) (Servers, error) {
 		return Servers{}, err
 	}
 	var servers Servers
+	first := make(map[string]string)
 	for _, path := range paths {
-		sc, err := loadServerFile(configDir, path)
-		if err != nil {
+		name := serverNameFromPath(path)
+		if kept, dup := first[strings.ToLower(name)]; dup {
 			servers.Broken = append(
 				servers.Broken,
-				SourceError{Path: path, ServerName: serverNameFromPath(path), Err: err},
+				SourceError{Path: path, ServerName: name, Err: errCaseDuplicate(kept)},
 			)
+			continue
+		}
+		first[strings.ToLower(name)] = filepath.Base(path)
+		sc, err := loadServerFile(configDir, path)
+		if err != nil {
+			servers.Broken = append(servers.Broken, SourceError{Path: path, ServerName: name, Err: err})
 			continue
 		}
 		servers.Loaded = append(servers.Loaded, sc)
 	}
 	return servers, nil
+}
+
+func errCaseDuplicate(kept string) error {
+	return fmt.Errorf("not loaded: its name matches %s in any case; delete or rename one of the two files", kept)
 }
 
 func ServerDirFiles(configDir string) ([]string, error) {
@@ -74,7 +85,7 @@ func ServerNames(configDir string) ([]string, error) {
 }
 
 func (s Servers) Find(name string) (ServerConfig, bool) {
-	i := slices.IndexFunc(s.Loaded, func(sc ServerConfig) bool { return sc.Name == name })
+	i := slices.IndexFunc(s.Loaded, func(sc ServerConfig) bool { return strings.EqualFold(sc.Name, name) })
 	if i < 0 {
 		return ServerConfig{}, false
 	}
@@ -134,15 +145,8 @@ func existingServerPath(configDir, name string) (string, error) {
 	if err := checkServerName(name, "the request"); err != nil {
 		return "", err
 	}
-	path := ServerPath(configDir, name)
-	exists, err := ServerFileExists(configDir, name)
-	if err != nil {
-		return "", err
-	}
-	if !exists {
-		return "", fmt.Errorf("read %s: %w", path, fs.ErrNotExist)
-	}
-	return path, nil
+	file, err := FindServerFile(configDir, name)
+	return file.Path, err
 }
 
 func loadServerFile(configDir, path string) (ServerConfig, error) {

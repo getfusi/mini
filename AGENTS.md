@@ -5,7 +5,7 @@ This file provides guidance to coding agents and contributors working in this re
 ## Commands
 
 ```bash
-export PATH="$(go env GOPATH)/bin:$PATH"   # Go 1.27.4 + staticcheck
+export PATH="$(go env GOPATH)/bin:$PATH"   # Go 1.27.5 + staticcheck
 
 go build ./...
 # Unit tests

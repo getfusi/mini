@@ -16,7 +16,6 @@
     {"name": "datadog", "title": "Datadog", "url": "https://mcp.datadoghq.com/v1/mcp", "description": "Query logs, metrics, traces, monitors, and dashboards (US1 region)", "category": "Observability", "auth": "oauth2"},
     {"name": "grafana", "title": "Grafana Cloud", "url": "https://mcp.grafana.com/mcp", "description": "Query dashboards, alerts, and data sources", "category": "Observability", "auth": "oauth2"},
     {"name": "newrelic", "title": "New Relic", "url": "https://mcp.newrelic.com/mcp/", "description": "Query telemetry with NRQL and inspect alerts and entities", "category": "Observability", "auth": "oauth2"},
-    {"name": "pagerduty", "title": "PagerDuty", "url": "https://mcp.pagerduty.com/mcp", "description": "View and manage incidents, services, schedules, and on-call", "category": "Observability", "auth": "token", "setup_url": "https://support.pagerduty.com/main/docs/api-access-keys"},
     {"name": "deepwiki", "title": "DeepWiki", "url": "https://mcp.deepwiki.com/mcp", "description": "Ask questions about any public GitHub repository", "category": "Docs & research", "auth": "none"},
     {"name": "aws-knowledge", "title": "AWS Knowledge", "url": "https://knowledge-mcp.global.api.aws", "description": "Search AWS documentation, API references, and regional availability", "category": "Docs & research", "auth": "none"},
     {"name": "cloudflare-docs", "title": "Cloudflare Docs", "url": "https://docs.mcp.cloudflare.com/mcp", "description": "Search Cloudflare developer documentation", "category": "Docs & research", "auth": "none"},

@@ -24,6 +24,36 @@ import (
 )
 
 func TestIntegrationStartup_ServesInitializeBeforeSlowUpstreamConnects(t *testing.T) {
+	t.Parallel()
+	cfg := t.TempDir()
+	const handshakeTimeout = 10 * time.Second
+	fault := map[string]any{"method": "initialize", "type": "slow_initialize", "delay_ms": 30000}
+	faultJSON, _ := json.Marshal(fault)
+	writeFaultServer(t, faultServerParams{
+		ConfigDir:        cfg,
+		ServerName:       "hung",
+		Fixtures:         mockFixtureDir(t, map[string]string{"never": `{}`}),
+		FaultJSON:        string(faultJSON),
+		HandshakeTimeout: handshakeTimeout.String(),
+	})
+
+	// Timed from before mini starts, so an initialize held until the hung handshake gives up can't come in under
+	// handshakeTimeout, while a mini that is merely slow to start on a loaded runner has the whole of it.
+	launched := time.Now()
+	stdin, scanner, _ := startMiniCmdCapturingStderr(t, cfg)
+	c := newMCPClient(t, stdin, scanner)
+	c.mustCall("initialize", map[string]any{
+		"protocolVersion": "2024-11-05",
+		"capabilities":    map[string]any{},
+		"clientInfo":      map[string]any{"name": "test", "version": "0"},
+	})
+	if elapsed := time.Since(launched); elapsed >= handshakeTimeout {
+		t.Fatalf("initialize answered %v after mini started; want it before the hung upstream's %v handshake_timeout",
+			elapsed, handshakeTimeout)
+	}
+}
+
+func TestIntegrationStartup_aHungUpstreamTimesOutWhileTheOthersServe(t *testing.T) {
 	t.Parallel() // the list waits out the hung server's startup hold
 	cfg := t.TempDir()
 
@@ -43,18 +73,11 @@ func TestIntegrationStartup_ServesInitializeBeforeSlowUpstreamConnects(t *testin
 
 	stdin, scanner, stderr := startMiniCmdCapturingStderr(t, cfg)
 	c := newMCPClient(t, stdin, scanner)
-
-	start := time.Now()
 	c.mustCall("initialize", map[string]any{
 		"protocolVersion": "2024-11-05",
 		"capabilities":    map[string]any{},
 		"clientInfo":      map[string]any{"name": "test", "version": "0"},
 	})
-	elapsed := time.Since(start)
-	t.Logf("initialize responded in %v (hung upstream slow_initialize delay=5s, handshake_timeout=1s)", elapsed)
-	if elapsed > time.Second {
-		t.Fatalf("initialize took %v; want a fast response despite a 5s-slow-init upstream", elapsed)
-	}
 
 	waitForServersConnected(t, c, []string{"healthy"})
 

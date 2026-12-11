@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -137,12 +138,15 @@ func decodeServerFile(path, name string, data []byte) (*ServerConfig, error) {
 
 // ReadUnexpandedServer reads a server file as written, before ${VAR} expansion.
 func ReadUnexpandedServer(configDir, name string) (ServerConfig, error) {
-	path := ServerPath(configDir, name)
+	path, err := existingServerPath(configDir, name)
+	if err != nil {
+		return ServerConfig{}, err
+	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return ServerConfig{}, err
 	}
-	sc, err := decodeServerFile(path, name, data)
+	sc, err := decodeServerFile(path, serverNameFromPath(path), data)
 	if err != nil {
 		// yaml errors can quote the offending value, which may be a header token.
 		return ServerConfig{}, errors.New(path + " does not parse")
@@ -154,14 +158,30 @@ func ServerPath(configDir, name string) string {
 	return filepath.Join(configDir, "servers", name+".yaml")
 }
 
-// ServerFileExists matches the name exactly: a case-insensitive disk would otherwise
-// treat "GitHub" as github.yaml, and act on that server under the wrong name.
-func ServerFileExists(configDir, name string) (bool, error) {
+type ServerFile struct {
+	SavedName string
+	Path      string
+}
+
+// A miss wraps fs.ErrNotExist.
+func FindServerFile(configDir, name string) (ServerFile, error) {
 	paths, err := ServerDirFiles(configDir)
 	if err != nil {
-		return false, err
+		return ServerFile{}, err
 	}
-	return slices.Contains(paths, ServerPath(configDir, name)), nil
+	found := slices.IndexFunc(paths, func(p string) bool { return strings.EqualFold(serverNameFromPath(p), name) })
+	if found < 0 {
+		return ServerFile{}, fmt.Errorf("read %s: %w", ServerPath(configDir, name), fs.ErrNotExist)
+	}
+	return ServerFile{SavedName: serverNameFromPath(paths[found]), Path: paths[found]}, nil
+}
+
+func ServerFileExists(configDir, name string) (bool, error) {
+	_, err := FindServerFile(configDir, name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 func serverNameFromPath(path string) string {

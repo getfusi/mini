@@ -429,3 +429,80 @@ func TestPlanImport_aSecondConfigIsSuffixedFromItsOwnName(t *testing.T) {
 		)
 	}
 }
+
+func TestPlanImport_aServerIsImportedOnceWithItsLoosestToolLimits(t *testing.T) {
+	full := agents.Server{Config: config.ServerConfig{Command: "files-server"}}
+	limited := full
+	limited.Config.Permissions = &config.PermissionsConfig{NewTools: config.NewToolsHidden, Visible: []string{"read"}}
+	plan := planFor([]agents.Agent{
+		agentWith("Codex", map[string]agents.Server{"files": limited, "fs": limited}),
+		agentWith("Claude Code", map[string]agents.Server{"files": full}),
+	})
+
+	names := importedNames(plan)
+	if !reflect.DeepEqual(names, []string{"files"}) || plan.Candidates[0].Server.Permissions != nil {
+		t.Errorf(
+			"candidates = %+v, want files alone with no tool limits, so Claude Code keeps every tool",
+			plan.Candidates,
+		)
+	}
+	want := []LoosenedEntry{
+		{Entry: AgentEntry{Agent: "Codex", Name: "files"}, Server: "files"},
+		{Entry: AgentEntry{Agent: "Codex", Name: "fs"}, Server: "files"},
+	}
+	if !reflect.DeepEqual(plan.LoosenedLimits, want) {
+		t.Errorf("kept = %+v, want %+v: Codex's entries hide tools mini's files shows", plan.LoosenedLimits, want)
+	}
+}
+
+func TestPlanImport_anEntryHidingToolsMinisCopyShowsIsNamedNotImported(t *testing.T) {
+	limited := agents.Server{Config: config.ServerConfig{
+		Command: "files-server", Permissions: &config.PermissionsConfig{Hidden: []string{"delete"}},
+	}}
+	plan := PlanImport(ImportParams{
+		Agents:   []agents.Agent{agentWith("Codex", map[string]agents.Server{"fs": limited})},
+		Written:  WrittenServers{{Name: "files", Command: "files-server"}},
+		SelfPath: testSelf,
+	})
+
+	if len(plan.Candidates) != 0 || len(plan.InMini) != 1 {
+		t.Errorf("candidates = %+v, in mini = %+v; want no second copy of files", plan.Candidates, plan.InMini)
+	}
+	want := []LoosenedEntry{{Entry: AgentEntry{Agent: "Codex", Name: "fs"}, Server: "files"}}
+	if !reflect.DeepEqual(plan.LoosenedLimits, want) {
+		t.Errorf("kept = %+v, want %+v", plan.LoosenedLimits, want)
+	}
+}
+
+func TestPlanImport_limitsNeitherOfWhichCoversTheOtherAreMerged(t *testing.T) {
+	hiding := func(tools ...string) agents.Server {
+		return agents.Server{Config: config.ServerConfig{
+			Command: "files-server", Permissions: &config.PermissionsConfig{Hidden: tools},
+		}}
+	}
+	plan := planFor(
+		[]agents.Agent{agentWith("Codex", map[string]agents.Server{
+			"files": hiding("a", "c"), "fs": hiding("b", "c"),
+		})},
+	)
+
+	if len(plan.Candidates) != 1 || !reflect.DeepEqual(plan.Candidates[0].Server.Permissions.Hidden, []string{"c"}) {
+		t.Errorf("candidates = %+v, want one files hiding only c: a and b are each shown by the other entry",
+			plan.Candidates)
+	}
+}
+
+func TestPlanImport_aSwitchedOffEntryDoesNotLoosenTheLimits(t *testing.T) {
+	limited := agents.Server{Config: config.ServerConfig{
+		Command: "files-server", Permissions: &config.PermissionsConfig{Hidden: []string{"delete"}},
+	}}
+	full := switchedOff(agents.Server{Config: config.ServerConfig{Command: "files-server"}})
+	plan := planFor([]agents.Agent{
+		agentWith("Claude Code", map[string]agents.Server{"files": full}),
+		agentWith("Codex", map[string]agents.Server{"files": limited}),
+	})
+
+	if len(plan.Candidates) != 1 || !plan.Candidates[0].Server.Permissions.Hides("delete") {
+		t.Errorf("candidates = %+v, want files hiding delete, as its only switched-on entry does", plan.Candidates)
+	}
+}

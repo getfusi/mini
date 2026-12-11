@@ -3,10 +3,12 @@
 package server_test
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/getfusi/mini/internal/transport"
@@ -428,5 +430,39 @@ func TestConfigureGetProjection_rejectsAMissingToolOrAnUnknownServerOrTool(t *te
 				postMCP(postMCPParams{T: t, Server: srv, SessionID: sessionID, Msg: configCall(12, args)}),
 			)
 		})
+	}
+}
+
+func TestConfigGetProjection_nameInAnotherCase_readsTheSavedServersRules(t *testing.T) {
+	e := newConfigToolEnv(t)
+	configtest.WriteServer(t, e.dir, config.ServerConfig{Name: "GitHub", Command: "run"})
+	e.connectFake("GitHub")
+	e.setServerProjection("github", "ping")
+
+	text, failed := e.call(map[string]any{"action": "get_projection", "server": "GITHUB", "tool": "ping"})
+
+	if failed || !strings.Contains(text, `"tool":"GitHub.ping"`) || !strings.Contains(text, `"server":{`) {
+		t.Errorf("get_projection(GITHUB) = %s, want GitHub.ping with the rule set_projection(github) saved", text)
+	}
+	if e.srv.LiveProjection("GitHub", "ping") == nil {
+		t.Error("set_projection(github) did not publish the rule under GitHub")
+	}
+}
+
+func (e configToolEnv) connectFake(name string) {
+	e.t.Helper()
+	if err := e.srv.AddConnection(context.Background(), config.ServerConfig{Name: name}, fakeConn("ping")); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+func (e configToolEnv) setServerProjection(server, tool string) {
+	e.t.Helper()
+	text, failed := e.call(map[string]any{
+		"action": "set_projection", "server": server, "tool": tool,
+		"projection": map[string]any{"string_limits": map[string]any{"text": 10}},
+	})
+	if failed {
+		e.t.Fatalf("set_projection(%s): %s", server, text)
 	}
 }

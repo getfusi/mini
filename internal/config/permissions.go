@@ -16,6 +16,60 @@ func (p *PermissionsConfig) Hides(toolName string) bool {
 	return containsFold(p.Hidden, toolName)
 }
 
+// HidesAtLeast reports whether p hides every tool other hides, whatever tools the server lists.
+func (p *PermissionsConfig) HidesAtLeast(other *PermissionsConfig) bool {
+	if other.NewToolsMode() == NewToolsHidden {
+		return p.NewToolsMode() == NewToolsHidden && !slices.ContainsFunc(p.Visible, other.Hides)
+	}
+	return !slices.ContainsFunc(other.Listed(), func(tool string) bool { return !p.Hides(tool) })
+}
+
+// MergeLimits combines two tool limits into one that shows every tool either shows.
+func MergeLimits(a, b *PermissionsConfig) *PermissionsConfig {
+	if !a.limitsTools() || !b.limitsTools() {
+		return nil
+	}
+	aAllows, bAllows := a.NewToolsMode() == NewToolsHidden, b.NewToolsMode() == NewToolsHidden
+	switch {
+	case aAllows && bAllows:
+		return &PermissionsConfig{NewTools: NewToolsHidden, Visible: unionFold(a.Visible, b.Visible)}
+	case aAllows:
+		return hidingOnly(subtractFold(b.Hidden, a.Visible))
+	case bAllows:
+		return hidingOnly(subtractFold(a.Hidden, b.Visible))
+	}
+	return hidingOnly(intersectFold(a.Hidden, b.Hidden))
+}
+
+func (p *PermissionsConfig) limitsTools() bool {
+	return p.NewToolsMode() == NewToolsHidden || len(p.Listed()) > 0
+}
+
+func hidingOnly(hidden []string) *PermissionsConfig {
+	if len(hidden) == 0 {
+		return nil
+	}
+	return &PermissionsConfig{Hidden: hidden}
+}
+
+func unionFold(a, b []string) []string {
+	var out []string
+	for _, name := range slices.Concat(a, b) {
+		if !containsFold(out, name) {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+func intersectFold(a, b []string) []string {
+	return unionFold(slices.DeleteFunc(slices.Clone(a), func(name string) bool { return !containsFold(b, name) }), nil)
+}
+
+func subtractFold(a, b []string) []string {
+	return unionFold(slices.DeleteFunc(slices.Clone(a), func(name string) bool { return containsFold(b, name) }), nil)
+}
+
 func (p *PermissionsConfig) NewToolsMode() NewTools {
 	if p == nil || p.NewTools == "" {
 		return NewToolsVisible

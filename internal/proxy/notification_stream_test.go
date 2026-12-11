@@ -129,6 +129,38 @@ func TestNotificationStream_retriesARejectedStreamWithoutReadingIt(t *testing.T)
 	nextDaemonStream(t, daemon)
 }
 
+func TestNotificationStream_rebindingTheSameLinkKeepsTheRetryDelay(t *testing.T) {
+	stream, daemon, fake := startNotificationStream(t, &notificationSink{lines: make(chan string, 1)})
+	stream.Bind(linkState{token: "tok"})
+	nextDaemonStream(t, daemon).end()
+	awaitRetryTimer(t, fake)
+	stream.Bind(linkState{token: "tok"})
+	awaitWakeHandled(stream)
+	if err := fake.BlockUntilContext(canceledContext(t), 1); err != nil {
+		t.Fatal("rebinding the link in use cancelled the retry delay")
+	}
+	select {
+	case <-daemon.opened:
+		t.Fatal("reconnected before the one-second retry delay")
+	default:
+	}
+	fake.Advance(time.Second)
+	nextDaemonStream(t, daemon)
+}
+
+// awaitWakeHandled returns once the stream's loop has finished with any pending wake: the wake channel holds one
+// signal, so the second send completes only after the loop has taken the first and come back for another.
+func awaitWakeHandled(stream *notificationStream) {
+	stream.wake <- struct{}{}
+	stream.wake <- struct{}{}
+}
+
+func canceledContext(t *testing.T) context.Context {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	return ctx
+}
+
 func advanceThroughRetryDelay(t *testing.T, fake *clock.Fake, daemon *streamDaemon) {
 	t.Helper()
 	awaitRetryTimer(t, fake)

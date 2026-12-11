@@ -3,6 +3,7 @@
 package server
 
 import (
+	"testing"
 	"time"
 
 	"github.com/getfusi/mini/internal/config"
@@ -59,5 +60,18 @@ func (s *Server) hasAuthFlow(name string) bool {
 func (s *Server) waitForUpstreamGoroutines() {
 	for _, u := range s.upstreams.snapshot() {
 		u.group.Wait()
+	}
+}
+
+func TestUpstreamSet_getFindsAServerWhateverTheCaseOfItsName(t *testing.T) {
+	set := newUpstreamSet()
+	u := &upstreamServer{cfg: config.ServerConfig{Name: "GitHub"}}
+	set.swap("GitHub", u)
+
+	if set.get("github") != u {
+		t.Error(`get("github") did not find the server installed as "GitHub"`)
+	}
+	if prev, _ := set.swap("GITHUB", nil); prev != u {
+		t.Error(`removing "GITHUB" did not remove the server installed as "GitHub"`)
 	}
 }

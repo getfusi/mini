@@ -58,6 +58,17 @@ func TestRunAdd(t *testing.T) {
 		}
 	})
 
+	t.Run("a command that runs mini itself is refused and nothing is saved", func(t *testing.T) {
+		dir := t.TempDir()
+		err := runAdd(dir, []string{"self", "--", "mini", "connect"}, &bytes.Buffer{})
+		if err == nil || !strings.Contains(err.Error(), "runs mini itself") {
+			t.Fatalf("runAdd = %v, want the refusal", err)
+		}
+		if _, statErr := os.Stat(filepath.Join(dir, "servers", "self.yaml")); statErr == nil {
+			t.Error("servers/self.yaml was written for a server that runs mini")
+		}
+	})
+
 	t.Run("reports the server file and bundled projection it wrote", func(t *testing.T) {
 		dir := t.TempDir()
 		var out bytes.Buffer
@@ -330,7 +341,7 @@ func TestRunAdd(t *testing.T) {
 
 		err := runAdd(dir, []string{"svc", "--", "replacement"}, &bytes.Buffer{})
 
-		testutil.ErrorContains(t, err, "svc is already configured; run `mini rm svc` first to replace it")
+		testutil.ErrorContains(t, err, "a server named svc already exists; remove it with `mini rm svc`")
 		if after := string(testutil.ReadFile(t, filepath.Join(dir, "servers", "svc.yaml"))); after != before {
 			t.Errorf("svc.yaml changed from %q to %q", before, after)
 		}
@@ -637,4 +648,95 @@ func addWithHeader(t *testing.T, dir, header string) string {
 		t.Fatalf("runAdd: %v", err)
 	}
 	return out.String()
+}
+
+func TestAddFromCodex_aRerunWithToolLimitsMiniLacksSaysSo(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(t.TempDir(), "config.toml")
+	testutil.WriteFile(t, path, "[mcp_servers.svc]\ncommand = \"svc-server\"\n")
+	if err := runAdd(dir, []string{"--from-codex", path}, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	testutil.WriteFile(t, path, "[mcp_servers.svc]\ncommand = \"svc-server\"\ndisabled_tools = [\"delete\"]\n")
+	var out bytes.Buffer
+
+	if err := runAdd(dir, []string{"--from-codex", path}, &out); err != nil {
+		t.Fatalf("rerun: %v", err)
+	}
+
+	if want := ": svc not imported, mini's config has a different tool visibility"; !strings.Contains(
+		out.String(),
+		want,
+	) {
+		t.Errorf("output:\n%s\nwant %q, not already configured", out.String(), want)
+	}
+}
+
+func TestServerNames_areCaseInsensitive(t *testing.T) {
+	t.Run("a new server is saved in lowercase", func(t *testing.T) {
+		dir := t.TempDir()
+
+		if err := runAdd(dir, []string{"GitHub", "--", "run"}, &bytes.Buffer{}); err != nil {
+			t.Fatal(err)
+		}
+
+		testutil.ReadFile(t, filepath.Join(dir, "servers", "github.yaml"))
+	})
+
+	t.Run("adding a name that matches an existing server in any case is refused, naming it", func(t *testing.T) {
+		dir := t.TempDir()
+		configtest.WriteServer(t, dir, config.ServerConfig{Name: "GitHub", Command: "run"})
+
+		err := runAdd(dir, []string{"github", "--", "run"}, &bytes.Buffer{})
+
+		testutil.ErrorContains(t, err, "a server named GitHub already exists; remove it with `mini rm GitHub`")
+	})
+
+	t.Run("rm finds a mixed-case server by any case", func(t *testing.T) {
+		dir := t.TempDir()
+		configtest.WriteServer(t, dir, config.ServerConfig{Name: "GitHub", Command: "run"})
+
+		if err := runRemove(dir, []string{"github"}, &bytes.Buffer{}); err != nil {
+			t.Fatalf("runRemove(github): %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "servers", "GitHub.yaml")); err == nil {
+			t.Error("GitHub.yaml is still there")
+		}
+	})
+
+	t.Run("loading for auth, call and ls finds a mixed-case server by any case", func(t *testing.T) {
+		dir := t.TempDir()
+		configtest.WriteServer(t, dir, config.ServerConfig{Name: "GitHub", Command: "run"})
+
+		_, sc, err := loadOneServer(dir, "GITHUB", &bytes.Buffer{})
+
+		if err != nil || sc.Name != "GitHub" {
+			t.Errorf("loadOneServer(GITHUB) = %+v, %v; want GitHub", sc, err)
+		}
+	})
+}
+
+func TestAddFromClaude_aMixedCaseEntry_savesItInLowercaseAndNamesThatFileOnARerun(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(t.TempDir(), "claude.json")
+	entry := `{"type":"http","url":"https://svc.example/mcp","headers":{"Authorization":"Bearer ${MINI_TEST_UNSET}"}}`
+	testutil.WriteFile(t, path, `{"mcpServers":{"GitHub":`+entry+`}}`)
+	saved := config.ServerPath(dir, "github")
+	var first, rerun bytes.Buffer
+
+	if err := runAdd(dir, []string{"--from-claude", path}, &first); err != nil {
+		t.Fatalf("runAdd: %v", err)
+	}
+	if !strings.Contains(first.String(), saved) || strings.Contains(first.String(), "GitHub.yaml") {
+		t.Errorf("first run:\n%s\nwant its caveats to name %s", first.String(), saved)
+	}
+	testutil.WriteFile(t, path, `{"mcpServers":{"GitHub":{"type":"http","url":"https://other.example/mcp"}}}`)
+	if err := runAdd(dir, []string{"--from-claude", path}, &rerun); err != nil {
+		t.Fatalf("rerun: %v", err)
+	}
+
+	want := ": github not imported, mini's config has a different url, headers (edit " + saved + " to change it)"
+	if !strings.Contains(rerun.String(), want) {
+		t.Errorf("rerun:\n%s\nwant %q", rerun.String(), want)
+	}
 }

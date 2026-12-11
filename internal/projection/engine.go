@@ -1,6 +1,7 @@
 package projection
 
 import (
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -48,7 +49,85 @@ func (c projCtx) child(segment string, step config.ExcludeStep, depthDelta int) 
 // Apply projects a parsed JSON value using the given config.
 // Falls back to defaults when cfg is nil.
 func Apply(value any, cfg *config.ProjectionConfig, defaults *Defaults) Result {
+	return apply(value, mergeWithDefaults(cfg, defaults))
+}
+
+func ApplyWholeText(value any, cfg *config.ProjectionConfig, defaults *Defaults) Result {
 	effective := mergeWithDefaults(cfg, defaults)
+	effective.wholeText = wholeTextTargetOf(value, effective.defaultStringLimit)
+	return apply(value, effective)
+}
+
+// IsWholeText reports whether value is a bare string or a lone {"result": text} wrapper.
+func IsWholeText(value any) bool {
+	return wholeTextTargetOf(value, 0) != nil
+}
+
+// SoleLongText returns the index of the only length above limit, or -1 when none or several are.
+// Only a lone long text is the answer; each of several keeps the string limit.
+func SoleLongText(lengths []int, limit int) int {
+	sole := -1
+	for i, n := range lengths {
+		if n <= limit {
+			continue
+		}
+		if sole >= 0 {
+			return -1
+		}
+		sole = i
+	}
+	return sole
+}
+
+func wholeTextTargetOf(value any, limit int) *wholeTextTarget {
+	switch v := value.(type) {
+	case string:
+		return &wholeTextTarget{}
+	case map[string]any: // servers wrap a text return as {"result": text} in structuredContent
+		if _, isText := v["result"].(string); isText && len(v) == 1 {
+			return &wholeTextTarget{path: []string{"result"}}
+		}
+	case []any:
+		return soleLongBlock(v, limit)
+	}
+	return nil
+}
+
+func soleLongBlock(blocks []any, limit int) *wholeTextTarget {
+	var paths [][]string
+	var lengths []int
+	for i, block := range blocks {
+		path, text, ok := blockText(block, i)
+		if ok {
+			paths = append(paths, path)
+			lengths = append(lengths, utf8.RuneCountInString(text))
+		}
+	}
+	if sole := SoleLongText(lengths, limit); sole >= 0 {
+		return &wholeTextTarget{path: paths[sole]}
+	}
+	return nil
+}
+
+func blockText(block any, index int) (path []string, text string, ok bool) {
+	m, isMap := block.(map[string]any)
+	if !isMap {
+		return nil, "", false
+	}
+	at := fmt.Sprintf("[%d]", index)
+	switch m["type"] {
+	case "text":
+		text, ok = m["text"].(string)
+		path = []string{at, "text"}
+	case "resource":
+		resource, _ := m["resource"].(map[string]any)
+		text, ok = resource["text"].(string)
+		path = []string{at, "resource", "text"}
+	}
+	return path, text, ok && !json.Valid([]byte(strings.TrimSpace(text)))
+}
+
+func apply(value any, effective *effectiveConfig) Result {
 	var excluded []string
 	var truncated []Truncation
 	ctx := projCtx{cfg: effective, excluded: &excluded, truncated: &truncated}
@@ -141,7 +220,7 @@ func projectString(s string, ctx projCtx, fieldName string) string {
 		(ctx.cfg.autoStripThreshold > 0 && len(s) >= ctx.cfg.autoStripThreshold && ctx.cfg.contentFieldSet[fieldName]) {
 		s = StripMarkup(s)
 	}
-	limit := ctx.cfg.stringLimitFor(fieldName)
+	limit := ctx.cfg.stringLimitFor(fieldName, ctx.path)
 	if limit > 0 {
 		runeCount := utf8.RuneCountInString(s)
 		if runeCount > limit {

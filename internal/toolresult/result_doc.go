@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"unicode/utf8"
 
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/projection"
@@ -27,10 +28,15 @@ type projectUnit struct {
 	value   any
 	result  projection.Result
 	changed bool
+	whole   bool
 }
 
 func (u *projectUnit) project(cfg *config.ProjectionConfig, defaults *projection.Defaults) {
-	u.result = projection.Apply(u.value, cfg, defaults)
+	apply := projection.Apply
+	if u.whole {
+		apply = projection.ApplyWholeText
+	}
+	u.result = apply(u.value, cfg, defaults)
 	u.changed = !reflect.DeepEqual(u.result.Summary, u.value)
 }
 
@@ -112,6 +118,27 @@ func (d *resultDoc) collectUnits() []projectUnit {
 		units = d.appendBlockUnit(units, i, d.result.Content[i])
 	}
 	return units
+}
+
+// markWholeText gives the whole-text limit to a wrapped {"result": text} and to the one text block
+// or file longer than the string limit; a result with several long blocks cuts each at that limit.
+func markWholeText(units []projectUnit, limit int) {
+	var texts []*projectUnit
+	var lengths []int
+	for i := range units {
+		u := &units[i]
+		switch {
+		case u.kind == unitStructured:
+			u.whole = projection.IsWholeText(u.value)
+		case u.kind != unitJSONText:
+			text, _ := u.value.(string)
+			texts = append(texts, u)
+			lengths = append(lengths, utf8.RuneCountInString(text))
+		}
+	}
+	if sole := projection.SoleLongText(lengths, limit); sole >= 0 {
+		texts[sole].whole = true
+	}
 }
 
 func (d *resultDoc) appendBlockUnit(units []projectUnit, i int, b contentBlock) []projectUnit {

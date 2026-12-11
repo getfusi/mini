@@ -18,7 +18,7 @@ func newUpstreamSet() *upstreamSet {
 func (s *upstreamSet) get(name string) *upstreamServer {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.byName[name]
+	return s.byName[nameKey(name)]
 }
 
 func (s *upstreamSet) snapshot() []*upstreamServer {
@@ -35,9 +35,9 @@ func (s *upstreamSet) configNames() []string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	names := make([]string, 0, len(s.byName))
-	for name, u := range s.byName {
+	for _, u := range s.byName {
 		if u.fromConfig {
-			names = append(names, name)
+			names = append(names, u.cfg.Name)
 		}
 	}
 	slices.Sort(names)
@@ -51,11 +51,11 @@ func (s *upstreamSet) swap(name string, next *upstreamServer) (prev *upstreamSer
 	if s.closed && next != nil {
 		return nil, false
 	}
-	prev = s.byName[name]
+	prev = s.byName[nameKey(name)]
 	if next == nil {
-		delete(s.byName, name)
+		delete(s.byName, nameKey(name))
 	} else {
-		s.byName[name] = next
+		s.byName[nameKey(name)] = next
 	}
 	return prev, true
 }

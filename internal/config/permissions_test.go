@@ -1,6 +1,9 @@
 package config
 
-import "testing"
+import (
+	"reflect"
+	"testing"
+)
 
 func TestPermissionsHides(t *testing.T) {
 	tests := []struct {
@@ -62,6 +65,83 @@ func TestServerFile_refusesPermissionsTheModeWouldIgnore(t *testing.T) {
 			if err := ValidateServerFile("/cfg/servers/svc.yaml", []byte(file)); err == nil {
 				t.Errorf("file loaded:\n%s\nwant an invalid permissions error, since it would expose or hide tools "+
 					"the other way from what it names", file)
+			}
+		})
+	}
+}
+
+func TestPermissionsHidesAtLeast(t *testing.T) {
+	hide := func(tools ...string) *PermissionsConfig { return &PermissionsConfig{Hidden: tools} }
+	only := func(tools ...string) *PermissionsConfig {
+		return &PermissionsConfig{NewTools: NewToolsHidden, Visible: tools}
+	}
+	tests := []struct {
+		name        string
+		mini, agent *PermissionsConfig
+		want        bool
+	}{
+		{name: "an agent without limits is covered by anything", mini: nil, agent: nil, want: true},
+		{name: "mini hiding more than the agent asks", mini: hide("delete"), agent: nil, want: true},
+		{name: "a hidden tool mini shows", mini: nil, agent: hide("delete"), want: false},
+		{
+			name:  "the same hidden tools in another case",
+			mini:  hide("Delete", "write"),
+			agent: hide("delete"),
+			want:  true,
+		},
+		{name: "an allow-list that excludes the hidden tool", mini: only("read"), agent: hide("delete"), want: true},
+		{
+			name:  "an allow-list that includes the hidden tool",
+			mini:  only("read", "delete"),
+			agent: hide("delete"),
+			want:  false,
+		},
+		{name: "a hide list can't keep an allow-list", mini: hide("delete"), agent: only("read"), want: false},
+		{name: "a narrower allow-list", mini: only("read"), agent: only("read", "write"), want: true},
+		{name: "a wider allow-list", mini: only("read", "write"), agent: only("read"), want: false},
+		{name: "an empty allow-list keeps any allow-list", mini: only(), agent: only("read"), want: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.mini.HidesAtLeast(tt.agent); got != tt.want {
+				t.Errorf("%+v.HidesAtLeast(%+v) = %t, want %t", tt.mini, tt.agent, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestMergeLimits(t *testing.T) {
+	hide := func(tools ...string) *PermissionsConfig { return &PermissionsConfig{Hidden: tools} }
+	only := func(tools ...string) *PermissionsConfig {
+		return &PermissionsConfig{NewTools: NewToolsHidden, Visible: tools}
+	}
+	tests := []struct {
+		name string
+		a, b *PermissionsConfig
+		want *PermissionsConfig
+	}{
+		{name: "both nil", a: nil, b: nil, want: nil},
+		{name: "nil with a hide list", a: nil, b: hide("x"), want: nil},
+		{name: "an allow-list with nil", a: only("x"), b: nil, want: nil},
+		{name: "a hide list hiding nothing with an allow-list", a: hide(), b: only("x"), want: nil},
+		{name: "two allow-lists union", a: only("a", "b"), b: only("b", "c"), want: only("a", "b", "c")},
+		{
+			name: "allow-lists dedupe by case, keeping the first",
+			a:    only("Read"),
+			b:    only("read", "write"),
+			want: only("Read", "write"),
+		},
+		{name: "overlapping hide lists intersect", a: hide("a", "b"), b: hide("b", "c"), want: hide("b")},
+		{name: "hide lists intersect by case", a: hide("Delete"), b: hide("delete"), want: hide("Delete")},
+		{name: "disjoint hide lists show everything", a: hide("a"), b: hide("b"), want: nil},
+		{name: "allow-list then hide list", a: only("a"), b: hide("a", "b"), want: hide("b")},
+		{name: "hide list then allow-list", a: hide("a", "b"), b: only("A"), want: hide("b")},
+		{name: "an allow-list covering the hide list", a: only("a", "b"), b: hide("a"), want: nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := MergeLimits(tt.a, tt.b); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("MergeLimits(%+v, %+v) = %+v, want %+v", tt.a, tt.b, got, tt.want)
 			}
 		})
 	}

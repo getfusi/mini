@@ -116,15 +116,14 @@ func (s *notificationStream) wait(active *activeNotificationStream) (*activeNoti
 		active.stop()
 		return nil, false
 	case <-s.wake:
-		state, ok := s.desiredState()
-		if ok && state != active.state {
+		if s.linkChanged(active.state) {
 			active.stop()
 			return nil, true
 		}
 		return active, true
 	case <-active.done:
 		active.cancel()
-		if !s.retryDelay() {
+		if !s.retryDelay(active.state) {
 			return nil, false
 		}
 		return nil, true
@@ -153,20 +152,31 @@ func (s *notificationStream) waitForBind() bool {
 	}
 }
 
-func (s *notificationStream) retryDelay() bool {
+func (s *notificationStream) retryDelay(ended linkState) bool {
 	if s.writer.Err() != nil {
 		return false
 	}
 	timer := s.clock.NewTimer(time.Second)
 	defer timer.Stop()
-	select {
-	case <-s.ctx.Done():
-		return false
-	case <-s.wake:
-		return true
-	case <-timer.Chan():
-		return true
+	for {
+		select {
+		case <-s.ctx.Done():
+			return false
+		case <-s.wake:
+			if s.linkChanged(ended) {
+				return true
+			}
+		case <-timer.Chan():
+			return true
+		}
 	}
+}
+
+// linkChanged ignores a wake for the link already in use: the Bind that started a stream can still be
+// pending when that stream ends, and must not cut the retry delay short.
+func (s *notificationStream) linkChanged(from linkState) bool {
+	state, ok := s.desiredState()
+	return ok && state != from
 }
 
 func (s *notificationStream) consume(ctx context.Context, state linkState, done chan struct{}) {

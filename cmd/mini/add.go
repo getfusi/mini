@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 	"unicode"
@@ -213,10 +214,11 @@ func addNamedServer(configDir string, sf serverFlags, out io.Writer) error {
 	if sf.url == "" && len(sf.cmdArgs) == 0 {
 		return usageErrf("provide --url or a command after NAME")
 	}
-	added, err := ops.AddServer(configDir, sf.serverConfig())
-	if errors.Is(err, ops.ErrAlreadyConfigured) {
-		return fmt.Errorf("%s is already configured; run `mini rm %s` first to replace it", sf.name, sf.name)
+	sc := sf.serverConfig()
+	if refuseMiniItself(sc) {
+		return errors.New("that command runs mini itself; mini can't be one of its own servers")
 	}
+	added, err := ops.AddServer(configDir, sc)
 	if err != nil {
 		return err
 	}
@@ -228,6 +230,11 @@ func addNamedServer(configDir string, sf serverFlags, out io.Writer) error {
 		connectAndAuthorizeIfNeeded(configDir, sf.name, out)
 	}
 	return nil
+}
+
+func refuseMiniItself(sc config.ServerConfig) bool {
+	selfPath, _ := os.Executable() //nolint:errcheck // without it, only the command's name identifies mini
+	return agents.IsMiniEntry(sc, selfPath)
 }
 
 // unsetEnvWarning only knows this terminal's environment. A running mini read the shell profile when it

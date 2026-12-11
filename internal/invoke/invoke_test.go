@@ -415,6 +415,54 @@ func TestBuildEnvelope_TruncationRecorded(t *testing.T) {
 	}
 }
 
+func TestBuildEnvelope_WholeTextAnswer(t *testing.T) {
+	block := `{"type":"text","text":"` + strings.Repeat("x", 3000) + `"}`
+	note := `{"type":"text","text":"` + strings.Repeat("n", 81) + `"}`
+	file := `{"type":"resource","resource":{"uri":"file:///a.txt","text":"` + strings.Repeat("x", 10000) + `"}}`
+	cases := []struct {
+		name string
+		raw  string
+		want int
+	}{
+		{"a single text block comes back whole", `{"content":[` + block + `]}`, 3000},
+		{"two long text blocks are each cut at the string limit", `{"content":[` + block + `,` + block + `]}`, 2000},
+		{"a short note beside a long file leaves the file whole", `{"content":[` + note + `,` + file + `]}`, 10000},
+		{"a lone resource block comes back whole", `{"content":[` + file + `]}`, 10000},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			extracted, err := invoke.ExtractContent(json.RawMessage(tc.raw))
+			if err != nil {
+				t.Fatal(err)
+			}
+			env, err := invoke.BuildEnvelope(invoke.BuildEnvelopeParams{
+				Server: "svc", Tool: "get", Raw: extracted,
+				ProjDefs: &projection.Defaults{StringLimit: 2000}, Builder: noopBuilder(t),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			b, _ := json.Marshal(env.Data)
+			if got := longestRun(string(b), 'x'); got != tc.want {
+				t.Errorf("longest text holds %d characters, want %d: %.80s", got, tc.want, b)
+			}
+		})
+	}
+}
+
+func longestRun(s string, c rune) int {
+	longest, current := 0, 0
+	for _, r := range s {
+		if r != c {
+			current = 0
+			continue
+		}
+		current++
+		longest = max(longest, current)
+	}
+	return longest
+}
+
 // Invoke (end-to-end)
 
 func TestInvoke_HappyPath(t *testing.T) {
