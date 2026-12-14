@@ -23,7 +23,7 @@ import (
 
 func previewServer(t *testing.T, conn transport.Connection) *Server {
 	t.Helper()
-	srv := newInstallTestServer(t)
+	srv := newInternalTestServer(t)
 	sc := config.ServerConfig{Name: "svc", Permissions: &config.PermissionsConfig{Hidden: []string{"drop"}}}
 	srv.recordConfigServers([]config.ServerConfig{sc})
 	if err := srv.AddConnection(t.Context(), sc, conn); err != nil {
@@ -198,7 +198,7 @@ func TestConfigPageCall_aPerSessionServerClosesThePreviewsConnection(t *testing.
 				Intercept: streams.hold,
 			})
 			t.Cleanup(func() { close(streams.testEnded) })
-			srv := newInstallTestServer(t)
+			srv := newInternalTestServer(t)
 			srv.cfg.DangerousAllowPrivateURLs = true
 			sc := config.ServerConfig{
 				Name:        "svc",
@@ -284,7 +284,7 @@ func TestConfigPageCall_addsItsTimeToTheServersAverage(t *testing.T) {
 		},
 		clock: fake, by: 40 * time.Millisecond,
 	}
-	srv := newInstallTestServer(t)
+	srv := newInternalTestServer(t)
 	srv.clock = fake
 	sc := config.ServerConfig{Name: "svc"}
 	srv.recordConfigServers([]config.ServerConfig{sc})

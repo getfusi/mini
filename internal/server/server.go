@@ -2,7 +2,6 @@ package server
 
 import (
 	"log/slog"
-	"slices"
 	"sync"
 
 	"github.com/getfusi/mini/internal/auth/provider"
@@ -67,13 +66,4 @@ func (s *Server) Close() {
 	}
 	s.sessions.closeAll()
 	s.store.Close()
-}
-
-func (s *Server) snapshotUpstreams() []*upstreamServer {
-	return s.upstreams.snapshot()
-}
-
-func (s *Server) snapshotConnectedUpstreams() []*upstreamServer {
-	upstreams := s.upstreams.snapshot()
-	return slices.DeleteFunc(upstreams, func(u *upstreamServer) bool { return u.currentConn() == nil })
 }

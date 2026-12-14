@@ -111,7 +111,7 @@ func recordAttrs(r slog.Record) map[string]slog.Value {
 	return attrs
 }
 
-func TestConnectUpstreamAsync_transientFailure_retriesAndRegisters(t *testing.T) {
+func TestConnectUpstreams_transientFailure_retriesAndRegisters(t *testing.T) {
 	ts, _ := upstreamFailingFirst(t, 1, pingHandler())
 	r := startRetrying(t, ts.URL, discardLogs())
 	defer r.srv.Close()
@@ -138,7 +138,7 @@ func TestConnectUpstreams_laterCall_leavesEarlierRetriesRunning(t *testing.T) {
 	}
 }
 
-func TestConnectUpstreamAsync_repeatedFailure_backoffDoubles(t *testing.T) {
+func TestConnectUpstreams_repeatedFailure_backoffDoubles(t *testing.T) {
 	ts, _ := upstreamFailingFirst(t, 2, pingHandler())
 	logs := make(logRecorder, 64)
 	r := startRetrying(t, ts.URL, logs)
@@ -153,7 +153,7 @@ func TestConnectUpstreamAsync_repeatedFailure_backoffDoubles(t *testing.T) {
 	}
 }
 
-func TestConnectUpstreamAsync_reauthFailure_stopsRetrying(t *testing.T) {
+func TestConnectUpstreams_reauthFailure_stopsRetrying(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(requireBearer))
 	t.Cleanup(ts.Close)
 	r := startRetrying(t, ts.URL, discardLogs())
@@ -175,7 +175,7 @@ func TestConnectUpstreamAsync_reauthFailure_stopsRetrying(t *testing.T) {
 	}
 }
 
-func TestConnectUpstreamAsync_reauthAfterRetry_logsTheAuthError(t *testing.T) {
+func TestConnectUpstreams_reauthAfterRetry_logsTheAuthError(t *testing.T) {
 	ts, _ := upstreamFailingFirst(t, 1, requireBearer)
 	logs := make(logRecorder, 64)
 	r := startRetrying(t, ts.URL, logs)
@@ -189,7 +189,7 @@ func TestConnectUpstreamAsync_reauthAfterRetry_logsTheAuthError(t *testing.T) {
 	}
 }
 
-func TestConnectUpstreamAsync_closeDuringRetry_returnsPromptly(t *testing.T) {
+func TestConnectUpstreams_closeDuringRetry_returnsPromptly(t *testing.T) {
 	ts, _ := upstreamFailingFirst(t, 1, pingHandler())
 	r := startRetrying(t, ts.URL, discardLogs())
 
@@ -198,7 +198,7 @@ func TestConnectUpstreamAsync_closeDuringRetry_returnsPromptly(t *testing.T) {
 	mustClose(t, r.srv)
 }
 
-func TestConnectUpstreamAsync_removedDuringRetry_isNotRedialed(t *testing.T) {
+func TestConnectUpstreams_removedDuringRetry_isNotRedialed(t *testing.T) {
 	ts, attempts := upstreamFailingFirst(t, 1, pingHandler())
 	r := startRetrying(t, ts.URL, discardLogs())
 	defer mustClose(t, r.srv)
@@ -216,7 +216,7 @@ func TestConnectUpstreamAsync_removedDuringRetry_isNotRedialed(t *testing.T) {
 	}
 }
 
-func TestConnectUpstreamAsync_runtimeAddDuringRetry_isNotOverwritten(t *testing.T) {
+func TestConnectUpstreams_runtimeAddDuringRetry_isNotOverwritten(t *testing.T) {
 	ts, attempts := upstreamFailingFirst(t, 1, pingHandler())
 	r := startRetrying(t, ts.URL, discardLogs())
 	defer mustClose(t, r.srv)
@@ -254,7 +254,7 @@ func TestConnectUpstreams_removedBeforeFirstAttempt_isNotInstalled(t *testing.T)
 	}
 }
 
-func TestConnectUpstreamAsync_runtimeAddWhileDialInFlight_doesNotOverwriteRuntimeConn(t *testing.T) {
+func TestConnectUpstreams_runtimeAddWhileDialInFlight_doesNotOverwriteRuntimeConn(t *testing.T) {
 	reached := make(chan struct{}, 1)
 	release := make(chan struct{})
 	t.Cleanup(func() {
@@ -303,7 +303,7 @@ func TestConnectUpstreamAsync_runtimeAddWhileDialInFlight_doesNotOverwriteRuntim
 	}
 }
 
-func TestConnectUpstreamAsync_projectionsReloadedDuringRetry_installUsesLiveProjections(t *testing.T) {
+func TestConnectUpstreams_projectionsReloadedDuringRetry_installUsesLiveProjections(t *testing.T) {
 	aliasPing := func(alias string) map[string]map[string]*config.ProjectionConfig {
 		return map[string]map[string]*config.ProjectionConfig{"svc": {"ping": {Alias: alias}}}
 	}

@@ -157,18 +157,3 @@ func sameSettings(a, b config.ServerConfig) bool {
 	// settings running.
 	return reflect.DeepEqual(a, b)
 }
-
-// The record outlives its config, whose Auth goes on to connect and log in; a write through it would look like an edit.
-func withOwnAuth(sc config.ServerConfig) config.ServerConfig {
-	sc.Auth = sc.Auth.Clone()
-	return sc
-}
-
-func (s *Server) isKnownServer(name string) bool {
-	return s.upstreams.get(name) != nil
-}
-
-func (s *Server) isConfigServer(name string) bool {
-	u := s.upstreams.get(name)
-	return u != nil && u.fromConfig
-}

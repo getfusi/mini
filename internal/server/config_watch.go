@@ -268,20 +268,6 @@ func (s *Server) replaceProjections(
 	s.projections = projections
 }
 
-func (s *Server) reapplyAliases() {
-	for _, u := range s.snapshotUpstreams() {
-		u.republishTools(s)
-	}
-}
-
-func (u *upstreamServer) republishTools(s *Server) {
-	u.mu.Lock()
-	defer u.mu.Unlock()
-	if u.lastDefs != nil && !u.group.Stopped() {
-		s.publishTools(u, u.lastDefs)
-	}
-}
-
 func projectionCounts(projections map[string]map[string]*config.ProjectionConfig) map[string]int {
 	counts := make(map[string]int, len(projections))
 	for serverName, tools := range projections {

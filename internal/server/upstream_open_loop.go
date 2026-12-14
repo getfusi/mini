@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/getfusi/mini/internal/config"
+	"github.com/getfusi/mini/internal/invoke"
 	"github.com/getfusi/mini/internal/transport"
 )
 
@@ -174,24 +175,29 @@ func (s *Server) recordFailure(u *upstreamServer, failure startupFailure) {
 	u.detectedAuth = detected.Auth
 }
 
-// beginStop leaves the connection open for closeConn: HTTP Close waits for the notification listener, which may be in
-// a token refresh that only ending the provider stops.
-func (u *upstreamServer) beginStop() {
-	u.mu.Lock()
-	u.group.markStopped()
-	u.mu.Unlock()
-	u.refresher.stop()
-	u.cancel()
+func (s *Server) openUpstream(
+	ctx context.Context,
+	sc config.ServerConfig,
+) (transport.Connection, transport.ToolList, error) {
+	return invoke.Open(ctx, invoke.OpenParams{DialParams: invoke.DialParams{
+		Logger: s.logger, Config: s.cfg, Server: sc, Clock: s.clock,
+		ConfigDir: s.configDir, ProviderRegistry: s.providerRegistry,
+	}})
 }
 
-func (u *upstreamServer) closeConn() {
-	u.mu.RLock()
-	conn := u.conn
-	u.mu.RUnlock()
-	// Outside u.mu: HTTP Close waits for notification callbacks that take u.mu.
-	if conn != nil {
-		conn.Close() //nolint:errcheck // Stopping has no caller to receive connection cleanup errors.
+// SetReconnectHook sets a callback that fires after the named server reconnects on its own, so tests needn't poll.
+func (s *Server) SetReconnectHook(serverName string, fn func()) {
+	u := s.upstreams.get(serverName)
+	if u == nil {
+		return
 	}
+	u.mu.Lock()
+	u.onReconnect = fn
+	u.mu.Unlock()
 }
 
-func (u *upstreamServer) awaitStopped() { u.group.Wait() }
+// IsReconnecting reports whether the named server's open loop is running.
+func (s *Server) IsReconnecting(serverName string) bool {
+	u := s.upstreams.get(serverName)
+	return u != nil && u.isOpenLoopRunning()
+}

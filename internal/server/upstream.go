@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -53,9 +52,33 @@ type upstreamServer struct {
 	lastErrMsg     atomic.Pointer[string]
 }
 
-func (u *upstreamServer) adoptToolList(toolList transport.ToolList) {
-	u.lastDefs = toolList.Tools
-	u.refresher.published(toolList.Freshness)
+type upstreamOrigin struct {
+	fromConfig bool
+}
+
+func (s *Server) newUpstreamServer(sc config.ServerConfig, origin upstreamOrigin) *upstreamServer {
+	ctx, cancel := context.WithCancel(context.Background())
+	perm := sc.Permissions
+	sc.Permissions = nil // appliedPermissions is the only copy, since an edit changes it in place
+	u := &upstreamServer{
+		cfg: sc, fromConfig: origin.fromConfig, saved: withOwnAuth(sc), appliedPermissions: perm,
+		holdStartedAt: s.clock.Now(), ctx: ctx, cancel: cancel, clock: s.clock,
+	}
+	u.refresher.startWorker = func() bool { return u.group.Go(func() { s.runToolRefreshes(u.ctx, u) }) }
+	if sc.MaxPendingRequests > 0 {
+		u.sem = make(chan struct{}, sc.MaxPendingRequests)
+	}
+	return u
+}
+
+// The record outlives its config, whose Auth goes on to connect and log in; a write through it would look like an edit.
+func withOwnAuth(sc config.ServerConfig) config.ServerConfig {
+	sc.Auth = sc.Auth.Clone()
+	return sc
+}
+
+func (s *Server) newConfigServer(sc config.ServerConfig) *upstreamServer {
+	return s.newUpstreamServer(sc, upstreamOrigin{fromConfig: true})
 }
 
 type callToolParams struct {
@@ -196,8 +219,23 @@ func (u *upstreamServer) recordSaved(session *Session, latencyMs, saved int64) {
 	session.recordCall(latencyMs, saved, false)
 }
 
-func (u *upstreamServer) offers(tool string) bool {
-	u.mu.RLock()
-	defer u.mu.RUnlock()
-	return slices.ContainsFunc(u.lastDefs, func(def transport.ToolDefinition) bool { return def.Name == tool })
+// classifyCallError spares calls cut short and JSON-RPC errors: only the connection's faults call for a reconnect.
+func classifyCallError(err error) error {
+	var rpcErr *transport.RPCError
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) || errors.As(err, &rpcErr) {
+		return err
+	}
+	return connError{err}
+}
+
+// markConnError skips classifying: a transport error that timed out still means the connection is gone.
+func markConnError(err error) error { return connError{err} }
+
+type connError struct{ err error }
+
+func (e connError) Error() string { return e.err.Error() }
+func (e connError) Unwrap() error { return e.err }
+func isConnError(err error) bool {
+	var ce connError
+	return errors.As(err, &ce)
 }

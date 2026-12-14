@@ -3,6 +3,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,14 +11,33 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/getfusi/mini/internal/config"
+	"github.com/getfusi/mini/internal/invoke"
 	"github.com/getfusi/mini/internal/testutil"
 	"github.com/getfusi/mini/internal/transport"
 )
+
+func TestAdoptConn_onAStoppedIncarnation_closesTheConnAndPublishesNothing(t *testing.T) {
+	srv := newInternalTestServer(t)
+	u := srv.newUpstreamServer(config.ServerConfig{Name: "svc"}, upstreamOrigin{fromConfig: true})
+	u.beginStop()
+	fake := &transport.FakeConnection{}
+
+	srv.adoptConn(u, fake, transport.ToolList{Tools: []transport.ToolDefinition{{Name: "getData"}}})
+
+	if !fake.Closed {
+		t.Error("the connection a stopped incarnation got was left open")
+	}
+	if got := registeredToolNames(srv); len(got) != 0 {
+		t.Errorf("tools after adopting on a stopped incarnation = %v, want none", got)
+	}
+}
 
 func newInternalTestServer(t *testing.T) *Server {
 	t.Helper()
@@ -202,5 +222,48 @@ func TestMaybeReconnect_toAConfiguredServerThatNowRefusesItsLogin_givesCallsTheL
 			"a call after the reconnect was refused = %v, want server_needs_auth so the agent can start a login",
 			err,
 		)
+	}
+}
+
+func TestRetryOpenAfter_stopsForFailuresARetryCantFix(t *testing.T) {
+	srv := newInternalTestServer(t)
+	refused := fmt.Errorf("connect to svc: svc: %w", invoke.ErrAgentCommandNotAllowed)
+
+	if srv.retryOpenAfter(srv.startupInstall(config.ServerConfig{Name: "svc"}), refused, time.Second) {
+		t.Error("startup retries a command dangerous_allow_runtime_stdio doesn't allow, so it warns forever")
+	}
+	unset := fmt.Errorf(
+		"connect to svc: %w",
+		&config.UnsetEnvError{Field: "headers.Authorization", Names: []string{"GITHUB_TOKEN"}},
+	)
+	if srv.retryOpenAfter(srv.startupInstall(config.ServerConfig{Name: "svc"}), unset, time.Second) {
+		t.Error("startup retries a server whose environment variable isn't set, which a retry can't fix")
+	}
+	if !srv.retryOpenAfter(
+		srv.startupInstall(config.ServerConfig{Name: "svc"}),
+		errors.New("connection refused"),
+		time.Second,
+	) {
+		t.Error("startup gave up on an ordinary connect failure")
+	}
+}
+
+func TestRetryOpenAfter_aURLWithCredentials_logsItWithoutThem(t *testing.T) {
+	var logs bytes.Buffer
+	cfg := config.DefaultConfig()
+	cfg.ResponseDir = t.TempDir()
+	srv := New(Params{Config: cfg, ConfigDir: t.TempDir(), Logger: slog.New(slog.NewTextHandler(&logs, nil))})
+	t.Cleanup(srv.Close)
+	failed := fmt.Errorf("connect to svc: %w", &url.Error{
+		Op:  "Post",
+		URL: "http://demo:***@127.0.0.1:1/mcp?api_key=SECRETKEY",
+		Err: errors.New("connection reset"),
+	})
+
+	srv.retryOpenAfter(srv.startupInstall(config.ServerConfig{Name: "svc"}), failed, time.Second)
+
+	if got := logs.String(); strings.Contains(got, "SECRETKEY") || strings.Contains(got, "demo:") ||
+		!strings.Contains(got, "http://127.0.0.1:1/mcp") {
+		t.Fatalf("log = %q, want the URL's scheme, host and path with no query or userinfo", got)
 	}
 }

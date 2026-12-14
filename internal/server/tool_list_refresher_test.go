@@ -129,3 +129,12 @@ func TestToolListRefresherStopReleasesWaitersAndRefusesReaders(t *testing.T) {
 		t.Fatal("a reader after stop started a worker or waited")
 	}
 }
+
+func isClosed(ch <-chan struct{}) bool {
+	select {
+	case <-ch:
+		return true
+	default:
+		return false
+	}
+}
