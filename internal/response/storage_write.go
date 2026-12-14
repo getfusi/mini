@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/getfusi/mini/internal/fileio"
@@ -41,6 +42,9 @@ func (s *Store) recordWrite(path string, size int64) {
 func (s *Store) newFileBase() string {
 	return fmt.Sprintf("%d", s.clock.Now().UnixMilli())
 }
+
+// keyPattern matches the names createUniqueFile makes.
+var keyPattern = regexp.MustCompile(`^[0-9]+(_[0-9a-f]{4})?$`)
 
 func (s *Store) createUniqueFile(base string, b []byte) (string, error) {
 	const maxAttempts = 5

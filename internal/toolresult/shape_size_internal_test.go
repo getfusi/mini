@@ -84,12 +84,12 @@ func TestShape_markupStrippingDoesNotDependOnWhetherACutPays(t *testing.T) {
 	}
 }
 
-const nestingDepth = 9000
+const deepResultLevels = 9000
 
 var (
-	deepObjects  = strings.Repeat(`{"a":`, nestingDepth) + "1" + strings.Repeat("}", nestingDepth)
-	deepArrays   = strings.Repeat("[", nestingDepth) + strings.Repeat("]", nestingDepth)
-	bodyAndRules = &config.ProjectionConfig{Exclude: []string{"secret"}, StringLimits: bodyLimit.StringLimits}
+	deepObjects          = strings.Repeat(`{"a":`, deepResultLevels) + "1" + strings.Repeat("}", deepResultLevels)
+	deepArrays           = strings.Repeat("[", deepResultLevels) + strings.Repeat("]", deepResultLevels)
+	bodyLimitWithExclude = &config.ProjectionConfig{Exclude: []string{"secret"}, StringLimits: bodyLimit.StringLimits}
 )
 
 func inTextBlock(t *testing.T, payload string) json.RawMessage {
@@ -101,7 +101,7 @@ func inStructuredContent(_ *testing.T, payload string) json.RawMessage {
 	return json.RawMessage(`{"content":[],"structuredContent":` + payload + `}`)
 }
 
-func TestShape_deeplyNestedResultAllocatesInProportionToItsSize(t *testing.T) {
+func TestShape_deeplyNestedResultStaysUnderAnAllocationCeiling(t *testing.T) {
 	const maxAllocated = 32 << 20
 	for _, tc := range []struct {
 		name   string
@@ -111,8 +111,8 @@ func TestShape_deeplyNestedResultAllocatesInProportionToItsSize(t *testing.T) {
 	}{
 		{name: "objects", nested: deepObjects, cfg: bodyLimit, result: inTextBlock},
 		{name: "arrays", nested: deepArrays, cfg: bodyLimit, result: inTextBlock},
-		{name: "objects with an exclude rule", nested: deepObjects, cfg: bodyAndRules, result: inTextBlock},
-		{name: "arrays with an exclude rule", nested: deepArrays, cfg: bodyAndRules, result: inTextBlock},
+		{name: "objects with an exclude rule", nested: deepObjects, cfg: bodyLimitWithExclude, result: inTextBlock},
+		{name: "arrays with an exclude rule", nested: deepArrays, cfg: bodyLimitWithExclude, result: inTextBlock},
 		{name: "objects in structuredContent", nested: deepObjects, cfg: bodyLimit, result: inStructuredContent},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -135,7 +135,7 @@ func TestShape_deeplyNestedResultAllocatesInProportionToItsSize(t *testing.T) {
 			}
 			if allocated > maxAllocated {
 				t.Errorf("shaping a %d-byte result %d levels deep allocated %d MB, want under %d MB",
-					len(raw), nestingDepth, allocated>>20, maxAllocated>>20)
+					len(raw), deepResultLevels, allocated>>20, maxAllocated>>20)
 			}
 		})
 	}

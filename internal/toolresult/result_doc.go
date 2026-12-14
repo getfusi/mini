@@ -75,7 +75,7 @@ func parseResultDoc(raw json.RawMessage) (*resultDoc, bool) {
 		return nil, false
 	}
 	if len(d.result.StructuredContent) > 0 {
-		d.structured, d.hasStructured = DecodeJSON(d.result.StructuredContent)
+		d.structured, d.hasStructured = DecodeExactJSON(d.result.StructuredContent)
 	}
 	return d, true
 }

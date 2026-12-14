@@ -23,24 +23,26 @@ type Result struct {
 	Truncated    []Truncation
 }
 
+// Deeper values are left as they are, uncut: each level copies its path, so projecting them would cost the square
+// of the depth.
 const maxProjectedNesting = 128
 
 type projCtx struct {
-	cfg       *effectiveConfig
-	depth     int
-	path      []string
-	steps     []config.ExcludeStep
-	excluded  *[]string
-	truncated *[]Truncation
+	cfg        *effectiveConfig
+	fieldDepth int
+	path       []string
+	steps      []config.ExcludeStep
+	excluded   *[]string
+	truncated  *[]Truncation
 }
 
-func (c projCtx) child(segment string, step config.ExcludeStep, depthDelta int) projCtx {
+func (c projCtx) child(segment string, step config.ExcludeStep, fieldDepthDelta int) projCtx {
 	child := projCtx{
-		cfg:       c.cfg,
-		depth:     c.depth + depthDelta,
-		path:      append(slices.Clone(c.path), segment),
-		excluded:  c.excluded,
-		truncated: c.truncated,
+		cfg:        c.cfg,
+		fieldDepth: c.fieldDepth + fieldDepthDelta,
+		path:       append(slices.Clone(c.path), segment),
+		excluded:   c.excluded,
+		truncated:  c.truncated,
 	}
 	if len(c.cfg.exclude) > 0 {
 		child.steps = append(slices.Clone(c.steps), step)
@@ -48,7 +50,7 @@ func (c projCtx) child(segment string, step config.ExcludeStep, depthDelta int) 
 	return child
 }
 
-func (c projCtx) tooDeep() bool { return len(c.path) >= maxProjectedNesting }
+func (c projCtx) pastNestingBound() bool { return len(c.path) >= maxProjectedNesting }
 
 // Apply projects a parsed JSON value using the given config.
 // Falls back to defaults when cfg is nil.
@@ -163,7 +165,7 @@ func project(value any, ctx projCtx) any {
 }
 
 func projectMap(m map[string]any, ctx projCtx) map[string]any {
-	if ctx.tooDeep() {
+	if ctx.pastNestingBound() {
 		return m
 	}
 	out := make(map[string]any)
@@ -181,7 +183,7 @@ func shouldSkipField(key string, ctx projCtx) bool {
 	if isExcluded(key, ctx.steps, ctx.cfg.exclude) {
 		return true
 	}
-	return ctx.depth == 0 && len(ctx.cfg.includeOnly) > 0 && !isIncluded(key, ctx.cfg.includeOnly)
+	return ctx.fieldDepth == 0 && len(ctx.cfg.includeOnly) > 0 && !isIncluded(key, ctx.cfg.includeOnly)
 }
 
 func projectMapValue(value any, ctx projCtx, fieldName string) any {
@@ -203,7 +205,7 @@ func projectArray(arr []any, ctx projCtx) []any {
 }
 
 func projectNamedArray(arr []any, ctx projCtx, fieldName string) []any {
-	if ctx.tooDeep() {
+	if ctx.pastNestingBound() {
 		return arr
 	}
 	arr, original := truncateArray(arr, ctx.cfg.arrayLimitFor(fieldName))

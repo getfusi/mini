@@ -147,7 +147,7 @@ func TestProxy_MiniRead_RecoversExcludedFieldFromToonNotice(t *testing.T) {
 	}
 }
 
-func storeDirServer(t *testing.T) (*proxyHarness, string) {
+func serverWithResponseDir(t *testing.T) (*proxyHarness, string) {
 	t.Helper()
 	cfg := config.DefaultConfig()
 	cfg.ResponseDir = t.TempDir()
@@ -155,7 +155,7 @@ func storeDirServer(t *testing.T) (*proxyHarness, string) {
 }
 
 func TestRead_RejectsSymlinkEscape(t *testing.T) {
-	h, storeDir := storeDirServer(t)
+	h, storeDir := serverWithResponseDir(t)
 	secretFile := filepath.Join(t.TempDir(), "secret.json")
 	testutil.WriteFile(t, secretFile, `{"secret":"sensitive-data"}`)
 	if err := os.Symlink(secretFile, filepath.Join(storeDir, "1750466675123.json")); err != nil {
@@ -171,7 +171,7 @@ func TestRead_RejectsSymlinkEscape(t *testing.T) {
 }
 
 func TestRead_SymlinkWithinStore_Allowed(t *testing.T) {
-	h, storeDir := storeDirServer(t)
+	h, storeDir := serverWithResponseDir(t)
 	realFile := filepath.Join(storeDir, "1750466675123.json")
 	testutil.WriteFile(t, realFile, `{"ok":true}`)
 	if err := os.Symlink(realFile, filepath.Join(storeDir, "1750466675124.json")); err != nil {
@@ -183,8 +183,17 @@ func TestRead_SymlinkWithinStore_Allowed(t *testing.T) {
 	}
 }
 
-func TestRead_RefusesAFileInTheStoreDirThatIsNotAResponse(t *testing.T) {
-	h, storeDir := storeDirServer(t)
+func TestRead_AcceptsAKeyWithItsJSONExtension(t *testing.T) {
+	h, storeDir := serverWithResponseDir(t)
+	testutil.WriteFile(t, filepath.Join(storeDir, "1750466675123.json"), `{"ok":true}`)
+
+	if text := h.callText("read", map[string]any{"file": "1750466675123.json"}); text != `{"ok":true}` {
+		t.Errorf("read of a key with .json = %s, want the stored response", text)
+	}
+}
+
+func TestRead_RejectsAFileNameThatIsNotAKey(t *testing.T) {
+	h, storeDir := serverWithResponseDir(t)
 	testutil.WriteFile(t, filepath.Join(storeDir, "notes.json"), `{"private":"notes"}`)
 
 	for _, file := range []string{"notes", "notes.json"} {
@@ -196,7 +205,7 @@ func TestRead_RefusesAFileInTheStoreDirThatIsNotAResponse(t *testing.T) {
 }
 
 func TestRead_WithoutAFilterKeepsLargeIntegersExact(t *testing.T) {
-	h, storeDir := storeDirServer(t)
+	h, storeDir := serverWithResponseDir(t)
 	testutil.WriteFile(t, filepath.Join(storeDir, "1750466675123.json"),
 		`{"id":1234567890123456789,"body":"`+strings.Repeat("x", 50_000)+`"}`)
 

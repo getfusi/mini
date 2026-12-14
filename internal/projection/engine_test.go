@@ -459,7 +459,7 @@ func innermostText(value any) string {
 	}
 }
 
-func TestNestingBound(t *testing.T) {
+func TestApply_leavesValuesPastTheNestingBoundUnprojected(t *testing.T) {
 	const bound = 128
 	long := strings.Repeat("x", 2000)
 	for _, tc := range []struct {

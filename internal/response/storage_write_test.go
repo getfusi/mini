@@ -4,8 +4,6 @@ package response
 
 import (
 	"encoding/json"
-	"errors"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -135,77 +133,6 @@ func TestParseTimestamp_invalidNames(t *testing.T) {
 	for _, name := range cases {
 		if _, ok := parseTimestamp(name); ok {
 			t.Errorf("expected false for %s", name)
-		}
-	}
-}
-
-func TestReadRaw_readsWhatAKeyNames(t *testing.T) {
-	s := newStore(t)
-	testutil.WriteFile(t, filepath.Join(s.dir, "1750466675123_cafe.json"), `{"collided":true}`)
-	key, err := s.WriteRaw([]byte(`{"stored":true}`))
-	if err != nil {
-		t.Fatalf("WriteRaw: %v", err)
-	}
-	for key, want := range map[string]string{
-		key:                       `{"stored":true}`,
-		key + ".json":             `{"stored":true}`,
-		"1750466675123_cafe":      `{"collided":true}`,
-		"1750466675123_cafe.json": `{"collided":true}`,
-	} {
-		if got, err := s.ReadRaw(key); err != nil || string(got) != want {
-			t.Errorf("ReadRaw(%q) = %s, %v; want %s", key, got, err, want)
-		}
-	}
-}
-
-func TestReadRaw_rejectsWhatIsNotAKeyBeforeOpeningIt(t *testing.T) {
-	s := newStore(t)
-	testutil.WriteFile(t, filepath.Join(s.dir, "notes.json"), `{"not":"a response"}`)
-	testutil.WriteFile(t, filepath.Join(s.dir, "notes.txt"), "not a response")
-	for _, key := range []string{
-		"", "../1750466675123", "sub/1750466675123", "..", "1750466675123/..", "notes", "notes.json", "notes.txt",
-		"1750466675123_CAFE", "1750466675123_caf", "1750466675123.txt", "-1750466675123",
-	} {
-		if _, err := s.ReadRaw(key); !errors.Is(err, ErrInvalidKey) {
-			t.Errorf("ReadRaw(%q) error = %v, want ErrInvalidKey", key, err)
-		}
-	}
-}
-
-func TestReadRaw_aSymlinkOutOfTheStoreIsRefused(t *testing.T) {
-	s := newStore(t)
-	secret := filepath.Join(t.TempDir(), "secret.json")
-	testutil.WriteFile(t, secret, `{"secret":true}`)
-	if err := os.Symlink(secret, filepath.Join(s.dir, "1750466675123.json")); err != nil {
-		t.Fatal(err)
-	}
-
-	if got, err := s.ReadRaw("1750466675123"); !errors.Is(err, ErrOutsideStore) {
-		t.Errorf("ReadRaw through a symlink out of the store = %s, %v; want ErrOutsideStore", got, err)
-	}
-}
-
-func TestReadRaw_aMissingKeyIsNotFound(t *testing.T) {
-	if _, err := newStore(t).ReadRaw("1750466675123"); !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("error = %v, want fs.ErrNotExist", err)
-	}
-}
-
-func TestContainedPath_rejectsResolverFailures(t *testing.T) {
-	for _, failOn := range []string{"/store", "/store/1.json"} {
-		cause := errors.New("resolution failed")
-		_, err := containedPath(containedPathParams{
-			Dir:  "/store",
-			Path: "/store/1.json",
-			Resolve: func(path string) (string, error) {
-				if path == failOn {
-					return "", cause
-				}
-				return path, nil
-			},
-		})
-		if !errors.Is(err, ErrOutsideStore) || !errors.Is(err, cause) {
-			t.Errorf("resolving %s fails: error = %v, want ErrOutsideStore wrapping the cause", failOn, err)
 		}
 	}
 }

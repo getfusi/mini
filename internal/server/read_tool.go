@@ -19,12 +19,12 @@ func (s *Server) handleRead(ctx context.Context, raw json.RawMessage) (any, erro
 	if err != nil {
 		return nil, err
 	}
-	b, err := s.readStored(key)
+	b, err := s.readStoredResponse(key)
 	if err != nil {
 		return nil, err
 	}
 	if filter == "" {
-		return s.capStoredResponse(strings.TrimSuffix(key, ".json"), b)
+		return s.capStoredResponse(key, b)
 	}
 	out, err := jq.Eval(ctx, b, filter)
 	if err != nil {
@@ -33,7 +33,7 @@ func (s *Server) handleRead(ctx context.Context, raw json.RawMessage) (any, erro
 	return out, nil
 }
 
-func (s *Server) readStored(key string) ([]byte, error) {
+func (s *Server) readStoredResponse(key string) ([]byte, error) {
 	b, err := s.store.ReadRaw(key)
 	switch {
 	case err == nil:
@@ -49,7 +49,7 @@ func (s *Server) readStored(key string) ([]byte, error) {
 
 // capStoredResponse gives a read without a filter a normal-sized answer whose notice paths read back each cut value.
 func (s *Server) capStoredResponse(key string, stored []byte) (any, error) {
-	value, ok := toolresult.DecodeJSON(stored)
+	value, ok := toolresult.DecodeExactJSON(stored)
 	if !ok {
 		return string(stored), nil
 	}
@@ -78,7 +78,7 @@ func withNotice(summary any, notice response.ProjectionMeta) any {
 	return map[string]any{"data": summary, "__mini": notice}
 }
 
-func parseReadArgs(raw json.RawMessage) (file, filter string, err error) {
+func parseReadArgs(raw json.RawMessage) (key, filter string, err error) {
 	var p struct {
 		File   string `json:"file"`
 		Filter string `json:"filter"`
@@ -89,5 +89,5 @@ func parseReadArgs(raw json.RawMessage) (file, filter string, err error) {
 	if p.File == "" {
 		return "", "", fmt.Errorf("%w: read: file is required", errInvalidParams)
 	}
-	return p.File, p.Filter, nil
+	return strings.TrimSuffix(p.File, ".json"), p.Filter, nil
 }
