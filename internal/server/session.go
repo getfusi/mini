@@ -15,13 +15,13 @@ import (
 type Session struct {
 	mu           sync.RWMutex
 	projections  map[string]*config.ProjectionConfig
-	conns        map[string]transport.Connection
+	conns        map[*upstreamServer]transport.Connection
 	lastUsed     time.Time
 	activeCalls  int
 	clock        clock.Clock
 	toolsChanged toolsChangedOutbox
-	dialMu       sync.Mutex
-	dialLocks    map[string]chan struct{}
+	dialLocksMu  sync.Mutex
+	dialLocks    map[*upstreamServer]chan struct{}
 	inFlightMu   sync.Mutex
 	inFlight     map[string]context.CancelFunc
 
@@ -44,27 +44,11 @@ type Session struct {
 	estTokensSaved atomic.Int64
 }
 
-func (s *Session) lockDial(ctx context.Context, serverName string) (unlock func(), err error) {
-	s.dialMu.Lock()
-	held := s.dialLocks[serverName]
-	if held == nil {
-		held = make(chan struct{}, 1)
-		s.dialLocks[serverName] = held
-	}
-	s.dialMu.Unlock()
-	select {
-	case held <- struct{}{}:
-		return func() { <-held }, nil
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
-}
-
 func newSession(clock clock.Clock) *Session {
 	return &Session{
 		projections:  make(map[string]*config.ProjectionConfig),
-		conns:        make(map[string]transport.Connection),
-		dialLocks:    make(map[string]chan struct{}),
+		conns:        make(map[*upstreamServer]transport.Connection),
+		dialLocks:    make(map[*upstreamServer]chan struct{}),
 		inFlight:     make(map[string]context.CancelFunc),
 		listens:      make(map[string]context.CancelFunc),
 		listenTools:  make(map[string]bool),
@@ -125,36 +109,62 @@ func (s *Session) Projection(toolFullName string) *config.ProjectionConfig {
 	return s.projections[toolFullName]
 }
 
-func (s *Session) Conn(serverName string) transport.Connection {
+func (s *Session) Conn(upstream *upstreamServer) transport.Connection {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.conns[serverName]
+	return s.conns[upstream]
 }
 
-func (s *Session) SetConn(serverName string, conn transport.Connection) {
+func (s *Session) SetConn(upstream *upstreamServer, conn transport.Connection) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.conns[serverName] = conn
+	s.conns[upstream] = conn
 }
 
-func (s *Session) RemoveConn(serverName string) {
+func (s *Session) CloseConn(upstream *upstreamServer) {
 	s.mu.Lock()
-	conn := s.conns[serverName]
-	delete(s.conns, serverName)
+	conn := s.conns[upstream]
+	delete(s.conns, upstream)
 	s.mu.Unlock()
+	s.deleteDialLock(upstream)
 	if conn != nil {
-		conn.Close() //nolint:errcheck // The connection is removed; Close only releases the removed session resource.
+		conn.Close() //nolint:errcheck // The server is retired; nobody is left to act on the error.
 	}
 }
 
-// EvictConn removes conn only while it is serverName's and leaves closing it to its owner, so a racing
-// caller can't close a connection another goroutine is still using.
-func (s *Session) EvictConn(serverName string, conn transport.Connection) {
+// ForgetAndCloseConn forgets conn only while it is still the stored one: a late failure must not drop the
+// connection a later dial stored.
+func (s *Session) ForgetAndCloseConn(upstream *upstreamServer, conn transport.Connection) {
 	s.mu.Lock()
-	if s.conns[serverName] == conn {
-		delete(s.conns, serverName)
+	if s.conns[upstream] == conn {
+		delete(s.conns, upstream)
 	}
 	s.mu.Unlock()
+	conn.Close() //nolint:errcheck // The caller returns its own error.
+}
+
+// A one-slot channel rather than a mutex, so a call waiting for another call's dial can give up when its
+// context ends.
+func (s *Session) lockDial(ctx context.Context, upstream *upstreamServer) (unlock func(), err error) {
+	s.dialLocksMu.Lock()
+	lock := s.dialLocks[upstream]
+	if lock == nil {
+		lock = make(chan struct{}, 1)
+		s.dialLocks[upstream] = lock
+	}
+	s.dialLocksMu.Unlock()
+	select {
+	case lock <- struct{}{}:
+		return func() { <-lock }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func (s *Session) deleteDialLock(upstream *upstreamServer) {
+	s.dialLocksMu.Lock()
+	delete(s.dialLocks, upstream)
+	s.dialLocksMu.Unlock()
 }
 
 func (s *Session) Close() {
@@ -163,7 +173,7 @@ func (s *Session) Close() {
 	for _, conn := range s.conns {
 		conn.Close() //nolint:errcheck // Session shutdown has no caller to receive connection cleanup errors.
 	}
-	s.conns = make(map[string]transport.Connection)
+	s.conns = make(map[*upstreamServer]transport.Connection)
 	s.mu.Unlock()
 	s.closeToolsChangedStreams()
 	slog.Debug("session closed")

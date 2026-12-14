@@ -96,9 +96,9 @@ func (st *sessionStore) snapshotSessions() []*Session {
 	return out
 }
 
-func (st *sessionStore) closeServerConnections(serverName string) {
+func (st *sessionStore) closeServerConnections(upstream *upstreamServer) {
 	for _, s := range st.snapshotSessions() {
-		s.RemoveConn(serverName)
+		s.CloseConn(upstream)
 	}
 }
 

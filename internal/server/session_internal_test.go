@@ -7,22 +7,18 @@ import (
 	"time"
 
 	"github.com/getfusi/mini/internal/clock"
+	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/transport"
 )
 
-func TestSession_Conn_nilWhenEmpty(t *testing.T) {
-	s := newSession(clock.NewFake())
-	if conn := s.Conn("anyserver"); conn != nil {
-		t.Errorf("expected nil for empty session, got %v", conn)
-	}
+func upstreamNamed(name string) *upstreamServer {
+	return &upstreamServer{cfg: config.ServerConfig{Name: name}}
 }
 
-func TestSession_SetConn_isReturnedByConn(t *testing.T) {
+func TestSession_Conn_nilWhenEmpty(t *testing.T) {
 	s := newSession(clock.NewFake())
-	fake := &transport.FakeConnection{}
-	s.SetConn("srv", fake)
-	if s.Conn("srv") != fake {
-		t.Error("expected Conn to return stored connection")
+	if conn := s.Conn(upstreamNamed("anyserver")); conn != nil {
+		t.Errorf("expected nil for empty session, got %v", conn)
 	}
 }
 
@@ -47,7 +43,7 @@ func TestSession_idleDuration_falseAfterTouch(t *testing.T) {
 func TestSession_Close_closesConns(t *testing.T) {
 	s := newSession(clock.NewFake())
 	fake := &transport.FakeConnection{}
-	s.SetConn("srv", fake)
+	s.SetConn(upstreamNamed("srv"), fake)
 	s.Close()
 	if !fake.Closed {
 		t.Error("expected connection to be closed after session Close")

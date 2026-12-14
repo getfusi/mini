@@ -65,8 +65,7 @@ func (s *Server) callPerSession(ctx context.Context, p dispatchParams) (json.Raw
 
 func (s *Server) evictAndCloseSessionConn(p dispatchParams, conn transport.Connection, err error) {
 	s.logger.Warn("evicting per-session connection", "server", p.Upstream.cfg.Name, "err", err)
-	p.Session.EvictConn(p.Upstream.cfg.Name, conn)
-	conn.Close() //nolint:errcheck // The call error is returned; Close only releases the evicted connection.
+	p.Session.ForgetAndCloseConn(p.Upstream, conn)
 }
 
 func (s *Server) getOrDialSessionConn(
@@ -74,25 +73,25 @@ func (s *Server) getOrDialSessionConn(
 	upstream *upstreamServer,
 	session *Session,
 ) (transport.Connection, error) {
-	unlock, err := session.lockDial(ctx, upstream.cfg.Name)
+	unlock, err := session.lockDial(ctx, upstream)
 	if err != nil {
 		return nil, err
 	}
 	defer unlock()
-	if conn := session.Conn(upstream.cfg.Name); conn != nil {
+	if conn := session.Conn(upstream); conn != nil {
 		return conn, nil
 	}
 	conn, _, err := upstream.open(ctx)
 	if err != nil {
 		return nil, err
 	}
-	session.SetConn(upstream.cfg.Name, conn)
-	return checkDialedConn(upstream, conn, session)
+	// Stored before the check: retire marks the server stopped before it closes the session connections, so
+	// either the check sees the stop or retire finds and closes this connection.
+	session.SetConn(upstream, conn)
+	return refuseIfRetiredWhileDialing(upstream, conn, session)
 }
 
-// The connection is stored before this check, so a retire that stops upstream after the check still finds it
-// in its sweep and closes it.
-func checkDialedConn(
+func refuseIfRetiredWhileDialing(
 	upstream *upstreamServer,
 	conn transport.Connection,
 	session *Session,
@@ -100,7 +99,7 @@ func checkDialedConn(
 	if !upstream.group.Stopped() {
 		return conn, nil
 	}
-	session.EvictConn(upstream.cfg.Name, conn)
-	conn.Close() //nolint:errcheck // The refusal is returned; Close only releases the stopped server's connection.
-	return nil, fmt.Errorf("server %q changed or was removed while connecting; try again", upstream.cfg.Name)
+	session.ForgetAndCloseConn(upstream, conn)
+	session.deleteDialLock(upstream)
+	return nil, fmt.Errorf("server %q was reconfigured or removed while connecting; try again", upstream.cfg.Name)
 }

@@ -110,7 +110,9 @@ func (s *Server) retire(name string, u *upstreamServer, reason retireReason) {
 	}
 	s.providerRegistry.Forget(name)
 	s.reg.RemoveServer(name)
-	s.sessions.closeServerConnections(name)
+	if u != nil {
+		s.sessions.closeServerConnections(u)
+	}
 	if reason == retireRemoved {
 		s.stateMu.Lock()
 		delete(s.projections, name)

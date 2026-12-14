@@ -9,7 +9,9 @@ import (
 	"io"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 
 	"github.com/getfusi/mini/internal/clock"
 	"github.com/getfusi/mini/internal/config"
@@ -18,12 +20,18 @@ import (
 	"github.com/getfusi/mini/internal/transport"
 )
 
+var okResult = json.RawMessage(`{"content":[{"type":"text","text":"ok"}]}`)
+
 func newPerSessionDispatch(t *testing.T, conn *transport.FakeConnection) (*Server, dispatchParams) {
 	t.Helper()
 	fakeClock := clock.NewFake()
 	session := newSession(fakeClock)
 	t.Cleanup(session.Close)
-	session.SetConn("svc", conn)
+	upstream := &upstreamServer{
+		cfg:   config.ServerConfig{Name: "svc", SessionMode: config.SessionModePerSession},
+		clock: fakeClock,
+	}
+	session.SetConn(upstream, conn)
 	cfg := config.DefaultConfig()
 	cfg.ResponseDir = t.TempDir()
 	srv := New(Params{
@@ -31,13 +39,7 @@ func newPerSessionDispatch(t *testing.T, conn *transport.FakeConnection) (*Serve
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
 	t.Cleanup(srv.Close)
-	return srv, dispatchParams{
-		Upstream: &upstreamServer{
-			cfg:   config.ServerConfig{Name: "svc", SessionMode: config.SessionModePerSession},
-			clock: fakeClock,
-		},
-		Tool: "test", Session: session,
-	}
+	return srv, dispatchParams{Upstream: upstream, Tool: "test", Session: session}
 }
 
 func TestCallPerSession_UnsupportedArgumentsFailBeforeUpstreamCall(t *testing.T) {
@@ -108,7 +110,7 @@ func TestDispatchPerSession_CapabilityErrorPreservesConnectionForNextCall(t *tes
 	if raw, err := srv.callBySessionMode(t.Context(), call); !errors.Is(err, upstreamErr) || len(raw) != 0 {
 		t.Fatalf("first call = %s, %#v; want the original capability error and no result", raw, err)
 	}
-	if call.Session.Conn("svc") != conn || conn.Closed {
+	if call.Session.Conn(call.Upstream) != conn || conn.Closed {
 		t.Fatal("capability error evicted or closed the per-session connection")
 	}
 
@@ -117,7 +119,7 @@ func TestDispatchPerSession_CapabilityErrorPreservesConnectionForNextCall(t *tes
 	if err != nil || string(raw) != string(result) {
 		t.Fatalf("follow-up call = %s, %v; want successful result on the retained connection", raw, err)
 	}
-	if call.Session.Conn("svc") != conn || conn.Closed {
+	if call.Session.Conn(call.Upstream) != conn || conn.Closed {
 		t.Fatal("follow-up call did not retain the same usable connection")
 	}
 }
@@ -126,25 +128,26 @@ func TestCallPerSession_aCallWaitingForAnotherCallsDial_returnsWhenCancelled(t *
 	srv, call := newPerSessionDispatch(t, &transport.FakeConnection{})
 	call.Session = newSession(clock.NewFake())
 	t.Cleanup(call.Session.Close)
-	dialing, release := make(chan struct{}), make(chan struct{})
-	startDialing, releaseDial := sync.OnceFunc(func() { close(dialing) }), sync.OnceFunc(func() { close(release) })
+	dialStarted, release := make(chan struct{}), make(chan struct{})
+	signalDialStarted := sync.OnceFunc(func() { close(dialStarted) })
+	releaseDial := sync.OnceFunc(func() { close(release) })
 	t.Cleanup(releaseDial)
 	call.Upstream.open = func(context.Context) (transport.Connection, transport.ToolList, error) {
-		startDialing()
+		signalDialStarted()
 		<-release
 		return nil, transport.ToolList{}, errors.New("dial failed")
 	}
-	callIn := func(ctx context.Context) func() error {
+	callWith := func(ctx context.Context) func() error {
 		return func() error {
 			_, err := srv.callPerSession(ctx, call)
 			return err
 		}
 	}
 
-	first := testutil.RunInBackground(callIn(t.Context()))
-	testutil.WaitForReceive(t, dialing, "the first call to start dialing")
+	first := testutil.RunInBackground(callWith(t.Context()))
+	testutil.WaitForReceive(t, dialStarted, "the first call to start dialing")
 	ctx, cancel := context.WithCancel(t.Context())
-	second := testutil.RunInBackground(callIn(ctx))
+	second := testutil.RunInBackground(callWith(ctx))
 	cancel()
 
 	if err := testutil.WaitForReceive(t, second, "the cancelled second call"); !errors.Is(err, context.Canceled) {
@@ -152,4 +155,56 @@ func TestCallPerSession_aCallWaitingForAnotherCallsDial_returnsWhenCancelled(t *
 	}
 	releaseDial()
 	testutil.WaitForReceive(t, first, "the first call")
+}
+
+func TestCallPerSession_aCallToAReplacement_doesNotUseTheReplacedServersConnection(t *testing.T) {
+	oldConn := &transport.FakeConnection{Responses: map[string]json.RawMessage{"tools/call": okResult}}
+	srv, call := newPerSessionDispatch(t, oldConn)
+	replacementConn := &transport.FakeConnection{Responses: map[string]json.RawMessage{"tools/call": okResult}}
+	replacement := &upstreamServer{cfg: call.Upstream.cfg, clock: call.Upstream.clock}
+	replacement.open = func(context.Context) (transport.Connection, transport.ToolList, error) {
+		return replacementConn, transport.ToolList{}, nil
+	}
+	call.Upstream = replacement
+
+	if _, err := srv.callPerSession(t.Context(), call); err != nil {
+		t.Fatalf("call to the replacement: %v", err)
+	}
+	if oldConn.LastParams != nil || replacementConn.LastParams == nil {
+		t.Errorf("the call went to the replaced server's connection, want the replacement's own")
+	}
+}
+
+func TestCallPerSession_concurrentFirstCalls_dialOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		session := newSession(clock.NewFake())
+		defer session.Close()
+		conn := &transport.FakeConnection{Responses: map[string]json.RawMessage{"tools/call": okResult}}
+		release := make(chan struct{})
+		var dials atomic.Int32
+		upstream := upstreamNamed("svc")
+		upstream.clock = clock.NewFake()
+		upstream.open = func(context.Context) (transport.Connection, transport.ToolList, error) {
+			dials.Add(1)
+			<-release
+			return conn, transport.ToolList{}, nil
+		}
+		srv := &Server{logger: discardLogger()}
+		call := dispatchParams{Upstream: upstream, Tool: "test", Session: session}
+		callOnce := func() error {
+			_, err := srv.callPerSession(context.Background(), call)
+			return err
+		}
+
+		first, second := testutil.RunInBackground(callOnce), testutil.RunInBackground(callOnce)
+		synctest.Wait()
+		close(release)
+
+		if err1, err2 := <-first, <-second; err1 != nil || err2 != nil {
+			t.Fatalf("calls = %v, %v; want both to succeed", err1, err2)
+		}
+		if got := dials.Load(); got != 1 {
+			t.Errorf("dials = %d, want 1: the second call must wait for the first call's dial and reuse it", got)
+		}
+	})
 }
