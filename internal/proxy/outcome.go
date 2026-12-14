@@ -8,6 +8,8 @@ import (
 	"net"
 	"net/http"
 	"syscall"
+
+	"github.com/getfusi/mini/internal/transport"
 )
 
 type outcomeKind int
@@ -116,6 +118,6 @@ func readForwardResponse(resp *http.Response) ([]byte, error) {
 	if resp.StatusCode == http.StatusAccepted {
 		return nil, nil
 	}
-	result, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
+	result, err := io.ReadAll(io.LimitReader(resp.Body, transport.MaxMessageBytes))
 	return bytes.TrimSpace(result), err
 }

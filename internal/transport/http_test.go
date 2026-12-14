@@ -550,26 +550,6 @@ func TestListTools_propagatesInputSchema(t *testing.T) {
 	}
 }
 
-func TestHealth_returns200(t *testing.T) {
-	srv := testutil.Serve(t, func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	})
-	conn := mustLegacyHTTPConn(t, HTTPConnectionConfig{URL: srv.URL})
-	if err := conn.Health(context.Background()); err != nil {
-		t.Errorf("expected healthy, got: %v", err)
-	}
-}
-
-func TestHealth_returns500_isError(t *testing.T) {
-	srv := testutil.Serve(t, func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusInternalServerError)
-	})
-	conn := mustLegacyHTTPConn(t, HTTPConnectionConfig{URL: srv.URL})
-	if err := conn.Health(context.Background()); err == nil {
-		t.Error("expected error for 500 response")
-	}
-}
-
 func TestClose_isNoop(t *testing.T) {
 	conn := mustLegacyHTTPConn(t, HTTPConnectionConfig{URL: "http://localhost:1"})
 	if err := conn.Close(); err != nil {

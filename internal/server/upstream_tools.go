@@ -81,8 +81,8 @@ func (s *Server) refreshTools(ctx context.Context, u *upstreamServer) error {
 	defer cancel()
 	toolList, err := conn.ListTools(ctx)
 	if err != nil {
-		if transport.IsConnectionError(err) {
-			s.maybeReconnect(u, markConnError(err))
+		if needsReconnect(err) {
+			s.reconnect(u)
 		}
 		return err
 	}

@@ -85,9 +85,7 @@ func (c *HTTPConnection) doPost(ctx context.Context, call httpCall) (postResult,
 	resp, err := c.client.Do(httpReq)
 	if err != nil {
 		c.cancelAbandonedRequest(httpReq, call, err)
-		return postResult{sentAuth: sentAuth}, &ConnectionError{
-			Err: fmt.Errorf("http %s: %w", call.Method, ScrubURLError(err)),
-		}
+		return postResult{sentAuth: sentAuth}, connectionErrorUnlessCancelled(ctx, call.Method, err)
 	}
 	c.observeAuthorizationChallenge(resp)
 	//nolint:errcheck // processResponse determines the result; Close releases the response stream.
@@ -96,6 +94,13 @@ func (c *HTTPConnection) doPost(ctx context.Context, call httpCall) (postResult,
 	result.sentAuth = sentAuth
 	c.cancelAbandonedRequest(httpReq, call, err)
 	return result, err
+}
+
+func connectionErrorUnlessCancelled(ctx context.Context, method string, err error) error {
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return ctxErr
+	}
+	return &ConnectionError{Err: fmt.Errorf("http %s: %w", method, ScrubURLError(err))}
 }
 
 func (c *HTTPConnection) observeAuthorizationChallenge(resp *http.Response) {
@@ -173,9 +178,9 @@ func (c *HTTPConnection) processResponse(
 	sentSessionID string,
 ) (postResult, error) {
 	if resp.StatusCode >= 400 {
-		return c.httpErrorResult(resp, request.Method, sentSessionID)
+		return c.httpErrorResult(resp, request, sentSessionID)
 	}
-	respBody, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
+	respBody, err := io.ReadAll(io.LimitReader(resp.Body, MaxMessageBytes))
 	if err != nil {
 		return postResult{}, fmt.Errorf("read response: %w", err)
 	}
@@ -195,19 +200,31 @@ func (c *HTTPConnection) storeSessionID(sessionID string) {
 	c.sessionMu.Unlock()
 }
 
-func (c *HTTPConnection) httpErrorResult(resp *http.Response, method string, sentSessionID string) (postResult, error) {
+func (c *HTTPConnection) httpErrorResult(
+	resp *http.Response,
+	request Request,
+	sentSessionID string,
+) (postResult, error) {
 	//nolint:errcheck // bounded body text is diagnostic; HTTP status remains the failure result.
 	errBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
 	if isRetryableStatus(resp.StatusCode) {
 		return postResult{
 			retryable: true,
 			delay:     parseRetryAfter(resp.Header.Get("Retry-After"), c.clock.Now()),
-		}, fmt.Errorf("http %s: status %d: %s", method, resp.StatusCode, errBody)
+		}, fmt.Errorf("http %s: status %d: %s", request.Method, resp.StatusCode, errBody)
 	}
-	if resp.StatusCode == http.StatusNotFound && sentSessionID != "" {
-		return postResult{}, &SessionExpiredError{SessionID: sentSessionID}
+	if sentSessionID != "" {
+		switch resp.StatusCode {
+		case http.StatusNotFound:
+			return postResult{}, &SessionExpiredError{SessionID: sentSessionID}
+		case http.StatusBadRequest:
+			if !answersRequest(errBody, request.ID) {
+				badRequest := newHTTPStatusError(resp, request.Method, errBody)
+				return postResult{}, &SessionExpiredError{SessionID: sentSessionID, BadRequest: badRequest}
+			}
+		}
 	}
-	return postResult{}, nonRetryableHTTPError(resp, method, errBody)
+	return postResult{}, nonRetryableHTTPError(resp, request.Method, errBody)
 }
 
 func isRetryableStatus(statusCode int) bool {

@@ -86,8 +86,6 @@ func (*outputFailureConnection) ListTools(context.Context) (transport.ToolList, 
 	return transport.ToolList{Tools: []transport.ToolDefinition{{Name: "op", InputSchema: json.RawMessage(`{}`)}}}, nil
 }
 
-func (*outputFailureConnection) Health(context.Context) error { return nil }
-
 func (*outputFailureConnection) Close() error { return nil }
 
 func TestMalformedJSONLine(t *testing.T) {

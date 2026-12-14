@@ -89,8 +89,8 @@ func checkHTTPLegacyCancellation(t *testing.T, flush bool) {
 	cancel()
 	notice := receiveCancellationRequest(t, requests)
 	assertHTTPCancellation(t, call, notice)
-	if err := <-result; !errors.Is(err, context.Canceled) {
-		t.Fatalf("Call error = %v", err)
+	if err := <-result; !errors.Is(err, context.Canceled) || IsConnectionError(err) {
+		t.Fatalf("Call error = %v, want context.Canceled and no connection error", err)
 	}
 	if provider.refreshCount() != 0 || provider.authorizationCalls() != 1 {
 		t.Fatal("cancellation entered authentication machinery")

@@ -14,11 +14,19 @@ func (s *Server) start(u *upstreamServer) {
 	s.startOpenLoop(u, openLoopParams{immediate: true})
 }
 
-func (s *Server) maybeReconnect(u *upstreamServer, err error) {
-	if err == nil || !isConnError(err) || errors.Is(err, transport.ErrReauthRequired) {
-		return
-	}
+func (s *Server) reconnect(u *upstreamServer) {
 	s.startOpenLoop(u, openLoopParams{})
+}
+
+func needsReconnect(err error) bool {
+	if errors.Is(err, transport.ErrReauthRequired) {
+		return false
+	}
+	var unauthorized *transport.UnauthorizedError
+	if errors.As(err, &unauthorized) {
+		return true // connecting is what records that the upstream now needs a login
+	}
+	return transport.IsConnectionError(err)
 }
 
 type openLoopParams struct {

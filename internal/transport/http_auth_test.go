@@ -125,37 +125,6 @@ func TestCall_authProvider_setsConfiguredHeader(t *testing.T) {
 	}
 }
 
-func TestHealth_authProvider_sendsProviderValue(t *testing.T) {
-	var gotAuth, gotContentType, gotAccept, gotSession string
-	srv := testutil.Serve(t, func(w http.ResponseWriter, r *http.Request) {
-		gotAuth = r.Header.Get("Authorization")
-		gotContentType = r.Header.Get("Content-Type")
-		gotAccept = r.Header.Get("Accept")
-		gotSession = r.Header.Get("Mcp-Session-Id")
-		w.WriteHeader(http.StatusOK)
-	})
-	conn := mustLegacyHTTPConn(t, HTTPConnectionConfig{
-		URL:            srv.URL,
-		AuthProvider:   &fakeAuthProvider{current: "Bearer dyn"},
-		AuthHeaderName: "Authorization",
-	})
-	if err := conn.Health(context.Background()); err != nil {
-		t.Fatalf("Health: %v", err)
-	}
-	if gotAuth != "Bearer dyn" {
-		t.Errorf("Health Authorization = %q, want %q", gotAuth, "Bearer dyn")
-	}
-	if gotContentType != "" {
-		t.Errorf("Health must not send Content-Type, got %q", gotContentType)
-	}
-	if strings.Contains(gotAccept, "text/event-stream") {
-		t.Errorf("Health must not send Accept: text/event-stream, got %q", gotAccept)
-	}
-	if gotSession != "" {
-		t.Errorf("Health must not send Mcp-Session-Id, got %q", gotSession)
-	}
-}
-
 func TestCall_authProviderError_failsWithoutContactingUpstream(t *testing.T) {
 	var calls int
 	srv := testutil.Serve(t, func(w http.ResponseWriter, r *http.Request) {

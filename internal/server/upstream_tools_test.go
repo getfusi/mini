@@ -5,7 +5,6 @@ package server_test
 import (
 	"context"
 	"errors"
-	"fmt"
 	"testing"
 	"time"
 
@@ -143,9 +142,9 @@ func eventually(t *testing.T, condition func() bool) {
 	t.Fatal("condition was not met before timeout")
 }
 
-func TestToolsChangedRefresh_timingOutOnTheConnection_reconnects(t *testing.T) {
+func TestToolsChangedRefresh_aConnectionError_reconnects(t *testing.T) {
 	srv := newTestServer(t, server.Params{})
-	conn := &timingOutRefreshConn{FakeConnection: fakeConn("tool")}
+	conn := newRefreshFailingConn(&transport.ConnectionError{Err: errors.New("connection reset")})
 	if err := srv.AddConnection(context.Background(), config.ServerConfig{Name: "svc"}, conn); err != nil {
 		t.Fatal(err)
 	}
@@ -155,13 +154,40 @@ func TestToolsChangedRefresh_timingOutOnTheConnection_reconnects(t *testing.T) {
 	eventually(t, func() bool { return srv.IsReconnecting("svc") })
 }
 
-type timingOutRefreshConn struct{ *transport.FakeConnection }
-
-func (c *timingOutRefreshConn) ListTools(ctx context.Context) (transport.ToolList, error) {
-	if c.ListToolsCallCount() > 0 {
-		return transport.ToolList{}, &transport.ConnectionError{
-			Err: fmt.Errorf("tools/list: %w", context.DeadlineExceeded),
-		}
+func TestToolsChangedRefresh_hittingItsOwnDeadline_doesNotReconnect(t *testing.T) {
+	srv := newTestServer(t, server.Params{})
+	conn := newRefreshFailingConn(context.DeadlineExceeded)
+	if err := srv.AddConnection(context.Background(), config.ServerConfig{Name: "svc"}, conn); err != nil {
+		t.Fatal(err)
 	}
-	return c.FakeConnection.ListTools(ctx)
+
+	emitToolsChanged(conn.FakeConnection)
+	testutil.WaitForReceive(t, conn.refreshes, "the refresh to ask for tools")
+	emitToolsChanged(conn.FakeConnection)
+	testutil.WaitForReceive(t, conn.refreshes, "a second refresh, which starts only after the first has finished")
+
+	if srv.IsReconnecting("svc") {
+		t.Fatal("a refresh that timed out reconnected the upstream")
+	}
+}
+
+type refreshFailingConn struct {
+	*transport.FakeConnection
+	err       error
+	refreshes chan struct{}
+}
+
+func newRefreshFailingConn(err error) *refreshFailingConn {
+	return &refreshFailingConn{FakeConnection: fakeConn("tool"), err: err, refreshes: make(chan struct{}, 2)}
+}
+
+func (c *refreshFailingConn) ListTools(ctx context.Context) (transport.ToolList, error) {
+	if c.ListToolsCallCount() == 0 {
+		return c.FakeConnection.ListTools(ctx)
+	}
+	select {
+	case c.refreshes <- struct{}{}:
+	default:
+	}
+	return transport.ToolList{}, c.err
 }

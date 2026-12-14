@@ -239,18 +239,6 @@ func TestHTTPConnection_listToolsThenCallSharesOneHandshake(t *testing.T) {
 	}
 }
 
-func TestHealth_doesNotTriggerHandshake(t *testing.T) {
-	fake, srv := newSessionServer(t)
-	conn := mustLegacyHTTPConn(t, HTTPConnectionConfig{URL: srv.URL})
-
-	if err := conn.Health(context.Background()); err != nil {
-		t.Fatalf("Health: %v", err)
-	}
-	if got := fake.initializeCount(); got != 0 {
-		t.Errorf("initialize count = %d, want 0 (Health must not trigger a handshake)", got)
-	}
-}
-
 func newHandshakeServerWithNotif(t *testing.T, notifHandler http.HandlerFunc) *httptest.Server {
 	t.Helper()
 	srv := testutil.Serve(t, func(w http.ResponseWriter, r *http.Request) {

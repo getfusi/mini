@@ -181,8 +181,6 @@ func (f *blockingFakeConn) ListTools(_ context.Context) (transport.ToolList, err
 	return transport.ToolList{Tools: f.tools}, nil
 }
 
-func (f *blockingFakeConn) Health(_ context.Context) error { return nil }
-
 func (f *blockingFakeConn) Close() error {
 	f.mu.Lock()
 	f.closed = true

@@ -124,7 +124,8 @@ func (u *upstreamServer) dispatchCall(ctx context.Context, params json.RawMessag
 	}
 	raw, err := callConn(ctx, conn, params)
 	if err != nil {
-		return nil, u.recordCallError(err)
+		u.recordCallError(err)
+		return nil, err
 	}
 	toolErr := invoke.CheckResult(raw)
 	if toolErr != nil && !errors.Is(toolErr, invoke.ErrInputRequired) {
@@ -145,9 +146,8 @@ func (u *upstreamServer) currentConn() transport.Connection {
 	return u.conn
 }
 
-func (u *upstreamServer) recordCallError(err error) error {
+func (u *upstreamServer) recordCallError(err error) {
 	u.recordError(transport.RedactedError(err).Error())
-	return classifyCallError(err)
 }
 
 const maxErrMsgBytes = 512
@@ -217,25 +217,4 @@ func (u *upstreamServer) recordSaved(session *Session, latencyMs, saved int64) {
 		u.estTokensSaved.Add(saved)
 	}
 	session.recordCall(latencyMs, saved, false)
-}
-
-// classifyCallError spares calls cut short and JSON-RPC errors: only the connection's faults call for a reconnect.
-func classifyCallError(err error) error {
-	var rpcErr *transport.RPCError
-	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) || errors.As(err, &rpcErr) {
-		return err
-	}
-	return connError{err}
-}
-
-// markConnError skips classifying: a transport error that timed out still means the connection is gone.
-func markConnError(err error) error { return connError{err} }
-
-type connError struct{ err error }
-
-func (e connError) Error() string { return e.err.Error() }
-func (e connError) Unwrap() error { return e.err }
-func isConnError(err error) bool {
-	var ce connError
-	return errors.As(err, &ce)
 }

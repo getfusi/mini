@@ -118,15 +118,6 @@ func newConn(p newStdioConnParams) *StdioConnection {
 	}
 }
 
-func (c *StdioConnection) Health(_ context.Context) error {
-	select {
-	case <-c.done:
-		return fmt.Errorf("process exited")
-	default:
-		return nil
-	}
-}
-
 func (c *StdioConnection) isClosed() bool {
 	select {
 	case <-c.done:

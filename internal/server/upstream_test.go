@@ -19,7 +19,7 @@ func TestUpstream_connectionErrorReturnsEnvelope(t *testing.T) {
 	srv := newTestServer(t, server.Params{})
 	fake := fakeToolConn("ping")
 	srv.AddConnection(context.Background(), config.ServerConfig{Name: "svc"}, fake)
-	fake.Err = errors.New("broken pipe")
+	fake.Err = &transport.ConnectionError{Err: errors.New("broken pipe")}
 
 	resp := serve(t, srv, callTool("svc__ping", map[string]any{}))
 	requireToolError(t, resp, "")
@@ -39,7 +39,7 @@ func TestUpstream_allCallsFail_discoverStillWorks(t *testing.T) {
 		Responses: map[string]json.RawMessage{},
 	}
 	srv.AddConnection(ctx, config.ServerConfig{Name: "fs"}, fake)
-	fake.Err = errors.New("subprocess crashed")
+	fake.Err = &transport.ConnectionError{Err: errors.New("subprocess crashed")}
 
 	resp := serve(t, srv, rpc("tools/list", nil))
 	text := toolListJSON(t, resp)
@@ -308,8 +308,6 @@ func (c *slowConnection) ListTools(_ context.Context) (transport.ToolList, error
 	return transport.ToolList{Tools: c.tools}, nil
 }
 
-func (c *slowConnection) Health(_ context.Context) error { return nil }
-
 func (c *slowConnection) Close() error { return nil }
 
 type callbackConnection struct {
@@ -324,8 +322,6 @@ func (c *callbackConnection) ListTools(_ context.Context) (transport.ToolList, e
 func (c *callbackConnection) Call(_ context.Context, _ string, _ json.RawMessage) (json.RawMessage, error) {
 	return c.call()
 }
-
-func (c *callbackConnection) Health(_ context.Context) error { return nil }
 
 func (c *callbackConnection) Close() error { return nil }
 
@@ -356,8 +352,6 @@ func (c *ctxAwareConnection) Call(ctx context.Context, _ string, _ json.RawMessa
 	<-ctx.Done()
 	return nil, ctx.Err()
 }
-
-func (c *ctxAwareConnection) Health(_ context.Context) error { return nil }
 
 func (c *ctxAwareConnection) Close() error { return nil }
 

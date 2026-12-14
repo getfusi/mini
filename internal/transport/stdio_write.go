@@ -25,10 +25,10 @@ func (c *StdioConnection) writeJSONContext(ctx context.Context, v any) error {
 	stopInterrupt := c.interruptWriteOnCancel(ctx)
 	_, writeErr := fmt.Fprintf(c.stdin, "%s\n", encoded)
 	if err := stopInterrupt(); err != nil {
-		return err
+		return &ConnectionError{Err: err}
 	}
 	if writeErr != nil {
-		return fmt.Errorf("write to upstream: %w", writeErr)
+		return &ConnectionError{Err: fmt.Errorf("write to upstream: %w", writeErr)}
 	}
 	return nil
 }

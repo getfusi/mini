@@ -24,8 +24,8 @@ func TestAwaitResponse_ctxCancel(t *testing.T) {
 	cancel()
 
 	_, err := conn.awaitResponse(ctx, awaitResponseParams{ID: 10, Method: "initialize", Response: ch})
-	if err == nil {
-		t.Error("expected error on ctx cancel")
+	if !errors.Is(err, context.Canceled) || IsConnectionError(err) {
+		t.Errorf("awaitResponse after its caller cancelled = %v, want context.Canceled, not a connection error", err)
 	}
 }
 
@@ -35,8 +35,8 @@ func TestAwaitResponse_connClose(t *testing.T) {
 	conn.closeDone()
 
 	_, err := conn.awaitResponse(context.Background(), awaitResponseParams{ID: 11, Method: "ping", Response: ch})
-	if err == nil {
-		t.Error("expected error when connection closed")
+	if !IsConnectionError(err) || err.Error() != "connection closed" {
+		t.Errorf("awaitResponse on a closed connection = %v, want the connection error \"connection closed\"", err)
 	}
 }
 
@@ -263,7 +263,7 @@ func TestStdioConnection_noticeBehindAnotherWrite_givesUpAtItsBound(t *testing.T
 	}
 	fakeClock.Advance(upstreamCancelTimeout)
 	testutil.WaitForReceive(t, sent, "the cancellation to give up waiting behind another write")
-	if conn.Health(context.Background()) != nil {
+	if conn.isClosed() {
 		t.Fatal("a cancellation that never started writing ended the connection")
 	}
 }
@@ -337,5 +337,16 @@ func TestStdioCallReturnsTheUpstreamRPCError(t *testing.T) {
 				t.Fatalf("upstream calls = %d, want one without replay", got)
 			}
 		})
+	}
+}
+
+func TestStdioModernResultOfAnUnknownTypeIsNotAConnectionError(t *testing.T) {
+	conn, serverW, serverR := makePipeConn(t)
+	conn.setModern(ModernVersions[0])
+	scriptStdioUpstream(serverW, serverR, replyResult(serverW, map[string]any{"resultType": "teleport"}))
+	_, err := conn.Call(t.Context(), "tools/call", json.RawMessage(`{}`))
+	if err == nil || IsConnectionError(err) || conn.isClosed() {
+		t.Fatalf("Call answered with an unknown resultType = %v (closed: %v), want an error that keeps the link",
+			err, conn.isClosed())
 	}
 }
