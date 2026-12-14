@@ -200,7 +200,8 @@ func marshalCompact(v any) (json.RawMessage, error) {
 	return bytes.TrimRight(buf.Bytes(), "\n"), nil
 }
 
-func decodeJSONValue(b []byte) (any, bool) {
+// DecodeExactJSON keeps numbers as json.Number, so re-encoding returns them as sent, and fails on trailing data.
+func DecodeExactJSON(b []byte) (any, bool) {
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.UseNumber()
 	var v any
@@ -223,7 +224,7 @@ func isMiniFreeObject(v any) bool {
 }
 
 func trimmedJSONValue(text string) (any, bool) {
-	return decodeJSONValue([]byte(strings.TrimSpace(text)))
+	return DecodeExactJSON([]byte(strings.TrimSpace(text)))
 }
 
 func stringLimitOf(defaults *projection.Defaults) int {

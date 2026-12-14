@@ -59,8 +59,9 @@ func TestWriteRaw_collisionUsesAnotherNameAndPreservesBothPayloads(t *testing.T)
 	if got := string(testutil.ReadFile(t, firstPath)); got != `{"existing":true}` {
 		t.Fatalf("existing payload = %q", got)
 	}
-	if got := string(testutil.ReadFile(t, filepath.Join(s.dir, key+".json"))); got != "{\n  \"new\": true\n}" {
-		t.Fatalf("new payload = %q", got)
+	got, err := s.ReadRaw(key)
+	if err != nil || string(got) != `{"new":true}` {
+		t.Fatalf("ReadRaw(%q) = %q, %v; want the new payload", key, got, err)
 	}
 }
 
@@ -88,43 +89,15 @@ func TestWriteRaw_nonJSONPassesThrough(t *testing.T) {
 	}
 }
 
-func TestWriteRaw_prettyPrintsValidJSON(t *testing.T) {
+func TestWriteRaw_storesTheBytesAsGiven(t *testing.T) {
 	s := newStore(t)
-	compact := []byte(`{"a":1,"b":[1,2,3]}`)
+	compact := []byte(`{"a":1,"id":9007199254740993,"b":[1,2,3]}`)
 	key, err := s.WriteRaw(compact)
 	if err != nil {
 		t.Fatalf("WriteRaw: %v", err)
 	}
-	data := testutil.ReadFile(t, filepath.Join(s.dir, key+".json"))
-	if string(data) == string(compact) {
-		t.Error("expected pretty-printed output to differ from compact input")
-	}
-	if !json.Valid(data) {
-		t.Errorf("expected valid JSON output, got: %s", data)
-	}
-}
-
-func TestPrettyJSON_validJSON(t *testing.T) {
-	compact := []byte(`{"a":1,"b":[1,2,3]}`)
-	pretty := prettyJSON(compact)
-	if !json.Valid(pretty) {
-		t.Errorf("prettyJSON output is not valid JSON: %s", pretty)
-	}
-	if string(pretty) == string(compact) {
-		t.Error("expected pretty-printed output to differ from compact")
-	}
-}
-
-func TestPrettyJSON_invalidJSON_returnsOriginal(t *testing.T) {
-	bad := []byte(`not json at all`)
-	if string(prettyJSON(bad)) != string(bad) {
-		t.Error("expected invalid JSON to pass through unchanged")
-	}
-}
-
-func TestPrettyJSON_emptyObject(t *testing.T) {
-	if !json.Valid(prettyJSON([]byte(`{}`))) {
-		t.Error("expected valid JSON for empty object")
+	if data := testutil.ReadFile(t, filepath.Join(s.dir, key+".json")); string(data) != string(compact) {
+		t.Errorf("stored %s, want the bytes as given: %s", data, compact)
 	}
 }
 
@@ -161,13 +134,5 @@ func TestParseTimestamp_invalidNames(t *testing.T) {
 		if _, ok := parseTimestamp(name); ok {
 			t.Errorf("expected false for %s", name)
 		}
-	}
-}
-
-func TestPrettyJSON_PreservesLargeIntegers(t *testing.T) {
-	input := []byte(`{"id":9007199254740993,"name":"test"}`)
-	got := prettyJSON(input)
-	if !strings.Contains(string(got), "9007199254740993") {
-		t.Errorf("prettyJSON corrupted large integer: %s", got)
 	}
 }

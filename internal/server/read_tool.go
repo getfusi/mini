@@ -6,33 +6,25 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/getfusi/mini/internal/jq"
 	"github.com/getfusi/mini/internal/projection"
 	"github.com/getfusi/mini/internal/response"
+	"github.com/getfusi/mini/internal/toolresult"
 )
 
 func (s *Server) handleRead(ctx context.Context, raw json.RawMessage) (any, error) {
-	file, filter, err := parseReadArgs(raw)
+	key, filter, err := parseReadArgs(raw)
 	if err != nil {
 		return nil, err
 	}
-	file = s.resolveReadPath(file)
-	if validationErr := s.validateStorePath(file); validationErr != nil {
-		return nil, validationErr
-	}
-	b, err := os.ReadFile(file)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, fmt.Errorf("%w: response file not found; call the tool again", errInvalidParams)
-	}
+	b, err := s.readStoredResponse(key)
 	if err != nil {
-		return nil, fmt.Errorf("%w: response file unreadable; call the tool again", errInvalidParams)
+		return nil, err
 	}
 	if filter == "" {
-		return s.capStoredResponse(strings.TrimSuffix(filepath.Base(file), ".json"), b)
+		return s.capStoredResponse(key, b)
 	}
 	out, err := jq.Eval(ctx, b, filter)
 	if err != nil {
@@ -41,9 +33,23 @@ func (s *Server) handleRead(ctx context.Context, raw json.RawMessage) (any, erro
 	return out, nil
 }
 
+func (s *Server) readStoredResponse(key string) ([]byte, error) {
+	b, err := s.store.ReadRaw(key)
+	switch {
+	case err == nil:
+		return b, nil
+	case errors.Is(err, response.ErrInvalidKey), errors.Is(err, response.ErrOutsideStore):
+		return nil, fmt.Errorf("%w: read: %w", errInvalidParams, err)
+	case errors.Is(err, fs.ErrNotExist):
+		return nil, fmt.Errorf("%w: response file not found; call the tool again", errInvalidParams)
+	default:
+		return nil, fmt.Errorf("%w: response file unreadable; call the tool again", errInvalidParams)
+	}
+}
+
 // capStoredResponse gives a read without a filter a normal-sized answer whose notice paths read back each cut value.
 func (s *Server) capStoredResponse(key string, stored []byte) (any, error) {
-	value, ok := decodeStored(stored)
+	value, ok := toolresult.DecodeExactJSON(stored)
 	if !ok {
 		return string(stored), nil
 	}
@@ -61,11 +67,6 @@ func (s *Server) capStoredResponse(key string, stored []byte) (any, error) {
 	return string(out), nil
 }
 
-func decodeStored(stored []byte) (any, bool) {
-	var value any
-	return value, json.Unmarshal(stored, &value) == nil
-}
-
 func withNotice(summary any, notice response.ProjectionMeta) any {
 	switch v := summary.(type) {
 	case map[string]any:
@@ -77,14 +78,7 @@ func withNotice(summary any, notice response.ProjectionMeta) any {
 	return map[string]any{"data": summary, "__mini": notice}
 }
 
-func (s *Server) resolveReadPath(file string) string {
-	if filepath.Ext(file) == "" {
-		file = file + ".json"
-	}
-	return filepath.Join(s.store.Dir(), file)
-}
-
-func parseReadArgs(raw json.RawMessage) (file, filter string, err error) {
+func parseReadArgs(raw json.RawMessage) (key, filter string, err error) {
 	var p struct {
 		File   string `json:"file"`
 		Filter string `json:"filter"`
@@ -95,45 +89,5 @@ func parseReadArgs(raw json.RawMessage) (file, filter string, err error) {
 	if p.File == "" {
 		return "", "", fmt.Errorf("%w: read: file is required", errInvalidParams)
 	}
-	return p.File, p.Filter, nil
-}
-
-func (s *Server) validateStorePath(path string) error {
-	return validateStorePathWith(validateStorePathParams{
-		StoreDir: s.store.Dir(),
-		Path:     path,
-		Resolve:  resolveSymlinks,
-	})
-}
-
-type validateStorePathParams struct {
-	StoreDir string
-	Path     string
-	Resolve  func(string) (string, error)
-}
-
-func validateStorePathWith(p validateStorePathParams) error {
-	// Both sides resolved: a symlink in the store must not escape it, and macOS's TempDir is itself a symlink.
-	storeDir, err := p.Resolve(p.StoreDir)
-	if err != nil {
-		return fmt.Errorf("%w: read: resolve response directory: %w", errInvalidParams, err)
-	}
-	abs, err := p.Resolve(p.Path)
-	if err != nil {
-		return fmt.Errorf("%w: read: resolve response path: %w", errInvalidParams, err)
-	}
-	if !strings.HasPrefix(abs, storeDir+string(filepath.Separator)) {
-		return fmt.Errorf("%w: read: path must be within mini response directory", errInvalidParams)
-	}
-	return nil
-}
-
-func resolveSymlinks(path string) (string, error) {
-	if resolved, err := filepath.EvalSymlinks(path); err == nil {
-		return resolved, nil
-	}
-	if dir, err := filepath.EvalSymlinks(filepath.Dir(path)); err == nil {
-		return filepath.Join(dir, filepath.Base(path)), nil
-	}
-	return filepath.Abs(path)
+	return strings.TrimSuffix(p.File, ".json"), p.Filter, nil
 }

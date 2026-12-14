@@ -147,71 +147,79 @@ func TestProxy_MiniRead_RecoversExcludedFieldFromToonNotice(t *testing.T) {
 	}
 }
 
-func TestRead_RejectsSymlinkEscape(t *testing.T) {
-	outsideDir := t.TempDir()
-	secretFile := filepath.Join(outsideDir, "secret.txt")
-	testutil.WriteFile(t, secretFile, "sensitive-data")
-
-	storeDir := t.TempDir()
+func serverWithResponseDir(t *testing.T) (*proxyHarness, string) {
+	t.Helper()
 	cfg := config.DefaultConfig()
-	cfg.ResponseDir = storeDir
-	srv := newTestServer(t, server.Params{Config: cfg})
+	cfg.ResponseDir = t.TempDir()
+	return newProxyHarness(t, newTestServer(t, server.Params{Config: cfg})), cfg.ResponseDir
+}
 
-	symlinkPath := filepath.Join(storeDir, "escape.json")
-	if err := os.Symlink(secretFile, symlinkPath); err != nil {
+func TestRead_RejectsSymlinkEscape(t *testing.T) {
+	h, storeDir := serverWithResponseDir(t)
+	secretFile := filepath.Join(t.TempDir(), "secret.json")
+	testutil.WriteFile(t, secretFile, `{"secret":"sensitive-data"}`)
+	if err := os.Symlink(secretFile, filepath.Join(storeDir, "1750466675123.json")); err != nil {
 		t.Fatalf("create symlink: %v", err)
 	}
 
-	resp := serve(t, srv, callTool("read", map[string]any{"file": filepath.Base(symlinkPath)}))
+	resp := serve(t, h.srv, callTool("read", map[string]any{"file": "1750466675123"}))
 
-	if rpcErr := resp["error"]; rpcErr != nil {
-		errMap, ok := rpcErr.(map[string]any)
-		if !ok {
-			t.Fatalf("unexpected error shape: %v", rpcErr)
-		}
-		msg := errMap["message"].(string)
-		if !strings.Contains(msg, "mini response directory") {
-			t.Errorf("expected path confinement error, got: %s", msg)
-		}
-		return
-	}
-
-	result, ok := resp["result"].(map[string]any)
-	if !ok {
-		t.Fatalf("no result or error in response: %v", resp)
-	}
-	if result["isError"] == true {
-		return
-	}
-
-	content := result["content"].([]any)[0].(map[string]any)["text"].(string)
-	if strings.Contains(content, "sensitive-data") {
-		t.Errorf("SECURITY: symlink escape succeeded — read returned secret file contents")
-	} else {
-		t.Errorf("symlink read returned unexpected content (no secret but also no error): %s", content)
+	text, _ := json.Marshal(resp)
+	if !rejected(resp) || !strings.Contains(string(text), "mini response directory") {
+		t.Errorf("read through a symlink out of the store: got %s, want a path confinement error", text)
 	}
 }
 
 func TestRead_SymlinkWithinStore_Allowed(t *testing.T) {
-	storeDir := t.TempDir()
-	cfg := config.DefaultConfig()
-	cfg.ResponseDir = storeDir
-	srv := newTestServer(t, server.Params{Config: cfg})
-
-	realFile := filepath.Join(storeDir, "real.json")
+	h, storeDir := serverWithResponseDir(t)
+	realFile := filepath.Join(storeDir, "1750466675123.json")
 	testutil.WriteFile(t, realFile, `{"ok":true}`)
-	symlinkPath := filepath.Join(storeDir, "link.json")
-	if err := os.Symlink(realFile, symlinkPath); err != nil {
+	if err := os.Symlink(realFile, filepath.Join(storeDir, "1750466675124.json")); err != nil {
 		t.Fatalf("create symlink: %v", err)
 	}
 
-	resp := serve(t, srv, callTool("read", map[string]any{"file": filepath.Base(symlinkPath)}))
-	if rpcErr := resp["error"]; rpcErr != nil {
-		t.Fatalf("unexpected RPC error for in-store symlink: %v", rpcErr)
+	if text := h.callText("read", map[string]any{"file": "1750466675124"}); text != `{"ok":true}` {
+		t.Errorf("read through an in-store symlink = %s, want the linked response", text)
 	}
-	result, ok := resp["result"].(map[string]any)
-	if !ok || result["isError"] == true {
-		t.Errorf("expected successful read for in-store symlink, got: %v", resp)
+}
+
+func TestRead_AcceptsAKeyWithItsJSONExtension(t *testing.T) {
+	h, storeDir := serverWithResponseDir(t)
+	testutil.WriteFile(t, filepath.Join(storeDir, "1750466675123.json"), `{"ok":true}`)
+
+	if text := h.callText("read", map[string]any{"file": "1750466675123.json"}); text != `{"ok":true}` {
+		t.Errorf("read of a key with .json = %s, want the stored response", text)
+	}
+}
+
+func TestRead_RejectsAFileNameThatIsNotAKey(t *testing.T) {
+	h, storeDir := serverWithResponseDir(t)
+	testutil.WriteFile(t, filepath.Join(storeDir, "notes.json"), `{"private":"notes"}`)
+
+	for _, file := range []string{"notes", "notes.json"} {
+		resp := serve(t, h.srv, callTool("read", map[string]any{"file": file}))
+		if text, _ := json.Marshal(resp); !rejected(resp) || strings.Contains(string(text), "private") {
+			t.Errorf("read(%q) = %s, want it refused as not a response key", file, text)
+		}
+	}
+}
+
+func TestRead_WithoutAFilterKeepsLargeIntegersExact(t *testing.T) {
+	h, storeDir := serverWithResponseDir(t)
+	testutil.WriteFile(t, filepath.Join(storeDir, "1750466675123.json"),
+		`{"id":1234567890123456789,"body":"`+strings.Repeat("x", 50_000)+`"}`)
+
+	text := h.callText("read", map[string]any{"file": "1750466675123"})
+
+	var capped struct {
+		ID   json.Number    `json:"id"`
+		Mini map[string]any `json:"__mini"`
+	}
+	if err := json.Unmarshal([]byte(text), &capped); err != nil || capped.Mini == nil {
+		t.Fatalf("read should have capped the long body: %v\n%.300s", err, text)
+	}
+	if capped.ID != "1234567890123456789" {
+		t.Errorf("read returned id %s, want 1234567890123456789 exactly", capped.ID)
 	}
 }
 
