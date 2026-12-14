@@ -93,7 +93,7 @@ func TestConfigPageBackend_showsEachServerInTheStateItIsIn(t *testing.T) {
 		}, want: wantView{state: configui.StateFailed, unreadable: true}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			srv := newInstallTestServer(t)
+			srv := newInternalTestServer(t)
 			tc.setUp(t, srv)
 
 			view, err := configPageBackend{srv}.Server("svc")
@@ -140,7 +140,7 @@ func addConnectedServer(t *testing.T, srv *Server, cfg config.ServerConfig) {
 }
 
 func TestConfigPageBackend_listsAReadyServersToolsWithHiddenOnesMarked(t *testing.T) {
-	srv := newInstallTestServer(t)
+	srv := newInternalTestServer(t)
 	addConnectedServer(
 		t,
 		srv,
@@ -159,7 +159,7 @@ func TestConfigPageBackend_listsAReadyServersToolsWithHiddenOnesMarked(t *testin
 }
 
 func TestConfigPageBackend_namesAURLServersHostAloneAndNoHostForAStdioServer(t *testing.T) {
-	srv := newInstallTestServer(t)
+	srv := newInternalTestServer(t)
 	addConnectedServer(
 		t,
 		srv,
@@ -183,7 +183,7 @@ func TestConfigPageBackend_namesAURLServersHostAloneAndNoHostForAStdioServer(t *
 }
 
 func TestConfigPageBackend_namesTheHostWhileALoginIsInTheBrowser(t *testing.T) {
-	srv := newInstallTestServer(t)
+	srv := newInternalTestServer(t)
 	runningServer(srv)
 	registerLogin(srv, false)
 
@@ -195,7 +195,7 @@ func TestConfigPageBackend_namesTheHostWhileALoginIsInTheBrowser(t *testing.T) {
 }
 
 func TestConfigPageBackend_aServerWithNoFileAndNothingRunningIsUnknown(t *testing.T) {
-	srv := newInstallTestServer(t)
+	srv := newInternalTestServer(t)
 
 	_, err := configPageBackend{srv}.Server("gone")
 
@@ -275,7 +275,7 @@ func waitForSavedLogin(t *testing.T, configDir, name string) {
 }
 
 func TestConfigPageBackend_aCommandThatCantRunSaysSoUntilItsFileIsFixed(t *testing.T) {
-	srv := newInstallTestServer(t)
+	srv := newInternalTestServer(t)
 	broken := config.ServerConfig{Name: "svc", Command: filepath.Join(t.TempDir(), "does-not-exist")}
 	configtest.WriteServer(t, srv.configDir, broken)
 	unlock := srv.serverNames.lock("svc")
@@ -309,7 +309,7 @@ func waitForPageView(t *testing.T, srv *Server, done func(configui.ServerView) b
 }
 
 func TestConfigPageBackend_aCommandNotOnMinisPathSaysToInstallItOrNameItsPath(t *testing.T) {
-	srv := newInstallTestServer(t)
+	srv := newInternalTestServer(t)
 	sc := config.ServerConfig{Name: "svc", Command: "mini-test-no-such-command"}
 	configtest.WriteServer(t, srv.configDir, sc)
 	unlock := srv.serverNames.lock("svc")
@@ -324,7 +324,7 @@ func TestConfigPageBackend_aCommandNotOnMinisPathSaysToInstallItOrNameItsPath(t 
 }
 
 func TestConfigPageBackend_applyHidesForAgentsBeforeItRepliesWithoutAReconnect(t *testing.T) {
-	srv := newInstallTestServer(t)
+	srv := newInternalTestServer(t)
 	sc := config.ServerConfig{Name: "svc", Command: testutil.Binary(t, "ECHOMCP_BIN")}
 	configtest.WriteServer(t, srv.configDir, sc)
 	unlock := srv.serverNames.lock("svc")
@@ -347,7 +347,7 @@ func TestConfigPageBackend_applyHidesForAgentsBeforeItRepliesWithoutAReconnect(t
 }
 
 func TestConfigPageBackend_applyingAnAllowListHidesEveryToolItLeavesOut(t *testing.T) {
-	srv := newInstallTestServer(t)
+	srv := newInternalTestServer(t)
 	sc := config.ServerConfig{Name: "svc", Command: testutil.Binary(t, "ECHOMCP_BIN")}
 	configtest.WriteServer(t, srv.configDir, sc)
 	unlock := srv.serverNames.lock("svc")
@@ -370,7 +370,7 @@ func TestConfigPageBackend_applyingAnAllowListHidesEveryToolItLeavesOut(t *testi
 }
 
 func TestConfigPageBackend_applyToAFileMiniCantRewriteNamesTheFile(t *testing.T) {
-	srv := newInstallTestServer(t)
+	srv := newInternalTestServer(t)
 	writeServerFile(t, srv, "command: mini\npermissions:\n  hidden: &names [a]\nargs: *names\n")
 
 	_, err := configPageBackend{

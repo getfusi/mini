@@ -109,6 +109,28 @@ func (s *Server) retire(name string, u *upstreamServer, reason retireReason) {
 	}
 }
 
+// beginStop leaves the connection open for closeConn: HTTP Close waits for the notification listener, which may be in
+// a token refresh that only ending the provider stops.
+func (u *upstreamServer) beginStop() {
+	u.mu.Lock()
+	u.group.markStopped()
+	u.mu.Unlock()
+	u.refresher.stop()
+	u.cancel()
+}
+
+func (u *upstreamServer) closeConn() {
+	u.mu.RLock()
+	conn := u.conn
+	u.mu.RUnlock()
+	// Outside u.mu: HTTP Close waits for notification callbacks that take u.mu.
+	if conn != nil {
+		conn.Close() //nolint:errcheck // Stopping has no caller to receive connection cleanup errors.
+	}
+}
+
+func (u *upstreamServer) awaitStopped() { u.group.Wait() }
+
 func (s *Server) ConnectUpstreams(servers []config.ServerConfig) {
 	for _, sc := range servers {
 		if sc.IsEnabled() {

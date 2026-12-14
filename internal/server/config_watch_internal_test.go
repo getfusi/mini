@@ -160,7 +160,7 @@ func TestChangedPaths(t *testing.T) {
 }
 
 func TestApplyConfig_keepsServersAndProjectionsWhileTheServerFilesCantBeListed(t *testing.T) {
-	srv := newInstallTestServer(t)
+	srv := newInternalTestServer(t)
 	if err := srv.AddConnection(
 		t.Context(),
 		config.ServerConfig{Name: "svc"},
@@ -196,7 +196,7 @@ func TestApplyConfig_keepsServersAndProjectionsWhileTheServerFilesCantBeListed(t
 }
 
 func TestBrokenServerOutcome_keepsTheConfigOfAServerMiniLoadedBefore(t *testing.T) {
-	srv := newInstallTestServer(t)
+	srv := newInternalTestServer(t)
 	srv.recordConfigServers([]config.ServerConfig{{Name: "unconnected", Command: "run"}})
 
 	if got := srv.brokenServerOutcome("unconnected"); got != "keeping the config it last loaded" {

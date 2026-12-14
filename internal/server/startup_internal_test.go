@@ -19,7 +19,7 @@ import (
 )
 
 func TestRecordFailure_aStaleAttemptDoesNotMarkAServerConfiguredAgainUnderItsName(t *testing.T) {
-	srv := newInstallTestServer(t)
+	srv := newInternalTestServer(t)
 	srv.recordConfigServers([]config.ServerConfig{{Name: "svc"}})
 	stale := srv.startupInstall(config.ServerConfig{Name: "svc"})
 	srv.remove("svc", retireRemoved)
@@ -55,7 +55,7 @@ func TestRemove_aServerConfiguredAgainStartsWithoutTheOldStartupState(t *testing
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			srv := newInstallTestServer(t)
+			srv := newInternalTestServer(t)
 			srv.recordConfigServers([]config.ServerConfig{{Name: "svc"}})
 			srv.openConnectWindow("svc")
 			tc.setUp(srv)
@@ -71,7 +71,7 @@ func TestRemove_aServerConfiguredAgainStartsWithoutTheOldStartupState(t *testing
 }
 
 func TestWaitForStartup_endsWhenTheRequestIsCanceled(t *testing.T) {
-	srv := newInstallTestServer(t)
+	srv := newInternalTestServer(t)
 	srv.recordConfigServers([]config.ServerConfig{{Name: "svc"}})
 	srv.openConnectWindow("svc")
 	ctx, cancel := context.WithCancel(t.Context())
@@ -83,7 +83,7 @@ func TestWaitForStartup_endsWhenTheRequestIsCanceled(t *testing.T) {
 }
 
 func TestWaitForStartup_aWindowOpenedDuringTheHoldDoesNotExtendIt(t *testing.T) {
-	srv := newInstallTestServer(t)
+	srv := newInternalTestServer(t)
 	fc := clock.NewFake()
 	srv.clock = fc
 	srv.recordConfigServers([]config.ServerConfig{{Name: "svc"}})

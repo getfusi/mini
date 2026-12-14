@@ -52,6 +52,35 @@ type upstreamServer struct {
 	lastErrMsg     atomic.Pointer[string]
 }
 
+type upstreamOrigin struct {
+	fromConfig bool
+}
+
+func (s *Server) newUpstreamServer(sc config.ServerConfig, origin upstreamOrigin) *upstreamServer {
+	ctx, cancel := context.WithCancel(context.Background())
+	perm := sc.Permissions
+	sc.Permissions = nil // appliedPermissions is the only copy, since an edit changes it in place
+	u := &upstreamServer{
+		cfg: sc, fromConfig: origin.fromConfig, saved: withOwnAuth(sc), appliedPermissions: perm,
+		holdStartedAt: s.clock.Now(), ctx: ctx, cancel: cancel, clock: s.clock,
+	}
+	u.refresher.startWorker = func() bool { return u.group.Go(func() { s.runToolRefreshes(u.ctx, u) }) }
+	if sc.MaxPendingRequests > 0 {
+		u.sem = make(chan struct{}, sc.MaxPendingRequests)
+	}
+	return u
+}
+
+// The record outlives its config, whose Auth goes on to connect and log in; a write through it would look like an edit.
+func withOwnAuth(sc config.ServerConfig) config.ServerConfig {
+	sc.Auth = sc.Auth.Clone()
+	return sc
+}
+
+func (s *Server) newConfigServer(sc config.ServerConfig) *upstreamServer {
+	return s.newUpstreamServer(sc, upstreamOrigin{fromConfig: true})
+}
+
 type callToolParams struct {
 	Tool string
 	Args map[string]any

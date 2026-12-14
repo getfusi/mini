@@ -5,6 +5,8 @@ package server
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -18,7 +20,7 @@ import (
 )
 
 func TestApplyServerFile_skipsANameAnotherOperationHolds(t *testing.T) {
-	srv := newInstallTestServer(t)
+	srv := newInternalTestServer(t)
 	if err := srv.AddConnection(
 		t.Context(),
 		config.ServerConfig{Name: "svc"},
@@ -59,7 +61,7 @@ func TestApplyServerFile_reconnectsAServerStoppedAtNeedsAuthOnceItsLoginIsSaved(
 }
 
 func TestApplyServerFile_aServerWhoseLoginExpiredWhileConnected_reconnectsOnceALoginIsSaved(t *testing.T) {
-	srv := newInstallTestServer(t)
+	srv := newInternalTestServer(t)
 	sc := config.ServerConfig{Name: "svc", Command: testutil.Binary(t, "ECHOMCP_BIN")}
 	configtest.WriteServer(t, srv.configDir, sc)
 	unlock := srv.serverNames.lock("svc")
@@ -93,7 +95,7 @@ func TestApplyServerFile_aLoginSavedWhileTheFileIsHalfWrittenAppliesOnceItIsComp
 }
 
 func TestApplyServerFile_leavesAServerAtNeedsAuthWithoutANewLogin(t *testing.T) {
-	srv := newInstallTestServer(t)
+	srv := newInternalTestServer(t)
 	writeLogin(t, srv)
 	recordNeedsAuth(t, srv)
 
@@ -121,7 +123,7 @@ func connectsWithin(srv *Server, d time.Duration) bool {
 
 func newNeedsAuthServer(t *testing.T) (*Server, config.ServerConfig) {
 	t.Helper()
-	srv := newInstallTestServer(t)
+	srv := newInternalTestServer(t)
 	return srv, recordNeedsAuth(t, srv)
 }
 
@@ -193,7 +195,7 @@ func waitForBrowserLogin(t *testing.T, srv *Server) *authFlowState {
 }
 
 func TestSettingsChanged_OAuthMiniDetectedFromA401IsNotAnEdit(t *testing.T) {
-	srv := newInstallTestServer(t)
+	srv := newInternalTestServer(t)
 	saved := config.ServerConfig{Name: "svc", Transport: "http", URL: "https://mcp.example.com/mcp"}
 	configtest.WriteServer(t, srv.configDir, saved)
 	srv.recordConfigServers([]config.ServerConfig{saved})
@@ -218,7 +220,7 @@ func TestSettingsChanged_OAuthMiniDetectedFromA401IsNotAnEdit(t *testing.T) {
 }
 
 func TestSettingsChanged_aWriteToTheRunningConfigsAuthIsNotAnEdit(t *testing.T) {
-	srv := newInstallTestServer(t)
+	srv := newInternalTestServer(t)
 	saved := config.ServerConfig{
 		Name: "svc",
 		URL:  "https://mcp.example.com",
@@ -263,7 +265,7 @@ func TestSameSettings(t *testing.T) {
 }
 
 func TestClose_stopsTheConfigReloadLoop(t *testing.T) {
-	srv := newInstallTestServer(t)
+	srv := newInternalTestServer(t)
 	fc := clock.NewFake()
 	srv.clock = fc
 	srv.StartConfigReload(context.Background())
@@ -336,7 +338,7 @@ func TestSetPermissions(t *testing.T) {
 	hidePing := &config.PermissionsConfig{Hidden: []string{"ping"}}
 	running := func(t *testing.T) (*Server, *upstreamServer) {
 		t.Helper()
-		srv := newInstallTestServer(t)
+		srv := newInternalTestServer(t)
 		conn := &transport.FakeConnection{Tools: []transport.ToolDefinition{{Name: "ping"}, {Name: "pong"}}}
 		if err := srv.AddConnection(t.Context(), config.ServerConfig{Name: "svc"}, conn); err != nil {
 			t.Fatal(err)
@@ -371,4 +373,29 @@ func TestSetPermissions(t *testing.T) {
 			t.Errorf("a stopped svc took the edit: %d tools listed, want its 2 left as they were", srv.ToolCount("svc"))
 		}
 	})
+}
+
+func TestApplyServerFile_keepsANameSavedAgainSinceTheServerSetWasLoaded(t *testing.T) {
+	srv := newInternalTestServer(t)
+	if err := srv.AddConnection(
+		t.Context(),
+		config.ServerConfig{Name: "svc"},
+		&transport.FakeConnection{},
+	); err != nil {
+		t.Fatal(err)
+	}
+	saved := config.ServerConfig{Name: "svc", Command: "run"}
+	srv.recordConfigServers([]config.ServerConfig{saved})
+	path := filepath.Join(srv.configDir, "servers", "svc.yaml")
+	configtest.WriteServer(t, srv.configDir, saved)
+
+	if srv.applyServerFile("svc") {
+		t.Error("applyServerFile dropped svc while its file is saved, enabled and unchanged")
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if !srv.applyServerFile("svc") {
+		t.Error("applyServerFile kept svc after its file was deleted")
+	}
 }

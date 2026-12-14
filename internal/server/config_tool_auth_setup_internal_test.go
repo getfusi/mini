@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -137,7 +138,7 @@ func authConfigWithFreeCallbackPort(t *testing.T, ac *config.AuthConfig) *config
 }
 
 func TestRemoveServerFromAgent_nameInAnotherCase_forgetsTheSavedNamesProvider(t *testing.T) {
-	srv := newInstallTestServer(t)
+	srv := newInternalTestServer(t)
 	err := srv.AddConnection(t.Context(), config.ServerConfig{Name: "github"}, &transport.FakeConnection{})
 	if err != nil {
 		t.Fatal(err)
@@ -164,5 +165,28 @@ func TestRemoveServerFromAgent_nameInAnotherCase_forgetsTheSavedNamesProvider(t 
 
 	if after, err := srv.providerRegistry.GetOrCreate(params); err != nil || after == before {
 		t.Errorf("GetOrCreate(github) after remove_server(GitHub) = the old provider (%v), want it forgotten", err)
+	}
+}
+
+func TestStartAuth_waitsUntilAnAddOrRemoveOfTheNameFinishes(t *testing.T) {
+	srv := newInternalTestServer(t)
+	unlock := sync.OnceFunc(srv.serverNames.lock("svc"))
+	t.Cleanup(unlock)
+
+	started := make(chan struct{})
+	go func() { defer close(started); _, _ = srv.handleStartAuth(t.Context(), "svc") }() // svc isn't saved, so it fails either way
+	waitUntil(
+		t,
+		"start_auth waits for svc or finishes",
+		func() bool { return srv.NameLockCallers("svc") == 2 || isClosed(started) },
+	)
+	startedMidChange := isClosed(started)
+	unlock()
+	<-started
+
+	if startedMidChange {
+		t.Error(
+			"start_auth for svc ran while an add_server or remove_server of svc held it, so it could write files the remove deletes",
+		)
 	}
 }

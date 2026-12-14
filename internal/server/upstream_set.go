@@ -74,29 +74,6 @@ func (s *upstreamSet) close() []*upstreamServer {
 	return upstreams
 }
 
-// A broadcast waiter takes the channel before reading the state it guards, so it never misses a change after its read.
-type broadcast struct {
-	mu sync.Mutex
-	ch chan struct{}
-}
-
-func newBroadcast() *broadcast {
-	return &broadcast{ch: make(chan struct{})}
-}
-
-func (b *broadcast) wait() <-chan struct{} {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.ch
-}
-
-func (b *broadcast) signal() {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	close(b.ch)
-	b.ch = make(chan struct{})
-}
-
 type nameLocks struct {
 	mu    sync.Mutex
 	locks map[string]*nameLock

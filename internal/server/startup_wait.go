@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"sync"
 	"time"
 
 	"github.com/getfusi/mini/internal/clock"
@@ -67,4 +68,27 @@ func (s *Server) startupWaitTarget() (changed <-chan struct{}, until time.Time, 
 // shutdown's drain open until its deadline; in-flight tool calls still drain.
 func (s *Server) ReleaseShutdownHolds() {
 	s.stopWaitingOnce.Do(func() { close(s.stopWaiting) })
+}
+
+// A broadcast waiter takes the channel before reading the state it guards, so it never misses a change after its read.
+type broadcast struct {
+	mu sync.Mutex
+	ch chan struct{}
+}
+
+func newBroadcast() *broadcast {
+	return &broadcast{ch: make(chan struct{})}
+}
+
+func (b *broadcast) wait() <-chan struct{} {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.ch
+}
+
+func (b *broadcast) signal() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	close(b.ch)
+	b.ch = make(chan struct{})
 }

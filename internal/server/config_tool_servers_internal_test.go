@@ -1,0 +1,238 @@
+//go:build test
+
+package server
+
+import (
+	"context"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"golang.org/x/oauth2"
+
+	"github.com/getfusi/mini/internal/auth"
+	"github.com/getfusi/mini/internal/auth/authtest"
+	"github.com/getfusi/mini/internal/auth/provider"
+	"github.com/getfusi/mini/internal/clock"
+	"github.com/getfusi/mini/internal/config"
+	"github.com/getfusi/mini/internal/config/configtest"
+	"github.com/getfusi/mini/internal/testutil"
+	"github.com/getfusi/mini/internal/transport"
+)
+
+func TestRemoveServerFromAgent_duringBackoff_endsTheRetryBeforeReturning(t *testing.T) {
+	srv, fc := newRetryTestServer(t)
+	retrying := startRetrying(t, srv, fc)
+
+	if _, err := srv.removeServerFromAgent("svc"); err != nil {
+		t.Fatal(err)
+	}
+
+	if retrying.isOpenLoopRunning() {
+		t.Error("remove_server returned while svc still retries its connect")
+	}
+}
+
+func TestRemoveServerFromAgent_anAddOfTheNameWaitsUntilTheRemoveFinishes(t *testing.T) {
+	srv := newInternalTestServer(t)
+	srv.cfg.DangerousAllowPrivateURLs = true
+	configtest.WriteServer(t, srv.configDir, config.ServerConfig{
+		Name:      "svc",
+		Transport: "http",
+		URL:       "http://127.0.0.1:1/mcp",
+	})
+	resume := pauseDetaching(t, srv)
+	removed := make(chan struct{})
+	go func() { defer close(removed); _, _ = srv.removeServerFromAgent("svc") }() // the outcome checked is the add's
+	waitUntil(t, "the remove holds svc", func() bool { return srv.NameLockHeld("svc") })
+
+	added := make(chan struct{})
+	go func() {
+		defer close(added)
+		_, _ = srv.addServerFromAgent(context.Background(), agentServerRequest{config: &config.ServerConfig{
+			Name:      "svc",
+			Transport: "http",
+			URL:       "http://127.0.0.1:1/mcp",
+		}}) // fails to connect either way
+	}()
+	waitUntil(
+		t,
+		"the add waits for svc or finishes",
+		func() bool { return srv.NameLockCallers("svc") == 2 || isClosed(added) },
+	)
+	addFinishedMidRemove := isClosed(added)
+	resume()
+	<-removed
+	<-added
+
+	if addFinishedMidRemove {
+		t.Error("add_server of svc ran while remove_server of svc was still in progress")
+	}
+}
+
+func TestChangeSavedFiles_keepsSetProjectionOutUntilTheChangeFinishes(t *testing.T) {
+	srv := newInternalTestServer(t)
+
+	_ = srv.changeSavedFiles(func() error {
+		if srv.persistMu.TryLock() {
+			srv.persistMu.Unlock()
+			t.Error("set_projection could save svc.yaml during the change, racing with a remove")
+		}
+		return nil
+	})
+}
+
+func TestAddServerFromAgent_aTokenRefreshForTheNamesEarlierServerLeavesNoToken(t *testing.T) {
+	echomcp := testutil.Binary(t, "ECHOMCP_BIN")
+	srv := newInternalTestServer(t)
+	srv.cfg.DangerousAllowRuntimeStdio = true
+	finishRefresh, refreshed := startTokenRefresh(t, srv)
+
+	resume := pauseDetaching(t, srv)
+	added := make(chan error, 1)
+	go func() {
+		_, err := srv.addServerFromAgent(
+			context.Background(),
+			agentServerRequest{config: &config.ServerConfig{Name: "svc", Command: echomcp}},
+		)
+		added <- err
+	}()
+	waitUntil(t, "the add holds svc", func() bool { return srv.NameLockHeld("svc") })
+	finishRefresh()
+	testutil.WaitForReceive(t, refreshed, "the refresh to save its token")
+	resume()
+
+	if err := <-added; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := auth.LoadLogin(srv.configDir, "svc"); !auth.IsNotFound(err) {
+		t.Errorf(
+			"token after add_server: %v, want none: the earlier svc's refresh saved it after the add cleared it",
+			err,
+		)
+	}
+}
+
+func waitUntil(t *testing.T, what string, condition func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !condition() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting until %s", what)
+		}
+		runtime.Gosched()
+	}
+}
+
+func TestRollBackAdd_reportsAServerItCouldNotRemove(t *testing.T) {
+	srv := newInternalTestServer(t)
+
+	want := "svc is still saved, so mini will keep trying to connect it; remove it with remove_server"
+	if err := srv.rollBackAdd("svc"); err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("rollBackAdd = %v, want %q", err, want)
+	}
+}
+
+func TestRemoveServerFromAgent_reportsAServerItCouldNotRemove(t *testing.T) {
+	srv := newInternalTestServer(t)
+	undeletable := filepath.Join(config.ServerPath(srv.configDir, "svc"), "keep")
+	testutil.WriteFile(t, undeletable, "")
+
+	_, err := srv.removeServerFromAgent("svc")
+
+	want := "svc is still saved, so mini will connect it again; try remove_server again"
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("removeServerFromAgent = %v, want %q", err, want)
+	}
+}
+
+func TestRemoveServerFromAgent_aTokenRefreshFinishingMidRemoveLeavesNoToken(t *testing.T) {
+	srv := newInternalTestServer(t)
+	configtest.WriteServer(t, srv.configDir, config.ServerConfig{
+		Name:      "svc",
+		Transport: "http",
+		URL:       "http://127.0.0.1:1/mcp",
+	})
+	finishRefresh, refreshed := startTokenRefresh(t, srv)
+
+	resume := pauseDetaching(t, srv)
+	removed := make(chan struct{})
+	go func() { defer close(removed); _, _ = srv.removeServerFromAgent("svc") }()
+	waitUntil(t, "the remove holds svc", func() bool { return srv.NameLockHeld("svc") })
+	finishRefresh()
+	testutil.WaitForReceive(t, refreshed, "the refresh to save its token")
+	resume()
+	<-removed
+
+	if _, err := auth.LoadLogin(srv.configDir, "svc"); !auth.IsNotFound(err) {
+		t.Errorf("token after remove_server: %v, want none: a refresh that finished mid-remove saved it back", err)
+	}
+}
+
+// pauseDetaching holds an add or a remove at its first step, detaching the name, which takes logins.mu.
+func pauseDetaching(t *testing.T, srv *Server) (resume func()) {
+	t.Helper()
+	srv.logins.mu.Lock()
+	resume = sync.OnceFunc(srv.logins.mu.Unlock)
+	t.Cleanup(resume) // closing the server needs logins.mu, even when the test stops early
+	return resume
+}
+
+// startTokenRefresh returns once the refresh waits on the token endpoint, where it stays until finish.
+func startTokenRefresh(t *testing.T, srv *Server) (finish func(), refreshed <-chan struct{}) {
+	t.Helper()
+	login, refreshReached, finish := expiredLoginProvider(t, srv)
+	done := make(chan struct{})
+	go func() { defer close(done); _, _ = login.Authorization(context.Background()) }() // the refresh's outcome is read from disk
+	testutil.WaitForReceive(t, refreshReached, "the token refresh to reach the endpoint")
+	return finish, done
+}
+
+func expiredLoginProvider(
+	t *testing.T,
+	srv *Server,
+) (login transport.AuthorizationProvider, refreshReached <-chan struct{}, finish func()) {
+	t.Helper()
+	epoch := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
+	endpoint, refreshReached, finish := gatedTokenEndpoint(t)
+	sc := config.ServerConfig{
+		Name: "svc",
+		URL:  endpoint + "/mcp",
+		Auth: &config.AuthConfig{
+			Type:     config.AuthTypeOAuth2,
+			Issuer:   endpoint,
+			ClientID: "c",
+			TokenURL: endpoint + "/token",
+		},
+	}
+	authtest.SaveToken(t, authtest.TokenFile{
+		ConfigDir: srv.configDir, ServerName: "svc", Server: sc,
+		Token: &oauth2.Token{AccessToken: "old", RefreshToken: "r", Expiry: epoch.Add(-time.Second)},
+	})
+	login, err := srv.providerRegistry.GetOrCreate(provider.Params{
+		AuthConfig: sc.Auth,
+		ConfigDir:  srv.configDir,
+		ServerName: "svc",
+		ServerURL:  sc.URL,
+		Clock:      clock.NewFakeAt(epoch),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return login, refreshReached, finish
+}
+
+func gatedTokenEndpoint(t *testing.T) (url string, reached <-chan struct{}, finish func()) {
+	t.Helper()
+	endpoint := authtest.NewTokenServer(t)
+	ready, gate := make(chan struct{}), make(chan struct{})
+	endpoint.Mu.Lock()
+	endpoint.HoldReady, endpoint.HoldGate = ready, gate
+	endpoint.Mu.Unlock()
+	finish = sync.OnceFunc(func() { close(gate) })
+	t.Cleanup(finish)
+	return endpoint.Srv.URL, ready, finish
+}

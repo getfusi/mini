@@ -175,32 +175,6 @@ func (s *Server) recordFailure(u *upstreamServer, failure startupFailure) {
 	u.detectedAuth = detected.Auth
 }
 
-// beginStop leaves the connection open for closeConn: HTTP Close waits for the notification listener, which may be in
-// a token refresh that only ending the provider stops.
-func (u *upstreamServer) beginStop() {
-	u.mu.Lock()
-	u.group.markStopped()
-	u.mu.Unlock()
-	u.refresher.stop()
-	u.cancel()
-}
-
-func (u *upstreamServer) closeConn() {
-	u.mu.RLock()
-	conn := u.conn
-	u.mu.RUnlock()
-	// Outside u.mu: HTTP Close waits for notification callbacks that take u.mu.
-	if conn != nil {
-		conn.Close() //nolint:errcheck // Stopping has no caller to receive connection cleanup errors.
-	}
-}
-
-func (u *upstreamServer) awaitStopped() { u.group.Wait() }
-
-func (s *Server) newConfigServer(sc config.ServerConfig) *upstreamServer {
-	return s.newUpstreamServer(sc, upstreamOrigin{fromConfig: true})
-}
-
 func (s *Server) openUpstream(
 	ctx context.Context,
 	sc config.ServerConfig,
@@ -226,29 +200,4 @@ func (s *Server) SetReconnectHook(serverName string, fn func()) {
 func (s *Server) IsReconnecting(serverName string) bool {
 	u := s.upstreams.get(serverName)
 	return u != nil && u.isOpenLoopRunning()
-}
-
-type upstreamOrigin struct {
-	fromConfig bool
-}
-
-func (s *Server) newUpstreamServer(sc config.ServerConfig, origin upstreamOrigin) *upstreamServer {
-	ctx, cancel := context.WithCancel(context.Background())
-	perm := sc.Permissions
-	sc.Permissions = nil // appliedPermissions is the only copy, since an edit changes it in place
-	u := &upstreamServer{
-		cfg: sc, fromConfig: origin.fromConfig, saved: withOwnAuth(sc), appliedPermissions: perm,
-		holdStartedAt: s.clock.Now(), ctx: ctx, cancel: cancel, clock: s.clock,
-	}
-	u.refresher.startWorker = func() bool { return u.group.Go(func() { s.runToolRefreshes(u.ctx, u) }) }
-	if sc.MaxPendingRequests > 0 {
-		u.sem = make(chan struct{}, sc.MaxPendingRequests)
-	}
-	return u
-}
-
-// The record outlives its config, whose Auth goes on to connect and log in; a write through it would look like an edit.
-func withOwnAuth(sc config.ServerConfig) config.ServerConfig {
-	sc.Auth = sc.Auth.Clone()
-	return sc
 }
