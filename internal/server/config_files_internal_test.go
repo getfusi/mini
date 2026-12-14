@@ -64,7 +64,7 @@ func TestApplyServerFile_aServerWhoseLoginExpiredWhileConnected_reconnectsOnceAL
 	sc := config.ServerConfig{Name: "svc", Command: testutil.Binary(t, "ECHOMCP_BIN")}
 	configtest.WriteServer(t, srv.configDir, sc)
 	unlock := srv.serverLocks.lock("svc")
-	srv.replace("svc", srv.newConfigServer(sc))
+	srv.replace("svc", srv.newUpstreamServer(sc))
 	unlock()
 	srv.WaitForStartupConnects()
 	expired := srv.upstreams.get("svc")

@@ -11,7 +11,7 @@ import (
 )
 
 func (s *Server) startWith(sc config.ServerConfig, open openFunc) *upstreamServer {
-	u := s.newConfigServer(sc)
+	u := s.newUpstreamServer(sc)
 	u.open = open
 	unlock := s.serverLocks.lock(sc.Name)
 	s.replace(sc.Name, u)

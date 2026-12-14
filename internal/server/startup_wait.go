@@ -57,7 +57,7 @@ func (s *Server) startupWaitTarget() (changed <-chan struct{}, until time.Time, 
 	changed = s.startupChanged.wait()
 	now := s.clock.Now()
 	for _, u := range s.upstreams.snapshot() {
-		if u.fromConfig && u.startupState(now).phase() == phaseConnecting {
+		if u.startupState(now).phase() == phaseConnecting {
 			return changed, u.windowEnd(), true
 		}
 	}

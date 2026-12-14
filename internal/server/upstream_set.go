@@ -33,14 +33,12 @@ func (s *upstreamSet) snapshot() []*upstreamServer {
 	return upstreams
 }
 
-func (s *upstreamSet) configNames() []string {
+func (s *upstreamSet) names() []string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	names := make([]string, 0, len(s.byName))
 	for _, u := range s.byName {
-		if u.fromConfig {
-			names = append(names, u.cfg.Name)
-		}
+		names = append(names, u.cfg.Name)
 	}
 	slices.Sort(names)
 	return names
@@ -131,11 +129,6 @@ func nameKey(name string) string { return strings.ToLower(name) }
 
 func (s *Server) isKnownServer(name string) bool {
 	return s.upstreams.get(name) != nil
-}
-
-func (s *Server) isConfigServer(name string) bool {
-	u := s.upstreams.get(name)
-	return u != nil && u.fromConfig
 }
 
 func (s *Server) isUpstreamConnected(name string) bool {

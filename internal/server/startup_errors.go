@@ -22,7 +22,7 @@ func (s *Server) lookupTool(server, tool string) (*registry.ToolEntry, error) {
 
 func (s *Server) serverNotReadyError(server string) (*response.Envelope, bool) {
 	u := s.upstreams.get(server)
-	if u == nil || !u.fromConfig {
+	if u == nil {
 		return nil, false
 	}
 	state := u.startupState(s.clock.Now())

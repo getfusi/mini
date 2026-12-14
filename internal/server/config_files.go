@@ -38,7 +38,7 @@ func (s *Server) namesToApply() ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	names := append(s.upstreams.configNames(), saved...)
+	names := append(s.upstreams.names(), saved...)
 	slices.Sort(names)
 	return slices.Compact(names), nil
 }
@@ -90,7 +90,7 @@ func (s *Server) lookupSavedServer(name string) (config.ServerConfig, savedState
 }
 
 func (s *Server) removeConfigServer(name string) bool {
-	if !s.isConfigServer(name) {
+	if !s.isKnownServer(name) {
 		return false
 	}
 	s.remove(name, retireRemoved)
@@ -103,15 +103,15 @@ func (s *Server) connectConfigServer(sc config.ServerConfig) (toolsChanged bool)
 	case !s.isKnownServer(sc.Name):
 		s.logger.Info("server added by config change", "server", sc.Name)
 		// not reported as a tools change: the server notifies agents itself once it connects
-		s.replace(sc.Name, s.newConfigServer(sc))
+		s.replace(sc.Name, s.newUpstreamServer(sc))
 	case s.settingsChanged(sc):
 		s.logger.Info("reconnecting server with its changed settings", "server", sc.Name)
-		s.replace(sc.Name, s.newConfigServer(sc))
+		s.replace(sc.Name, s.newUpstreamServer(sc))
 		return true
 	case s.loginSavedSinceAuthFailed(sc.Name):
 		s.logger.Info("reconnecting server with its saved login", "server", sc.Name)
 		s.logins.cancel(sc.Name, errLoginSavedAnother)
-		s.replace(sc.Name, s.newConfigServer(sc))
+		s.replace(sc.Name, s.newUpstreamServer(sc))
 		return true
 	}
 	return s.applyPermissions(sc)
@@ -120,7 +120,7 @@ func (s *Server) connectConfigServer(sc config.ServerConfig) (toolsChanged bool)
 // start_auth replaces the server itself; this catches logins saved outside the daemon or while the file was unreadable.
 func (s *Server) loginSavedSinceAuthFailed(name string) bool {
 	u := s.upstreams.get(name)
-	if u == nil || !u.fromConfig {
+	if u == nil {
 		return false
 	}
 	_, needsAuth := u.startupState(s.clock.Now()).status.(needsAuthStatus)
@@ -129,7 +129,7 @@ func (s *Server) loginSavedSinceAuthFailed(name string) bool {
 
 func (s *Server) settingsChanged(sc config.ServerConfig) bool {
 	u := s.upstreams.get(sc.Name)
-	return u != nil && u.fromConfig && !sameSettings(u.savedSettings(), sc)
+	return u != nil && !sameSettings(u.savedSettings(), sc)
 }
 
 func (u *upstreamServer) loginSavedAtFailure() time.Time {

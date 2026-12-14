@@ -156,7 +156,7 @@ func (s *Server) startConfigServer(sc config.ServerConfig) {
 		s.logger.Info("startup connect skipped, the server is already running", "server", sc.Name)
 		return
 	}
-	s.replace(sc.Name, s.newConfigServer(sc))
+	s.replace(sc.Name, s.newUpstreamServer(sc))
 }
 
 var errClosed = errors.New("mini is shutting down")

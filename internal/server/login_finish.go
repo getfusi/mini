@@ -69,7 +69,7 @@ func (s *Server) commitAndReplace(
 // replaceAfterLogin replaces even an unchanged server, so a fresh provider loads the saved token.
 func (s *Server) replaceAfterLogin(name string) (attempt *firstAttempt) {
 	changed := s.applySaved(name, func(sc config.ServerConfig) bool {
-		attempt = s.replaceReportingFirstAttempt(name, s.newConfigServer(sc))
+		attempt = s.replaceReportingFirstAttempt(name, s.newUpstreamServer(sc))
 		s.logger.Info("reconnecting after auth", "server", name)
 		return true
 	})

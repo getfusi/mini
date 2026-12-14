@@ -91,7 +91,7 @@ func (s *Server) applyEditBeforeLogin(sc config.ServerConfig) {
 		return
 	}
 	s.logger.Info("applying the server's edited settings before its login", "server", sc.Name)
-	s.replace(sc.Name, s.newConfigServer(sc))
+	s.replace(sc.Name, s.newUpstreamServer(sc))
 	s.notifyAllSessions()
 }
 

@@ -94,7 +94,7 @@ func (s *Server) connectSaved(ctx context.Context, name string) error {
 	if err != nil {
 		return fmt.Errorf("add_server: %w", err)
 	}
-	return s.openAndReplace(ctx, s.newConfigServer(saved))
+	return s.openAndReplace(ctx, s.newUpstreamServer(saved))
 }
 
 func (s *Server) rollBackAdd(name string) error {

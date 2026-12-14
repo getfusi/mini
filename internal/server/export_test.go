@@ -18,11 +18,11 @@ func (s *Server) IsReconnecting(serverName string) bool {
 }
 
 func (s *Server) AddUpstream(ctx context.Context, sc config.ServerConfig) error {
-	return s.addUpstream(ctx, s.newConfigServer(sc))
+	return s.addUpstream(ctx, s.newUpstreamServer(sc))
 }
 
 func (s *Server) AddConnection(ctx context.Context, sc config.ServerConfig, conn transport.Connection) error {
-	u := s.newConfigServer(sc)
+	u := s.newUpstreamServer(sc)
 	handOver(u, conn)
 	return s.addUpstream(ctx, u)
 }

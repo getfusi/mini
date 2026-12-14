@@ -20,7 +20,6 @@ import (
 // stopped. A config edit or a login replaces it with a new incarnation.
 type upstreamServer struct {
 	cfg           config.ServerConfig
-	fromConfig    bool
 	saved         config.ServerConfig
 	open          openFunc // s.openUpstream; a field so a test can hand an incarnation a connection without dialing
 	holdStartedAt time.Time
@@ -54,16 +53,12 @@ type upstreamServer struct {
 
 type openFunc func(context.Context, config.ServerConfig) (transport.Connection, transport.ToolList, error)
 
-type upstreamOrigin struct {
-	fromConfig bool
-}
-
-func (s *Server) newUpstreamServer(sc config.ServerConfig, origin upstreamOrigin) *upstreamServer {
+func (s *Server) newUpstreamServer(sc config.ServerConfig) *upstreamServer {
 	ctx, cancel := context.WithCancel(context.Background())
 	perm := sc.Permissions
 	sc.Permissions = nil // appliedPermissions is the only copy, since an edit changes it in place
 	u := &upstreamServer{
-		cfg: sc, fromConfig: origin.fromConfig, saved: withOwnAuth(sc), appliedPermissions: perm,
+		cfg: sc, saved: withOwnAuth(sc), appliedPermissions: perm,
 		holdStartedAt: s.clock.Now(), ctx: ctx, cancel: cancel, clock: s.clock, open: s.openUpstream,
 	}
 	u.refresher.startWorker = func() bool { return u.group.Go(func() { s.runToolRefreshes(u.ctx, u) }) }
@@ -77,10 +72,6 @@ func (s *Server) newUpstreamServer(sc config.ServerConfig, origin upstreamOrigin
 func withOwnAuth(sc config.ServerConfig) config.ServerConfig {
 	sc.Auth = sc.Auth.Clone()
 	return sc
-}
-
-func (s *Server) newConfigServer(sc config.ServerConfig) *upstreamServer {
-	return s.newUpstreamServer(sc, upstreamOrigin{fromConfig: true})
 }
 
 type callToolParams struct {

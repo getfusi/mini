@@ -179,7 +179,7 @@ func (u *upstreamServer) republishTools(s *Server) {
 
 func (s *Server) applyPermissions(sc config.ServerConfig) (visibleChanged bool) {
 	u := s.upstreams.get(sc.Name)
-	if u == nil || !u.fromConfig {
+	if u == nil {
 		return false
 	}
 	return u.setPermissions(s, sc.Permissions)
