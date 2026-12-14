@@ -25,7 +25,7 @@ func TestMiniCLI_run_cancelledAdapter_killsMiniAndItsChildren(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan cliResult, 1)
-	go func() { done <- miniCLI{ctx: ctx, bin: bin, configDir: dir}.run("auth", serverName) }()
+	go func() { done <- miniCLI{ctx: ctx, bin: bin, configDir: dir}.run("login", serverName) }()
 	child, err := strconv.Atoi(strings.TrimSpace(waitForFile(t, pidFile)))
 	if err != nil {
 		t.Fatal(err)

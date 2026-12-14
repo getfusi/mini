@@ -44,7 +44,7 @@ func waitForInitLogin(name string, login browserLogin) error {
 	if err == nil && result.connectErr != "" {
 		var connectLog bytes.Buffer
 		printConnectFailure(&connectLog, name, result)
-		log.Printf("authorized %s; %s", name, strings.TrimSuffix(connectLog.String(), "\n"))
+		log.Printf("logged in to %s; %s", name, strings.TrimSuffix(connectLog.String(), "\n"))
 	}
 	return err
 }

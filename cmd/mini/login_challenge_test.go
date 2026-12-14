@@ -109,7 +109,7 @@ func TestSignInRemedy_aBrowserLoginServerGetsTheLoginCommand(t *testing.T) {
 	} {
 		got := signInRemedy(signInRemedyParams{configDir: "/cfg", server: sc}, refused).Error()
 
-		if got != "linear needs you to sign in: run `mini auth linear`" {
+		if got != "linear needs you to log in: run `mini login linear`" {
 			t.Errorf("%s: signInRemedy = %q, want the sign-in command instead of the raw 401", name, got)
 		}
 	}

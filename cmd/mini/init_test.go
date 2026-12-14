@@ -311,7 +311,7 @@ func TestInitCommandDetectsOAuthOnImportedServer(t *testing.T) {
 		}
 	})
 
-	if !strings.Contains(out, "svc  needs a login") || !strings.Contains(out, "auth svc") {
+	if !strings.Contains(out, "svc  needs a login") || !strings.Contains(out, "login svc") {
 		t.Errorf("init output = %q, want svc listed as needing a login", out)
 	}
 }

@@ -41,7 +41,7 @@ func run() error {
 		return err
 	}
 	defer func() {
-		// mini auth and mini add start mini's daemon to finish a login; it must not outlive the scenario.
+		// mini login and mini add start mini's daemon to finish a login; it must not outlive the scenario.
 		miniCLI{ctx: context.Background(), bin: bin, configDir: configDir}.run("daemon", "stop")
 		if removeErr := os.RemoveAll(configDir); removeErr != nil {
 			fmt.Fprintln(os.Stderr, "remove config:", removeErr)

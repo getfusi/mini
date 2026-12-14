@@ -19,19 +19,19 @@ import (
 	"github.com/getfusi/mini/internal/transport"
 )
 
-func newAuthCmd(opts *rootOptions) *cobra.Command {
+func newLoginCmd(opts *rootOptions) *cobra.Command {
 	return &cobra.Command{
-		Use:   "auth NAME",
+		Use:   "login NAME",
 		Short: "Log in to a server in your browser",
 		Args:  usageArgs(cobra.ExactArgs(1)),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			runAuth(opts.configDir, args[0])
+			runLogin(opts.configDir, args[0])
 			return nil
 		},
 	}
 }
 
-func runAuth(configDir, serverName string) {
+func runLogin(configDir, serverName string) {
 	cfg, sc, err := loadOAuthServerAndConfig(
 		context.Background(), oauthServerLookup{configDir: configDir, name: serverName, warnings: os.Stderr},
 	)
@@ -86,14 +86,14 @@ func loadOAuthServerAndConfig(
 		}
 	}
 	if auth.ValidateOAuthServer(l.name, *sc) != nil {
-		return nil, nil, fmt.Errorf("%s doesn't sign in through a browser, so there's nothing for mini auth to do; "+
+		return nil, nil, fmt.Errorf("%s doesn't sign in through a browser, so there's nothing for mini login to do; "+
 			"if it needs a token, set it in %s", l.name, config.ServerPath(l.configDir, l.name))
 	}
 	return cfg, sc, nil
 }
 
 // discoverOAuth finds out whether a server mini hasn't connected to yet signs in through a browser, as
-// `mini status` would, so `mini auth` works right after `mini add --no-connect` or a hand-written file.
+// `mini status` would, so `mini login` works right after `mini add --no-connect` or a hand-written file.
 func discoverOAuth(ctx context.Context, configDir string, sc config.ServerConfig) (*config.ServerConfig, error) {
 	probed, err := probeAndReload(ctx, configDir, sc)
 	if err != nil {
@@ -135,7 +135,7 @@ func logIn(p logInParams) error {
 	if err != nil {
 		return err
 	}
-	printAuthResult(p.out, p.sc.Name, result.expiry)
+	printLoginResult(p.out, p.sc.Name, result.expiry)
 	if result.connectErr != "" {
 		printConnectFailure(p.out, p.sc.Name, result)
 	}
@@ -160,10 +160,10 @@ func printConnectFailure(out io.Writer, name string, result loginResult) {
 	printNotice(out, "connecting to %s failed: %s\n", name, result.connectErr)
 }
 
-func printAuthResult(out io.Writer, name string, expiry time.Time) {
+func printLoginResult(out io.Writer, name string, expiry time.Time) {
 	if expiry.IsZero() {
-		printNotice(out, "authorized %s (no expiry)\n", name)
+		printNotice(out, "logged in to %s (no expiry)\n", name)
 	} else {
-		printNotice(out, "authorized %s (expires %s)\n", name, expiry.Format(time.RFC3339))
+		printNotice(out, "logged in to %s (expires %s)\n", name, expiry.Format(time.RFC3339))
 	}
 }

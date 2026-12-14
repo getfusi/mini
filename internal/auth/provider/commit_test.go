@@ -377,7 +377,7 @@ func TestRefreshAuthorization_loginSavedForOtherSettings_isNeitherUsedNorOverwri
 	saveLoginFor(t, edited, &oauth2.Token{AccessToken: "login-for-new-url", RefreshToken: "new-refresh"})
 
 	_, err = p.RefreshAuthorization(context.Background(), "Bearer stored-access")
-	testutil.ErrorContains(t, err, "mini auth")
+	testutil.ErrorContains(t, err, "mini login")
 	if hits := f.endpoint.Hits.Load(); hits != 0 {
 		t.Errorf("token endpoint hits = %d, want 0", hits)
 	}

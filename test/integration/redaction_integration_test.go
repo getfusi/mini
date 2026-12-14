@@ -77,7 +77,7 @@ func redactionDaemon(t *testing.T, server config.ServerConfig) *minisOutputs {
 	t.Helper()
 	cfg := shortConfigDir(t)
 	settings := config.DefaultConfig()
-	settings.DisableAuthBrowserOpen = true
+	settings.DisableLoginBrowserOpen = true
 	configtest.WriteConfig(t, cfg, settings)
 	server.Name = "svc"
 	server.Transport = config.TransportHTTP
@@ -202,7 +202,7 @@ func TestIntegrationRedaction_loginDiscoveryFailure_showsNoCredentials(t *testin
 				Auth: &config.AuthConfig{Type: config.AuthTypeOAuth2, CallbackPort: freeLoopbackPort(t)},
 			})
 
-			out.cli("auth", "svc")
+			out.cli("login", "svc")
 			out.cli("status")
 
 			if !metadataFailed.Load() {
@@ -264,7 +264,7 @@ func TestIntegrationRedaction_tokenRefreshFailure_showsNoCredentials(t *testing.
 		AccessToken: "expired", RefreshToken: "refresh", Expiry: time.Now().Add(-time.Hour),
 	}})
 	settings := config.DefaultConfig()
-	settings.DisableAuthBrowserOpen = true
+	settings.DisableLoginBrowserOpen = true
 	configtest.WriteConfig(t, cfg, settings)
 	configtest.WriteServer(t, cfg, server)
 	out := &minisOutputs{t: t, cfg: cfg, daemonOut: startDebugDaemon(t, cfg)}
@@ -382,7 +382,7 @@ func oauthRedactionConfig(t *testing.T, tokenURL string) (cfg string, tokens *au
 	server, tokens := noMetadataOAuthServer(t, tokenURL)
 	cfg = shortConfigDir(t)
 	settings := config.DefaultConfig()
-	settings.DisableAuthBrowserOpen = true
+	settings.DisableLoginBrowserOpen = true
 	configtest.WriteConfig(t, cfg, settings)
 	configtest.WriteServer(t, cfg, *server)
 	return cfg, tokens
@@ -395,10 +395,10 @@ func TestIntegrationRedaction_successfulLogin_sendsAndShowsNoCredentials(t *test
 
 	run, err := runMiniAuth(t, cfg)
 	if err != nil {
-		t.Fatalf("mini auth: %v (output %q)", err, run.after)
+		t.Fatalf("mini login: %v (output %q)", err, run.after)
 	}
 	out.add("login URL", run.authURL)
-	out.add("mini auth", run.authorized+"\n"+strings.Join(run.after, "\n"))
+	out.add("mini login", run.authorized+"\n"+strings.Join(run.after, "\n"))
 	tokens.Mu.Lock()
 	sentResource := tokens.LastResource
 	tokens.Mu.Unlock()
@@ -451,7 +451,7 @@ func TestIntegrationRedaction_failedTokenExchange_showsNoCredentials(t *testing.
 	cfg, _ := oauthRedactionConfig(t, untrusted.URL+"/token?key="+credentialSentinel)
 	out := &minisOutputs{t: t, cfg: cfg}
 
-	cmd := exec.Command(miniBin, "--config", cfg, "auth", "svc")
+	cmd := exec.Command(miniBin, "--config", cfg, "login", "svc")
 	output := &syncBuffer{}
 	cmd.Stdout, cmd.Stderr = output, output
 	stopDaemonsAtCleanup(t, cfg)
@@ -462,14 +462,14 @@ func TestIntegrationRedaction_failedTokenExchange_showsNoCredentials(t *testing.
 		cmd.Process.Kill() //nolint:errcheck // it has exited unless the test failed first
 		cmd.Wait()         //nolint:errcheck
 	})
-	waitFor(t, "mini auth to print the login URL", func() bool { return strings.Contains(output.String(), "http") })
+	waitFor(t, "mini login to print the login URL", func() bool { return strings.Contains(output.String(), "http") })
 	authURL := loginURLIn(t, output.String())
 	out.add("result page", resultPage(authtest.Authorize(t, authURL, "test-auth-code")))
 	cmd.Wait() //nolint:errcheck // the login is meant to fail
-	out.add("mini auth", output.String())
+	out.add("mini login", output.String())
 
 	if !strings.Contains(output.String(), "certificate") {
-		t.Fatalf("mini auth = %q, want the failed exchange's certificate error", output.String())
+		t.Fatalf("mini login = %q, want the failed exchange's certificate error", output.String())
 	}
 	out.assertNoCredentials()
 }

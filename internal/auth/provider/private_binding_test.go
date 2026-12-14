@@ -75,7 +75,7 @@ func TestPrivateRefreshBindingMismatchRequiresReauthorizationWithoutRetry(t *tes
 				t.Fatal(err)
 			}
 			_, err = p.RefreshAuthorization(t.Context(), "Bearer stored-access")
-			if !errors.Is(err, transport.ErrReauthRequired) || !strings.Contains(err.Error(), "mini auth srv") {
+			if !errors.Is(err, transport.ErrReauthRequired) || !strings.Contains(err.Error(), "mini login srv") {
 				t.Fatalf("missing reauthorization remedy: %v", err)
 			}
 			first := hits.Load()

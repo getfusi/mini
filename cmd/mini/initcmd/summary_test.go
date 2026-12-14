@@ -68,7 +68,7 @@ func TestSummary_aRunWithoutScreensListsWhatNoScreenShowed(t *testing.T) {
 		"These servers need one more step:\n",
 		"  github  needs a token or key: follow the comment at the top of /cfg/servers/github.yaml\n",
 		"  asana   needs your own OAuth app: follow the comment at the top of /cfg/servers/asana.yaml\n",
-		"  notion  needs a login, run: mini --config '/srv/my mini' auth notion\n",
+		"  notion  needs a login, run: mini --config '/srv/my mini' login notion\n",
 		"  search  needs a token or key: follow the comment at the top of /cfg/servers/search.yaml\n",
 		"Already configured in mini: linear\n",
 		"Imported from your agents instead of the catalog: slack\n",
@@ -78,7 +78,7 @@ func TestSummary_aRunWithoutScreensListsWhatNoScreenShowed(t *testing.T) {
 	}
 	report.Interactive = true
 	got := plainSummary(report)
-	requireLines(t, got, "  notion  needs a login, run: mini --config '/srv/my mini' auth notion\n")
+	requireLines(t, got, "  notion  needs a login, run: mini --config '/srv/my mini' login notion\n")
 	if strings.Contains(got, "Already configured") || strings.Contains(got, "Imported from your agents") {
 		t.Errorf("after the screens ran, summary:\n%s\nwant no already-configured lines: Catalog showed them", got)
 	}
@@ -94,7 +94,7 @@ func TestSummary_aServerStillNeedingALoginAfterTheScreensIsNamedWithItsCommand(t
 	})
 	want := "Added 1 server to mini: linear.\n" +
 		"These servers need one more step:\n" +
-		"  linear  needs a login, run: mini auth linear\n" +
+		"  linear  needs a login, run: mini login linear\n" +
 		"https://mini.getfusi.com/docs/logins/ explains each step.\n" +
 		"Connected mini to Claude Code. Restart it to start using mini.\n"
 	if got != want {

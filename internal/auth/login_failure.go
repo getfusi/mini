@@ -183,7 +183,7 @@ func retryLogin(target loginTarget) nextStep {
 	if target.Name == "" {
 		return nextStep{Hint: "Close this tab and sign in again."}
 	}
-	return nextStep{Hint: "To sign in again, run:", Commands: []string{"mini auth " + target.Name}}
+	return nextStep{Hint: "To sign in again, run:", Commands: []string{"mini login " + target.Name}}
 }
 
 // rejectedClientAdvice fits the fix to where the client came from: only a client mini registered

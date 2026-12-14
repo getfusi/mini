@@ -63,9 +63,9 @@ mini status
 ```
 
 ```
-NAME    TRANSPORT  STATUS                                                                          TOOLS
-github  http       ok                                                                              41
-linear  http       error: list tools from linear: linear is not logged in; run `mini auth linear`  -
+NAME    TRANSPORT  STATUS                                                                           TOOLS
+github  http       ok                                                                               41
+linear  http       error: list tools from linear: linear is not logged in; run `mini login linear`  -
 ```
 
 Every server should say `ok`. If one doesn't, its error says what to do. See [Troubleshooting](troubleshooting.md) if your agent doesn't show mini's tools.

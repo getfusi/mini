@@ -32,7 +32,7 @@ func TestAuthOpener_usesPlatformDefaultWhenNeitherSet(t *testing.T) {
 	openBrowser = func(_ auth.Browser, url string) error { called = true; return nil }
 	t.Cleanup(func() { openBrowser = orig })
 
-	opener := authOpener(&config.Config{}, config.ServerConfig{}, t.TempDir())
+	opener := loginOpener(&config.Config{}, config.ServerConfig{}, t.TempDir())
 	_ = opener("http://example.com")
 	if !called {
 		t.Error("expected platform opener to be called when neither per-server nor global cmd is set")
@@ -45,7 +45,7 @@ func TestAuthOpener_skipsPlatformDefaultWhenCmdSet(t *testing.T) {
 	openBrowser = func(_ auth.Browser, url string) error { called = true; return nil }
 	t.Cleanup(func() { openBrowser = orig })
 
-	opener := authOpener(&config.Config{}, oauthServerWithBrowserCmd("echo"), t.TempDir())
+	opener := loginOpener(&config.Config{}, oauthServerWithBrowserCmd("echo"), t.TempDir())
 	_ = opener("http://example.com")
 	if called {
 		t.Error("platform opener should not be called when per-server cmd is set")
@@ -58,8 +58,8 @@ func TestAuthOpener_disabledSkipsAll(t *testing.T) {
 	openBrowser = func(_ auth.Browser, url string) error { called = true; return nil }
 	t.Cleanup(func() { openBrowser = orig })
 
-	opener := authOpener(
-		&config.Config{BrowserCommand: "global-cmd", DisableAuthBrowserOpen: true},
+	opener := loginOpener(
+		&config.Config{BrowserCommand: "global-cmd", DisableLoginBrowserOpen: true},
 		oauthServerWithBrowserCmd("echo"),
 		t.TempDir(),
 	)
@@ -77,12 +77,12 @@ func TestPrintAuthResult(t *testing.T) {
 		expiry time.Time
 		want   string
 	}{
-		{"zero expiry", time.Time{}, "authorized x (no expiry)\n"},
-		{"fixed expiry", time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC), "authorized x (expires 2030-01-02T03:04:05Z)\n"},
+		{"zero expiry", time.Time{}, "logged in to x (no expiry)\n"},
+		{"fixed expiry", time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC), "logged in to x (expires 2030-01-02T03:04:05Z)\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			out := &bytes.Buffer{}
-			printAuthResult(out, "x", tc.expiry)
+			printLoginResult(out, "x", tc.expiry)
 			if out.String() != tc.want {
 				t.Errorf("output = %q, want %q", out.String(), tc.want)
 			}
@@ -110,8 +110,8 @@ func TestLogIn_savesTokenAndReportsSuccess(t *testing.T) {
 	if err != nil || saved.Token.AccessToken != tokenServer.AccessToken {
 		t.Errorf("saved token = %+v (err %v), want the token server's %q", saved, err, tokenServer.AccessToken)
 	}
-	if !strings.HasPrefix(out.String(), "authorized svc (") {
-		t.Errorf("output = %q, want the authorized line for svc", out.String())
+	if !strings.HasPrefix(out.String(), "logged in to svc (") {
+		t.Errorf("output = %q, want the logged-in line for svc", out.String())
 	}
 }
 
@@ -156,14 +156,14 @@ func TestLogIn_daemonLoginFailureIsReturnedWithoutLoggingInHere(t *testing.T) {
 			"error": "login_failed", "message": "resolve oauth endpoints: boom",
 		})
 	}
-	failed := `{"error":"login_failed","message":"auth flow: access_denied"}`
+	failed := `{"error":"login_failed","message":"login: access_denied"}`
 	for _, tc := range []struct {
 		name   string
 		daemon http.HandlerFunc
 		want   string
 	}{
 		{"refused before the URL", refuse, "resolve oauth endpoints: boom"},
-		{"failed outcome", streamLoginLines(daemonLoginURL, failed), "auth flow: access_denied"},
+		{"failed outcome", streamLoginLines(daemonLoginURL, failed), "login: access_denied"},
 		{"stream ending without an outcome", streamLoginLines(daemonLoginURL), "login interrupted"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -203,7 +203,7 @@ func TestLogIn_DisabledServer_SaysHowToEnableIt(t *testing.T) {
 	})
 
 	want := "note: svc is disabled; you can log in now, but mini won't connect to it until you remove " +
-		"`enabled: false` from " + config.ServerPath(dir, "svc") + "\nauthorized svc (no expiry)\n"
+		"`enabled: false` from " + config.ServerPath(dir, "svc") + "\nlogged in to svc (no expiry)\n"
 	if err != nil || out.String() != want {
 		t.Errorf("logIn = %v, output %q; want %q", err, out.String(), want)
 	}
@@ -235,7 +235,7 @@ func TestLogIn_daemonConnectErrorIsPrintedAfterAuthorized(t *testing.T) {
 				locateDaemon: fakeLoginDaemon(t, streamLoginLines(daemonLoginURL, authorized)),
 			})
 
-			want := "authorized svc (expires 2030-01-02T03:04:05Z)\n" + tc.want
+			want := "logged in to svc (expires 2030-01-02T03:04:05Z)\n" + tc.want
 			if err != nil || out.String() != want {
 				t.Errorf("logIn = %v, output %q; want %q", err, out.String(), want)
 			}
@@ -266,14 +266,14 @@ func TestPrintAuthorizationFailure(t *testing.T) {
 	}{
 		{
 			name: "the daemon's explanation, already saying how to retry",
-			err:  errors.New("The provider is unavailable right now.\nTry again later. To sign in again, run:\n  mini auth svc"),
-			want: "note: automatic authorization failed:\n  The provider is unavailable right now.\n" +
-				"  Try again later. To sign in again, run:\n    mini auth svc\n",
+			err:  errors.New("The provider is unavailable right now.\nTry again later. To sign in again, run:\n  mini login svc"),
+			want: "note: the login failed:\n  The provider is unavailable right now.\n" +
+				"  Try again later. To sign in again, run:\n    mini login svc\n",
 		},
 		{
 			name: "an error no page explained",
 			err:  errors.New("login interrupted"),
-			want: "note: automatic authorization failed:\n  login interrupted\n  To sign in again, run:\n    mini auth svc\n",
+			want: "note: the login failed:\n  login interrupted\n  To sign in again, run:\n    mini login svc\n",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

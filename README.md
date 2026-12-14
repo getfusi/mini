@@ -215,7 +215,7 @@ mini add NAME (--url URL | -- CMD [ARGS...])  Add a server
 mini rm NAME                              Remove a server
 mini status                               Server health and tool counts
 mini test [--timeout T]                   CI health check (exits 1 on any failure)
-mini auth NAME                            OAuth2 PKCE flow for a server
+mini login NAME                           Log in to a server in your browser
 mini config SERVER                        Open a server's page to see, disable and try its tools
 mini init [--import | --from AGENT | --add NAMES]  Setup wizard
 mini cleanup                              Delete expired response files

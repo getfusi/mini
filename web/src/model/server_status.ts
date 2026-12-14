@@ -35,7 +35,7 @@ const STATUS_OF_STATE: Record<State, (server: ServerView) => ServerStatus> = {
     kind: "needs_auth",
     message: message(
       `${name} needs you to log in. This page updates once it connects. To log in, run:`,
-      `mini auth ${name}`,
+      `mini login ${name}`,
     ),
   }),
   failed: (server) => ({ kind: "failed", message: failedMessage(server) }),
@@ -66,7 +66,7 @@ function readyStatus(server: ServerView): ServerStatus {
     kind: "needs_auth",
     message: message(
       `${name} needs a new login: its sign-in was rejected, so agents' calls to it fail. To log in again, run:`,
-      `mini auth ${name}`,
+      `mini login ${name}`,
     ),
   };
 }

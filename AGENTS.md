@@ -209,7 +209,7 @@ text := toolResultText(t, resp)
 
 ### CLI subcommands
 
-`mini [--config DIR] <command>`: `connect`, `daemon`, `ls`, `add`, `rm`, `status`, `cleanup`, `auth`, `test`, `init`
+`mini [--config DIR] <command>`: `connect`, `daemon`, `ls`, `add`, `rm`, `status`, `cleanup`, `login`, `test`, `init`
 
 - `connect [--standalone]` — connect an agent via stdio with native upstream tools
 - `daemon` — run as shared Unix socket daemon (background)

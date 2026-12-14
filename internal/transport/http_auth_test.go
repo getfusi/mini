@@ -196,12 +196,12 @@ func TestCall_401AfterReplay_returnsReauthError(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected terminal error")
 	}
-	if !strings.Contains(err.Error(), "myserver requires re-authorization") ||
-		!strings.Contains(err.Error(), "mini auth myserver") {
+	if !strings.Contains(err.Error(), "myserver needs a new login") ||
+		!strings.Contains(err.Error(), "mini login myserver") {
 		t.Errorf("terminal error should name server and remedy, got: %v", err)
 	}
-	if strings.Count(err.Error(), "re-authorization") != 1 || !errors.Is(err, ErrReauthRequired) {
-		t.Errorf("terminal error should say re-authorization once and match ErrReauthRequired, got: %v", err)
+	if strings.Count(err.Error(), "new login") != 1 || !errors.Is(err, ErrReauthRequired) {
+		t.Errorf("terminal error should say it needs a new login once and match ErrReauthRequired, got: %v", err)
 	}
 	var uerr *UnauthorizedError
 	if !errors.As(err, &uerr) {
@@ -344,7 +344,7 @@ func TestCall_replayFailsWithServerError_notReportedAsReauth(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error")
 	}
-	if strings.Contains(err.Error(), "re-authorization") {
-		t.Errorf("500 replay error must not report re-authorization, got: %v", err)
+	if strings.Contains(err.Error(), "new login") {
+		t.Errorf("500 replay error must not ask for a new login, got: %v", err)
 	}
 }

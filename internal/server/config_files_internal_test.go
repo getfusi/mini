@@ -172,7 +172,7 @@ func TestApplyServerFile_aLoginSavedWhileABrowserLoginWaits_cancelsItAndReconnec
 		t.Errorf("the browser login ended with %v, want it cancelled because another login was saved", err)
 	}
 	if srv.hasAuthFlow("svc") {
-		t.Error("the browser login for svc still waits after a login saved by mini auth reconnected it")
+		t.Error("the browser login for svc still waits after a login saved by mini login reconnected it")
 	}
 	if srv.ToolCount("svc") == 0 {
 		t.Error("svc has no tools after a login was saved for it, want it reconnected")

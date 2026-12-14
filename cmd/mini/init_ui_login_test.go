@@ -141,7 +141,7 @@ func TestInitLoginStarter_aServerInMiniLogsInThroughTheDaemonPrintingNothing(t *
 	if stdout != "" || stderr != "" {
 		t.Errorf("stdout %q, stderr %q; want nothing, init's screen owns the terminal", stdout, stderr)
 	}
-	want := "authorized svc; mini couldn't connect to svc yet (initialize: boom) and will keep retrying"
+	want := "logged in to svc; mini couldn't connect to svc yet (initialize: boom) and will keep retrying"
 	if !strings.Contains(logged.String(), want) {
 		t.Errorf("logged %q, want %q", logged.String(), want)
 	}

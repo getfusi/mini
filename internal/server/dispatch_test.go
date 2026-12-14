@@ -134,8 +134,8 @@ func TestPerSession_aDialRefusedForAMissingLogin_isReportedAsNeedingALogin(t *te
 
 	text := httpExecToolText(call)
 
-	if !strings.Contains(text, "mini auth svc") {
-		t.Errorf("call = %q, want the remedy `mini auth svc`", text)
+	if !strings.Contains(text, "mini login svc") {
+		t.Errorf("call = %q, want the remedy `mini login svc`", text)
 	}
 	if !config.IsOAuthDetected(dir, "svc") {
 		t.Error("the OAuth requirement wasn't recorded")

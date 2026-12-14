@@ -152,11 +152,11 @@ func TestIntegrationAuth_miniAuthLogsInThroughTheRunningDaemon(t *testing.T) {
 
 	run, err := runMiniAuth(t, cfg)
 
-	if err != nil || !strings.HasPrefix(run.authorized, "authorized svc (expires ") {
-		t.Fatalf("mini auth = %v, printed %q; want it authorized", err, run.authorized)
+	if err != nil || !strings.HasPrefix(run.authorized, "logged in to svc (expires ") {
+		t.Fatalf("mini login = %v, printed %q; want it authorized", err, run.authorized)
 	}
 	if tools := connect(t, cfg).listTools(); !strings.Contains(tools, "svc__getData") {
-		t.Errorf("tools/list right after mini auth = %s, want svc's getData", tools)
+		t.Errorf("tools/list right after mini login = %s, want svc's getData", tools)
 	}
 }
 
@@ -167,7 +167,7 @@ func TestIntegrationAuth_aLoginThroughTheDaemonOpensTheConfigPageOnTheServersToo
 
 	run, err := runMiniAuth(t, cfg)
 	if err != nil || run.nextPage == "" {
-		t.Fatalf("mini auth = %v, sent the browser to %q; want the config page", err, run.nextPage)
+		t.Fatalf("mini login = %v, sent the browser to %q; want the config page", err, run.nextPage)
 	}
 	page := openConfigPage(t, run.nextPage)
 	page.startSession()
@@ -185,7 +185,7 @@ func TestIntegrationAuth_theConfigPageLinkSaysASignInOpenedIt(t *testing.T) {
 	run, err := runMiniAuth(t, cfg)
 
 	if got := loginFlag(t, run.nextPage); err != nil || got != "1" {
-		t.Errorf("mini auth = %v, sent the browser to a page with login=%q; want login=1", err, got)
+		t.Errorf("mini login = %v, sent the browser to a page with login=%q; want login=1", err, got)
 	}
 }
 
@@ -208,8 +208,8 @@ func TestIntegrationAuth_miniAuthWithoutADaemonStartsOneAndOpensTheServersTools(
 
 	run, err := runMiniAuth(t, cfg)
 
-	if err != nil || !strings.HasPrefix(run.authorized, "authorized svc (expires ") {
-		t.Fatalf("mini auth = %v, printed %q; want it authorized", err, run.authorized)
+	if err != nil || !strings.HasPrefix(run.authorized, "logged in to svc (expires ") {
+		t.Fatalf("mini login = %v, printed %q; want it authorized", err, run.authorized)
 	}
 	if run.callbackStatus != http.StatusSeeOther || !pageURL.MatchString(run.nextPage) {
 		t.Fatalf(
@@ -235,7 +235,7 @@ func TestIntegrationAuth_miniAuthToAServerThatCantConnectYet_saysMiniKeepsRetryi
 	want := "mini couldn't connect to svc yet"
 	if err != nil || len(run.after) < 1 || !strings.HasPrefix(run.after[0], want) ||
 		!strings.Contains(run.after[0], "`mini status`") {
-		t.Errorf("mini auth = %v, printed %q then %q; want the login saved, then %q naming mini status",
+		t.Errorf("mini login = %v, printed %q then %q; want the login saved, then %q naming mini status",
 			err, run.authorized, run.after, want)
 	}
 }
@@ -245,7 +245,7 @@ func TestIntegrationAuth_aLoginTheProviderRevoked_showsInMiniStatusAsNeedingMini
 	setup := newOAuthSetup(t, authtest.OAuthMCPServerParams{})
 	startHealthyDaemon(t, setup.cfg)
 	if _, err := runMiniAuth(t, setup.cfg); err != nil {
-		t.Fatalf("mini auth: %v", err)
+		t.Fatalf("mini login: %v", err)
 	}
 	agent := connect(t, setup.cfg)
 	if result := agent.execResult("svc", "getData", nil); result.IsError {
@@ -255,14 +255,14 @@ func TestIntegrationAuth_aLoginTheProviderRevoked_showsInMiniStatusAsNeedingMini
 	setup.upstream.Revoke()
 	setup.tokens.RespondWith(http.StatusBadRequest, `{"error":"invalid_grant"}`)
 	if result := agent.execResult("svc", "getData", nil); !result.IsError ||
-		!strings.Contains(result.Text, "mini auth svc") {
-		t.Fatalf("svc__getData after the revocation = %+v, want an error naming mini auth svc", result)
+		!strings.Contains(result.Text, "mini login svc") {
+		t.Fatalf("svc__getData after the revocation = %+v, want an error naming mini login svc", result)
 	}
 	stdout, _, code := runCLI(t, setup.cfg, "status")
 
-	if code == 0 || !strings.Contains(statusLine(stdout, "svc"), "needs a login; run `mini auth svc`") {
+	if code == 0 || !strings.Contains(statusLine(stdout, "svc"), "needs a login; run `mini login svc`") {
 		t.Errorf(
-			"mini status exited %d with:\n%s\nwant svc's row to say needs a login; run `mini auth svc`",
+			"mini status exited %d with:\n%s\nwant svc's row to say needs a login; run `mini login svc`",
 			code,
 			stdout,
 		)
@@ -274,7 +274,7 @@ func TestIntegrationAuth_aLoginTheProviderRevoked_showsOnTheConfigPageBesideTheT
 	setup := newOAuthSetup(t, authtest.OAuthMCPServerParams{})
 	startHealthyDaemon(t, setup.cfg)
 	if _, err := runMiniAuth(t, setup.cfg); err != nil {
-		t.Fatalf("mini auth: %v", err)
+		t.Fatalf("mini login: %v", err)
 	}
 	setup.upstream.Revoke()
 	setup.tokens.RespondWith(http.StatusBadRequest, `{"error":"invalid_grant"}`)
@@ -327,7 +327,7 @@ func newOAuthSetup(t *testing.T, upstream authtest.OAuthMCPServerParams) oauthSe
 	upstream.AuthServerURL = tokenServer.Srv.URL
 	cfg := shortConfigDir(t)
 	settings := config.DefaultConfig()
-	settings.DisableAuthBrowserOpen = true
+	settings.DisableLoginBrowserOpen = true
 	configtest.WriteConfig(t, cfg, settings)
 	oauth := tokenServer.AuthConfig()
 	oauth.CallbackPort = freeLoopbackPort(t)
@@ -346,7 +346,7 @@ type miniAuthRun struct {
 
 func runMiniAuth(t *testing.T, cfg string) (miniAuthRun, error) {
 	t.Helper()
-	mini := startMini(t, cfg, "auth", "svc")
+	mini := startMini(t, cfg, "login", "svc")
 	var run miniAuthRun
 	run.authURL = mini.waitForLine(t, "http")
 	if resp := authtest.Authorize(t, run.authURL, "test-auth-code"); resp != nil {
@@ -354,7 +354,7 @@ func runMiniAuth(t *testing.T, cfg string) (miniAuthRun, error) {
 		run.callbackStatus = resp.StatusCode
 		run.nextPage = resp.Header.Get("Location")
 	}
-	run.authorized = mini.waitForLine(t, "authorized")
+	run.authorized = mini.waitForLine(t, "logged in to")
 	for line := range mini.lines { // Wait closes the pipe, so the output is read to its end first
 		run.after = append(run.after, line)
 	}

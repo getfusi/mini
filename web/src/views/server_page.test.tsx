@@ -126,7 +126,7 @@ test("a server that fails after the sign-in gets the failed panel and its notice
   openedFrom("linear", { signIn: true });
   renderApp({ name: "linear", state: "needs_auth", new_tools: "visible", listed: [], tools: [] });
   expect(await screen.findByText("Sign-in failed")).toBeTruthy();
-  expect(screen.getByText("mini auth linear")).toBeTruthy();
+  expect(screen.getByText("mini login linear")).toBeTruthy();
   expect(screen.queryByText("Connected")).toBeNull();
 });
 
@@ -160,7 +160,7 @@ test("the greeting says the server is connected before its tools are in, and nam
 
 test("a status notice puts the command to run on a line of its own", () => {
   render(<StatusNotice server={{ ...linear(), state: "needs_auth" }} />);
-  expect(screen.getByText("mini auth linear").closest("p")?.className).toBe("command");
+  expect(screen.getByText("mini login linear").closest("p")?.className).toBe("command");
   render(<ServerHeader server={{ ...linear(), state: "needs_auth" }} />);
   expect(screen.getByText("needs login")).toBeTruthy();
 });

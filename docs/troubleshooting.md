@@ -24,9 +24,9 @@ After you upgrade mini, the next agent chat replaces an older mini that's still 
 
 ## A login timed out
 
-`mini auth` waits 15 minutes for the browser to come back. If it runs out, the terminal says so and prints the command to run again, such as `mini auth linear`. The browser shows its own error page then, because mini has stopped listening.
+`mini login` waits 15 minutes for the browser to come back. If it runs out, the terminal says so and prints the command to run again, such as `mini login linear`. The browser shows its own error page then, because mini has stopped listening.
 
-If the browser page says the sign-in link is old, it came from an earlier attempt. Run `mini auth NAME` again and use the new page.
+If the browser page says the sign-in link is old, it came from an earlier attempt. Run `mini login NAME` again and use the new page.
 
 ## Your agent doesn't see mini's tools
 
@@ -40,7 +40,7 @@ Your agent sees tools named `SERVER__TOOL`, such as `github__list_issues`.
 
 ## Common errors
 
-- **`needs a login`**, **`NAME is not logged in`**, **`requires OAuth authorization`** or **`requires re-authorization`**: run `mini auth NAME`.
+- **`needs a login`**, **`NAME is not logged in`** or **`needs a new login`**: run `mini login NAME`.
 - **`unauthorized`**: the server rejected the token in its file, or the file has none. See [Tokens and API keys](logins.md#tokens-and-api-keys).
 - **`NAME isn't set where mini runs`**: a variable the server file uses isn't set for mini. Set it, then run `mini daemon restart` from that terminal.
 - **`${NAME} isn't expanded`**: variables only work in `headers`, `env`, `auth.token` and `auth.client_secret`.

@@ -60,7 +60,7 @@ func TestDaemonServerStatus_saysWhatTheRunningMiniNeeds(t *testing.T) {
 		{
 			name:       "needs a login, first or again",
 			view:       configui.ServerView{State: configui.StateNeedsAuth},
-			want:       []string{"needs a login; run `mini auth svc`"},
+			want:       []string{"needs a login; run `mini login svc`"},
 			wantFailed: true,
 		},
 		{

@@ -60,8 +60,8 @@ func TestRefreshAuthorization_tokenEndpoint503_returnsTransientError(t *testing.
 	if err == nil {
 		t.Fatal("expected refresh failure")
 	}
-	if strings.Contains(err.Error(), "mini auth") {
-		t.Errorf("transient error should not name mini auth remedy, got: %v", err)
+	if strings.Contains(err.Error(), "mini login") {
+		t.Errorf("transient error should not name mini login remedy, got: %v", err)
 	}
 	if !strings.Contains(err.Error(), "(transient)") {
 		t.Errorf("transient error should say (transient), got: %v", err)

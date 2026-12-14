@@ -39,7 +39,7 @@ type signInRemedyParams struct {
 }
 
 // signInRemedy says what fixes a 401: a login for a server that signs in through the browser, or the token
-// in the server's file for one that sends its own credential, which `mini auth` can't log in to.
+// in the server's file for one that sends its own credential, which `mini login` can't log in to.
 func signInRemedy(p signInRemedyParams, err error) error {
 	var unauthorized *transport.UnauthorizedError
 	if !errors.As(err, &unauthorized) {
@@ -53,7 +53,7 @@ func signInRemedy(p signInRemedyParams, err error) error {
 			config.ServerPath(p.configDir, name),
 		)
 	}
-	return fmt.Errorf("%s needs you to sign in: run `mini auth %s`", name, name)
+	return fmt.Errorf("%s needs you to log in: run `mini login %s`", name, name)
 }
 
 func sendsOwnCredential(sc config.ServerConfig) bool {

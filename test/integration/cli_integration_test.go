@@ -47,11 +47,11 @@ func TestIntegrationCLIRmMissingName_ExitsTwo(t *testing.T) {
 	}
 }
 
-func TestIntegrationCLIAuthMissingName_ExitsTwo(t *testing.T) {
+func TestIntegrationCLILoginMissingName_ExitsTwo(t *testing.T) {
 	t.Parallel()
-	_, _, code := runCLI(t, t.TempDir(), "auth")
+	_, _, code := runCLI(t, t.TempDir(), "login")
 	if code != 2 {
-		t.Errorf("auth with no server name should exit 2, got %d", code)
+		t.Errorf("login with no server name should exit 2, got %d", code)
 	}
 }
 
@@ -612,7 +612,7 @@ func TestIntegrationCLI_init_fromWithOAuthServer_listsTheLoginBeforeHowToConnect
 		"These servers need one more step:",
 		// The test binary is never the mini on PATH, so commands name it by its full path.
 		"imported-server  needs a login, run: " + miniBin + " --config ",
-		"auth imported-server\n",
+		"login imported-server\n",
 		"To use mini, add it to your agent as an MCP server",
 	}
 	last := -1
@@ -677,26 +677,26 @@ func TestIntegrationCLI_cleanup_Exits0(t *testing.T) {
 	}
 }
 
-func TestIntegrationCLI_auth_ServerNotFound(t *testing.T) {
+func TestIntegrationCLI_login_ServerNotFound(t *testing.T) {
 	t.Parallel()
-	_, _, code := runCLI(t, t.TempDir(), "auth", "nonexistent")
+	_, _, code := runCLI(t, t.TempDir(), "login", "nonexistent")
 	if code == 0 {
-		t.Error("auth for nonexistent server should exit non-zero")
+		t.Error("login for nonexistent server should exit non-zero")
 	}
 }
 
-func TestIntegrationCLI_auth_aServerWithoutABrowserLoginSaysSo(t *testing.T) {
+func TestIntegrationCLI_login_aServerWithoutABrowserLoginSaysSo(t *testing.T) {
 	t.Parallel()
 	cfg := t.TempDir()
 	open := mcptest.NewHTTP(t, mcptest.Upstream{})
 	runCLI(t, cfg, "add", "myserver", "--url", open.URL, "--no-connect")
-	_, stderr, code := runCLI(t, cfg, "auth", "myserver")
+	_, stderr, code := runCLI(t, cfg, "login", "myserver")
 	if code == 0 || !strings.Contains(stderr, "doesn't sign in through a browser") {
-		t.Errorf("mini auth = exit %d, %q; want it to fail saying myserver has no browser login", code, stderr)
+		t.Errorf("mini login = exit %d, %q; want it to fail saying myserver has no browser login", code, stderr)
 	}
 }
 
-func TestIntegrationCLI_auth_findsTheLoginOfAServerAddedWithoutConnecting(t *testing.T) {
+func TestIntegrationCLI_login_findsTheLoginOfAServerAddedWithoutConnecting(t *testing.T) {
 	t.Parallel()
 	cfg := oauthServerConfig(t)
 	unprobed, err := config.LoadServer(cfg, "svc")
@@ -707,10 +707,10 @@ func TestIntegrationCLI_auth_findsTheLoginOfAServerAddedWithoutConnecting(t *tes
 		Name: "fresh", Transport: "http", URL: unprobed.URL,
 	})
 
-	mini := startMini(t, cfg, "auth", "fresh")
+	mini := startMini(t, cfg, "login", "fresh")
 
 	// The test's authorization server can't register mini, so the login stops after it starts.
-	mini.waitForLine(t, "Authorizing fresh")
+	mini.waitForLine(t, "Logging in to fresh")
 }
 
 func TestIntegrationCLI_add_DetectsOAuthAndStartsAuthorization(t *testing.T) {
@@ -722,7 +722,7 @@ func TestIntegrationCLI_add_DetectsOAuthAndStartsAuthorization(t *testing.T) {
 
 	cfg := t.TempDir()
 	fixtureConfig := config.DefaultConfig()
-	fixtureConfig.DisableAuthBrowserOpen = true
+	fixtureConfig.DisableLoginBrowserOpen = true
 	configtest.WriteConfig(t, cfg, fixtureConfig)
 
 	stdout, _, code := runCLI(t, cfg, "add", "myserver", "--url", unauthorized.URL)
@@ -732,10 +732,10 @@ func TestIntegrationCLI_add_DetectsOAuthAndStartsAuthorization(t *testing.T) {
 			code,
 		)
 	}
-	if !strings.Contains(stdout, "requires OAuth authorization") {
+	if !strings.Contains(stdout, "needs a login") {
 		t.Errorf("expected stdout to mention required OAuth authorization, got: %q", stdout)
 	}
-	if !strings.Contains(stdout, "To sign in again, run:\n    mini auth myserver") {
+	if !strings.Contains(stdout, "To sign in again, run:\n    mini login myserver") {
 		t.Errorf("expected stdout to point at a manual retry after the automatic flow fails, got: %q", stdout)
 	}
 

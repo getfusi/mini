@@ -224,7 +224,7 @@ func TestHandleStartAuth_aDisabledServer_isRefusedWithTheRemedy(t *testing.T) {
 
 	_, err := srv.handleStartAuth(t.Context(), "svc")
 
-	testutil.ErrorContains(t, err, `log in with "mini auth svc"`)
+	testutil.ErrorContains(t, err, `log in with "mini login svc"`)
 	if srv.hasAuthFlow("svc") {
 		t.Error("a login is waiting for a disabled server, which nothing would start once it finishes")
 	}

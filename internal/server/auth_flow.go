@@ -36,7 +36,7 @@ type loginOutcome struct {
 
 var (
 	errLoginReplaced     = errors.New("replaced by a newer login for this server; finish that one in its browser tab")
-	errLoginSettingsEdit = errors.New("the server's settings changed; run `mini auth` again to sign in with them")
+	errLoginSettingsEdit = errors.New("the server's settings changed; run `mini login` again to log in with them")
 	errLoginServerGone   = errors.New("the server was removed; add it again with `mini add` to sign in")
 	errLoginSavedAnother = errors.New(
 		"another login for this server was saved, such as by another mini process; mini signs in with that one",
@@ -70,7 +70,7 @@ func (s *Server) loadLoginServer(ctx context.Context, p authFlowParams) (config.
 	}
 	if p.RefuseDisabled && !sc.IsEnabled() {
 		return config.ServerConfig{}, fmt.Errorf(
-			`server %q is disabled; enable it, or log in with "mini auth %s"`,
+			`server %q is disabled; enable it, or log in with "mini login %s"`,
 			p.Server,
 			p.Server,
 		)

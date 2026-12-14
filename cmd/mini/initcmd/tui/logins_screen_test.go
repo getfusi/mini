@@ -41,15 +41,15 @@ func (f *fakeChecks) screen() *loginsScreen {
 
 var testSteps = serverSteps{
 	file:  func(name string) string { return "~/.mini/servers/" + name + ".yaml" },
-	login: func(name string) string { return "mini auth " + name },
+	login: func(name string) string { return "mini login " + name },
 }
 
 // The warnings unwrapped, as a 200-column window shows them.
 const (
 	oneLoginLeft = "\n\n⚠ mini can't use this server until you log in to it. " +
-		"You can always log in later using mini auth <name>."
+		"You can always log in later using mini login <name>."
 	loginsLeft = "\n\n⚠ mini can't use these servers until you log in to them. " +
-		"You can always log in later using mini auth <name>."
+		"You can always log in later using mini login <name>."
 )
 
 const checkingScreen = "⠋ Checking how to log in to your servers…\n\n> Continue"

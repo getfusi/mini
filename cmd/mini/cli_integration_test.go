@@ -198,13 +198,13 @@ func TestIntegrationCLI_rm_missingName_exitsTwo(t *testing.T) {
 	}
 }
 
-func TestIntegrationCLI_auth_missingName_exitsTwo(t *testing.T) {
+func TestIntegrationCLI_login_missingName_exitsTwo(t *testing.T) {
 	t.Parallel()
 	bin := miniBin(t)
 	cfg := t.TempDir()
-	_, _, code := run(runParams{T: t, Bin: bin, ConfigDir: cfg, Args: []string{"auth"}})
+	_, _, code := run(runParams{T: t, Bin: bin, ConfigDir: cfg, Args: []string{"login"}})
 	if code != 2 {
-		t.Errorf("auth with no server name should exit 2, got %d", code)
+		t.Errorf("login with no server name should exit 2, got %d", code)
 	}
 }
 
@@ -541,8 +541,8 @@ func TestIntegrationCLI_callOnAServerNeedingSignInNamesTheLoginCommand(t *testin
 		runParams{T: t, Bin: bin, ConfigDir: cfg, Args: []string{"call", "svc", "list_issues", "{}"}},
 	)
 
-	if code != 1 || !strings.Contains(stderr, "svc needs you to sign in: run `mini auth svc`") ||
+	if code != 1 || !strings.Contains(stderr, "svc needs you to log in: run `mini login svc`") ||
 		strings.Contains(stderr, "panic") {
-		t.Errorf("call = (exit %d, %q), want exit 1 naming `mini auth svc`", code, stderr)
+		t.Errorf("call = (exit %d, %q), want exit 1 naming `mini login svc`", code, stderr)
 	}
 }

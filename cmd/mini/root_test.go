@@ -106,3 +106,15 @@ func TestCommandLogsGoToAFileNotTheTerminal(t *testing.T) {
 		t.Error("logging was not handed back after the failed command")
 	}
 }
+
+func TestAuthIsNotACommand(t *testing.T) {
+	cmd := newRootCmd()
+	cmd.SetOut(new(bytes.Buffer))
+	cmd.SetErr(new(bytes.Buffer))
+	cmd.SetArgs([]string{"--config", t.TempDir(), "auth", "linear"})
+	err := cmd.Execute()
+	testutil.ErrorContains(t, err, `unknown command "auth"`)
+	if got := exitCodeFor(err); got != 2 {
+		t.Errorf("exit code = %d, want 2 (usage)", got)
+	}
+}

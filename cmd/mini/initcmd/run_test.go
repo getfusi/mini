@@ -256,7 +256,7 @@ func TestRun_initKeepsManualGuidanceAcrossRuns(t *testing.T) {
 			}
 			for _, name := range []string{"github", "asana"} {
 				want := "needs a token or key: follow the comment at the top of " + name + ".yaml"
-				if got := statusNamed(t, statuses, name).Step(name+".yaml", "mini auth "+name); got != want {
+				if got := statusNamed(t, statuses, name).Step(name+".yaml", "mini login "+name); got != want {
 					t.Errorf("%s step = %q, want %q", name, got, want)
 				}
 			}

@@ -46,7 +46,7 @@ func TestLoadContentFieldsDistinguishesEmptyFromOmitted(t *testing.T) {
 
 func TestLoadMainRefusesAConfigItCannotLoadInFull(t *testing.T) {
 	valid := config.DefaultConfig()
-	valid.DisableAuthBrowserOpen = true
+	valid.DisableLoginBrowserOpen = true
 	badFormat := config.DefaultConfig()
 	badFormat.ResponseFormat = "bogus"
 	tests := []struct {
@@ -79,8 +79,8 @@ func TestLoadMainRefusesAConfigItCannotLoadInFull(t *testing.T) {
 				}
 				return
 			}
-			if err != nil || cfg == nil || !cfg.DisableAuthBrowserOpen {
-				t.Errorf("LoadMain = (%#v, %v), want disable_auth_browser_open", cfg, err)
+			if err != nil || cfg == nil || !cfg.DisableLoginBrowserOpen {
+				t.Errorf("LoadMain = (%#v, %v), want disable_login_browser_open", cfg, err)
 			}
 		})
 	}

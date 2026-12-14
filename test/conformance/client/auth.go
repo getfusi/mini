@@ -44,7 +44,7 @@ func registerByMetadataDocument(sc scenario, mini miniCLI) error {
 	if err != nil {
 		return err
 	}
-	logLoginFailure("mini auth", mini.auth())
+	logLoginFailure("mini login", mini.login())
 	return nil
 }
 
@@ -59,7 +59,7 @@ func preRegister(sc scenario, mini miniCLI) error {
 	if err != nil {
 		return fmt.Errorf("write pre-registered server: %w", err)
 	}
-	logLoginFailure("mini auth", mini.auth())
+	logLoginFailure("mini login", mini.login())
 	return nil
 }
 

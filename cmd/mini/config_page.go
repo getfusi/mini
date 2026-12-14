@@ -136,7 +136,7 @@ func configPageOpener(cfg *config.Config, sc config.ServerConfig, configDir stri
 	if _, open := cfg.BrowserCommandFor(sc); !open {
 		return nil
 	}
-	return authOpener(cfg, sc, configDir)
+	return loginOpener(cfg, sc, configDir)
 }
 
 type showConfigPageParams struct {

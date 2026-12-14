@@ -77,11 +77,11 @@ func connectionState(sc config.ServerConfig, err error) string {
 	var unauthorized *transport.UnauthorizedError
 	switch {
 	case errors.Is(err, transport.ErrReauthRequired):
-		return "needs-auth"
+		return "needs-login"
 	case errors.As(err, &unauthorized) && sendsOwnCredential(sc):
 		return "token-refused"
 	case errors.As(err, &unauthorized):
-		return "needs-auth"
+		return "needs-login"
 	}
 	return "failed"
 }

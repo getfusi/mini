@@ -114,7 +114,7 @@ func TestAuthorization_nearExpiry_refreshesBeforeTokenExpires(t *testing.T) {
 func TestAuthorization_noStoredToken_saysNotLoggedIn(t *testing.T) {
 	f := newProviderFixture(t, providerSetup{})
 	_, err := f.provider.Authorization(context.Background())
-	if err == nil || err.Error() != "srv is not logged in; run `mini auth srv`" {
+	if err == nil || err.Error() != "srv is not logged in; run `mini login srv`" {
 		t.Fatalf("error = %v, want the not-logged-in remedy without file details", err)
 	}
 	if !errors.Is(err, transport.ErrReauthRequired) {

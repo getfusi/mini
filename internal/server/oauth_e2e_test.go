@@ -126,7 +126,7 @@ func newOAuthServer(params newOAuthServerParams) *server.Server {
 		},
 	})
 	cfg := config.DefaultConfig()
-	cfg.DisableAuthBrowserOpen = true
+	cfg.DisableLoginBrowserOpen = true
 	return newTestServer(params.T, server.Params{Config: cfg, ConfigDir: params.ConfigDir})
 }
 

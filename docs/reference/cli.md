@@ -49,16 +49,8 @@ mini add local -- npx -y server-package
 | `--from-cursor string` | import from Cursor mcp.json config |
 | `--from-openclaw string` | import from OpenClaw (MoltBot) openclaw.json config |
 | `--header string` | HTTP header as Key=Value (repeatable) |
-| `--no-connect` | skip connectivity check and OAuth authorization |
+| `--no-connect` | skip the connection check and the login |
 | `--url string` | HTTP/SSE server URL |
-
-## mini auth
-
-Log in to a server in your browser.
-
-```
-mini auth NAME
-```
 
 ## mini call
 
@@ -306,6 +298,14 @@ mini init --add linear,sentry
 | `--add strings` | catalog servers to add, without asking (comma-separated names) |
 | `--from string` | import the servers of one agent (claude-code, claude-desktop, codex, cursor) or config file, without asking |
 | `--import` | import the servers of every agent found, without asking |
+
+## mini login
+
+Log in to a server in your browser.
+
+```
+mini login NAME
+```
 
 ## mini ls
 
