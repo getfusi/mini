@@ -72,22 +72,20 @@ func withOwnAuth(sc config.ServerConfig) config.ServerConfig {
 	return sc
 }
 
-type callToolParams struct {
-	Conn transport.Connection
-	Tool string
-	Args map[string]any
-	MRTR *transport.ToolCallMRTR
-}
-
-func (u *upstreamServer) callTool(ctx context.Context, p callToolParams) (json.RawMessage, error) {
-	params, err := json.Marshal(transport.NewToolCallParams(p.Tool, p.Args, p.MRTR))
+func (u *upstreamServer) callTool(
+	ctx context.Context,
+	conn transport.Connection,
+	call transport.ToolCallParams,
+) (json.RawMessage, error) {
+	params, err := json.Marshal(call)
 	if err != nil {
 		return nil, fmt.Errorf("marshal params: %w", err)
 	}
-	now := u.clock.Now()
+	start := u.clock.Now()
 	u.calls.Add(1)
-	u.lastCallAt.Store(&now)
-	raw, err := callConn(ctx, p.Conn, params)
+	u.lastCallAt.Store(&start)
+	raw, err := conn.Call(ctx, "tools/call", params)
+	u.totalLatencyMs.Add(u.clock.Since(start).Milliseconds())
 	if err != nil {
 		u.recordCallError(err)
 		return nil, err
@@ -97,12 +95,6 @@ func (u *upstreamServer) callTool(ctx context.Context, p callToolParams) (json.R
 		u.recordError(toolErr.Error())
 	}
 	return raw, toolErr
-}
-
-func callConn(ctx context.Context, conn transport.Connection, params json.RawMessage) (json.RawMessage, error) {
-	// Not under u.mu, so a reconnect needn't wait for in-flight calls. Closing mid-call is safe: HTTP Close stops
-	// only the notification listener, and stdio Close kills the subprocess, which fails the call.
-	return conn.Call(ctx, "tools/call", params)
 }
 
 func (u *upstreamServer) currentConn() transport.Connection {

@@ -144,6 +144,22 @@ func TestProjectionTruncation_fieldNameAndChars(t *testing.T) {
 	}
 }
 
+func serverStatus(t *testing.T, srv *server.Server, name string) map[string]any {
+	t.Helper()
+	text := toolResultText(t, serve(t, srv, callTool("config", map[string]any{"action": "status"})))
+	var status struct {
+		Servers map[string]map[string]any `json:"servers"`
+	}
+	if err := json.Unmarshal([]byte(text), &status); err != nil {
+		t.Fatalf("status is not JSON: %v: %s", err, text)
+	}
+	st, ok := status.Servers[name]
+	if !ok {
+		t.Fatalf("status lists no server %q: %s", name, text)
+	}
+	return st
+}
+
 func TestConfigureUnknownAction(t *testing.T) {
 	srv := newTestServer(t, server.Params{})
 	resp := serve(t, srv, callTool("config", map[string]any{"action": "no_such_action"}))

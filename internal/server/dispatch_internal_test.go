@@ -45,7 +45,7 @@ func TestCallPerSession_UnsupportedArgumentsFailBeforeUpstreamCall(t *testing.T)
 		},
 	}
 	srv, call := newPerSessionDispatch(t, conn)
-	call.Params = map[string]any{"unsupported": make(chan int)}
+	call.Args = map[string]any{"unsupported": make(chan int)}
 
 	_, err := srv.callPerSession(t.Context(), call)
 	var unsupported *json.UnsupportedTypeError
@@ -69,9 +69,6 @@ func TestCallPerSession_toolErrorResultReturnsRawWithToolError(t *testing.T) {
 	if string(raw) != string(result) {
 		t.Fatalf("callPerSession raw = %s, want the upstream result unchanged", raw)
 	}
-	if got := call.Upstream.stats()["last_error"]; got != "tool returned error: boom" {
-		t.Errorf("last_error = %v, want the tool's error", got)
-	}
 }
 
 func TestCallPerSession_forwardsRetryFieldsAndReturnsTheInputRequest(t *testing.T) {
@@ -91,9 +88,6 @@ func TestCallPerSession_forwardsRetryFieldsAndReturnsTheInputRequest(t *testing.
 	if string(conn.LastParams) != want {
 		t.Fatalf("per-session upstream received %s, want %s", conn.LastParams, want)
 	}
-	if got := call.Upstream.stats()["errors"]; got != int64(0) {
-		t.Errorf("errors = %v, want 0: an input request is not an error", got)
-	}
 }
 
 func TestDispatchPerSession_CapabilityErrorPreservesConnectionForNextCall(t *testing.T) {
@@ -108,7 +102,7 @@ func TestDispatchPerSession_CapabilityErrorPreservesConnectionForNextCall(t *tes
 	srv, call := newPerSessionDispatch(t, conn)
 	call.MRTR = &transport.ToolCallMRTR{}
 
-	if raw, err := srv.dispatchRawCall(t.Context(), call); !errors.Is(err, upstreamErr) || len(raw) != 0 {
+	if raw, err := srv.callBySessionMode(t.Context(), call); !errors.Is(err, upstreamErr) || len(raw) != 0 {
 		t.Fatalf("first call = %s, %#v; want the original capability error and no result", raw, err)
 	}
 	if call.Session.Conn("svc") != conn || conn.Closed {
@@ -116,7 +110,7 @@ func TestDispatchPerSession_CapabilityErrorPreservesConnectionForNextCall(t *tes
 	}
 
 	conn.SetError(nil)
-	raw, err := srv.dispatchRawCall(t.Context(), call)
+	raw, err := srv.callBySessionMode(t.Context(), call)
 	if err != nil || string(raw) != string(result) {
 		t.Fatalf("follow-up call = %s, %v; want successful result on the retained connection", raw, err)
 	}

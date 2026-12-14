@@ -121,7 +121,7 @@ func waitForReconnect(params waitForReconnectParams) {
 	)
 }
 
-func newReconnectSrv(t *testing.T) (*server.Server, *clock.Fake) {
+func newFakeClockServer(t *testing.T) (*server.Server, *clock.Fake) {
 	t.Helper()
 	fakeClock := clock.NewFake()
 	return newTestServer(t, server.Params{Clock: fakeClock}), fakeClock
@@ -162,7 +162,7 @@ func assertCallSuccess(params assertCallSuccessParams) {
 func TestReconnect_successAfterFailure(t *testing.T) {
 	httpSrv := reconnectHTTPServer(t)
 	defer httpSrv.Close()
-	srv, fakeClock := newReconnectSrv(t)
+	srv, fakeClock := newFakeClockServer(t)
 	var errOnCall bool
 	srv.AddConnection(context.Background(), config.ServerConfig{
 		Name: "svc", Transport: "http", URL: httpSrv.URL,
@@ -249,7 +249,7 @@ func TestReconnect_finishingAfterItsServerWasRemovedOrReplaced_publishesNothing(
 func reconnectHeldInHandshake(t *testing.T) (srv *server.Server, finishHandshake func()) {
 	t.Helper()
 	upstream, handshaking, finishHandshake := newGatedMCPServer(t)
-	srv, fakeClock := newReconnectSrv(t)
+	srv, fakeClock := newFakeClockServer(t)
 	errOnCall := true
 	srv.AddConnection(context.Background(), httpServer("svc", upstream.URL), makeErrConn(&errOnCall))
 	assertCallSuccess(assertCallSuccessParams{T: t, Server: srv, ServerName: "svc", ToolName: "ping"})

@@ -103,6 +103,15 @@ func TestIntegrationRedaction_connectFailure_showsNoCredentials(t *testing.T) {
 
 func TestIntegrationRedaction_toolCallFailure_showsNoCredentials(t *testing.T) {
 	t.Parallel()
+	checkToolCallFailureShowsNoCredentials(t, config.SessionModeShared)
+}
+
+func TestIntegrationRedaction_perSessionToolCallFailure_showsNoCredentials(t *testing.T) {
+	t.Parallel()
+	checkToolCallFailureShowsNoCredentials(t, config.SessionModePerSession)
+}
+
+func checkToolCallFailureShowsNoCredentials(t *testing.T, mode config.SessionMode) {
 	var dropCalls atomic.Bool
 	srv := mcptest.NewHTTP(t, mcptest.Upstream{
 		Tools: []mcptest.Tool{{Name: "get_item"}},
@@ -110,7 +119,7 @@ func TestIntegrationRedaction_toolCallFailure_showsNoCredentials(t *testing.T) {
 			return dropCalls.Load() && bodyHasMethod(r, "tools/call") && dropConnection(w)
 		},
 	})
-	out := redactionDaemon(t, config.ServerConfig{URL: credentialedURL(srv.URL, "/mcp")})
+	out := redactionDaemon(t, config.ServerConfig{URL: credentialedURL(srv.URL, "/mcp"), SessionMode: mode})
 	waitForDaemonServersConnected(t, out.cfg)
 	dropCalls.Store(true)
 

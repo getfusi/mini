@@ -4,8 +4,6 @@ package server_test
 
 import (
 	"context"
-	"encoding/json"
-	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync/atomic"
@@ -15,11 +13,6 @@ import (
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/mcptest"
 	"github.com/getfusi/mini/internal/server"
-)
-
-var (
-	pongResult  = mcptest.Reply{Result: map[string]any{"content": []map[string]any{{"type": "text", "text": "pong"}}}}
-	pongMethods = map[string]mcptest.Method{"tools/call": func(mcptest.Request) mcptest.Reply { return pongResult }}
 )
 
 func TestPerSession_rpcErrorKeepsConn(t *testing.T) {
@@ -142,53 +135,6 @@ func pingCall(t *testing.T, mini *httptest.Server) httpExecToolTextParams {
 	return httpExecToolTextParams{T: t, HTTPServer: mini, SessionID: sid, ServerName: "svc", Tool: "ping"}
 }
 
-func initializeCount(up *mcptest.Server) int64 {
-	return int64(up.Count("initialize"))
-}
-
-func dropConn(t *testing.T, w http.ResponseWriter) bool {
-	t.Helper()
-	conn, _, err := http.NewResponseController(w).Hijack()
-	if err != nil {
-		t.Errorf("hijack: %v", err)
-		return false
-	}
-	conn.Close() //nolint:errcheck,gosec // the abrupt close is the point
-	return true
-}
-
-type upstreamFailure struct {
-	name             string
-	modern           bool
-	issuesSessionIDs bool
-	failEveryCall    bool
-	toolTimeout      string
-	fail             func(interceptedCall)
-	wantCallSuccess  bool
-	wantReconnect    bool
-}
-
-var upstreamFailures = []upstreamFailure{
-	{name: "legacy 500", fail: answerStatus(http.StatusInternalServerError)},
-	{name: "legacy 400", fail: answerStatus(http.StatusBadRequest)},
-	{name: "legacy 429 with Retry-After", fail: answerRateLimited, wantCallSuccess: true},
-	{
-		name: "legacy 404 for an expired session", issuesSessionIDs: true,
-		fail: answerStatus(http.StatusNotFound), wantCallSuccess: true,
-	},
-	{
-		name: "legacy 400 to a stale session after a restart", issuesSessionIDs: true,
-		fail: answerSessionRejected, wantCallSuccess: true,
-	},
-	{name: "legacy dropped connection", fail: answerDropped, wantReconnect: true},
-	{name: "modern 500", modern: true, fail: answerStatus(http.StatusInternalServerError)},
-	{name: "modern 400 with an RPC error", modern: true, fail: answerRPCErrorStatus},
-	{name: "modern bare 400", modern: true, fail: answerStatus(http.StatusBadRequest), wantReconnect: true},
-	{name: "modern unknown resultType", modern: true, fail: answerUnknownResultType},
-	{name: "caller deadline before headers", toolTimeout: "50ms", fail: answerNothingUntilCallerGivesUp},
-	{name: "caller deadline during the body", toolTimeout: "50ms", fail: answerPartlyUntilCallerGivesUp},
-}
-
 func TestDispatch_onlyAConnectionErrorReplacesTheConnection(t *testing.T) {
 	for _, failure := range upstreamFailures {
 		t.Run("shared/"+failure.name, func(t *testing.T) { checkSharedUpstreamFailure(t, failure) })
@@ -198,7 +144,7 @@ func TestDispatch_onlyAConnectionErrorReplacesTheConnection(t *testing.T) {
 
 func checkSharedUpstreamFailure(t *testing.T, failure upstreamFailure) {
 	up := failingUpstream(t, failure)
-	srv := serveUpstream(t, config.ServerConfig{
+	srv := miniWithUpstream(t, config.ServerConfig{
 		Name: "svc", Transport: "http", URL: up.URL, ToolTimeout: failure.toolTimeout,
 	})
 	before := connectionsOpened(up)
@@ -236,15 +182,15 @@ func checkPerSessionUpstreamFailure(t *testing.T, failure upstreamFailure) {
 	}
 }
 
-type recordedCall struct {
+type callOutcome struct {
 	name          string
 	upstream      func(*testing.T) *mcptest.Server
 	toolTimeout   string
-	wantErrors    float64
+	wantErrors    int
 	wantLastError string
 }
 
-var recordedCalls = []recordedCall{
+var callOutcomes = []callOutcome{
 	{name: "success", upstream: func(t *testing.T) *mcptest.Server {
 		return mcptest.NewHTTP(t, mcptest.Upstream{Tools: pingTools, Methods: pongMethods})
 	}},
@@ -261,34 +207,38 @@ var recordedCalls = []recordedCall{
 	{name: "caller timeout", upstream: func(t *testing.T) *mcptest.Server {
 		return failingUpstream(t, upstreamFailure{fail: answerNothingUntilCallerGivesUp})
 	}, toolTimeout: "50ms", wantErrors: 1},
+	{name: "input request", upstream: func(t *testing.T) *mcptest.Server {
+		inputRequest := mcptest.Reply{Result: map[string]any{
+			"resultType": "input_required", "inputRequests": map[string]any{}, "requestState": "s1",
+		}}
+		methods := map[string]mcptest.Method{"tools/call": func(mcptest.Request) mcptest.Reply { return inputRequest }}
+		return mcptest.NewHTTP(t, mcptest.Upstream{Tools: pingTools, Methods: methods})
+	}},
 }
 
 func TestDispatch_recordsEachCallAndItsFailureInStatus(t *testing.T) {
-	for _, tc := range recordedCalls {
-		t.Run("shared/"+tc.name, func(t *testing.T) { checkRecordedCall(t, tc, config.SessionModeShared) })
-		t.Run("per_session/"+tc.name, func(t *testing.T) { checkRecordedCall(t, tc, config.SessionModePerSession) })
+	for _, tc := range callOutcomes {
+		t.Run("shared/"+tc.name, func(t *testing.T) { checkStatusAfterCall(t, tc, config.SessionModeShared) })
+		t.Run("per_session/"+tc.name, func(t *testing.T) { checkStatusAfterCall(t, tc, config.SessionModePerSession) })
 	}
 }
 
-func checkRecordedCall(t *testing.T, tc recordedCall, mode config.SessionMode) {
-	srv := serveUpstream(t, config.ServerConfig{
+func checkStatusAfterCall(t *testing.T, tc callOutcome, mode config.SessionMode) {
+	srv := miniWithUpstream(t, config.ServerConfig{
 		Name: "svc", Transport: "http", URL: tc.upstream(t).URL, ToolTimeout: tc.toolTimeout, SessionMode: mode,
 	})
 	serve(t, srv, callTool("svc__ping", map[string]any{}))
 	st := serverStatus(t, srv, "svc")
-	if st["calls"] != float64(1) || st["errors"] != tc.wantErrors {
+	if st["calls"] != float64(1) || st["errors"] != float64(tc.wantErrors) {
 		t.Errorf("calls = %v, errors = %v, want 1 and %v", st["calls"], st["errors"], tc.wantErrors)
 	}
 	if lastCall, _ := st["last_call"].(string); !isRFC3339(lastCall) {
 		t.Errorf("last_call = %v, want an RFC3339 time", st["last_call"])
 	}
-	if _, ok := st["avg_latency_ms"]; !ok {
-		t.Error("status has no avg_latency_ms")
-	}
-	checkRecordedLastError(t, tc, st["last_error"])
+	checkStatusLastError(t, tc, st["last_error"])
 }
 
-func checkRecordedLastError(t *testing.T, tc recordedCall, lastError any) {
+func checkStatusLastError(t *testing.T, tc callOutcome, lastError any) {
 	t.Helper()
 	switch {
 	case tc.wantErrors == 0 && lastError != nil:
@@ -300,25 +250,38 @@ func checkRecordedLastError(t *testing.T, tc recordedCall, lastError any) {
 	}
 }
 
+func TestDispatch_aFailedDialAddsNoLatencyToStatus(t *testing.T) {
+	srv, fakeClock := newFakeClockServer(t)
+	var refuseDial atomic.Bool
+	up := mcptest.NewHTTP(t, mcptest.Upstream{Methods: map[string]mcptest.Method{
+		"tools/list": func(mcptest.Request) mcptest.Reply {
+			if refuseDial.Swap(false) {
+				fakeClock.Advance(30 * time.Second)
+				return mcptest.Reply{Error: &mcptest.Error{Code: -32603, Message: "not ready"}}
+			}
+			return mcptest.Reply{Result: map[string]any{"tools": pingTools}}
+		},
+		"tools/call": pongMethods["tools/call"],
+	}})
+	sc := config.ServerConfig{Name: "svc", Transport: "http", URL: up.URL, SessionMode: config.SessionModePerSession}
+	if err := srv.AddUpstream(t.Context(), sc); err != nil {
+		t.Fatal(err)
+	}
+	refuseDial.Store(true)
+	serve(t, srv, callTool("svc__ping", map[string]any{}))
+	serve(t, srv, callTool("svc__ping", map[string]any{}))
+	if st := serverStatus(t, srv, "svc"); st["calls"] != float64(1) || st["total_latency_ms"] != float64(0) {
+		t.Errorf(
+			"calls = %v, total_latency_ms = %v; want 1 and 0: the failed dial is no call",
+			st["calls"],
+			st["total_latency_ms"],
+		)
+	}
+}
+
 func isRFC3339(s string) bool {
 	_, err := time.Parse(time.RFC3339, s)
 	return err == nil
-}
-
-func serverStatus(t *testing.T, srv *server.Server, name string) map[string]any {
-	t.Helper()
-	text := toolResultText(t, serve(t, srv, callTool("config", map[string]any{"action": "status"})))
-	var status struct {
-		Servers map[string]map[string]any `json:"servers"`
-	}
-	if err := json.Unmarshal([]byte(text), &status); err != nil {
-		t.Fatalf("status is not JSON: %v: %s", err, text)
-	}
-	st, ok := status.Servers[name]
-	if !ok {
-		t.Fatalf("status lists no server %q: %s", name, text)
-	}
-	return st
 }
 
 type legacy400 struct {
@@ -377,7 +340,7 @@ func checkLegacy400(t *testing.T, tc legacy400, open func(*testing.T, *mcptest.S
 }
 
 func pingShared(t *testing.T, up *mcptest.Server) func() string {
-	srv := serveUpstream(t, config.ServerConfig{Name: "svc", Transport: "http", URL: up.URL})
+	srv := miniWithUpstream(t, config.ServerConfig{Name: "svc", Transport: "http", URL: up.URL})
 	return func() string {
 		text := toolResultText(t, serve(t, srv, callTool("svc__ping", map[string]any{})))
 		if srv.IsOpening("svc") {
@@ -393,9 +356,9 @@ func pingPerSession(t *testing.T, up *mcptest.Server) func() string {
 	return func() string { return httpExecToolText(call) }
 }
 
-func serveUpstream(t *testing.T, sc config.ServerConfig) *server.Server {
+func miniWithUpstream(t *testing.T, sc config.ServerConfig) *server.Server {
 	t.Helper()
-	srv, _ := newReconnectSrv(t)
+	srv, _ := newFakeClockServer(t)
 	if err := srv.AddUpstream(t.Context(), sc); err != nil {
 		t.Fatal(err)
 	}

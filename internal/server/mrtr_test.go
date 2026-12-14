@@ -272,14 +272,5 @@ func legacyToolCallResult(t *testing.T, resp map[string]any) transport.ToolCallR
 
 func upstreamErrorCount(t *testing.T, srv *server.Server, name string) float64 {
 	t.Helper()
-	var status struct {
-		Servers map[string]struct {
-			Errors float64 `json:"errors"`
-		} `json:"servers"`
-	}
-	text := toolResultText(t, serve(t, srv, callTool("config", map[string]any{"action": "status"})))
-	if err := json.Unmarshal([]byte(text), &status); err != nil {
-		t.Fatalf("status is not JSON: %v", err)
-	}
-	return status.Servers[name].Errors
+	return serverStatus(t, srv, name)["errors"].(float64)
 }
