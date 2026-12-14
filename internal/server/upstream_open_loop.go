@@ -20,7 +20,7 @@ func (s *Server) reconnect(u *upstreamServer) {
 
 func needsReconnect(err error) bool {
 	if errors.Is(err, transport.ErrReauthRequired) {
-		return false // a login is needed; reconnecting cannot help
+		return false
 	}
 	var unauthorized *transport.UnauthorizedError
 	if errors.As(err, &unauthorized) {

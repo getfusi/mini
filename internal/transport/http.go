@@ -48,7 +48,7 @@ const defaultHTTPClientTimeout = 60 * time.Second
 
 // SessionExpiredError is a 404 to a session-bearing request, which MCP Streamable HTTP §Session Management answers
 // with re-initialize. A 400 that doesn't answer the request is treated the same, because some servers answer a session
-// they no longer know with 400; BadRequest keeps it, so one that persists in a fresh session reads as the server's own.
+// they no longer know with 400.
 type SessionExpiredError struct {
 	SessionID  string
 	BadRequest *HTTPStatusError

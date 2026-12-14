@@ -122,7 +122,7 @@ func newHTTPStatusError(resp *http.Response, method string, errBody []byte) *HTT
 	}
 }
 
-// A server that no longer knows the session cannot name the request it rejects; an answer to that request does.
+// Servers that reject an unknown session with 400 send no request id; an answer about the request itself carries it.
 func answersRequest(errBody []byte, id any) bool {
 	response, ok := decodeHTTPStatusRPC(errBody)
 	return ok && sameJSONID(response.ID, id)

@@ -50,11 +50,12 @@ func (def ToolDefinition) ToMap() (map[string]any, error) {
 	return m, nil
 }
 
-// Connection abstracts a connection to an upstream MCP server. Close on stdio kills the subprocess and fails calls in
-// flight; on HTTP it stops only the notification listener, and calls in flight run to completion.
+// Connection abstracts a connection to an upstream MCP server.
 type Connection interface {
 	Call(ctx context.Context, method string, params json.RawMessage) (json.RawMessage, error)
 	ListTools(ctx context.Context) (ToolList, error)
+	// Close on stdio kills the subprocess and fails calls in flight; on HTTP it stops only the notification
+	// listener, and calls in flight run to completion.
 	Close() error
 }
 
