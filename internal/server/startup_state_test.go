@@ -133,9 +133,9 @@ func TestConfigStatus_aFailureARetryCantFixIsReportedWithItsRemedy(t *testing.T)
 		wantReason []string
 	}{
 		{
-			name:       "needs authorization",
+			name:       "needs a login",
 			server:     httpServer("svc", needsAuth.URL),
-			wantReason: []string{`"start_auth"`},
+			wantReason: []string{`action "login"`},
 		},
 		{
 			name: "environment variables unset",

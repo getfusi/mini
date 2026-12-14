@@ -54,9 +54,9 @@ func TestMissingTool_aConfiguredServerThatIsNotConnectedSaysWhy(t *testing.T) {
 			return r
 		}},
 		{
-			name:       "needs authorization",
-			want:       "server_needs_auth",
-			wantAction: "start_auth",
+			name:       "needs a login",
+			want:       "server_needs_login",
+			wantAction: "login",
 			start: func(t *testing.T) startupRetry {
 				return settledStartup(t, httpServer("svc", needsAuth.URL))
 			},

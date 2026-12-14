@@ -283,7 +283,7 @@ func TestReconnect_anUpstreamThatStartsRefusingAnonymousCalls_isReconnectedAndNe
 	fakeClock.Advance(time.Second)
 	srv.WaitForOpenLoops()
 
-	requireToolError(t, serve(t, srv, callTool("svc__ping", map[string]any{})), "server_needs_auth")
+	requireToolError(t, serve(t, srv, callTool("svc__ping", map[string]any{})), "server_needs_login")
 	if !config.IsOAuthDetected(configDir, "svc") {
 		t.Error("the reconnect did not record that svc now needs a login")
 	}

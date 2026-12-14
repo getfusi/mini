@@ -43,19 +43,15 @@ func (s *Server) dispatchConfigureAction(ctx context.Context, p configureParams,
 	case "remove_server":
 		return s.removeServerFromAgent(p.ServerName)
 	default:
-		return s.dispatchConfigureAuthAction(ctx, p)
+		return s.dispatchLoginAction(ctx, p)
 	}
 }
 
-func (s *Server) dispatchConfigureAuthAction(ctx context.Context, p configureParams) (any, error) {
-	switch p.Action {
-	case "start_auth":
-		return s.handleStartAuth(ctx, p.ServerName)
-	case "auth_status":
-		return s.handleAuthStatus(p.ServerName)
-	default:
-		return nil, fmt.Errorf("unknown configure action: %s", p.Action)
+func (s *Server) dispatchLoginAction(ctx context.Context, p configureParams) (any, error) {
+	if p.Action == "login" {
+		return s.handleLogin(ctx, p.ServerName)
 	}
+	return nil, fmt.Errorf("unknown configure action: %s", p.Action)
 }
 
 func (s *Server) statusReport() map[string]any {

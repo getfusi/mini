@@ -24,7 +24,7 @@ func TestRecordFailure_aStaleAttemptDoesNotMarkAServerConfiguredAgainUnderItsNam
 	srv.remove("svc", retireRemoved)
 	srv.startNeverConnecting(config.ServerConfig{Name: "svc"})
 
-	srv.recordFailure(stale, needsAuthStatus{})
+	srv.recordFailure(stale, needsLoginStatus{})
 
 	if state := srv.upstreams.get("svc").startupState(srv.clock.Now()); state.phase() == "failed" {
 		t.Error("a failure from before the remove was recorded against the server configured again")
@@ -48,7 +48,7 @@ func TestRemove_aServerConfiguredAgainStartsWithoutTheOldStartupState(t *testing
 		{name: "had failed", setUp: func(srv *Server) {
 			srv.recordFailure(
 				srv.upstreams.get("svc"),
-				needsAuthStatus{},
+				needsLoginStatus{},
 			)
 		}},
 	}
@@ -99,7 +99,7 @@ func TestWaitForStartup_aWindowOpenedDuringTheHoldDoesNotExtendIt(t *testing.T) 
 }
 
 func TestConnectedStartupHasNoFailureDiagnostics(t *testing.T) {
-	u := &upstreamServer{failure: needsAuthStatus{}, ready: true}
+	u := &upstreamServer{failure: needsLoginStatus{}, ready: true}
 	state := u.startupState(time.Time{})
 	if code := state.errorCode(); code != "" {
 		t.Errorf("connected error code = %q, want none", code)
@@ -136,7 +136,7 @@ func TestStartupPhasePreservesWireValues(t *testing.T) {
 		{name: "connected", status: connectedStatus{}, phase: phaseConnected, wire: `{"state":"connected"}`},
 		{name: "connecting", status: connectingStatus{}, phase: phaseConnecting, wire: `{"state":"connecting"}`},
 		{name: "delayed", status: delayedStatus{}, phase: phaseDelayed, wire: `{"state":"delayed"}`},
-		{name: "auth", status: needsAuthStatus{}, phase: phaseFailed, wire: `{"state":"failed"}`},
+		{name: "login", status: needsLoginStatus{}, phase: phaseFailed, wire: `{"state":"failed"}`},
 		{name: "environment", status: needsEnvStatus{}, phase: phaseFailed, wire: `{"state":"failed"}`},
 		{name: "trust", status: notTrustedStatus{}, phase: phaseFailed, wire: `{"state":"failed"}`},
 		{name: "missing", phase: phaseFailed, wire: `{"state":"failed"}`},

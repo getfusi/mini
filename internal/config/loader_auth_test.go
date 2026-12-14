@@ -55,7 +55,7 @@ func TestLoadServerConfig_ignoresADetectedMarkerOnAnAgentAddedServer(t *testing.
 	}
 	if sc := mustLoadOneServer(t, dir); sc.Auth != nil {
 		t.Errorf(
-			"Auth = %+v, want none: a marker left by an earlier svc must not let start_auth run for an agent's server",
+			"Auth = %+v, want none: a marker left by an earlier svc must not let login action run for an agent's server",
 			sc.Auth,
 		)
 	}

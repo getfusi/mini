@@ -24,7 +24,7 @@ const (
 	StateLoggingIn  State = "logging_in"
 	StateConnecting State = "connecting"
 	StateReady      State = "ready"
-	StateNeedsAuth  State = "needs_auth"
+	StateNeedsLogin State = "needs_login"
 	StateFailed     State = "failed"
 	StateDisabled   State = "disabled"
 )

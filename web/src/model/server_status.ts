@@ -14,7 +14,7 @@ const STATE_LABELS: Record<StatusKind, string> = {
   ready: "ready",
   connecting: "connecting",
   cant_start: "can't start",
-  needs_auth: "needs login",
+  needs_login: "needs login",
   failed: "failed",
   disabled: "turned off",
 };
@@ -31,8 +31,8 @@ const STATUS_OF_STATE: Record<State, (server: ServerView) => ServerStatus> = {
     message: message(`Finish logging in to ${name} in your browser. This page updates when you're done.`),
   }),
   connecting: (server) => ({ kind: connectingKind(server), message: connectingMessage(server) }),
-  needs_auth: ({ name }) => ({
-    kind: "needs_auth",
+  needs_login: ({ name }) => ({
+    kind: "needs_login",
     message: message(
       `${name} needs you to log in. This page updates once it connects. To log in, run:`,
       `mini login ${name}`,
@@ -63,7 +63,7 @@ function readyStatus(server: ServerView): ServerStatus {
   const { name } = server;
   if (server.login_revoked !== true) return { kind: "ready", message: message([]) };
   return {
-    kind: "needs_auth",
+    kind: "needs_login",
     message: message(
       `${name} needs a new login: its login was rejected, so agents' calls to it fail. To log in again, run:`,
       `mini login ${name}`,

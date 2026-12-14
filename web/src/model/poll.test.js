@@ -142,5 +142,5 @@ test("pollDelay polls every state, fast while something is in progress", () => {
   assert.equal(pollDelay({ state: "connecting" }), 1000);
   assert.equal(pollDelay({ state: "logging_in" }), 1000);
   assert.equal(pollDelay({ state: "connecting", retrying: true }), 5000, "past the startup hold");
-  for (const state of ["ready", "needs_auth", "failed", "disabled"]) assert.equal(pollDelay({ state }), 5000, state);
+  for (const state of ["ready", "needs_login", "failed", "disabled"]) assert.equal(pollDelay({ state }), 5000, state);
 });

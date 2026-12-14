@@ -186,7 +186,7 @@ it sits in the middle — surface upstream health to the *model*, which the agen
   upstream never blocks the others.
 - **Surface degraded upstreams to the model.** `config{action:"status"}` lists the servers still
   `starting`, and the `unavailable` ones with a reason. A call to a tool on a server that isn't
-  connected returns its state (`server_starting`, `server_delayed`, `server_needs_auth`, ...) as a
+  connected returns its state (`server_starting`, `server_delayed`, `server_needs_login`, ...) as a
   tool error, where it used to be `not_found` (or invalid params in proxy mode). The
   Layer-1 handshake `instructions` aren't used for this yet.
 

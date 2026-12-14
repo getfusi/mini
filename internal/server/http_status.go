@@ -28,7 +28,7 @@ func (s *Server) terminalStatus() configui.StatusReport {
 			continue
 		}
 		if view.LoginRevoked {
-			view.State = configui.StateNeedsAuth
+			view.State = configui.StateNeedsLogin
 		}
 		if view.State == configui.StateReady {
 			view.ToolCount = s.reg.ToolCount(name)

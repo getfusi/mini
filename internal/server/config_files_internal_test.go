@@ -67,7 +67,7 @@ func TestApplyServerFile_aServerWhoseLoginExpiredWhileConnected_reconnectsOnceAL
 	srv.start(sc)
 	srv.WaitForOpenLoops()
 	expired := srv.upstreams.get("svc")
-	srv.recordFailure(expired, needsAuthStatus{})
+	srv.recordFailure(expired, needsLoginStatus{})
 
 	writeLogin(t, srv)
 	srv.applyServerFile("svc")

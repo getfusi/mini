@@ -117,7 +117,7 @@ func TestRunAuthFlow_loginCompletingAfterRemoveServerDoesNotReinstall(t *testing
 		wantTools bool
 	}{
 		{name: "not removed: the login installs the server", remove: false, wantTools: true},
-		{name: "removed after start_auth: the login does not", remove: true, wantTools: false},
+		{name: "removed after login action: the login does not", remove: true, wantTools: false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := newInternalAuthTestServer(t)
@@ -211,7 +211,7 @@ func TestApplyEditBeforeLogin_aRunningServerItsFileNowDisables_isStopped(t *test
 	}
 }
 
-func TestHandleStartAuth_aDisabledServer_isRefusedWithTheRemedy(t *testing.T) {
+func TestHandleLogin_aDisabledServer_isRefusedWithTheRemedy(t *testing.T) {
 	srv := newInternalAuthTestServer(t)
 	t.Cleanup(srv.Close)
 	disabled := false
@@ -222,7 +222,7 @@ func TestHandleStartAuth_aDisabledServer_isRefusedWithTheRemedy(t *testing.T) {
 		Auth:    &config.AuthConfig{Type: config.AuthTypeOAuth2},
 	})
 
-	_, err := srv.handleStartAuth(t.Context(), "svc")
+	_, err := srv.handleLogin(t.Context(), "svc")
 
 	testutil.ErrorContains(t, err, `log in with "mini login svc"`)
 	if srv.hasAuthFlow("svc") {

@@ -41,8 +41,8 @@ test("serverStatus says what happened and one next step for each state", () => {
       `mini couldn't start linear: \`/opt/linear-mcp\`: it isn't executable. Fix \`command\` in ${file}; mini retries within seconds.`,
     ],
     [
-      { state: "needs_auth" },
-      "needs_auth",
+      { state: "needs_login" },
+      "needs_login",
       "linear needs you to log in. This page updates once it connects. To log in, run:\n$ mini login linear",
     ],
     [
@@ -97,7 +97,7 @@ test("serverStatus says what happened and one next step for each state", () => {
 test("No state's prose shows a backtick: commands and names are parts of their own", () => {
   const states = [
     { state: "ready", login_revoked: true },
-    { state: "needs_auth" },
+    { state: "needs_login" },
     { state: "connecting", command: "npx", command_problem: "not_on_path" },
     { state: "connecting", command: "/opt/linear-mcp", command_problem: "missing" },
     { state: "connecting", retrying: true },
@@ -128,7 +128,7 @@ test("Every message with a command leads into it with a colon, since the page sh
     { state: "connecting", retrying: true },
     { state: "connecting", last_error: "boom" },
     { state: "connecting", command: "npx", command_problem: "not_on_path" },
-    { state: "needs_auth" },
+    { state: "needs_login" },
     { state: "failed" },
     { state: "failed", untrusted: true },
     { state: "failed", unreadable: true },
@@ -153,13 +153,13 @@ test("serverStatus names the server file in words when the view has no path", ()
 });
 
 test("no state's message carries agent-facing wording", () => {
-  for (const state of ["logging_in", "connecting", "needs_auth", "failed", "disabled", "rebooting"]) {
+  for (const state of ["logging_in", "connecting", "needs_login", "failed", "disabled", "rebooting"]) {
     assert.doesNotMatch(messageText(serverStatus({ name: "x", state }).message), /ask the user/i, state);
   }
 });
 
 test("stateLabel reads as words, and an unknown state as failed", () => {
-  assert.equal(stateLabel({ name: "linear", state: "needs_auth" }), "needs login");
+  assert.equal(stateLabel({ name: "linear", state: "needs_login" }), "needs login");
   assert.equal(stateLabel({ name: "linear", state: "disabled" }), "turned off");
   assert.equal(
     stateLabel({ name: "linear", state: "connecting", command: "npx", command_problem: "not_on_path" }),
@@ -171,7 +171,7 @@ test("stateLabel reads as words, and an unknown state as failed", () => {
 
 test("A ready server whose login was rejected needs a new login, with the same remedy as mini status", () => {
   const server = { name: "linear", state: "ready", login_revoked: true, tools: [] };
-  assert.equal(serverStatus(server).kind, "needs_auth");
+  assert.equal(serverStatus(server).kind, "needs_login");
   assert.equal(
     messageText(serverStatus(server).message),
     "linear needs a new login: its login was rejected, so agents' calls to it fail. To log in again, run:\n$ mini login linear",
@@ -183,7 +183,7 @@ test("A ready server whose login was rejected needs a new login, with the same r
 test("a connect that fails after the sign-in is a failure, so the page shows the server's notice instead of the greeting", () => {
   const failing = [
     { name: "linear", state: "failed" },
-    { name: "linear", state: "needs_auth" },
+    { name: "linear", state: "needs_login" },
     { name: "linear", state: "connecting", retrying: true },
     { name: "linear", state: "connecting", last_error: "connection refused" },
     { name: "linear", state: "connecting", command: "npx", command_problem: "not_on_path" },

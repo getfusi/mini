@@ -61,7 +61,7 @@ export function SignedInPanel({ name, server, tools }: SignedInPanelProps) {
 }
 
 export function SignInFailedPanel({ server }: { readonly server: ServerView }) {
-  const label = serverStatus(server).kind === "needs_auth" ? signInScreen.labels.failed : "Couldn't connect";
+  const label = serverStatus(server).kind === "needs_login" ? signInScreen.labels.failed : "Couldn't connect";
   return (
     <>
       <section class="sign-in" aria-labelledby="sign-in-status sign-in-heading">

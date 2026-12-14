@@ -188,7 +188,7 @@ func TestReconnect_afterAFailureARetryCantFix_opensNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	u := srv.upstreams.get("svc")
-	srv.recordFailure(u, needsAuthStatus{})
+	srv.recordFailure(u, needsLoginStatus{})
 
 	srv.reconnect(u)
 
@@ -219,9 +219,9 @@ func TestReconnect_toAConfiguredServerThatNowRefusesItsLogin_givesCallsTheLoginR
 
 	_, err := srv.lookupTool("svc", "ping")
 	var notReady errServerNotReady
-	if !errors.As(err, &notReady) || notReady.env.Error != "server_needs_auth" {
+	if !errors.As(err, &notReady) || notReady.env.Error != "server_needs_login" {
 		t.Errorf(
-			"a call after the reconnect was refused = %v, want server_needs_auth so the agent can start a login",
+			"a call after the reconnect was refused = %v, want server_needs_login so the agent can start a login",
 			err,
 		)
 	}
