@@ -39,7 +39,7 @@ func doPKCEFlow(p pkceFlowParams) (loginResult, error) {
 	if err != nil {
 		return loginResult{}, err
 	}
-	printNotice(os.Stdout, "Opening your browser to sign in%s. If it didn't open, go to:\n%s\n\n",
+	printNotice(os.Stdout, "Opening your browser to log in%s. If it didn't open, go to:\n%s\n\n",
 		signInAt(login.url), login.url)
 	return login.wait()
 }

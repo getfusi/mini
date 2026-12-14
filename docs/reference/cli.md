@@ -275,7 +275,7 @@ mini init [flags]
 Set up mini in four steps:\
 &nbsp;&nbsp;1. bring in the servers Claude Code, Codex, Cursor and your other agents use,\
 &nbsp;&nbsp;2. pick more from mini's catalog,\
-&nbsp;&nbsp;3. log in to the servers that sign in through a browser,\
+&nbsp;&nbsp;3. log in to the servers that log in through a browser,\
 &nbsp;&nbsp;4. connect mini to your agents, backing up each settings file it changes.\
 Servers that are already in mini are never changed.
 

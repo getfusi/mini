@@ -125,7 +125,7 @@ test("/ on the folded card opens the list and focuses its filter", async () => {
 test("a server that fails after the sign-in gets the failed panel and its notice, never the greeting", async () => {
   openedFrom("linear", { signIn: true });
   renderApp({ name: "linear", state: "needs_auth", new_tools: "visible", listed: [], tools: [] });
-  expect(await screen.findByText("Sign-in failed")).toBeTruthy();
+  expect(await screen.findByText("Login failed")).toBeTruthy();
   expect(screen.getByText("mini login linear")).toBeTruthy();
   expect(screen.queryByText("Connected")).toBeNull();
 });

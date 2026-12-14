@@ -7,7 +7,7 @@
   },
   "labels": {
     "connected": "Connected",
-    "failed": "Sign-in failed"
+    "failed": "Login failed"
   },
   "connected": {
     "message": "{name} is now connected to mini.",

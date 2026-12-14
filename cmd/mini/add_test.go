@@ -277,7 +277,7 @@ func TestRunAdd(t *testing.T) {
 		if !strings.Contains(out.String(), "needs a login") {
 			t.Errorf("output = %q, want it to mention OAuth is required", out.String())
 		}
-		if !strings.Contains(out.String(), "To sign in again, run:\n    mini login myserver") {
+		if !strings.Contains(out.String(), "To log in again, run:\n    mini login myserver") {
 			t.Errorf("output = %q, want a graceful failure message pointing at manual retry", out.String())
 		}
 		var sc config.ServerConfig

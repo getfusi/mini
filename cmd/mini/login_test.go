@@ -266,14 +266,14 @@ func TestPrintAuthorizationFailure(t *testing.T) {
 	}{
 		{
 			name: "the daemon's explanation, already saying how to retry",
-			err:  errors.New("The provider is unavailable right now.\nTry again later. To sign in again, run:\n  mini login svc"),
+			err:  errors.New("The provider is unavailable right now.\nTry again later. To log in again, run:\n  mini login svc"),
 			want: "note: the login failed:\n  The provider is unavailable right now.\n" +
-				"  Try again later. To sign in again, run:\n    mini login svc\n",
+				"  Try again later. To log in again, run:\n    mini login svc\n",
 		},
 		{
 			name: "an error no page explained",
 			err:  errors.New("login interrupted"),
-			want: "note: the login failed:\n  login interrupted\n  To sign in again, run:\n    mini login svc\n",
+			want: "note: the login failed:\n  login interrupted\n  To log in again, run:\n    mini login svc\n",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -316,7 +316,7 @@ func TestLoadOAuthServerAndConfig_aServerWithoutALoginSaysWhereItsTokenGoes(t *t
 		oauthServerLookup{configDir: dir, name: "svc", warnings: io.Discard},
 	)
 
-	if err == nil || !strings.Contains(err.Error(), "doesn't sign in through a browser") ||
+	if err == nil || !strings.Contains(err.Error(), "doesn't log in through a browser") ||
 		!strings.Contains(err.Error(), config.ServerPath(dir, "svc")) {
 		t.Errorf("loadOAuthServerAndConfig = %v, want it to say svc has no browser login and name its file", err)
 	}
@@ -337,7 +337,7 @@ func TestLoadOAuthServerAndConfig_anUnreachableServerSaysSoNotThatItHasNoLogin(t
 		oauthServerLookup{configDir: dir, name: "svc", warnings: io.Discard},
 	)
 
-	want := "couldn't check how svc signs in: Nothing is answering at " + closedURL +
+	want := "couldn't check how svc logs in: Nothing is answering at " + closedURL +
 		". Check the URL, or start the server. Its settings are in " + config.ServerPath(dir, "svc")
 	if err == nil || err.Error() != want {
 		t.Errorf("loadOAuthServerAndConfig = %v, want %q", err, want)
@@ -356,7 +356,7 @@ func TestLoadOAuthServerAndConfig_aServerThatAnswersWithAnErrorSaysWhatItAnswere
 		oauthServerLookup{configDir: dir, name: "svc", warnings: io.Discard},
 	)
 
-	want := "svc answered with status 400 when mini checked how it signs in; check its URL in " +
+	want := "svc answered with status 400 when mini checked how it logs in; check its URL in " +
 		config.ServerPath(dir, "svc")
 	if err == nil || err.Error() != want {
 		t.Errorf("loadOAuthServerAndConfig = %v, want %q", err, want)
@@ -379,7 +379,7 @@ func TestLoadOAuthServerAndConfig_aServerWithHeadersIsNotProbed(t *testing.T) {
 		oauthServerLookup{configDir: dir, name: "svc", warnings: io.Discard},
 	)
 
-	if err == nil || !strings.Contains(err.Error(), "doesn't sign in through a browser") || requests.Load() != 0 {
+	if err == nil || !strings.Contains(err.Error(), "doesn't log in through a browser") || requests.Load() != 0 {
 		t.Errorf("loadOAuthServerAndConfig = %v after %d requests; want no probe: its own header is its sign-in",
 			err, requests.Load())
 	}

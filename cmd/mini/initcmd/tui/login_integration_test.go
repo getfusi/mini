@@ -38,7 +38,7 @@ func TestIntegrationInitUI_aLoginSendsTheBrowserToTheServersToolsAndOutlivesAQui
 	}
 	login.term.waitFor("svc  ✓ logged in")
 	login.term.press("ctrl+c")
-	login.term.waitFor("kept svc, which you signed in to")
+	login.term.waitFor("kept svc, which you logged in to")
 	if code := login.term.exitCode(); code != 1 {
 		t.Errorf("exit code = %d, want 1", code)
 	}

@@ -84,9 +84,9 @@ type CallbackPortTakenError struct {
 }
 
 func (e *CallbackPortTakenError) Error() string {
-	return fmt.Sprintf("port %d, where mini's sign-in returns, is in use by another app, or by a mini using another "+
+	return fmt.Sprintf("port %d, where mini's login returns, is in use by another app, or by a mini using another "+
 		"config directory that is still waiting for its browser. Finish or cancel that login (Ctrl-C in its terminal), "+
-		"or quit the other app holding the port, then try again. Setting auth.callback_port in %s moves the sign-in "+
+		"or quit the other app holding the port, then try again. Setting auth.callback_port in %s moves the login "+
 		"only for your own OAuth app, registered with that port's redirect URI", e.Port, e.serverFile)
 }
 

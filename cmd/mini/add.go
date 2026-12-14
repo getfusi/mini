@@ -390,7 +390,7 @@ func authorizeServer(p authorizeParams) {
 func printAuthorizationFailure(out io.Writer, name string, err error) {
 	explained := auth.ExplainLogin(name, err)
 	if !strings.Contains(explained, "mini login "+name) {
-		explained += "\nTo sign in again, run:\n  mini login " + name
+		explained += "\nTo log in again, run:\n  mini login " + name
 	}
 	printNotice(out, "note: the login failed:\n  %s\n", strings.ReplaceAll(explained, "\n", "\n  "))
 }

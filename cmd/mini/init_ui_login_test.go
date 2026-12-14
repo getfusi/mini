@@ -153,7 +153,7 @@ func TestInitLoginStarter_aServerInMiniLogsInThroughTheDaemonPrintingNothing(t *
 func TestReportFullScreenInit_aQuitNamesTheServersKeptForTheirLogins(t *testing.T) {
 	err := reportFullScreenInit(t.TempDir(), tui.Outcome{Kept: []string{"linear", "notes"}}, nil)
 
-	want := "init quit; kept linear, notes, which you signed in to, but added no other servers and changed no agent"
+	want := "init quit; kept linear, notes, which you logged in to, but added no other servers and changed no agent"
 	if err == nil || err.Error() != want {
 		t.Errorf("quit error = %v, want %q", err, want)
 	}

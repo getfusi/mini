@@ -65,7 +65,7 @@ function readyStatus(server: ServerView): ServerStatus {
   return {
     kind: "needs_auth",
     message: message(
-      `${name} needs a new login: its sign-in was rejected, so agents' calls to it fail. To log in again, run:`,
+      `${name} needs a new login: its login was rejected, so agents' calls to it fail. To log in again, run:`,
       `mini login ${name}`,
     ),
   };

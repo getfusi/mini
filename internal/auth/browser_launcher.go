@@ -71,7 +71,7 @@ func launcherLabel(target string) string {
 	if err == nil && (u.Hostname() == "127.0.0.1" || u.Hostname() == "localhost") {
 		return "Opening mini…"
 	}
-	return "Opening sign-in…"
+	return "Opening login…"
 }
 
 func fileURL(path string) string {

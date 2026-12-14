@@ -86,7 +86,7 @@ func loadOAuthServerAndConfig(
 		}
 	}
 	if auth.ValidateOAuthServer(l.name, *sc) != nil {
-		return nil, nil, fmt.Errorf("%s doesn't sign in through a browser, so there's nothing for mini login to do; "+
+		return nil, nil, fmt.Errorf("%s doesn't log in through a browser, so there's nothing for mini login to do; "+
 			"if it needs a token, set it in %s", l.name, config.ServerPath(l.configDir, l.name))
 	}
 	return cfg, sc, nil
@@ -109,11 +109,11 @@ func discoverOAuth(ctx context.Context, configDir string, sc config.ServerConfig
 func undiscoverableLogin(sc config.ServerConfig, file string, connectErr error) error {
 	var status *transport.HTTPStatusError
 	if errors.As(connectErr, &status) {
-		return fmt.Errorf("%s answered with status %d when mini checked how it signs in; check its URL in %s",
+		return fmt.Errorf("%s answered with status %d when mini checked how it logs in; check its URL in %s",
 			sc.Name, status.StatusCode, file)
 	}
 	reason := strings.Join(strings.Fields(invoke.PlainConnectError(sc.URL, connectErr).Error()), " ")
-	return fmt.Errorf("couldn't check how %s signs in: %s Its settings are in %s",
+	return fmt.Errorf("couldn't check how %s logs in: %s Its settings are in %s",
 		sc.Name, strings.TrimSuffix(reason, ".")+".", file)
 }
 

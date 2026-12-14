@@ -93,7 +93,7 @@ func failedLoginResultPage(target loginTarget, client clientSource, err error) l
 	page := loginPage{Target: target, Next: retryLogin(target)}
 	switch classifyLoginFailure(err) {
 	case loginCodeExpired:
-		page.Message = "The sign-in took too long, or this link was already used."
+		page.Message = "The login took too long, or this link was already used."
 	case loginClientRejected:
 		page.Message, page.Next = rejectedClientAdvice(target, client)
 		page.Detail = loginPageDetail(err)
@@ -102,7 +102,7 @@ func failedLoginResultPage(target loginTarget, client clientSource, err error) l
 		page.Message = "The provider is unavailable right now."
 		page.Next.Hint = "Try again later. " + page.Next.Hint
 	case loginFailed:
-		page.Message = "mini couldn't finish signing in."
+		page.Message = "mini couldn't finish logging in."
 		page.Detail = loginPageDetail(err)
 	}
 	return page
@@ -112,15 +112,15 @@ func failedLoginResultPage(target loginTarget, client clientSource, err error) l
 func staleSignInPage() loginPage {
 	return loginPage{
 		Status:  statusOldLink,
-		Message: "This page is from an earlier or different sign-in.",
-		Next:    nextStep{Hint: "If you're still signing in, use the newest sign-in tab. Otherwise close this one."},
+		Message: "This page is from an earlier or different login.",
+		Next:    nextStep{Hint: "If you're still logging in, use the newest login tab. Otherwise close this one."},
 	}
 }
 
 func missingCodePage(target loginTarget) loginPage {
 	return loginPage{
 		Target:  target,
-		Message: "The provider sent back no sign-in code.",
+		Message: "The provider sent back no login code.",
 		Next:    retryLogin(target),
 	}
 }
@@ -129,7 +129,7 @@ func alreadyReceivedPage(target loginTarget) loginPage {
 	return loginPage{
 		Target:  target,
 		Status:  statusAlreadyReceived,
-		Message: "mini already received this sign-in.",
+		Message: "mini already received this login.",
 		Next:    nextStep{Hint: "Your terminal shows whether it worked. You can close this tab."},
 	}
 }
@@ -164,7 +164,7 @@ const LoginTimeout = 15 * time.Minute
 func ExplainLogin(server string, err error) string {
 	// Past LoginTimeout the callback port is closed, so only the terminal can explain.
 	if errors.Is(err, context.DeadlineExceeded) {
-		return fmt.Sprintf("Sign-in timed out: the browser didn't come back to mini within %d minutes.\n",
+		return fmt.Sprintf("Login timed out: the browser didn't come back to mini within %d minutes.\n",
 			int(LoginTimeout/time.Minute)) + retryLogin(newLoginTarget(server, "")).text()
 	}
 	var failed *failedLogin
@@ -181,9 +181,9 @@ func ExplainLogin(server string, err error) string {
 
 func retryLogin(target loginTarget) nextStep {
 	if target.Name == "" {
-		return nextStep{Hint: "Close this tab and sign in again."}
+		return nextStep{Hint: "Close this tab and log in again."}
 	}
-	return nextStep{Hint: "To sign in again, run:", Commands: []string{"mini login " + target.Name}}
+	return nextStep{Hint: "To log in again, run:", Commands: []string{"mini login " + target.Name}}
 }
 
 // rejectedClientAdvice fits the fix to where the client came from: only a client mini registered

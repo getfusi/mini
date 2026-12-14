@@ -38,7 +38,7 @@ To see the page, build it, then `go build -o mini ./cmd/mini` and run `mini conf
   untrusted: render them as JSX children or attributes, never as HTML. Lint forbids
   `dangerouslySetInnerHTML`, `innerHTML`, `outerHTML` and `insertAdjacentHTML`. An upstream name never goes
   into an `id` (it may hold a space); number the element instead.
-- **One sign-in screen.** The "Connected" and "Sign-in failed" screen is also the page the login callback
+- **One login screen.** The "Connected" and "Login failed" screen is also the page the login callback
   serves (`internal/auth/login_page.html`), which inlines everything because its server exits after the
   login. Both take their styles from `internal/webtheme/theme.css` and their colours from `palette.css`,
   their marks and shared words from `sign_in.json`, and fit the name with `fit_name.js` (the login page

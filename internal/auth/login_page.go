@@ -83,11 +83,11 @@ const (
 
 func (s pageStatus) Label() string {
 	labels := webtheme.SignInScreen().Labels
-	return [...]string{labels.Failed, labels.Connected, "Not connected", "Already received", "Old sign-in link"}[s]
+	return [...]string{labels.Failed, labels.Connected, "Not connected", "Already received", "Old login link"}[s]
 }
 
 func (s pageStatus) Title() string {
-	return [...]string{"sign-in failed", "connected", "not connected", "sign-in received", "old sign-in link"}[s]
+	return [...]string{"login failed", "connected", "not connected", "login received", "old login link"}[s]
 }
 
 // Only a failed sign-in is red: a repeated or stale callback says nothing about whether the sign-in worked.

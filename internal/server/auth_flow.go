@@ -37,9 +37,9 @@ type loginOutcome struct {
 var (
 	errLoginReplaced     = errors.New("replaced by a newer login for this server; finish that one in its browser tab")
 	errLoginSettingsEdit = errors.New("the server's settings changed; run `mini login` again to log in with them")
-	errLoginServerGone   = errors.New("the server was removed; add it again with `mini add` to sign in")
+	errLoginServerGone   = errors.New("the server was removed; add it again with `mini add` to log in")
 	errLoginSavedAnother = errors.New(
-		"another login for this server was saved, such as by another mini process; mini signs in with that one",
+		"another login for this server was saved, such as by another mini process; mini logs in with that one",
 	)
 	errLoginRequestEnded = errors.New("the login request ended")
 )
@@ -143,7 +143,7 @@ func (s *Server) startPKCEFlow(
 }
 
 func loginReplacedBy(server string) error {
-	return fmt.Errorf("a sign-in to %s started, which needs the same port; sign in again once it's done", server)
+	return fmt.Errorf("a login to %s started, which needs the same port; log in again once it's done", server)
 }
 
 func (s *Server) registerAuthFlow(

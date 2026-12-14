@@ -26,7 +26,7 @@ After you upgrade mini, the next agent chat replaces an older mini that's still 
 
 `mini login` waits 15 minutes for the browser to come back. If it runs out, the terminal says so and prints the command to run again, such as `mini login linear`. The browser shows its own error page then, because mini has stopped listening.
 
-If the browser page says the sign-in link is old, it came from an earlier attempt. Run `mini login NAME` again and use the new page.
+If the browser page says the login link is old, it came from an earlier attempt. Run `mini login NAME` again and use the new page.
 
 ## Your agent doesn't see mini's tools
 

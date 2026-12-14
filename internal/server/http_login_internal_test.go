@@ -174,7 +174,7 @@ func TestServeLogin_deniedLoginSaysWhatThePageSays(t *testing.T) {
 	denyAuthorization(t, stream.authURL(t))
 
 	line := stream.next(t)
-	want := "Access was denied, so svc isn't connected to mini.\nTo sign in again, run:\n  mini login svc"
+	want := "Access was denied, so svc isn't connected to mini.\nTo log in again, run:\n  mini login svc"
 	if line["error"] == nil || line["message"] != want {
 		t.Errorf("outcome = %v, want an error saying %q", line, want)
 	}
@@ -306,7 +306,7 @@ func TestServeLogin_cancelledLoginReportsWhy(t *testing.T) {
 			if _, err := f.srv.removeServerFromAgent("svc"); err != nil {
 				t.Fatal(err)
 			}
-		}, "login cancelled: the server was removed; add it again with `mini add` to sign in"},
+		}, "login cancelled: the server was removed; add it again with `mini add` to log in"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newLoginFixture(t, authtest.OAuthMCPServerParams{})
@@ -334,7 +334,7 @@ func TestServeLogin_anotherServersLoginTakesOverTheCallbackPort(t *testing.T) {
 
 	f.postLogin(t.Context(), t, "other").authURL(t)
 
-	want := "login cancelled: a sign-in to other started, which needs the same port; sign in again once it's done"
+	want := "login cancelled: a login to other started, which needs the same port; log in again once it's done"
 	if line := waiting.next(t); line["message"] != want {
 		t.Errorf("svc's outcome = %v, want %q", line, want)
 	}

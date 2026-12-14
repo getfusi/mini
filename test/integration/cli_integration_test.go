@@ -691,7 +691,7 @@ func TestIntegrationCLI_login_aServerWithoutABrowserLoginSaysSo(t *testing.T) {
 	open := mcptest.NewHTTP(t, mcptest.Upstream{})
 	runCLI(t, cfg, "add", "myserver", "--url", open.URL, "--no-connect")
 	_, stderr, code := runCLI(t, cfg, "login", "myserver")
-	if code == 0 || !strings.Contains(stderr, "doesn't sign in through a browser") {
+	if code == 0 || !strings.Contains(stderr, "doesn't log in through a browser") {
 		t.Errorf("mini login = exit %d, %q; want it to fail saying myserver has no browser login", code, stderr)
 	}
 }
@@ -735,7 +735,7 @@ func TestIntegrationCLI_add_DetectsOAuthAndStartsAuthorization(t *testing.T) {
 	if !strings.Contains(stdout, "needs a login") {
 		t.Errorf("expected stdout to mention required OAuth authorization, got: %q", stdout)
 	}
-	if !strings.Contains(stdout, "To sign in again, run:\n    mini login myserver") {
+	if !strings.Contains(stdout, "To log in again, run:\n    mini login myserver") {
 		t.Errorf("expected stdout to point at a manual retry after the automatic flow fails, got: %q", stdout)
 	}
 

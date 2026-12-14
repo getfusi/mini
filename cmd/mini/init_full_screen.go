@@ -16,7 +16,7 @@ func quitError(kept []string) error {
 	if len(kept) == 0 {
 		return errInitQuit
 	}
-	return fmt.Errorf("init quit; kept %s, which you signed in to, but added no other servers and changed no agent",
+	return fmt.Errorf("init quit; kept %s, which you logged in to, but added no other servers and changed no agent",
 		strings.Join(kept, ", "))
 }
 
@@ -43,7 +43,7 @@ func runFullScreenInit(configDir string) error {
 func reportFullScreenInit(configDir string, out tui.Outcome, runErr error) error {
 	if !out.Saved {
 		if runErr != nil && len(out.Kept) > 0 {
-			return fmt.Errorf("%w; mini kept %s, which you signed in to", runErr, strings.Join(out.Kept, ", "))
+			return fmt.Errorf("%w; mini kept %s, which you logged in to", runErr, strings.Join(out.Kept, ", "))
 		}
 		if runErr != nil {
 			return runErr
