@@ -12,6 +12,9 @@ import (
 func upstreamToolSchemas(entries []*registry.ToolEntry) ([]map[string]any, error) {
 	out := make([]map[string]any, 0, len(entries))
 	for _, e := range entries {
+		if cardOnly(e.Def) {
+			continue
+		}
 		schema, err := proxyUpstreamToolSchema(e)
 		if err != nil {
 			return nil, err
@@ -26,6 +29,7 @@ func proxyUpstreamToolSchema(e *registry.ToolEntry) (map[string]any, error) {
 	if err != nil {
 		return nil, fmt.Errorf("tool %q: %w", e.FullName, err)
 	}
+	withoutCardDeclaration(m)
 	m["name"] = e.Server + "__" + e.ToolName.Name()
 	m["inputSchema"] = proxyInputSchema(e)
 	toolresult.AdaptOutputSchema(m)
