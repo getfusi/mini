@@ -29,8 +29,11 @@ func newPerSessionDispatch(t *testing.T, conn *transport.FakeConnection) (*Serve
 	})
 	t.Cleanup(srv.Close)
 	return srv, dispatchParams{
-		Upstream: &upstreamServer{cfg: config.ServerConfig{Name: "svc", SessionMode: config.SessionModePerSession}},
-		Tool:     "test", Session: session,
+		Upstream: &upstreamServer{
+			cfg:   config.ServerConfig{Name: "svc", SessionMode: config.SessionModePerSession},
+			clock: fakeClock,
+		},
+		Tool: "test", Session: session,
 	}
 }
 
@@ -66,6 +69,9 @@ func TestCallPerSession_toolErrorResultReturnsRawWithToolError(t *testing.T) {
 	if string(raw) != string(result) {
 		t.Fatalf("callPerSession raw = %s, want the upstream result unchanged", raw)
 	}
+	if got := call.Upstream.stats()["last_error"]; got != "tool returned error: boom" {
+		t.Errorf("last_error = %v, want the tool's error", got)
+	}
 }
 
 func TestCallPerSession_forwardsRetryFieldsAndReturnsTheInputRequest(t *testing.T) {
@@ -84,6 +90,9 @@ func TestCallPerSession_forwardsRetryFieldsAndReturnsTheInputRequest(t *testing.
 	want := `{"name":"test","arguments":null,"inputResponses":{"r1":{}},"requestState":"s0"}`
 	if string(conn.LastParams) != want {
 		t.Fatalf("per-session upstream received %s, want %s", conn.LastParams, want)
+	}
+	if got := call.Upstream.stats()["errors"]; got != int64(0) {
+		t.Errorf("errors = %v, want 0: an input request is not an error", got)
 	}
 }
 

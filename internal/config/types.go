@@ -207,11 +207,6 @@ type ServerConfig struct {
 	// Default "30s", "0" = no deadline.
 	HandshakeTimeout string `yaml:"handshake_timeout,omitempty"`
 
-	// MaxPendingRequests is the max number of concurrent in-flight calls to this
-	// upstream. New requests beyond this limit are rejected immediately with an
-	// error rather than queuing. 0 means unlimited (default).
-	MaxPendingRequests int `yaml:"max_pending_requests,omitempty"`
-
 	// DisableRetryOnRateLimit disables mini's automatic 429/503 retry for this server.
 	// When true, rate-limit errors are returned immediately to the agent.
 	// Default false: mini retries with Retry-After back-off, hiding transient limits.

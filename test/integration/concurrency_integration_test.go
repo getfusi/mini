@@ -80,42 +80,6 @@ func TestIntegrationConcurrency_parallelHTTPUpstream(t *testing.T) {
 	}
 }
 
-func countRejected(client *mcpClient, n int) int {
-	results := make(chan bool, n)
-	for range n {
-		go func() {
-			// Use AllowError path to avoid t.Fatalf in goroutines (would deadlock the channel).
-			_, isErr := client.execToolAllowError("svc", "get_item", nil)
-			results <- isErr
-		}()
-	}
-	var count int
-	for range n {
-		if <-results {
-			count++
-		}
-	}
-	return count
-}
-
-func TestIntegrationConcurrency_MaxPendingRequests(t *testing.T) {
-	t.Parallel()
-	dir := mockFixtureDir(t, map[string]string{"get_item": `{"id":1}`})
-	cfg := t.TempDir()
-	faultJSON := `{"tool":"get_item","method":"tools/call","type":"delay","delay_ms":2000}`
-	writeFaultServer(t, faultServerParams{
-		ConfigDir:          cfg,
-		ServerName:         "svc",
-		Fixtures:           dir,
-		FaultJSON:          faultJSON,
-		MaxPendingRequests: 2,
-	})
-	client := startServer(t, cfg)
-	if countRejected(client, 10) == 0 {
-		t.Error("expected at least one request to be rejected with max_pending_requests: 2")
-	}
-}
-
 func TestIntegrationConcurrency_parallel(t *testing.T) {
 	t.Parallel()
 	dir := mockFixtureDir(t, map[string]string{"get_item": `{"id":1}`})

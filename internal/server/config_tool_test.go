@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/config/configtest"
@@ -142,111 +141,6 @@ func TestProjectionTruncation_fieldNameAndChars(t *testing.T) {
 	}
 	if notice["file"] == nil {
 		t.Error("expected file to be written when truncation occurred")
-	}
-}
-
-type assertHealthStatsParams struct {
-	T          *testing.T
-	Server     *server.Server
-	ServerName string
-	WantCalls  int
-}
-
-func assertHealthStats(params assertHealthStatsParams) {
-	params.T.Helper()
-	var status map[string]any
-	json.Unmarshal(
-		[]byte(
-			toolResultText(
-				params.T,
-				serve(params.T, params.Server, callTool("config", map[string]any{"action": "status"})),
-			),
-		),
-		&status,
-	)
-	servers, _ := status["servers"].(map[string]any)
-	svc, _ := servers[params.ServerName].(map[string]any)
-	if calls, _ := svc["calls"].(float64); int(calls) != params.WantCalls {
-		params.T.Errorf("expected %d calls, got %v", params.WantCalls, calls)
-	}
-	if svc["last_call"] == nil {
-		params.T.Error("expected last_call timestamp")
-	}
-	lastCall, _ := svc["last_call"].(string)
-	if _, err := time.Parse(time.RFC3339, lastCall); err != nil {
-		params.T.Errorf("last_call not RFC3339: %q", lastCall)
-	}
-}
-
-func TestHealthStatsAfterCalls(t *testing.T) {
-	srv := newTestServer(t, server.Params{})
-	t.Cleanup(srv.Close)
-	const nCalls = 3
-	fake := &transport.FakeConnection{
-		Tools: []transport.ToolDefinition{{Name: "ping", Description: "ping", InputSchema: json.RawMessage(`{}`)}},
-		Responses: map[string]json.RawMessage{
-			"tools/call": json.RawMessage(`{"content":[{"type":"text","text":"{}"}]}`),
-		},
-	}
-	addEdgeConn(addConnectionParams{T: t, Server: srv, Config: config.ServerConfig{Name: "svc"}, Connection: fake})
-	for i := 0; i < nCalls; i++ {
-		serve(t, srv, callTool("svc__ping", map[string]any{}))
-	}
-	assertHealthStats(assertHealthStatsParams{T: t, Server: srv, ServerName: "svc", WantCalls: nCalls})
-}
-
-func TestHealthStats_upstreamToolErrorRecorded(t *testing.T) {
-	failing := func() *transport.FakeConnection {
-		conn := fakeConn("ping")
-		conn.Responses["tools/call"] = json.RawMessage(`{"isError":true,"content":[{"type":"text","text":"boom"}]}`)
-		return conn
-	}
-
-	t.Run("proxy mode", func(t *testing.T) {
-		srv := newTestServer(t, server.Params{})
-		t.Cleanup(srv.Close)
-		addProxyConn(addProxyConnParams{T: t, Server: srv, Name: "svc", Connection: failing()})
-		resp := serve(t, srv, callTool("svc__ping", map[string]any{}))
-		assertIsErrorResult(t, resp)
-		assertFailedCallRecorded(
-			assertFailedCallRecordedParams{
-				T:             t,
-				Server:        srv,
-				ServerName:    "svc",
-				WantLastError: "tool returned error: boom",
-			},
-		)
-	})
-}
-
-type assertFailedCallRecordedParams struct {
-	T             *testing.T
-	Server        *server.Server
-	ServerName    string
-	WantLastError string
-}
-
-func assertFailedCallRecorded(params assertFailedCallRecordedParams) {
-	params.T.Helper()
-	var status map[string]any
-	if err := json.Unmarshal(
-		[]byte(
-			toolResultText(
-				params.T,
-				serve(params.T, params.Server, callTool("config", map[string]any{"action": "status"})),
-			),
-		),
-		&status,
-	); err != nil {
-		params.T.Fatalf("status is not JSON: %v", err)
-	}
-	servers, _ := status["servers"].(map[string]any)
-	svc, _ := servers[params.ServerName].(map[string]any)
-	if errs, _ := svc["errors"].(float64); errs != 1 {
-		params.T.Errorf("errors = %v, want 1", svc["errors"])
-	}
-	if svc["last_error"] != params.WantLastError {
-		params.T.Errorf("last_error = %v, want %q", svc["last_error"], params.WantLastError)
 	}
 }
 

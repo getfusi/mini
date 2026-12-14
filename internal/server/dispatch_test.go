@@ -3,21 +3,18 @@
 package server_test
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/mcptest"
 	"github.com/getfusi/mini/internal/server"
-	"github.com/getfusi/mini/internal/transport"
 )
 
 var (
@@ -201,7 +198,7 @@ func TestDispatch_onlyAConnectionErrorReplacesTheConnection(t *testing.T) {
 
 func checkSharedUpstreamFailure(t *testing.T, failure upstreamFailure) {
 	up := failingUpstream(t, failure)
-	srv := serveSharedUpstream(t, config.ServerConfig{
+	srv := serveUpstream(t, config.ServerConfig{
 		Name: "svc", Transport: "http", URL: up.URL, ToolTimeout: failure.toolTimeout,
 	})
 	before := connectionsOpened(up)
@@ -237,6 +234,91 @@ func checkPerSessionUpstreamFailure(t *testing.T, failure upstreamFailure) {
 	if redialed := connectionsOpened(up) > afterFirst; redialed != failure.wantReconnect {
 		t.Errorf("second call redialed = %v, want %v", redialed, failure.wantReconnect)
 	}
+}
+
+type recordedCall struct {
+	name          string
+	upstream      func(*testing.T) *mcptest.Server
+	toolTimeout   string
+	wantErrors    float64
+	wantLastError string
+}
+
+var recordedCalls = []recordedCall{
+	{name: "success", upstream: func(t *testing.T) *mcptest.Server {
+		return mcptest.NewHTTP(t, mcptest.Upstream{Tools: pingTools, Methods: pongMethods})
+	}},
+	{name: "tool error", upstream: func(t *testing.T) *mcptest.Server {
+		boom := mcptest.Reply{Result: map[string]any{
+			"isError": true, "content": []map[string]any{{"type": "text", "text": "boom"}},
+		}}
+		methods := map[string]mcptest.Method{"tools/call": func(mcptest.Request) mcptest.Reply { return boom }}
+		return mcptest.NewHTTP(t, mcptest.Upstream{Tools: pingTools, Methods: methods})
+	}, wantErrors: 1, wantLastError: "tool returned error: boom"},
+	{name: "connection error", upstream: func(t *testing.T) *mcptest.Server {
+		return failingUpstream(t, upstreamFailure{fail: answerDropped})
+	}, wantErrors: 1},
+	{name: "caller timeout", upstream: func(t *testing.T) *mcptest.Server {
+		return failingUpstream(t, upstreamFailure{fail: answerNothingUntilCallerGivesUp})
+	}, toolTimeout: "50ms", wantErrors: 1},
+}
+
+func TestDispatch_recordsEachCallAndItsFailureInStatus(t *testing.T) {
+	for _, tc := range recordedCalls {
+		t.Run("shared/"+tc.name, func(t *testing.T) { checkRecordedCall(t, tc, config.SessionModeShared) })
+		t.Run("per_session/"+tc.name, func(t *testing.T) { checkRecordedCall(t, tc, config.SessionModePerSession) })
+	}
+}
+
+func checkRecordedCall(t *testing.T, tc recordedCall, mode config.SessionMode) {
+	srv := serveUpstream(t, config.ServerConfig{
+		Name: "svc", Transport: "http", URL: tc.upstream(t).URL, ToolTimeout: tc.toolTimeout, SessionMode: mode,
+	})
+	serve(t, srv, callTool("svc__ping", map[string]any{}))
+	st := serverStatus(t, srv, "svc")
+	if st["calls"] != float64(1) || st["errors"] != tc.wantErrors {
+		t.Errorf("calls = %v, errors = %v, want 1 and %v", st["calls"], st["errors"], tc.wantErrors)
+	}
+	if lastCall, _ := st["last_call"].(string); !isRFC3339(lastCall) {
+		t.Errorf("last_call = %v, want an RFC3339 time", st["last_call"])
+	}
+	if _, ok := st["avg_latency_ms"]; !ok {
+		t.Error("status has no avg_latency_ms")
+	}
+	checkRecordedLastError(t, tc, st["last_error"])
+}
+
+func checkRecordedLastError(t *testing.T, tc recordedCall, lastError any) {
+	t.Helper()
+	switch {
+	case tc.wantErrors == 0 && lastError != nil:
+		t.Errorf("last_error = %v, want none", lastError)
+	case tc.wantLastError != "" && lastError != tc.wantLastError:
+		t.Errorf("last_error = %v, want %q", lastError, tc.wantLastError)
+	case tc.wantErrors > 0 && lastError == nil:
+		t.Error("status has no last_error")
+	}
+}
+
+func isRFC3339(s string) bool {
+	_, err := time.Parse(time.RFC3339, s)
+	return err == nil
+}
+
+func serverStatus(t *testing.T, srv *server.Server, name string) map[string]any {
+	t.Helper()
+	text := toolResultText(t, serve(t, srv, callTool("config", map[string]any{"action": "status"})))
+	var status struct {
+		Servers map[string]map[string]any `json:"servers"`
+	}
+	if err := json.Unmarshal([]byte(text), &status); err != nil {
+		t.Fatalf("status is not JSON: %v: %s", err, text)
+	}
+	st, ok := status.Servers[name]
+	if !ok {
+		t.Fatalf("status lists no server %q: %s", name, text)
+	}
+	return st
 }
 
 type legacy400 struct {
@@ -295,7 +377,7 @@ func checkLegacy400(t *testing.T, tc legacy400, open func(*testing.T, *mcptest.S
 }
 
 func pingShared(t *testing.T, up *mcptest.Server) func() string {
-	srv := serveSharedUpstream(t, config.ServerConfig{Name: "svc", Transport: "http", URL: up.URL})
+	srv := serveUpstream(t, config.ServerConfig{Name: "svc", Transport: "http", URL: up.URL})
 	return func() string {
 		text := toolResultText(t, serve(t, srv, callTool("svc__ping", map[string]any{})))
 		if srv.IsOpening("svc") {
@@ -311,133 +393,11 @@ func pingPerSession(t *testing.T, up *mcptest.Server) func() string {
 	return func() string { return httpExecToolText(call) }
 }
 
-func serveSharedUpstream(t *testing.T, sc config.ServerConfig) *server.Server {
+func serveUpstream(t *testing.T, sc config.ServerConfig) *server.Server {
 	t.Helper()
 	srv, _ := newReconnectSrv(t)
 	if err := srv.AddUpstream(t.Context(), sc); err != nil {
 		t.Fatal(err)
 	}
 	return srv
-}
-
-func failingUpstream(t *testing.T, failure upstreamFailure) *mcptest.Server {
-	t.Helper()
-	var answered atomic.Bool
-	var sessions atomic.Int64
-	intercept := func(w http.ResponseWriter, r *http.Request) bool {
-		method, id := peekRPCRequest(t, r)
-		if method == "initialize" && failure.issuesSessionIDs {
-			w.Header().Set("Mcp-Session-Id", fmt.Sprintf("session-%d", sessions.Add(1)))
-		}
-		if method != "tools/call" || (answered.Swap(true) && !failure.failEveryCall) {
-			return false
-		}
-		failure.fail(interceptedCall{T: t, W: w, R: r, ID: id})
-		return true
-	}
-	upstream := mcptest.Upstream{Tools: pingTools, Methods: pongMethods, Intercept: intercept}
-	if failure.modern {
-		upstream.Methods = modernPongMethods
-	}
-	return mcptest.NewHTTP(t, upstream)
-}
-
-var modernPongMethods = map[string]mcptest.Method{
-	"server/discover": func(mcptest.Request) mcptest.Reply {
-		return mcptest.Reply{Result: transport.DiscoverResult{
-			ResultType: "complete", SupportedVersions: transport.ModernVersions, CacheScope: "private",
-		}}
-	},
-	"tools/list": func(mcptest.Request) mcptest.Reply {
-		return mcptest.Reply{Result: map[string]any{
-			"resultType": "complete", "ttlMs": 0, "cacheScope": "private",
-			"tools": []transport.ToolDefinition{{Name: "ping", InputSchema: json.RawMessage(`{"type":"object"}`)}},
-		}}
-	},
-	"tools/call": pongMethods["tools/call"],
-}
-
-func peekRPCRequest(t *testing.T, r *http.Request) (string, json.RawMessage) {
-	t.Helper()
-	body, err := io.ReadAll(r.Body)
-	if err != nil {
-		t.Errorf("read upstream request: %v", err)
-	}
-	r.Body = io.NopCloser(bytes.NewReader(body))
-	var request struct {
-		Method string          `json:"method"`
-		ID     json.RawMessage `json:"id"`
-	}
-	if err := json.Unmarshal(body, &request); err != nil {
-		t.Errorf("decode upstream request %q: %v", body, err)
-	}
-	return request.Method, request.ID
-}
-
-func connectionsOpened(up *mcptest.Server) int64 {
-	return int64(up.Count("server/discover"))
-}
-
-type interceptedCall struct {
-	T  *testing.T
-	W  http.ResponseWriter
-	R  *http.Request
-	ID json.RawMessage
-}
-
-func answerStatus(status int) func(interceptedCall) {
-	return func(c interceptedCall) { http.Error(c.W, "upstream failed", status) }
-}
-
-func answerRateLimited(c interceptedCall) {
-	c.W.Header().Set("Retry-After", "0")
-	http.Error(c.W, "slow down", http.StatusTooManyRequests)
-}
-
-func answerDropped(c interceptedCall) { dropConn(c.T, c.W) }
-
-func answerSessionRejected(c interceptedCall) {
-	c.W.Header().Set("Content-Type", "application/json")
-	c.W.WriteHeader(http.StatusBadRequest)
-	writeJSON(c.T, c.W, map[string]any{
-		"jsonrpc": transport.JsonRPCVersion, "id": nil,
-		"error": map[string]any{"code": -32000, "message": "Bad Request: No valid session ID provided"},
-	})
-}
-
-func answerRPCErrorStatus(c interceptedCall) {
-	c.W.Header().Set("Content-Type", "application/json")
-	c.W.WriteHeader(http.StatusBadRequest)
-	writeJSON(c.T, c.W, map[string]any{
-		"jsonrpc": transport.JsonRPCVersion, "id": c.ID,
-		"error": map[string]any{"code": transport.CodeInvalidParams, "message": "bad args"},
-	})
-}
-
-func answerUnknownResultType(c interceptedCall) {
-	c.W.Header().Set("Content-Type", "application/json")
-	writeJSON(c.T, c.W, map[string]any{
-		"jsonrpc": transport.JsonRPCVersion, "id": c.ID, "result": map[string]any{"resultType": "teleport"},
-	})
-}
-
-func answerNothingUntilCallerGivesUp(c interceptedCall) { <-c.R.Context().Done() }
-
-func answerPartlyUntilCallerGivesUp(c interceptedCall) {
-	c.W.Header().Set("Content-Type", "application/json")
-	c.W.WriteHeader(http.StatusOK)
-	if _, err := c.W.Write([]byte(`{"jsonrpc":"2.0",`)); err != nil {
-		c.T.Errorf("write partial body: %v", err)
-	}
-	if err := http.NewResponseController(c.W).Flush(); err != nil {
-		c.T.Errorf("flush partial body: %v", err)
-	}
-	<-c.R.Context().Done()
-}
-
-func writeJSON(t *testing.T, w io.Writer, v any) {
-	t.Helper()
-	if err := json.NewEncoder(w).Encode(v); err != nil {
-		t.Errorf("write upstream fail: %v", err)
-	}
 }
