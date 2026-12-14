@@ -115,16 +115,3 @@ func (s *Server) dialPerSessionConn(
 	}
 	return session.GetOrSetConn(upstream.cfg.Name, conn), nil
 }
-
-func (s *Server) isUpstreamConnected(name string) bool {
-	u := s.upstreams.get(name)
-	return u != nil && u.currentConn() != nil
-}
-
-func (s *Server) getUpstream(serverName string) (*upstreamServer, error) {
-	u := s.upstreams.get(serverName)
-	if u == nil {
-		return nil, fmt.Errorf("server not connected: %s", serverName)
-	}
-	return u, nil
-}

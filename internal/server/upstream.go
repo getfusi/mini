@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -51,11 +50,6 @@ type upstreamServer struct {
 	estTokensSaved atomic.Int64
 	lastCallAt     atomic.Pointer[time.Time]
 	lastErrMsg     atomic.Pointer[string]
-}
-
-func (u *upstreamServer) adoptToolList(toolList transport.ToolList) {
-	u.lastDefs = toolList.Tools
-	u.refresher.published(toolList.Freshness)
 }
 
 type callToolParams struct {
@@ -196,8 +190,23 @@ func (u *upstreamServer) recordSaved(session *Session, latencyMs, saved int64) {
 	session.recordCall(latencyMs, saved, false)
 }
 
-func (u *upstreamServer) offers(tool string) bool {
-	u.mu.RLock()
-	defer u.mu.RUnlock()
-	return slices.ContainsFunc(u.lastDefs, func(def transport.ToolDefinition) bool { return def.Name == tool })
+// classifyCallError spares calls cut short and JSON-RPC errors: only the connection's faults call for a reconnect.
+func classifyCallError(err error) error {
+	var rpcErr *transport.RPCError
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) || errors.As(err, &rpcErr) {
+		return err
+	}
+	return connError{err}
+}
+
+// markConnError skips classifying: a transport error that timed out still means the connection is gone.
+func markConnError(err error) error { return connError{err} }
+
+type connError struct{ err error }
+
+func (e connError) Error() string { return e.err.Error() }
+func (e connError) Unwrap() error { return e.err }
+func isConnError(err error) bool {
+	var ce connError
+	return errors.As(err, &ce)
 }

@@ -1,7 +1,9 @@
 package server
 
 import (
+	"fmt"
 	"slices"
+	"strings"
 	"sync"
 )
 
@@ -93,4 +95,90 @@ func (b *broadcast) signal() {
 	defer b.mu.Unlock()
 	close(b.ch)
 	b.ch = make(chan struct{})
+}
+
+type nameLocks struct {
+	mu    sync.Mutex
+	locks map[string]*nameLock
+}
+type nameLock struct {
+	sync.Mutex
+	refs int
+}
+
+func (l *nameLocks) lock(name string) (unlock func()) {
+	name = nameKey(name)
+	l.mu.Lock()
+	nl := l.entryLocked(name)
+	nl.refs++
+	l.mu.Unlock()
+	nl.Lock()
+	return func() { l.release(name, nl) }
+}
+
+func (l *nameLocks) tryLock(name string) (unlock func(), ok bool) {
+	name = nameKey(name)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	nl := l.entryLocked(name)
+	// A held lock has refs > 0, so failing here leaves no entry behind.
+	if !nl.TryLock() {
+		return nil, false
+	}
+	nl.refs++
+	return func() { l.release(name, nl) }, true
+}
+
+func (l *nameLocks) entryLocked(name string) *nameLock {
+	if l.locks == nil {
+		l.locks = make(map[string]*nameLock)
+	}
+	nl := l.locks[name]
+	if nl == nil {
+		nl = &nameLock{}
+		l.locks[name] = nl
+	}
+	return nl
+}
+
+func (l *nameLocks) release(name string, nl *nameLock) {
+	nl.Unlock()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if nl.refs--; nl.refs == 0 {
+		delete(l.locks, name)
+	}
+}
+
+func nameKey(name string) string { return strings.ToLower(name) }
+
+func (s *Server) isKnownServer(name string) bool {
+	return s.upstreams.get(name) != nil
+}
+
+func (s *Server) isConfigServer(name string) bool {
+	u := s.upstreams.get(name)
+	return u != nil && u.fromConfig
+}
+
+func (s *Server) isUpstreamConnected(name string) bool {
+	u := s.upstreams.get(name)
+	return u != nil && u.currentConn() != nil
+}
+
+func (s *Server) getUpstream(serverName string) (*upstreamServer, error) {
+	u := s.upstreams.get(serverName)
+	if u == nil {
+		return nil, fmt.Errorf("server not connected: %s", serverName)
+	}
+	return u, nil
+}
+
+func (s *Server) snapshotUpstreams() []*upstreamServer {
+	return s.upstreams.snapshot()
+}
+
+func (s *Server) snapshotConnectedUpstreams() []*upstreamServer {
+	upstreams := s.upstreams.snapshot()
+	return slices.DeleteFunc(upstreams, func(u *upstreamServer) bool { return u.currentConn() == nil })
 }

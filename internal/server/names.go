@@ -2,7 +2,6 @@ package server
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/getfusi/mini/internal/config"
 )
@@ -15,8 +14,6 @@ func validateServerName(name string) error {
 	}
 	return nil
 }
-
-func nameKey(name string) string { return strings.ToLower(name) }
 
 func (s *Server) savedServerName(name string) string {
 	if u := s.upstreams.get(name); u != nil {
