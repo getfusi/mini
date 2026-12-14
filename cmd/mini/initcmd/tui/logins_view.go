@@ -11,6 +11,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/getfusi/mini/cmd/mini/initcmd"
+	"github.com/getfusi/mini/internal/auth"
 	"github.com/getfusi/mini/internal/transport"
 )
 
@@ -175,6 +176,9 @@ func (s *loginsScreen) state(status initcmd.ServerStatus) string {
 	if s.pending != nil && s.pending.name == status.Name {
 		if s.pending.url == "" {
 			return "starting the login…"
+		}
+		if site := auth.SignInSite(s.pending.url); site != "" {
+			return "sign in at " + site + " in your browser; if it didn't open, use this link:"
 		}
 		return "waiting for the browser; if it didn't open, use this link:"
 	}

@@ -130,32 +130,59 @@ func stableScopes(groups ...[]string) []string {
 	return scopes
 }
 
-func validateConfiguredIssuer(a *config.AuthConfig, meta *ServerMeta) error {
+// A client with a secret needs auth.issuer, so a server can't steer the secret to an authorization server the
+// user never registered with. A public client is held to the issuer of its last login instead.
+func validateConfiguredIssuer(a *config.AuthConfig, meta *ServerMeta, lastLoginIssuer string) error {
 	issuer := meta.Issuer
-	if a.Issuer == issuer {
+	switch {
+	case a.Issuer == issuer:
 		return nil
-	}
-	if a.Issuer == "" && meta.CIMDSupported && portableClientID(a) {
-		return nil
-	}
-	if a.Issuer == "" {
+	case a.Issuer != "":
 		return fmt.Errorf(
-			"configured OAuth client requires auth.issuer identifying the server that registered it; discovery reports %q",
+			"configured OAuth client belongs to issuer %q, but the server now uses %q; configure a client registered with that issuer",
+			a.Issuer,
 			issuer,
 		)
+	case portableClientID(a) && meta.CIMDSupported:
+		return nil
+	case !publicClient(a):
+		return fmt.Errorf(
+			"configured OAuth client has a secret, so it requires auth.issuer identifying the server that registered it; "+
+				"discovery reports %q",
+			issuer,
+		)
+	case lastLoginIssuer == "", lastLoginIssuer == issuer:
+		return nil
 	}
+	return movedIssuerError(lastLoginIssuer, issuer)
+}
+
+func movedIssuerError(lastLoginIssuer, issuer string) error {
 	return fmt.Errorf(
-		"configured OAuth client belongs to issuer %q, but the server now uses %q; configure a client registered with that issuer",
-		a.Issuer,
+		"the server's login moved from issuer %q, where this client last signed in, to %q; "+
+			"if the move is expected, set auth.issuer to %q",
+		lastLoginIssuer,
+		issuer,
 		issuer,
 	)
+}
+
+func publicClient(a *config.AuthConfig) bool {
+	return a.ClientSecret == "" && (a.TokenEndpointAuthMethod == "" || a.TokenEndpointAuthMethod == "none")
+}
+
+func lastConfiguredLoginIssuer(configDir, serverName, clientID string) string {
+	login, err := LoadLogin(configDir, serverName)
+	if err != nil || !login.Client.Configured || login.Client.ID != clientID {
+		return ""
+	}
+	return login.Issuer
 }
 
 func portableClientID(a *config.AuthConfig) bool {
 	u, err := url.Parse(a.ClientID)
 	return err == nil && u.Scheme == "https" && u.Host != "" && u.Path != "" && u.User == nil && u.Fragment == "" &&
-		a.ClientSecret == "" &&
-		(a.TokenEndpointAuthMethod == "" || a.TokenEndpointAuthMethod == "none")
+		publicClient(a)
 }
 
 type discoveryParams struct {
@@ -249,7 +276,8 @@ type ClientRegParams struct {
 
 func resolveClient(ctx context.Context, p ClientRegParams) (LoginClient, error) {
 	if p.AuthConfig.ClientID != "" {
-		if err := validateConfiguredIssuer(p.AuthConfig, p.Meta); err != nil {
+		lastIssuer := lastConfiguredLoginIssuer(p.ConfigDir, p.ServerName, p.AuthConfig.ClientID)
+		if err := validateConfiguredIssuer(p.AuthConfig, p.Meta, lastIssuer); err != nil {
 			return LoginClient{}, err
 		}
 		return LoginClient{ID: p.AuthConfig.ClientID, Configured: true}, nil

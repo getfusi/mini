@@ -386,7 +386,7 @@ func TestLoginsScreen_aLoginShowsItsURLThenHowItEnded(t *testing.T) {
 
 	_, cmd := s.handle(press("enter"))
 	s.update(cmd())
-	want := "> linear  waiting for the browser; if it didn't open, use this link:\n" +
+	want := "> linear  sign in at auth.example in your browser; if it didn't open, use this link:\n" +
 		"          https://auth.example/linear\n"
 	if text := loginsText(s); !strings.Contains(text, want) {
 		t.Fatalf("screen:\n%s\nwant linear waiting with its URL below", text)

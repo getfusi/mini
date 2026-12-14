@@ -8,6 +8,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"sync"
 	"syscall"
 	"time"
@@ -136,6 +137,15 @@ func buildPKCEConfig(ac *config.AuthConfig, callbackPort int) (*oauth2.Config, s
 }
 
 func (l *BrowserLogin) AuthURL() string { return l.authURL }
+
+// SignInSite is the host a login's authorize URL sends the browser to, so the user can see where they sign in.
+func SignInSite(authURL string) string {
+	u, err := url.Parse(authURL)
+	if err != nil {
+		return ""
+	}
+	return u.Host
+}
 
 func (l *BrowserLogin) CallbackPort() int { return l.callbackPort }
 

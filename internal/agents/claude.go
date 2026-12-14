@@ -10,11 +10,10 @@ import (
 
 type claudeMCPEntry struct {
 	clientEntryFields
-	Type     string `json:"type"`
-	URL      string `json:"url"`
-	Disabled bool   `json:"disabled"`
-	// Kept raw so a key mini has no counterpart for (scopes, authServerMetadataUrl) is named, not lost silently.
-	OAuth map[string]json.RawMessage `json:"oauth"`
+	Type     string          `json:"type"`
+	URL      string          `json:"url"`
+	Disabled bool            `json:"disabled"`
+	OAuth    json.RawMessage `json:"oauth"`
 }
 
 var claudeFormat = entryFormat{
@@ -67,14 +66,27 @@ func (e claudeMCPEntry) server(name string) Server {
 	return Server{Config: fields.stdioServer(name), Disabled: e.Disabled}
 }
 
-// Claude keeps the client secret in its keychain, so only the ID and port can come across. The login
-// still needs auth.issuer, which a Claude entry doesn't hold.
 func (e claudeMCPEntry) oauthConfig() *config.AuthConfig {
-	id, port := oauthField[string](e.OAuth, "clientId"), oauthField[int](e.OAuth, "callbackPort")
+	fields, ok := e.oauthObject()
+	if !ok {
+		return nil
+	}
+	id, port := oauthField[string](fields, "clientId"), oauthField[int](fields, "callbackPort")
 	if id == "" && port == 0 {
 		return nil
 	}
+	// Claude keeps any client secret in its keychain, out of this file.
 	return &config.AuthConfig{Type: config.AuthTypeOAuth2, ClientID: id, CallbackPort: port}
+}
+
+func (e claudeMCPEntry) oauthObject() (fields map[string]json.RawMessage, ok bool) {
+	if e.OAuth == nil || string(e.OAuth) == "null" {
+		return nil, true
+	}
+	if err := json.Unmarshal(e.OAuth, &fields); err != nil || fields == nil {
+		return nil, false
+	}
+	return fields, true
 }
 
 // A value of the wrong type reads as absent, so one odd entry never blocks the rest of an import.
@@ -84,11 +96,26 @@ func oauthField[T any](oauth map[string]json.RawMessage, key string) T {
 	return value
 }
 
+func oauthKeyCarried(key string, ac *config.AuthConfig) bool {
+	switch {
+	case ac == nil:
+		return false
+	case key == "clientId":
+		return ac.ClientID != ""
+	case key == "callbackPort":
+		return ac.CallbackPort != 0
+	}
+	return false
+}
+
 func (e claudeMCPEntry) unmappedOAuthKeys(sc config.ServerConfig) []string {
+	fields, ok := e.oauthObject()
+	if !ok {
+		return []string{"oauth"}
+	}
 	var unmapped []string
-	for _, key := range slices.Sorted(maps.Keys(e.OAuth)) {
-		carried := sc.Auth != nil && (key == "clientId" || key == "callbackPort")
-		if !carried {
+	for _, key := range slices.Sorted(maps.Keys(fields)) {
+		if !oauthKeyCarried(key, sc.Auth) {
 			unmapped = append(unmapped, "oauth."+key)
 		}
 	}

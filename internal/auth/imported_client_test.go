@@ -7,7 +7,6 @@ import (
 	"net"
 	"net/url"
 	"strconv"
-	"strings"
 	"testing"
 
 	"github.com/getfusi/mini/internal/agents"
@@ -23,7 +22,7 @@ func TestBeginLogin_ClaudeImportedOAuthApp_AuthorizesWithItsClientIDAndPort(t *t
 	if err != nil {
 		t.Fatal(err)
 	}
-	port, _ := strconv.Atoi(portText) //nolint:errcheck // SplitHostPort returned a numeric port
+	port, _ := strconv.Atoi(portText) //nolint:errcheck // a TCP listener's port is numeric
 	entry := fmt.Sprintf(
 		`{"mcpServers":{"acme":{"type":"http","url":"%s/mcp","oauth":{"clientId":"imported-client","callbackPort":%d}}}}`,
 		mock.Srv.URL,
@@ -33,10 +32,8 @@ func TestBeginLogin_ClaudeImportedOAuthApp_AuthorizesWithItsClientIDAndPort(t *t
 	if err != nil {
 		t.Fatalf("ParseClaude: %v", err)
 	}
-	sc := servers["acme"].Config
-	sc.Auth.Issuer = mock.Srv.URL // the one setting an import can't know; the user adds it, as docs/logins.md says
 
-	login, err := auth.BeginLogin(t.Context(), sc, beginLoginParams(t))
+	login, err := auth.BeginLogin(t.Context(), servers["acme"].Config, beginLoginParams(t))
 	if err != nil {
 		t.Fatalf("BeginLogin: %v", err)
 	}
@@ -55,21 +52,5 @@ func TestBeginLogin_ClaudeImportedOAuthApp_AuthorizesWithItsClientIDAndPort(t *t
 	}
 	if redirect.Port() != portText {
 		t.Errorf("redirect_uri = %q, want port %s from the import", redirect, portText)
-	}
-}
-
-func TestBeginLogin_ClaudeImportedOAuthApp_WithoutIssuerNamesTheSetting(t *testing.T) {
-	mock := authtest.NewTokenServer(t)
-	entry := fmt.Sprintf(
-		`{"mcpServers":{"acme":{"type":"http","url":"%s/mcp","oauth":{"clientId":"imported-client"}}}}`, mock.Srv.URL)
-	servers, err := agents.ParseClaude([]byte(entry))
-	if err != nil {
-		t.Fatalf("ParseClaude: %v", err)
-	}
-
-	_, err = auth.BeginLogin(t.Context(), servers["acme"].Config, beginLoginParams(t))
-
-	if err == nil || !strings.Contains(err.Error(), "auth.issuer") {
-		t.Errorf("BeginLogin error = %v, want it to name auth.issuer", err)
 	}
 }

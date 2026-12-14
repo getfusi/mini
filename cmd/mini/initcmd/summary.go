@@ -83,7 +83,7 @@ func writeImportNotes(b *strings.Builder, r Report) {
 		fmt.Fprintln(b, IgnoredSettingsNote(name, r.Import.DroppedSettings[name], file))
 	}
 	for _, name := range slices.Sorted(maps.Keys(r.Import.OAuthClients)) {
-		fmt.Fprintln(b, OAuthClientNote(name, config.ServerPath(r.ConfigDir, name)))
+		fmt.Fprintln(b, OAuthClientNote(name, config.ServerPath(r.ConfigDir, name), r.Import.OAuthClients[name]))
 	}
 	for _, l := range r.Import.LoosenedLimits {
 		entry, file := PrintableEntryName(l.Entry.Name), config.ServerPath(r.ConfigDir, l.Server)
@@ -102,12 +102,16 @@ func IgnoredSettingsNote(name string, settings []string, file string) string {
 		name, strings.Join(settings, ", "), file)
 }
 
-// The agent's keychain holds the client secret and its entry has no issuer, which mini needs to trust the client ID.
-func OAuthClientNote(name, file string) string {
+func OAuthClientNote(name, file string, ac *config.AuthConfig) string {
+	kept := "kept its OAuth client ID"
+	if ac.CallbackPort != 0 {
+		kept += " and callback port"
+	}
 	return fmt.Sprintf(
-		"%s kept its OAuth client ID and callback port; add auth.issuer to %s (mini auth %s names it) and, "+
-			"if the app has a client secret, client_secret, which mini can't read from the agent",
+		"%s %s; if the app has a client secret, add client_secret and "+
+			"auth.issuer to %s (mini auth %s names the issuer), since mini can't read the secret from the agent",
 		name,
+		kept,
 		file,
 		name,
 	)

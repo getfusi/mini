@@ -60,7 +60,7 @@ func (imp serverImport) reportCaveats(saved ops.AddedServer, server agents.Serve
 		printNotice(imp.out, "  %s: %s\n", imp.source, initcmd.IgnoredSettingsNote(name, ignored, path))
 	}
 	if oauth := server.Config.Auth; oauth != nil && oauth.ClientID != "" {
-		printNotice(imp.out, "  %s: %s\n", imp.source, initcmd.OAuthClientNote(name, path))
+		printNotice(imp.out, "  %s: %s\n", imp.source, initcmd.OAuthClientNote(name, path, oauth))
 	}
 	for _, note := range initcmd.StaticHeaderNotes(name, server.UnusedEnvHeaders, path) {
 		printNotice(imp.out, "  %s: %s\n", imp.source, note)

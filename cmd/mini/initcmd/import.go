@@ -1,6 +1,7 @@
 package initcmd
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"regexp"
@@ -24,9 +25,7 @@ type ImportPlan struct {
 	// agent would read it from once that is set.
 	StaticHeaders  map[string]map[string]string
 	LoosenedLimits []LoosenedEntry
-	// OAuthClients names the imported servers that kept an OAuth client ID, which still needs
-	// its issuer and, if the app has one, its secret.
-	OAuthClients map[string]bool
+	OAuthClients   map[string]*config.AuthConfig
 }
 
 type LoosenedEntry struct {
@@ -126,7 +125,7 @@ type addCandidateParams struct {
 func PlanImport(p ImportParams) ImportPlan {
 	plan := ImportPlan{
 		DroppedSettings: map[string][]string{}, StaticHeaders: map[string]map[string]string{},
-		OAuthClients: map[string]bool{},
+		OAuthClients: map[string]*config.AuthConfig{},
 	}
 	var groups []*serverGroup
 	for _, e := range p.readCandidates(&plan) {
@@ -212,6 +211,7 @@ func addToGroup(groups []*serverGroup, e agentEntry) []*serverGroup {
 }
 
 func (g *serverGroup) add(e agentEntry) {
+	g.config.Auth = fillOAuthClient(g.config.Auth, e.server.Config.Auth)
 	switch {
 	case e.server.Disabled:
 	case !g.enabled():
@@ -220,6 +220,17 @@ func (g *serverGroup) add(e agentEntry) {
 		g.config.Permissions = config.MergeLimits(g.config.Permissions, e.server.Config.Permissions)
 	}
 	g.entries = append(g.entries, e)
+}
+
+// One agent's entry can hold only the callback port while another holds the client ID for the same server.
+func fillOAuthClient(kept, other *config.AuthConfig) *config.AuthConfig {
+	if kept == nil || other == nil {
+		return cmp.Or(kept, other)
+	}
+	merged := *kept
+	merged.ClientID = cmp.Or(merged.ClientID, other.ClientID)
+	merged.CallbackPort = cmp.Or(merged.CallbackPort, other.CallbackPort)
+	return &merged
 }
 
 func (g *serverGroup) enabled() bool {
@@ -316,7 +327,7 @@ func (plan *ImportPlan) noteCaveats(name string, g *serverGroup) {
 	imported := g.config
 	imported.Name = name
 	if imported.Auth != nil && imported.Auth.ClientID != "" {
-		plan.OAuthClients[name] = true
+		plan.OAuthClients[name] = imported.Auth
 	}
 	for _, e := range g.entries {
 		plan.noteToolLimits(imported, e)
