@@ -173,7 +173,7 @@ func TestStdioReplyGivesUpOnItsTurnToWrite(t *testing.T) {
 	}
 	fakeClock.Advance(stdioReplyWriteTimeout)
 	testutil.WaitForReceive(t, sent, "the reply to give up waiting behind another write")
-	if conn.Health(context.Background()) != nil {
+	if conn.isClosed() {
 		t.Fatal("a reply that never started writing ended the connection")
 	}
 }

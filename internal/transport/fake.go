@@ -53,8 +53,6 @@ func (f *FakeConnection) ListTools(_ context.Context) (ToolList, error) {
 	return ToolList{Tools: append([]ToolDefinition(nil), f.Tools...)}, nil
 }
 
-func (f *FakeConnection) Health(_ context.Context) error { return f.Err }
-
 func (f *FakeConnection) Close() error {
 	f.mu.Lock()
 	f.Closed = true

@@ -31,7 +31,9 @@ func (s *Server) dispatchRawCall(ctx context.Context, p dispatchParams) (json.Ra
 		return s.callPerSession(ctx, p)
 	}
 	raw, err := p.Upstream.callTool(ctx, callToolParams{Tool: p.Tool, Args: p.Params, MRTR: p.MRTR})
-	s.maybeReconnect(p.Upstream, err)
+	if needsReconnect(err) {
+		s.reconnect(p.Upstream)
+	}
 	return raw, err
 }
 
@@ -61,14 +63,13 @@ type sessionConnErrParams struct {
 }
 
 func (s *Server) handleSessionConnErr(p sessionConnErrParams) error {
-	err := classifyCallError(p.Err)
-	if !isConnError(err) {
-		return err
+	if !needsReconnect(p.Err) {
+		return p.Err
 	}
-	s.logger.Warn("per-session connection error", "server", p.Upstream.cfg.Name, "err", p.Err)
+	s.logger.Warn("evicting per-session connection", "server", p.Upstream.cfg.Name, "err", p.Err)
 	p.Session.EvictConn(p.Upstream.cfg.Name, p.Conn)
 	p.Conn.Close() //nolint:errcheck // The call error is returned; Close only releases the evicted connection.
-	return err
+	return p.Err
 }
 
 func (s *Server) getOrDialSessionConn(

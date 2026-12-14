@@ -104,3 +104,17 @@ func TestIntegrationResponse_execOkField(t *testing.T) {
 		t.Errorf("expected ok=true on successful call, got: %+v", e)
 	}
 }
+
+func TestIntegrationResponse_aStdioResultOverTheOld16MiBLineLimit_isServed(t *testing.T) {
+	t.Parallel()
+	client, upstream := startMiniWithControlledUpstream(t)
+
+	const overTheOldLimit = 20 << 20
+	upstream.SetFault(
+		map[string]any{"method": "tools/call", "type": "oversized_response", "size_bytes": overTheOldLimit},
+	)
+
+	if text, isErr := client.execToolAllowingProtocolError("svc", "get_item"); isErr {
+		t.Fatalf("a 20 MiB stdio result failed: %.200s", text)
+	}
+}

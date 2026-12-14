@@ -44,8 +44,6 @@ func (c *errAfterRegisterConn) ListTools(_ context.Context) (transport.ToolList,
 	return transport.ToolList{Tools: c.tools}, nil
 }
 
-func (c *errAfterRegisterConn) Health(_ context.Context) error { return nil }
-
 func (c *errAfterRegisterConn) Close() error { return nil }
 
 func TestReconnect_rpcErrorDoesNotTriggerReconnect(t *testing.T) {
@@ -135,7 +133,7 @@ func makeErrConn(errOnCall *bool) *errAfterRegisterConn {
 		},
 		errFn: func() error {
 			if *errOnCall {
-				return fmt.Errorf("broken pipe: %w", errors.New("connection reset"))
+				return &transport.ConnectionError{Err: errors.New("broken pipe: connection reset")}
 			}
 			return nil
 		},
@@ -213,7 +211,6 @@ func TestClose_DuringConnErrorReconnect_DoesNotPanic(t *testing.T) {
 	}
 }
 
-// slowErrConn fails with a transport error, not an RPC error, so its failure triggers a reconnect.
 type slowErrConn struct {
 	tools   []transport.ToolDefinition
 	release <-chan struct{}
@@ -225,14 +222,12 @@ func (c *slowErrConn) Call(ctx context.Context, _ string, _ json.RawMessage) (js
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
-	return nil, errors.New("transport: connection reset")
+	return nil, &transport.ConnectionError{Err: errors.New("transport: connection reset")}
 }
 
 func (c *slowErrConn) ListTools(_ context.Context) (transport.ToolList, error) {
 	return transport.ToolList{Tools: c.tools}, nil
 }
-
-func (c *slowErrConn) Health(_ context.Context) error { return nil }
 
 func (c *slowErrConn) Close() error { return nil }
 
@@ -265,43 +260,47 @@ func reconnectHeldInHandshake(t *testing.T) (srv *server.Server, finishHandshake
 	return srv, finishHandshake
 }
 
-func TestReconnect_detectsOAuthRequirement(t *testing.T) {
-	oauthSrv := testutil.Serve(t, func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("WWW-Authenticate", "Bearer")
-		w.WriteHeader(http.StatusUnauthorized)
-	})
-
+func TestReconnect_anUpstreamThatStartsRefusingAnonymousCalls_isReconnectedAndNeedsALogin(t *testing.T) {
+	up, refuse := upstreamThatCanStartRefusing(t)
 	configDir := t.TempDir()
 	fakeClock := clock.NewFake()
 	srv := newTestServer(t, server.Params{ConfigDir: configDir, Clock: fakeClock})
-	defer srv.Close()
-
-	var errOnCall bool
-	srv.AddConnection(context.Background(), config.ServerConfig{
-		Name: "svc", Transport: "http", URL: oauthSrv.URL,
-	}, makeErrConn(&errOnCall))
-	errOnCall = true
+	srv.ConnectUpstreams([]config.ServerConfig{{Name: "svc", Transport: "http", URL: up.URL}})
+	srv.WaitForStartupConnects()
 	assertCallSuccess(
-		assertCallSuccessParams{T: t, Server: srv, ServerName: "svc", ToolName: "ping", WantSuccess: false},
+		assertCallSuccessParams{T: t, Server: srv, ServerName: "svc", ToolName: "ping", WantSuccess: true},
 	)
+	refuse.Store(true)
 
+	requireToolError(t, serve(t, srv, callTool("svc__ping", map[string]any{})), "")
+	if !srv.IsReconnecting("svc") {
+		t.Fatal("a 401 from an upstream that accepted anonymous calls did not reconnect it")
+	}
 	if err := fakeClock.BlockUntilContext(t.Context(), responseCleanupTimer+1); err != nil {
-		t.Fatalf("waiting for reconnect timer: %v", err)
+		t.Fatalf("waiting for the reconnect's backoff: %v", err)
 	}
 	fakeClock.Advance(time.Second)
+	srv.WaitForStartupConnects()
 
-	deadline := time.Now().Add(5 * time.Second)
-	for !config.IsOAuthDetected(configDir, "svc") {
-		if time.Now().After(deadline) {
-			t.Fatal("timed out waiting for the reconnect path to detect the OAuth requirement")
-		}
-		time.Sleep(10 * time.Millisecond)
+	requireToolError(t, serve(t, srv, callTool("svc__ping", map[string]any{})), "server_needs_auth")
+	if !config.IsOAuthDetected(configDir, "svc") {
+		t.Error("the reconnect did not record that svc now needs a login")
 	}
+}
+
+func upstreamThatCanStartRefusing(t *testing.T) (*mcptest.Server, *atomic.Bool) {
+	t.Helper()
+	refuse := new(atomic.Bool)
+	up := mcptest.NewHTTP(t, mcptest.Upstream{
+		Tools: pingTools, Methods: pongMethods,
+		Authorize: func(mcptest.Request) bool { return !refuse.Load() },
+	})
+	return up, refuse
 }
 
 func TestReconnect_reauthErrorDoesNotStartReconnect(t *testing.T) {
 	srv := newTestServer(t, server.Params{})
-	reauthErr := fmt.Errorf("svc requires re-authorization: %w", transport.ErrReauthRequired)
+	reauthErr := transport.ReauthorizationError("svc", &transport.UnauthorizedError{WWWAuthenticate: "Bearer"})
 	errConn := &errAfterRegisterConn{
 		tools: []transport.ToolDefinition{
 			{Name: "ping", Description: "ping", InputSchema: json.RawMessage(`{}`)},

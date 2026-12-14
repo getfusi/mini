@@ -8,6 +8,10 @@ import (
 	"fmt"
 )
 
+// MaxMessageBytes is the largest JSON-RPC message mini reads, from an upstream, the daemon or the agent.
+const MaxMessageBytes = 64 << 20
+
+// ConnectionError means the connection failed the call; the caller should open a new one.
 type ConnectionError struct{ Err error }
 
 func (e *ConnectionError) Error() string { return e.Err.Error() }
@@ -46,18 +50,18 @@ func (def ToolDefinition) ToMap() (map[string]any, error) {
 	return m, nil
 }
 
-// Connection abstracts a connection to an upstream MCP server.
+// Connection abstracts a connection to an upstream MCP server. Close on stdio kills the subprocess and fails calls in
+// flight; on HTTP it stops only the notification listener, and calls in flight run to completion.
 type Connection interface {
 	Call(ctx context.Context, method string, params json.RawMessage) (json.RawMessage, error)
 	ListTools(ctx context.Context) (ToolList, error)
-	Health(ctx context.Context) error
 	Close() error
 }
 
 // NotificationSource is implemented by transports that can receive
 // server-initiated JSON-RPC notifications.
 type NotificationSource interface {
-	// SetNotificationHandler's handler may run on the connection's own goroutine, which Close waits
-	// for: it must not wait on a lock held by whoever calls Close.
+	// SetNotificationHandler's handler may run on a goroutine that Close waits for: it must not wait on a lock
+	// held by whoever calls Close.
 	SetNotificationHandler(func(Notification))
 }

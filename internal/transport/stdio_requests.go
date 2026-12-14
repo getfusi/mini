@@ -3,7 +3,7 @@ package transport
 import (
 	"context"
 	"encoding/json"
-	"fmt"
+	"errors"
 	"strconv"
 
 	"github.com/getfusi/mini/internal/clock"
@@ -56,7 +56,7 @@ func (c *StdioConnection) awaitResponse(ctx context.Context, p awaitResponsePara
 		}
 		return nil, ctx.Err()
 	case <-c.done:
-		return nil, fmt.Errorf("connection closed")
+		return nil, &ConnectionError{Err: errors.New("connection closed")}
 	case resp := <-p.Response:
 		if resp.Error != nil {
 			return nil, resp.Error

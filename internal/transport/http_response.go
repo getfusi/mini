@@ -112,11 +112,20 @@ func nonRetryableHTTPError(resp *http.Response, method string, errBody []byte) e
 		return fmt.Errorf("http %s: status %d: %w", method, resp.StatusCode,
 			&UnauthorizedError{WWWAuthenticate: wwwAuthenticate(resp.Header)})
 	}
-	body := string(errBody)
+	return newHTTPStatusError(resp, method, errBody)
+}
+
+func newHTTPStatusError(resp *http.Response, method string, errBody []byte) *HTTPStatusError {
 	return &HTTPStatusError{
-		Method: method, StatusCode: resp.StatusCode, Body: body, RPC: parseHTTPStatusRPC(errBody),
+		Method: method, StatusCode: resp.StatusCode, Body: string(errBody), RPC: parseHTTPStatusRPC(errBody),
 		WWWAuthenticate: wwwAuthenticate(resp.Header),
 	}
+}
+
+// A server that no longer knows the session cannot name the request it rejects; an answer to that request does.
+func answersRequest(errBody []byte, id any) bool {
+	response, ok := decodeHTTPStatusRPC(errBody)
+	return ok && sameJSONID(response.ID, id)
 }
 
 func parseHTTPStatusRPC(body []byte) *RPCError {

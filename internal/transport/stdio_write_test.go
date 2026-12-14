@@ -21,8 +21,8 @@ func TestStdioWriteCancellationInterruptsABlockedPipeWrite(t *testing.T) {
 	testutil.WaitForReceive(t, writer.started, "the write to start")
 	cancel()
 	err := testutil.WaitForReceive(t, result, "cancellation to interrupt the blocked write")
-	if !errors.Is(err, errWriteInterrupted) {
-		t.Fatalf("write error = %v, want interrupted write", err)
+	if !errors.Is(err, errWriteInterrupted) || !IsConnectionError(err) {
+		t.Fatalf("write error = %v, want the interrupted write as a connection error", err)
 	}
 }
 
@@ -36,10 +36,10 @@ func TestStdioQueuedCallThatGivesUpKeepsTheConnection(t *testing.T) {
 	result := testutil.RunInBackground(func() error { _, err := conn.Call(ctx, "ping", nil); return err })
 	cancel()
 	err := testutil.WaitForReceive(t, result, "the cancelled Call to leave the write queue")
-	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("queued Call error = %v, want context.Canceled", err)
+	if !errors.Is(err, context.Canceled) || IsConnectionError(err) {
+		t.Fatalf("queued Call error = %v, want context.Canceled and no connection error", err)
 	}
-	if conn.Health(context.Background()) != nil {
+	if conn.isClosed() {
 		t.Fatal("giving up while queued ended the connection")
 	}
 }
@@ -57,8 +57,8 @@ func TestStdioWriteFinishingAsItsCallerGivesUpResetsTheDeadline(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			pipe := &recordingDeadlinePipe{onWrite: cancel, resetErr: tc.resetErr}
 			err := newWriteOnlyConn(pipe).writeJSONContext(ctx, Notification{Method: "test"})
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("write error = %v, want error: %v", err, tc.wantErr)
+			if (err != nil) != tc.wantErr || IsConnectionError(err) != tc.wantErr {
+				t.Fatalf("write error = %v, want a connection error: %v", err, tc.wantErr)
 			}
 			if !tc.wantErr && !pipe.lastDeadline().IsZero() {
 				t.Fatalf("stdin kept the interrupt deadline %v, so every later write would fail", pipe.lastDeadline())
@@ -74,10 +74,11 @@ func TestStdioBlockedWriteOnAPipeWithoutDeadlinesEndsTheConnection(t *testing.T)
 	result := testutil.RunInBackground(func() error { _, err := conn.Call(ctx, "ping", nil); return err })
 	testutil.WaitForReceive(t, pipe.started, "the write to start")
 	cancel()
-	if testutil.WaitForReceive(t, result, "the blocked write to give up with its caller") == nil {
-		t.Fatal("Call succeeded through a write that never finished")
+	err := testutil.WaitForReceive(t, result, "the blocked write to give up with its caller")
+	if !IsConnectionError(err) {
+		t.Fatalf("Call through a write that never finished = %v, want a connection error", err)
 	}
-	if conn.Health(context.Background()) == nil {
+	if !conn.isClosed() {
 		t.Fatal("connection stayed usable after an unfinished write")
 	}
 }
@@ -88,21 +89,21 @@ func TestStdioCancelledCallKeepsTheConnection(t *testing.T) {
 	conn := newWriteOnlyConn(failingWriteCloser{})
 	// lockWrite picks between a free gate and the done context at random, so try both outcomes.
 	for range 50 {
-		if _, err := conn.Call(ctx, "ping", nil); !errors.Is(err, context.Canceled) {
-			t.Fatalf("Call error = %v, want context.Canceled before any write", err)
+		if _, err := conn.Call(ctx, "ping", nil); !errors.Is(err, context.Canceled) || IsConnectionError(err) {
+			t.Fatalf("Call error = %v, want context.Canceled before any write, not a connection error", err)
 		}
 	}
-	if conn.Health(context.Background()) != nil {
+	if conn.isClosed() {
 		t.Fatal("a call cancelled before its write ended the connection")
 	}
 }
 
 func TestStdioFailedWriteEndsTheConnection(t *testing.T) {
 	conn := newWriteOnlyConn(failingWriteCloser{})
-	if _, err := conn.Call(context.Background(), "ping", nil); err == nil {
-		t.Fatal("Call succeeded through a failing stdin")
+	if _, err := conn.Call(context.Background(), "ping", nil); !IsConnectionError(err) {
+		t.Fatalf("Call through a failing stdin = %v, want a connection error", err)
 	}
-	if conn.Health(context.Background()) == nil {
+	if !conn.isClosed() {
 		t.Fatal("connection stayed usable after a write that may have left a partial line")
 	}
 }

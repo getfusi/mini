@@ -148,35 +148,37 @@ func TestNextBackoffDoublesUpTo64Seconds(t *testing.T) {
 	}
 }
 
-func TestClassifyCallError(t *testing.T) {
-	transportErr := errors.New("broken pipe")
+func TestNeedsReconnect(t *testing.T) {
+	unauthorized := fmt.Errorf("http tools/call: status 401: %w", &transport.UnauthorizedError{})
 	tests := []struct {
-		name         string
-		err          error
-		wantConnFail bool
+		name          string
+		err           error
+		wantReconnect bool
 	}{
 		{
-			name: "a deadline is the caller's, not the connection's",
-			err:  fmt.Errorf("call: %w", context.DeadlineExceeded),
+			name: "a connection error", err: &transport.ConnectionError{Err: errors.New("broken pipe")},
+			wantReconnect: true,
 		},
-		{name: "a cancellation is the caller's", err: context.Canceled},
+		{name: "a 401 from an upstream mini calls without a login", err: unauthorized, wantReconnect: true},
+		{
+			name: "a 401 that a refreshed login did not fix",
+			err:  transport.ReauthorizationError("svc", &transport.UnauthorizedError{}),
+		},
+		{name: "a request the caller's deadline cut short", err: context.DeadlineExceeded},
+		{name: "a request the caller cancelled", err: context.Canceled},
 		{name: "an RPC error is an answer", err: &transport.RPCError{Code: -32602, Message: "bad args"}},
-		{name: "anything else is the connection's", err: transportErr, wantConnFail: true},
+		{name: "an HTTP status that isn't a connection error", err: errors.New("http tools/call: status 500")},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got := classifyCallError(tc.err)
-			if isConnError(got) != tc.wantConnFail {
-				t.Errorf("isConnError(classifyCallError(%v)) = %v, want %v", tc.err, !tc.wantConnFail, tc.wantConnFail)
-			}
-			if !errors.Is(got, tc.err) {
-				t.Errorf("classifyCallError(%v) = %v, which no longer wraps the call's error", tc.err, got)
+			if got := needsReconnect(tc.err); got != tc.wantReconnect {
+				t.Errorf("needsReconnect(%v) = %v, want %v", tc.err, got, tc.wantReconnect)
 			}
 		})
 	}
 }
 
-func TestMaybeReconnect_afterAFailureARetryCantFix_opensNothing(t *testing.T) {
+func TestReconnect_afterAFailureARetryCantFix_opensNothing(t *testing.T) {
 	srv := newInternalTestServer(t)
 	if err := srv.AddConnection(
 		t.Context(),
@@ -188,14 +190,14 @@ func TestMaybeReconnect_afterAFailureARetryCantFix_opensNothing(t *testing.T) {
 	u := srv.upstreams.get("svc")
 	srv.recordFailure(u, needsAuthStatus{})
 
-	srv.maybeReconnect(u, markConnError(errors.New("broken pipe")))
+	srv.reconnect(u)
 
 	if u.isOpenLoopRunning() {
-		t.Error("a call failing on svc's old connection reopened it while it waits for a login")
+		t.Error("reconnect started an open loop for svc while it waits for a login")
 	}
 }
 
-func TestMaybeReconnect_toAConfiguredServerThatNowRefusesItsLogin_givesCallsTheLoginRemedy(t *testing.T) {
+func TestReconnect_toAConfiguredServerThatNowRefusesItsLogin_givesCallsTheLoginRemedy(t *testing.T) {
 	srv, fc := newRetryTestServer(t)
 	refusing := testutil.Serve(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("WWW-Authenticate", "Bearer")
@@ -208,7 +210,7 @@ func TestMaybeReconnect_toAConfiguredServerThatNowRefusesItsLogin_givesCallsTheL
 	srv.upstreams.swap("svc", u)
 	srv.adoptConn(u, &transport.FakeConnection{}, transport.ToolList{Tools: []transport.ToolDefinition{{Name: "ping"}}})
 
-	srv.maybeReconnect(u, connError{errors.New("connection reset")})
+	srv.reconnect(u)
 	if err := fc.BlockUntilContext(t.Context(), 1); err != nil {
 		t.Fatal("the reconnect never waited out its backoff:", err)
 	}

@@ -8,10 +8,7 @@ import (
 	"io"
 )
 
-const (
-	maxSSEMessageBytes = 64 << 20
-	maxSSELineBytes    = maxSSEMessageBytes + len("data: ") + 2
-)
+const maxSSELineBytes = MaxMessageBytes + len("data: ") + 2
 
 var utf8BOM = []byte{0xef, 0xbb, 0xbf}
 
@@ -23,7 +20,7 @@ type sseLimits struct {
 }
 
 var defaultSSELimits = sseLimits{
-	messageBytes: maxSSEMessageBytes,
+	messageBytes: MaxMessageBytes,
 	lineBytes:    maxSSELineBytes,
 }
 

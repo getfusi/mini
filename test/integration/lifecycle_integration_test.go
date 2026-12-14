@@ -16,6 +16,7 @@ import (
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/config/configtest"
 	"github.com/getfusi/mini/internal/testutil"
+	"github.com/getfusi/mini/internal/transport"
 )
 
 func TestIntegrationLifecycle_addServerAtRuntime(t *testing.T) {
@@ -76,14 +77,7 @@ func TestIntegrationLifecycle_removeServerAtRuntime(t *testing.T) {
 
 func TestIntegrationLifecycle_anUpstreamThatDiesMidSession_isReconnected(t *testing.T) {
 	t.Parallel()
-	cfg := t.TempDir()
-	control := filepath.Join(cfg, "svc-control")
-	writeFakeServerWithControlFile(t, fakeServerControlParams{
-		ConfigDir: cfg, ServerName: "svc", Fixtures: mockFixtureDir(t, map[string]string{"get_item": `{"id":1}`}),
-		ControlFile: control,
-	})
-	client := startServer(t, cfg)
-	upstream := &FakeMCPControl{addr: waitForControlFile(t, control), t: t}
+	client, upstream := startMiniWithControlledUpstream(t)
 
 	upstream.SetFault(map[string]any{"method": "tools/call", "type": "connection_drop"})
 
@@ -91,6 +85,34 @@ func TestIntegrationLifecycle_anUpstreamThatDiesMidSession_isReconnected(t *test
 		t.Fatal("a call to an upstream that exits mid-call succeeded")
 	}
 	client.waitUntilCallSucceeds("svc", "get_item")
+}
+
+func TestIntegrationLifecycle_aStdioResultOverTheMessageLimit_failsAndIsReconnected(t *testing.T) {
+	t.Parallel()
+	client, upstream := startMiniWithControlledUpstream(t)
+
+	upstream.SetFault(map[string]any{
+		"method": "tools/call", "type": "oversized_response", "size_bytes": transport.MaxMessageBytes + 1,
+	})
+
+	text, isErr := client.execToolAllowingProtocolError("svc", "get_item")
+	if !isErr || !strings.Contains(text, "connection closed") {
+		t.Fatalf("a result over the message limit = %.200s (error: %v), want the call to fail with connection closed",
+			text, isErr)
+	}
+	client.waitUntilCallSucceeds("svc", "get_item")
+}
+
+func startMiniWithControlledUpstream(t *testing.T) (*mcpClient, *FakeMCPControl) {
+	t.Helper()
+	cfg := t.TempDir()
+	control := filepath.Join(cfg, "svc-control")
+	writeFakeServerWithControlFile(t, fakeServerControlParams{
+		ConfigDir: cfg, ServerName: "svc", Fixtures: mockFixtureDir(t, map[string]string{"get_item": `{"id":1}`}),
+		ControlFile: control,
+	})
+	client := startServer(t, cfg)
+	return client, &FakeMCPControl{addr: waitForControlFile(t, control), t: t}
 }
 
 func TestIntegrationDaemon_anEditWhileTheFirstConnectIsStuck_isServedAndOutlivesTheStuckConnect(t *testing.T) {
@@ -253,15 +275,6 @@ func waitUntilFakeExited(t *testing.T, controlAddr string) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-}
-
-func (c *mcpClient) callSucceeds(server, tool string) bool {
-	raw, err := c.call("tools/call", toolCallRaw(toolCallParams{Server: server, Tool: tool, Args: map[string]any{}}))
-	if err != nil {
-		return false
-	}
-	_, isErr := parseToolCallResult(raw)
-	return !isErr
 }
 
 func (c *mcpClient) waitUntilCallSucceeds(server, tool string) {

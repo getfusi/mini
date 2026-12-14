@@ -46,13 +46,26 @@ type HTTPConnection struct {
 // Twice the default tool_timeout, so the per-call deadline fires first; slower tools need http_client_timeout.
 const defaultHTTPClientTimeout = 60 * time.Second
 
-// SessionExpiredError is a 404 to a session-bearing request; MCP Streamable HTTP §Session Management requires re-initialize.
+// SessionExpiredError is a 404 to a session-bearing request, which MCP Streamable HTTP §Session Management answers
+// with re-initialize. A 400 that doesn't answer the request is treated the same, because some servers answer a session
+// they no longer know with 400; BadRequest keeps it, so one that persists in a fresh session reads as the server's own.
 type SessionExpiredError struct {
-	SessionID string
+	SessionID  string
+	BadRequest *HTTPStatusError
 }
 
 func (e *SessionExpiredError) Error() string {
+	if e.BadRequest != nil {
+		return e.BadRequest.Error()
+	}
 	return fmt.Sprintf("MCP session expired (session %q)", e.SessionID)
+}
+
+func (e *SessionExpiredError) Unwrap() error {
+	if e.BadRequest == nil {
+		return nil
+	}
+	return e.BadRequest
 }
 
 // UnauthorizedError carries the WWW-Authenticate header from a 401 response so callers
@@ -159,28 +172,6 @@ func NewHTTPTransport(policy SSRFPolicy) *http.Transport {
 	tr.DialContext = policy.DialContext()
 	tr.Proxy = nil
 	return tr
-}
-
-func (c *HTTPConnection) Health(ctx context.Context) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.url, nil)
-	if err != nil {
-		return ScrubURLError(err)
-	}
-	for k, v := range c.headers {
-		req.Header.Set(k, v)
-	}
-	if _, authErr := c.applyAuthProvider(ctx, req); authErr != nil {
-		return authErr
-	}
-	resp, err := c.client.Do(req)
-	if err != nil {
-		return ScrubURLError(err)
-	}
-	resp.Body.Close() //nolint:errcheck // the server status is checked below; Close releases the response stream
-	if resp.StatusCode >= 500 {
-		return fmt.Errorf("server error: %d", resp.StatusCode)
-	}
-	return nil
 }
 
 func (c *HTTPConnection) Close() error {

@@ -46,7 +46,7 @@ func TestProxyToolFailure_aURLWithCredentials_reachesTheAgentWithoutThem(t *test
 func TestUpstreamStats_aCallErrorWithCredentials_recordsLastErrorWithoutThem(t *testing.T) {
 	u := &upstreamServer{cfg: config.ServerConfig{Name: "svc"}}
 
-	_ = u.recordCallError(credentialedCallError())
+	u.recordCallError(credentialedCallError())
 
 	lastError, _ := u.stats()["last_error"].(string)
 	assertNoCredentials(t, "last_error", lastError)

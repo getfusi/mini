@@ -654,6 +654,21 @@ func (c *mcpClient) execToolAllowError(server, tool string, args map[string]any)
 	return parseToolCallResult(raw)
 }
 
+func (c *mcpClient) execToolAllowingProtocolError(server, tool string) (text string, isErr bool) {
+	c.t.Helper()
+	raw, err := c.call("tools/call", toolCallRaw(toolCallParams{Server: server, Tool: tool, Args: map[string]any{}}))
+	if err != nil {
+		return err.Error(), true
+	}
+	return parseToolCallResult(raw)
+}
+
+func (c *mcpClient) callSucceeds(server, tool string) bool {
+	c.t.Helper()
+	_, isErr := c.execToolAllowingProtocolError(server, tool)
+	return !isErr
+}
+
 type quickServerParams struct {
 	Fixtures    map[string]string
 	Config      *config.Config
