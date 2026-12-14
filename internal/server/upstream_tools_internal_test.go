@@ -196,7 +196,7 @@ func TestToolListDiscoveryReadsAnswerWithinTheWait(t *testing.T) {
 					)
 				}
 				if tc.startupFirst {
-					s.startConnecting(config.ServerConfig{Name: "connecting"})
+					s.startNeverConnecting(config.ServerConfig{Name: "connecting"})
 				}
 				started := time.Now()
 				got := readToolsList(s)

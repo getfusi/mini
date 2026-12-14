@@ -3,40 +3,10 @@
 package server
 
 import (
-	"context"
 	"testing"
 
 	"github.com/getfusi/mini/internal/config"
-	"github.com/getfusi/mini/internal/transport"
 )
-
-func (s *Server) startWith(sc config.ServerConfig, open openFunc) *upstreamServer {
-	u := s.newUpstreamServer(sc)
-	u.open = open
-	unlock := s.serverLocks.lock(sc.Name)
-	s.replace(sc.Name, u)
-	unlock()
-	return u
-}
-
-func (s *Server) startConnecting(sc config.ServerConfig) *upstreamServer {
-	return s.startWith(
-		sc,
-		func(ctx context.Context, _ config.ServerConfig) (transport.Connection, transport.ToolList, error) {
-			<-ctx.Done()
-			return nil, transport.ToolList{}, ctx.Err()
-		},
-	)
-}
-
-// startFailing returns once the open loop has stopped, so err must be a failure a retry can't fix.
-func (s *Server) startFailing(sc config.ServerConfig, err error) *upstreamServer {
-	u := s.startWith(sc, func(context.Context, config.ServerConfig) (transport.Connection, transport.ToolList, error) {
-		return nil, transport.ToolList{}, err
-	})
-	s.WaitForStartupConnects()
-	return u
-}
 
 func (s *Server) liveProjections(name string) map[string]*config.ProjectionConfig {
 	s.stateMu.RLock()

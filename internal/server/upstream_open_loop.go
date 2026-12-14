@@ -60,7 +60,7 @@ func (s *Server) runOpenLoop(u *upstreamServer, p openLoopParams) {
 		backoff = nextBackoff(backoff)
 	}
 	for {
-		conn, tools, err := u.open(u.ctx, u.cfg)
+		conn, tools, err := u.open(u.ctx)
 		if err == nil {
 			s.adoptConn(u, conn, tools)
 			p.reportFirstAttempt(nil)

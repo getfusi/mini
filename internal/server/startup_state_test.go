@@ -81,7 +81,7 @@ func TestConfigStatus_aServerFailingThenConnectingInsideItsWindowIsStartingUntil
 		t.Errorf("after a retryable failure inside the window, svc is %s, want connecting", got)
 	}
 	r.clock.Advance(time.Second)
-	r.srv.WaitForStartupConnects()
+	r.srv.WaitForOpenLoops()
 
 	status := statusOf(t, r.srv)
 	if got := status.stateOf("svc"); got != "connected" || len(status.Starting) != 0 {
@@ -179,7 +179,7 @@ func TestConfigStatus_aFailureARetryCantFixIsReportedWithItsRemedy(t *testing.T)
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			r := connectWithFakeClock(t, tc.server)
-			r.srv.WaitForStartupConnects()
+			r.srv.WaitForOpenLoops()
 
 			status := statusOf(t, r.srv)
 			if got := status.stateOf("svc"); got != "failed" {
@@ -198,7 +198,7 @@ func TestConfigStatus_aFailedServerThatConnectsIsConnectedOnly(t *testing.T) {
 	needsAuth := httptest.NewServer(http.HandlerFunc(requireBearer))
 	t.Cleanup(needsAuth.Close)
 	r := connectWithFakeClock(t, httpServer("svc", needsAuth.URL))
-	r.srv.WaitForStartupConnects()
+	r.srv.WaitForOpenLoops()
 
 	if err := r.srv.AddConnection(
 		context.Background(),
@@ -234,7 +234,7 @@ func TestConfigStatus_anAttemptFailingAfterItsServerWasReplacedKeepsTheNewServer
 	assertRemoveOk(t, r.srv, "svc")
 	r.srv.ConnectUpstreams([]config.ServerConfig{needingUnsetEnv("svc", "MINI_TEST_UNSET")})
 	staleAttempt.release()
-	r.srv.WaitForStartupConnects()
+	r.srv.WaitForOpenLoops()
 
 	status := statusOf(t, r.srv)
 	if reason := status.Unavailable["svc"].Reason; !strings.Contains(reason, "MINI_TEST_UNSET") {
@@ -262,7 +262,7 @@ func TestConfigStatus_aStartupFailureReasonNeverCarriesTheUpstreamError(t *testi
 	needsAuth := httptest.NewServer(http.HandlerFunc(requireBearer))
 	t.Cleanup(needsAuth.Close)
 	r := connectWithFakeClock(t, httpServer("svc", needsAuth.URL+"/mcp?token=s3cret"))
-	r.srv.WaitForStartupConnects()
+	r.srv.WaitForOpenLoops()
 
 	if status := statusOf(t, r.srv); status.stateOf("svc") != "failed" || strings.Contains(status.raw, "s3cret") {
 		t.Errorf("status should report svc failed without its URL's credential:\n%s", status.raw)

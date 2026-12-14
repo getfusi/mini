@@ -21,7 +21,7 @@ import (
 type upstreamServer struct {
 	cfg           config.ServerConfig
 	saved         config.ServerConfig
-	open          openFunc // s.openUpstream; a field so a test can hand an incarnation a connection without dialing
+	open          openFunc // a field so a test can hand an incarnation a connection without dialing
 	holdStartedAt time.Time
 	ctx           context.Context
 	cancel        context.CancelFunc
@@ -51,7 +51,7 @@ type upstreamServer struct {
 	lastErrMsg     atomic.Pointer[string]
 }
 
-type openFunc func(context.Context, config.ServerConfig) (transport.Connection, transport.ToolList, error)
+type openFunc func(context.Context) (transport.Connection, transport.ToolList, error)
 
 func (s *Server) newUpstreamServer(sc config.ServerConfig) *upstreamServer {
 	ctx, cancel := context.WithCancel(context.Background())
@@ -59,7 +59,10 @@ func (s *Server) newUpstreamServer(sc config.ServerConfig) *upstreamServer {
 	sc.Permissions = nil // appliedPermissions is the only copy, since an edit changes it in place
 	u := &upstreamServer{
 		cfg: sc, saved: withOwnAuth(sc), appliedPermissions: perm,
-		holdStartedAt: s.clock.Now(), ctx: ctx, cancel: cancel, clock: s.clock, open: s.openUpstream,
+		holdStartedAt: s.clock.Now(), ctx: ctx, cancel: cancel, clock: s.clock,
+	}
+	u.open = func(ctx context.Context) (transport.Connection, transport.ToolList, error) {
+		return s.openUpstream(ctx, u.cfg)
 	}
 	u.refresher.startWorker = func() bool { return u.group.Go(func() { s.runToolRefreshes(u.ctx, u) }) }
 	if sc.MaxPendingRequests > 0 {

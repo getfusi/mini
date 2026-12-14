@@ -284,7 +284,7 @@ func newServerAwaitingAuthorization(
 	configtest.WriteServer(t, dir, sc)
 	srv := newTestServer(t, server.Params{ConfigDir: dir})
 	srv.ConnectUpstreams([]config.ServerConfig{sc})
-	srv.WaitForStartupConnects()
+	srv.WaitForOpenLoops()
 	postMCP(postMCPParams{T: t, Server: srv, SessionID: sessionID, Msg: initMsg()})
 	return srv
 }

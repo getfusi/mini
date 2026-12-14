@@ -177,7 +177,7 @@ func TestAddUpstream_handshakeTimeoutSkipsHungStdioSubprocess(t *testing.T) {
 }
 
 func TestAddConnection_reAddWithStaleProjections_keepsLiveSetProjection(t *testing.T) {
-	srv := newConfigServer(t)
+	srv := newConfigToolServer(t)
 	fake := fakeConn("getData")
 	fake.Responses["tools/call"] = json.RawMessage(`{"content":[{"type":"text","text":"{\"a\":1,\"b\":2}"}]}`)
 	writeTestServerConfig(t, srv, config.ServerConfig{Name: "svc"})
@@ -212,7 +212,7 @@ func TestAddConnection_reAddWithStaleProjections_keepsLiveSetProjection(t *testi
 }
 
 func TestAddConnection_removeThenReAdd_usesNewProjections(t *testing.T) {
-	srv := newConfigServer(t)
+	srv := newConfigToolServer(t)
 	fake := fakeConn("getData")
 	fake.Responses["tools/call"] = json.RawMessage(`{"content":[{"type":"text","text":"{\"a\":1,\"b\":2}"}]}`)
 	if err := srv.AddConnection(t.Context(), config.ServerConfig{

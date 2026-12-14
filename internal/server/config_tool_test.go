@@ -54,7 +54,7 @@ func TestConfigureReload_loadsProjectionsFromDisk(t *testing.T) {
 	}
 }
 
-func newConfigServer(t *testing.T) *server.Server {
+func newConfigToolServer(t *testing.T) *server.Server {
 	t.Helper()
 	srv := newTestServer(t, server.Params{})
 	t.Cleanup(srv.Close)
@@ -77,7 +77,7 @@ func assertExcluded(t *testing.T, obj map[string]any, keys ...string) {
 }
 
 func TestProjectionExcludeFields(t *testing.T) {
-	srv := newConfigServer(t)
+	srv := newConfigToolServer(t)
 	payload := `{"name":"test.txt","size":5,"created":"2026-01-01","permissions":"644","isDirectory":false}`
 	payloadJSON, _ := json.Marshal(payload)
 	fake := &transport.FakeConnection{
@@ -101,7 +101,7 @@ func TestProjectionExcludeFields(t *testing.T) {
 }
 
 func TestProjectionTruncation_fieldNameAndChars(t *testing.T) {
-	srv := newConfigServer(t)
+	srv := newConfigToolServer(t)
 	longBody := strings.Repeat("z", 300)
 	payload := `{"id":1,"title":"short","body":"` + longBody + `"}`
 	payloadJSON, _ := json.Marshal(payload)

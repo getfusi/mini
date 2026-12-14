@@ -115,7 +115,7 @@ func TestProxyToolsList_notHeldForAServerThatFailedForGood(t *testing.T) {
 	needsAuth := httptest.NewServer(http.HandlerFunc(requireBearer))
 	t.Cleanup(needsAuth.Close)
 	r := connectWithFakeClock(t, httpServer("svc", needsAuth.URL))
-	r.srv.WaitForStartupConnects()
+	r.srv.WaitForOpenLoops()
 
 	if got := responseText(serve(t, r.srv, rpc("tools/list", nil))); strings.Contains(got, `"error"`) {
 		t.Errorf("tools/list = %s, want the list", got)

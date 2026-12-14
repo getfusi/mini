@@ -26,7 +26,7 @@ func TestServerReload_editedHeader_reconnectsOnce(t *testing.T) {
 		Name: "svc", Transport: "http", URL: e.upstream.URL, Headers: map[string]string{"X-Key": "rotated"},
 	})
 	e.advanceTick()
-	e.srv.WaitForStartupConnects()
+	e.srv.WaitForOpenLoops()
 	e.advanceTick()
 
 	e.assertConnected("svc")
@@ -42,7 +42,7 @@ func TestServerReload_editedURL_servesTheNewServersTools(t *testing.T) {
 
 	e.writeServer(config.ServerConfig{Name: "svc", Transport: "http", URL: moved.URL})
 	e.advanceTick()
-	e.srv.WaitForStartupConnects()
+	e.srv.WaitForOpenLoops()
 
 	tools := toolsList(t, e.srv)
 	if !containsName(tools, "svc__pong") || containsName(tools, "svc__ping") {
@@ -57,12 +57,12 @@ func TestServerReload_repeatedEdits_endOnTheLatestURLWithOneConnectPerAppliedEdi
 
 	e.writeServer(config.ServerConfig{Name: "svc", Transport: "http", URL: second.URL})
 	e.advanceTick()
-	e.srv.WaitForStartupConnects()
+	e.srv.WaitForOpenLoops()
 	e.writeServer(config.ServerConfig{Name: "svc", Transport: "http", URL: latest.URL})
 	e.advanceTick()
-	e.srv.WaitForStartupConnects()
+	e.srv.WaitForOpenLoops()
 	e.advanceTick()
-	e.srv.WaitForStartupConnects()
+	e.srv.WaitForOpenLoops()
 
 	assertSvcServes(t, e.srv, "svc__latest")
 	connects := map[string]int{
@@ -147,7 +147,7 @@ func TestServerReload_trustingAServerAnAgentAdded_startsIt(t *testing.T) {
 
 	e.writeServer(config.ServerConfig{Name: "svc", Command: echomcp})
 	e.advanceTick()
-	e.srv.WaitForStartupConnects()
+	e.srv.WaitForOpenLoops()
 
 	e.assertConnected("svc")
 }
@@ -184,7 +184,7 @@ func TestServerReload_anEditCancelsALoginStartedForTheOldFile(t *testing.T) {
 	authURL := startAuth(t, e.srv, "svc")
 	e.writeOAuthServer("read")
 	e.advanceTick()
-	e.srv.WaitForStartupConnects()
+	e.srv.WaitForOpenLoops()
 	authtest.CompleteAuthorization(t, authURL, "code")
 	e.srv.WaitForLogins()
 
@@ -214,7 +214,7 @@ func startOAuthReloadEnv(t *testing.T) *oauthReloadEnv {
 	}
 	e.writeOAuthServer()
 	e.startPoller()
-	e.srv.WaitForStartupConnects()
+	e.srv.WaitForOpenLoops()
 	return e
 }
 

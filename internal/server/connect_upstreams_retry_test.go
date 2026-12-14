@@ -131,7 +131,7 @@ func TestConnectUpstreams_laterCall_leavesEarlierRetriesRunning(t *testing.T) {
 	other := mcptest.NewHTTP(t, mcptest.Upstream{Tools: pingTools})
 	r.srv.ConnectUpstreams([]config.ServerConfig{{Name: "other", Transport: "http", URL: other.URL}})
 	r.clock.Advance(time.Second)
-	r.srv.WaitForStartupConnects()
+	r.srv.WaitForOpenLoops()
 
 	if r.srv.ToolCount("svc") == 0 {
 		t.Error("svc's startup retry was canceled by a later ConnectUpstreams call")
@@ -160,7 +160,7 @@ func TestConnectUpstreams_reauthFailure_stopsRetrying(t *testing.T) {
 	defer r.srv.Close()
 
 	stopped := make(chan struct{})
-	go func() { r.srv.WaitForStartupConnects(); close(stopped) }()
+	go func() { r.srv.WaitForOpenLoops(); close(stopped) }()
 	retryScheduled := make(chan struct{})
 	go func() {
 		if r.clock.BlockUntilContext(t.Context(), responseCleanupTimer+1) == nil {
@@ -206,7 +206,7 @@ func TestConnectUpstreams_removedDuringRetry_isNotRedialed(t *testing.T) {
 	r.waitForBackoffTimer(t)
 	serve(t, r.srv, callTool("config", map[string]any{"action": "remove_server", "server": "svc"}))
 	r.clock.Advance(time.Second)
-	r.srv.WaitForStartupConnects()
+	r.srv.WaitForOpenLoops()
 
 	if got := attempts.Load(); got != 1 {
 		t.Errorf("removed server was dialed %d times, want 1", got)
@@ -230,7 +230,7 @@ func TestConnectUpstreams_runtimeAddDuringRetry_isNotOverwritten(t *testing.T) {
 		t.Fatalf("AddConnection: %v", err)
 	}
 	r.clock.Advance(time.Second)
-	r.srv.WaitForStartupConnects()
+	r.srv.WaitForOpenLoops()
 
 	if got := attempts.Load(); got != 1 {
 		t.Errorf("startup upstream was redialed %d times after a runtime add, want 1", got)
@@ -247,7 +247,7 @@ func TestConnectUpstreams_removedBeforeFirstAttempt_isNotInstalled(t *testing.T)
 
 	srv.ConnectUpstreams([]config.ServerConfig{{Name: "svc", Transport: "http", URL: ts.URL}})
 	serve(t, srv, callTool("config", map[string]any{"action": "remove_server", "server": "svc"}))
-	srv.WaitForStartupConnects()
+	srv.WaitForOpenLoops()
 
 	if srv.ToolCount("svc") != 0 {
 		t.Error("svc was installed although it was removed before its startup connect ran")
@@ -296,7 +296,7 @@ func TestConnectUpstreams_runtimeAddWhileDialInFlight_doesNotOverwriteRuntimeCon
 	}
 
 	close(release)
-	srv.WaitForStartupConnects()
+	srv.WaitForOpenLoops()
 
 	if got := srv.ToolCount("svc"); got != 2 {
 		t.Errorf("ToolCount = %d, want 2 (runtime tools should survive the late startup install)", got)
@@ -340,7 +340,7 @@ func TestConnectUpstreams_projectionsReloadedDuringRetry_installUsesLiveProjecti
 			r.waitForBackoffTimer(t)
 			r.srv.ReplaceProjections(tc.reloaded)
 			r.clock.Advance(time.Second)
-			r.srv.WaitForStartupConnects()
+			r.srv.WaitForOpenLoops()
 
 			names := listNames(t, r.srv)
 			if !names[tc.wantListed] || names[tc.wantMissing] {

@@ -40,9 +40,8 @@ func (s *Server) replaceConnected(u *upstreamServer, c connected) error {
 	return nil
 }
 
-// A failed open installs nothing.
 func (s *Server) openAndReplace(ctx context.Context, u *upstreamServer) error {
-	conn, tools, err := u.open(ctx, u.cfg)
+	conn, tools, err := u.open(ctx)
 	if err != nil {
 		u.cancel()
 		return err
@@ -144,12 +143,12 @@ func (u *upstreamServer) awaitStopped() { u.group.Wait() }
 func (s *Server) ConnectUpstreams(servers []config.ServerConfig) {
 	for _, sc := range servers {
 		if sc.IsEnabled() {
-			s.startConfigServer(sc)
+			s.startUnlessRunning(sc)
 		}
 	}
 }
 
-func (s *Server) startConfigServer(sc config.ServerConfig) {
+func (s *Server) startUnlessRunning(sc config.ServerConfig) {
 	unlock := s.serverLocks.lock(sc.Name)
 	defer unlock()
 	if s.upstreams.get(sc.Name) != nil {

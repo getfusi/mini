@@ -53,14 +53,14 @@ func (s *Server) applyServerFile(name string) (toolsChanged bool) {
 }
 
 func (s *Server) reconcileLocked(name string) (toolsChanged bool) {
-	return s.applySaved(name, s.connectConfigServer)
+	return s.applySaved(name, s.applySavedServer)
 }
 
 func (s *Server) applySaved(name string, start func(config.ServerConfig) bool) (toolsChanged bool) {
 	sc, saved := s.lookupSavedServer(name)
 	switch saved {
 	case savedGone:
-		return s.removeConfigServer(name)
+		return s.removeIfRunning(name)
 	case savedUnreadable:
 		return false
 	case savedStartable:
@@ -89,7 +89,7 @@ func (s *Server) lookupSavedServer(name string) (config.ServerConfig, savedState
 	return sc, savedStartable
 }
 
-func (s *Server) removeConfigServer(name string) bool {
+func (s *Server) removeIfRunning(name string) bool {
 	if !s.isKnownServer(name) {
 		return false
 	}
@@ -98,7 +98,7 @@ func (s *Server) removeConfigServer(name string) bool {
 	return true
 }
 
-func (s *Server) connectConfigServer(sc config.ServerConfig) (toolsChanged bool) {
+func (s *Server) applySavedServer(sc config.ServerConfig) (toolsChanged bool) {
 	switch {
 	case !s.isKnownServer(sc.Name):
 		s.logger.Info("server added by config change", "server", sc.Name)

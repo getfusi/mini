@@ -215,7 +215,7 @@ func TestReconnect_toAConfiguredServerThatNowRefusesItsLogin_givesCallsTheLoginR
 		t.Fatal("the reconnect never waited out its backoff:", err)
 	}
 	fc.Advance(time.Second)
-	srv.WaitForStartupConnects()
+	srv.WaitForOpenLoops()
 
 	_, err := srv.lookupTool("svc", "ping")
 	var notReady errServerNotReady
