@@ -33,7 +33,7 @@ func (s *Server) attachNotificationHandler(u *upstreamServer, conn transport.Con
 }
 
 func (s *Server) requestToolRefresh(u *upstreamServer, conn transport.Connection) {
-	if s.isCurrentUpstreamConn(u, conn) {
+	if s.isLiveConn(u, conn) {
 		u.refresher.request()
 	}
 }
@@ -73,7 +73,7 @@ func (s *Server) runToolRefreshes(ctx context.Context, u *upstreamServer) {
 }
 
 func (s *Server) refreshTools(ctx context.Context, u *upstreamServer) error {
-	conn := s.currentUpstreamConn(u)
+	conn := s.liveConn(u)
 	if conn == nil {
 		return context.Canceled
 	}
@@ -98,12 +98,12 @@ func (s *Server) publishRefreshedTools(
 	toolList transport.ToolList,
 ) bool {
 	u.mu.Lock()
-	if !s.isCurrentUpstreamConnLocked(u, conn) {
+	if !s.isLiveConnLocked(u, conn) {
 		u.mu.Unlock()
 		return false
 	}
-	changed := !reflect.DeepEqual(u.lastDefs, toolList.Tools)
-	u.adoptToolList(toolList)
+	changed := !reflect.DeepEqual(u.toolDefs, toolList.Tools)
+	u.storeToolList(toolList)
 	s.publishTools(u, toolList.Tools)
 	u.mu.Unlock()
 	if changed {
@@ -112,37 +112,37 @@ func (s *Server) publishRefreshedTools(
 	return true
 }
 
-func (s *Server) currentUpstreamConn(u *upstreamServer) transport.Connection {
+func (s *Server) liveConn(u *upstreamServer) transport.Connection {
 	u.mu.RLock()
 	defer u.mu.RUnlock()
-	if s.isCurrentUpstreamConnLocked(u, u.conn) {
+	if s.isLiveConnLocked(u, u.conn) {
 		return u.conn
 	}
 	return nil
 }
 
-func (s *Server) isCurrentUpstreamConn(u *upstreamServer, conn transport.Connection) bool {
+func (s *Server) isLiveConn(u *upstreamServer, conn transport.Connection) bool {
 	u.mu.RLock()
 	defer u.mu.RUnlock()
-	return s.isCurrentUpstreamConnLocked(u, conn)
+	return s.isLiveConnLocked(u, conn)
 }
 
-func (s *Server) isCurrentUpstreamConnLocked(u *upstreamServer, conn transport.Connection) bool {
+func (s *Server) isLiveConnLocked(u *upstreamServer, conn transport.Connection) bool {
 	if conn == nil || u.group.Stopped() || u.conn != conn {
 		return false
 	}
 	return s.upstreams.get(u.cfg.Name) == u
 }
 
-func (u *upstreamServer) adoptToolList(toolList transport.ToolList) {
-	u.lastDefs = toolList.Tools
+func (u *upstreamServer) storeToolList(toolList transport.ToolList) {
+	u.toolDefs = toolList.Tools
 	u.refresher.published(toolList.Freshness)
 }
 
 func (u *upstreamServer) offers(tool string) bool {
 	u.mu.RLock()
 	defer u.mu.RUnlock()
-	return slices.ContainsFunc(u.lastDefs, func(def transport.ToolDefinition) bool { return def.Name == tool })
+	return slices.ContainsFunc(u.toolDefs, func(def transport.ToolDefinition) bool { return def.Name == tool })
 }
 
 // publishTools runs under u.mu after a not-stopped check, so a remove, which stops the incarnation first, can't race.
@@ -163,7 +163,7 @@ func (s *Server) currentAliasesFor(serverName string) map[string]string {
 	) // walked under the lock: set_projection writes into this map
 }
 
-func (s *Server) reapplyAliases() {
+func (s *Server) republishAllTools() {
 	for _, u := range s.snapshotUpstreams() {
 		u.republishTools(s)
 	}
@@ -172,8 +172,8 @@ func (s *Server) reapplyAliases() {
 func (u *upstreamServer) republishTools(s *Server) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	if u.lastDefs != nil && !u.group.Stopped() {
-		s.publishTools(u, u.lastDefs)
+	if u.toolDefs != nil && !u.group.Stopped() {
+		s.publishTools(u, u.toolDefs)
 	}
 }
 
@@ -193,14 +193,14 @@ func (u *upstreamServer) setPermissions(s *Server, perm *config.PermissionsConfi
 	}
 	previous := u.appliedPermissions
 	u.appliedPermissions = perm
-	if u.lastDefs == nil {
+	if u.toolDefs == nil {
 		return false
 	}
-	s.publishTools(u, u.lastDefs)
-	return hidesDiffer(u.lastDefs, previous, perm)
+	s.publishTools(u, u.toolDefs)
+	return visibilityDiffers(u.toolDefs, previous, perm)
 }
 
-func hidesDiffer(defs []transport.ToolDefinition, a, b *config.PermissionsConfig) bool {
+func visibilityDiffers(defs []transport.ToolDefinition, a, b *config.PermissionsConfig) bool {
 	return slices.ContainsFunc(defs, func(def transport.ToolDefinition) bool {
 		return a.Hides(def.Name) != b.Hides(def.Name)
 	})

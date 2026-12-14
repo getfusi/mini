@@ -23,7 +23,7 @@ func (s *Server) addServerFromAgent(ctx context.Context, req agentServerRequest)
 	if err != nil {
 		return nil, fmt.Errorf("add_server: %w", err)
 	}
-	unlock := s.serverNames.lock(sc.Name)
+	unlock := s.serverLocks.lock(sc.Name)
 	defer unlock()
 	if err := s.saveAndConnect(ctx, sc); err != nil {
 		return nil, err
@@ -136,7 +136,7 @@ func (s *Server) removeServerFromAgent(name string) (any, error) {
 		return nil, fmt.Errorf("remove_server: %w", err)
 	}
 	name = s.savedServerName(name)
-	unlock := s.serverNames.lock(name)
+	unlock := s.serverLocks.lock(name)
 	defer unlock()
 	// Stopped before the files go, so nothing it ran can write them back.
 	s.remove(name, retireRemoved)

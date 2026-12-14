@@ -44,7 +44,7 @@ func (s *Server) namesToApply() ([]string, error) {
 }
 
 func (s *Server) applyServerFile(name string) (toolsChanged bool) {
-	unlock, ok := s.serverNames.tryLock(name)
+	unlock, ok := s.serverLocks.tryLock(name)
 	if !ok {
 		return false
 	}

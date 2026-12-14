@@ -170,7 +170,7 @@ func TestRemoveServerFromAgent_nameInAnotherCase_forgetsTheSavedNamesProvider(t 
 
 func TestStartAuth_waitsUntilAnAddOrRemoveOfTheNameFinishes(t *testing.T) {
 	srv := newInternalTestServer(t)
-	unlock := sync.OnceFunc(srv.serverNames.lock("svc"))
+	unlock := sync.OnceFunc(srv.serverLocks.lock("svc"))
 	t.Cleanup(unlock)
 
 	started := make(chan struct{})

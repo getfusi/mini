@@ -51,18 +51,18 @@ const ConfigPollInterval = configPollInterval
 
 // NameLockCallers counts the calls holding or waiting on name's lock.
 func (s *Server) NameLockCallers(name string) int {
-	s.serverNames.mu.Lock()
-	defer s.serverNames.mu.Unlock()
-	if nl := s.serverNames.locks[name]; nl != nil {
+	s.serverLocks.mu.Lock()
+	defer s.serverLocks.mu.Unlock()
+	if nl := s.serverLocks.locks[name]; nl != nil {
 		return nl.refs
 	}
 	return 0
 }
 
 func (s *Server) NameLockHeld(name string) bool {
-	s.serverNames.mu.Lock()
-	defer s.serverNames.mu.Unlock()
-	nl := s.serverNames.locks[name]
+	s.serverLocks.mu.Lock()
+	defer s.serverLocks.mu.Unlock()
+	nl := s.serverLocks.locks[name]
 	if nl == nil || nl.TryLock() {
 		if nl != nil {
 			nl.Unlock()

@@ -40,7 +40,7 @@ func TestCommitAndReplace_savesTheTokenOnlyForALoginNotCancelled(t *testing.T) {
 	t.Run("a login that finishes after its server was removed saves nothing", func(t *testing.T) {
 		srv := newInternalTestServer(t)
 		startedBeforeTheRemove := startLogin(t, srv)
-		unlock := srv.serverNames.lock("svc")
+		unlock := srv.serverLocks.lock("svc")
 		srv.remove("svc", retireRemoved)
 		unlock()
 
@@ -56,7 +56,7 @@ func TestCommitAndReplace_savesTheTokenOnlyForALoginNotCancelled(t *testing.T) {
 	t.Run("a login waiting on the name's lock while a remove holds it saves nothing", func(t *testing.T) {
 		srv := newInternalTestServer(t)
 		flow := startLogin(t, srv)
-		unlock := srv.serverNames.lock("svc")
+		unlock := srv.serverLocks.lock("svc")
 		committed := testutil.RunInBackground(func() error {
 			_, err := srv.commitAndReplace(sc, flow, loginWith(t, sc, "late"))
 			return err

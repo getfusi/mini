@@ -27,7 +27,7 @@ func (r retireReason) loginCancelReason() error {
 // before Close; each runs under the name's lock and stops the previous incarnation before starting the next.
 func (s *Server) replace(name string, next *upstreamServer) {
 	if s.swapIn(name, next, retireReplaced) {
-		s.start(next)
+		s.startOpenLoop(next, openLoopParams{immediate: true})
 	}
 }
 
@@ -140,7 +140,7 @@ func (s *Server) ConnectUpstreams(servers []config.ServerConfig) {
 }
 
 func (s *Server) startConfigServer(sc config.ServerConfig) {
-	unlock := s.serverNames.lock(sc.Name)
+	unlock := s.serverLocks.lock(sc.Name)
 	defer unlock()
 	if s.upstreams.get(sc.Name) != nil {
 		s.logger.Info("startup connect skipped, the server is already running", "server", sc.Name)
@@ -154,7 +154,7 @@ var errClosed = errors.New("mini is shutting down")
 // AddUpstream connects sc and replaces whatever runs under its name. A failed connect leaves the
 // name with no server.
 func (s *Server) AddUpstream(ctx context.Context, sc config.ServerConfig) error {
-	unlock := s.serverNames.lock(sc.Name)
+	unlock := s.serverLocks.lock(sc.Name)
 	defer unlock()
 	s.remove(sc.Name, retireReplaced)
 	conn, toolList, err := s.openUpstream(ctx, sc)
@@ -165,7 +165,7 @@ func (s *Server) AddUpstream(ctx context.Context, sc config.ServerConfig) error 
 }
 
 func (s *Server) AddConnection(ctx context.Context, sc config.ServerConfig, conn transport.Connection) error {
-	unlock := s.serverNames.lock(sc.Name)
+	unlock := s.serverLocks.lock(sc.Name)
 	defer unlock()
 	s.remove(sc.Name, retireReplaced)
 	toolList, err := conn.ListTools(ctx)

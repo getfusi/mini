@@ -183,7 +183,7 @@ func (s *Server) proxyRespond(reply proxyReply) (any, error) {
 		return nil, err
 	}
 	saved := int64(response.EstimateTokensRaw(reply.Raw) - response.EstimateTokensRaw(out))
-	reply.Upstream.recordSaved(reply.Call.Session, reply.LatencyMs, saved)
+	reply.Upstream.recordTokensSaved(reply.Call.Session, reply.LatencyMs, saved)
 	return upstreamResult(out), nil
 }
 

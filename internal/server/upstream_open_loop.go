@@ -10,10 +10,6 @@ import (
 	"github.com/getfusi/mini/internal/transport"
 )
 
-func (s *Server) start(u *upstreamServer) {
-	s.startOpenLoop(u, openLoopParams{immediate: true})
-}
-
 func (s *Server) reconnect(u *upstreamServer) {
 	s.startOpenLoop(u, openLoopParams{})
 }
@@ -54,7 +50,7 @@ func (s *Server) startOpenLoop(u *upstreamServer, p openLoopParams) bool {
 }
 
 func (s *Server) runOpenLoop(u *upstreamServer, p openLoopParams) {
-	defer s.endOpening(u)
+	defer s.endOpenLoop(u)
 	defer p.reportFirstAttempt(context.Canceled)
 	backoff := time.Second
 	if !p.immediate {
@@ -78,7 +74,7 @@ func (s *Server) runOpenLoop(u *upstreamServer, p openLoopParams) {
 	}
 }
 
-func (s *Server) endOpening(u *upstreamServer) {
+func (s *Server) endOpenLoop(u *upstreamServer) {
 	u.mu.Lock()
 	u.openLoopRunning = false
 	u.mu.Unlock()
@@ -148,7 +144,7 @@ func (s *Server) adoptConn(u *upstreamServer, conn transport.Connection, toolLis
 	}
 	old, hook := u.conn, u.onReconnect
 	u.conn = conn
-	u.adoptToolList(toolList)
+	u.storeToolList(toolList)
 	s.publishTools(u, toolList.Tools)
 	u.ready, u.lastConnectErr = true, nil
 	u.mu.Unlock()
