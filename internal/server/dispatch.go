@@ -74,36 +74,11 @@ func (s *Server) getOrDialSessionConn(
 	upstream *upstreamServer,
 	session *Session,
 ) (transport.Connection, error) {
-	if conn := session.Conn(upstream.cfg.Name); conn != nil {
-		return conn, nil
-	}
-	conn, err := session.dialOnceFor(upstream.cfg.Name, func() (transport.Connection, error) {
-		return s.dialPerSessionConn(ctx, upstream, session)
-	})
+	unlock, err := session.lockDial(ctx, upstream.cfg.Name)
 	if err != nil {
 		return nil, err
 	}
-	return s.checkDialedConn(upstream.cfg.Name, conn, session)
-}
-
-func (s *Server) checkDialedConn(
-	name string,
-	conn transport.Connection,
-	session *Session,
-) (transport.Connection, error) {
-	if s.isUpstreamConnected(name) {
-		return conn, nil
-	}
-	session.RemoveConn(name)
-	conn.Close() //nolint:errcheck // The removal error is returned; Close only releases the stale connection.
-	return nil, fmt.Errorf("server %q removed during dial", name)
-}
-
-func (s *Server) dialPerSessionConn(
-	ctx context.Context,
-	upstream *upstreamServer,
-	session *Session,
-) (transport.Connection, error) {
+	defer unlock()
 	if conn := session.Conn(upstream.cfg.Name); conn != nil {
 		return conn, nil
 	}
@@ -111,5 +86,21 @@ func (s *Server) dialPerSessionConn(
 	if err != nil {
 		return nil, err
 	}
-	return session.GetOrSetConn(upstream.cfg.Name, conn), nil
+	session.SetConn(upstream.cfg.Name, conn)
+	return checkDialedConn(upstream, conn, session)
+}
+
+// The connection is stored before this check, so a retire that stops upstream after the check still finds it
+// in its sweep and closes it.
+func checkDialedConn(
+	upstream *upstreamServer,
+	conn transport.Connection,
+	session *Session,
+) (transport.Connection, error) {
+	if !upstream.group.Stopped() {
+		return conn, nil
+	}
+	session.EvictConn(upstream.cfg.Name, conn)
+	conn.Close() //nolint:errcheck // The refusal is returned; Close only releases the stopped server's connection.
+	return nil, fmt.Errorf("server %q changed or was removed while connecting; try again", upstream.cfg.Name)
 }

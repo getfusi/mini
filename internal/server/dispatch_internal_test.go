@@ -3,15 +3,18 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
+	"sync"
 	"testing"
 
 	"github.com/getfusi/mini/internal/clock"
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/invoke"
+	"github.com/getfusi/mini/internal/testutil"
 	"github.com/getfusi/mini/internal/transport"
 )
 
@@ -20,7 +23,7 @@ func newPerSessionDispatch(t *testing.T, conn *transport.FakeConnection) (*Serve
 	fakeClock := clock.NewFake()
 	session := newSession(fakeClock)
 	t.Cleanup(session.Close)
-	session.GetOrSetConn("svc", conn)
+	session.SetConn("svc", conn)
 	cfg := config.DefaultConfig()
 	cfg.ResponseDir = t.TempDir()
 	srv := New(Params{
@@ -117,4 +120,36 @@ func TestDispatchPerSession_CapabilityErrorPreservesConnectionForNextCall(t *tes
 	if call.Session.Conn("svc") != conn || conn.Closed {
 		t.Fatal("follow-up call did not retain the same usable connection")
 	}
+}
+
+func TestCallPerSession_aCallWaitingForAnotherCallsDial_returnsWhenCancelled(t *testing.T) {
+	srv, call := newPerSessionDispatch(t, &transport.FakeConnection{})
+	call.Session = newSession(clock.NewFake())
+	t.Cleanup(call.Session.Close)
+	dialing, release := make(chan struct{}), make(chan struct{})
+	startDialing, releaseDial := sync.OnceFunc(func() { close(dialing) }), sync.OnceFunc(func() { close(release) })
+	t.Cleanup(releaseDial)
+	call.Upstream.open = func(context.Context) (transport.Connection, transport.ToolList, error) {
+		startDialing()
+		<-release
+		return nil, transport.ToolList{}, errors.New("dial failed")
+	}
+	callIn := func(ctx context.Context) func() error {
+		return func() error {
+			_, err := srv.callPerSession(ctx, call)
+			return err
+		}
+	}
+
+	first := testutil.RunInBackground(callIn(t.Context()))
+	testutil.WaitForReceive(t, dialing, "the first call to start dialing")
+	ctx, cancel := context.WithCancel(t.Context())
+	second := testutil.RunInBackground(callIn(ctx))
+	cancel()
+
+	if err := testutil.WaitForReceive(t, second, "the cancelled second call"); !errors.Is(err, context.Canceled) {
+		t.Errorf("second call error = %v, want context.Canceled while the first call is still dialing", err)
+	}
+	releaseDial()
+	testutil.WaitForReceive(t, first, "the first call")
 }

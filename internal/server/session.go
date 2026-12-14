@@ -21,7 +21,7 @@ type Session struct {
 	clock        clock.Clock
 	toolsChanged toolsChangedOutbox
 	dialMu       sync.Mutex
-	dialMap      map[string]*dialOnce
+	dialLocks    map[string]chan struct{}
 	inFlightMu   sync.Mutex
 	inFlight     map[string]context.CancelFunc
 
@@ -44,46 +44,27 @@ type Session struct {
 	estTokensSaved atomic.Int64
 }
 
-type dialOnce struct {
-	mu   sync.Mutex
-	conn transport.Connection
-	err  error
-	done bool
-}
-
-func (s *Session) dialOnceFor(
-	serverName string,
-	dial func() (transport.Connection, error),
-) (transport.Connection, error) {
-	d := s.getDialOnce(serverName)
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if d.done {
-		return d.conn, d.err
-	}
-	d.conn, d.err = dial()
-	if d.err == nil {
-		d.done = true
-	}
-	return d.conn, d.err
-}
-
-func (s *Session) getDialOnce(serverName string) *dialOnce {
+func (s *Session) lockDial(ctx context.Context, serverName string) (unlock func(), err error) {
 	s.dialMu.Lock()
-	defer s.dialMu.Unlock()
-	if d := s.dialMap[serverName]; d != nil {
-		return d
+	held := s.dialLocks[serverName]
+	if held == nil {
+		held = make(chan struct{}, 1)
+		s.dialLocks[serverName] = held
 	}
-	d := &dialOnce{}
-	s.dialMap[serverName] = d
-	return d
+	s.dialMu.Unlock()
+	select {
+	case held <- struct{}{}:
+		return func() { <-held }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }
 
 func newSession(clock clock.Clock) *Session {
 	return &Session{
 		projections:  make(map[string]*config.ProjectionConfig),
 		conns:        make(map[string]transport.Connection),
-		dialMap:      make(map[string]*dialOnce),
+		dialLocks:    make(map[string]chan struct{}),
 		inFlight:     make(map[string]context.CancelFunc),
 		listens:      make(map[string]context.CancelFunc),
 		listenTools:  make(map[string]bool),
@@ -150,16 +131,10 @@ func (s *Session) Conn(serverName string) transport.Connection {
 	return s.conns[serverName]
 }
 
-// GetOrSetConn keeps the first connection stored for serverName, closing conn if it lost a concurrent dial.
-func (s *Session) GetOrSetConn(serverName string, conn transport.Connection) transport.Connection {
+func (s *Session) SetConn(serverName string, conn transport.Connection) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if existing := s.conns[serverName]; existing != nil {
-		conn.Close() //nolint:errcheck // The existing connection wins; Close only releases the redundant dial result.
-		return existing
-	}
 	s.conns[serverName] = conn
-	return conn
 }
 
 func (s *Session) RemoveConn(serverName string) {
@@ -170,10 +145,6 @@ func (s *Session) RemoveConn(serverName string) {
 	if conn != nil {
 		conn.Close() //nolint:errcheck // The connection is removed; Close only releases the removed session resource.
 	}
-	// or the next call would reuse the broken connection its dialOnce still holds
-	s.dialMu.Lock()
-	delete(s.dialMap, serverName)
-	s.dialMu.Unlock()
 }
 
 // EvictConn removes conn only while it is serverName's and leaves closing it to its owner, so a racing
@@ -184,9 +155,6 @@ func (s *Session) EvictConn(serverName string, conn transport.Connection) {
 		delete(s.conns, serverName)
 	}
 	s.mu.Unlock()
-	s.dialMu.Lock()
-	delete(s.dialMap, serverName)
-	s.dialMu.Unlock()
 }
 
 func (s *Session) Close() {

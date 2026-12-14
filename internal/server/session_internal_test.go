@@ -17,30 +17,12 @@ func TestSession_Conn_nilWhenEmpty(t *testing.T) {
 	}
 }
 
-func TestSession_GetOrSetConn_storesFirst(t *testing.T) {
+func TestSession_SetConn_isReturnedByConn(t *testing.T) {
 	s := newSession(clock.NewFake())
 	fake := &transport.FakeConnection{}
-	got := s.GetOrSetConn("srv", fake)
-	if got != fake {
-		t.Error("expected stored connection to be returned")
-	}
+	s.SetConn("srv", fake)
 	if s.Conn("srv") != fake {
 		t.Error("expected Conn to return stored connection")
-	}
-}
-
-func TestSession_GetOrSetConn_returnsExistingOnRace(t *testing.T) {
-	s := newSession(clock.NewFake())
-	first := &transport.FakeConnection{}
-	second := &transport.FakeConnection{}
-
-	s.GetOrSetConn("srv", first)
-	got := s.GetOrSetConn("srv", second)
-	if got != first {
-		t.Error("expected existing connection to win the race")
-	}
-	if !second.Closed {
-		t.Error("expected losing connection to be closed")
 	}
 }
 
@@ -65,7 +47,7 @@ func TestSession_idleDuration_falseAfterTouch(t *testing.T) {
 func TestSession_Close_closesConns(t *testing.T) {
 	s := newSession(clock.NewFake())
 	fake := &transport.FakeConnection{}
-	s.GetOrSetConn("srv", fake)
+	s.SetConn("srv", fake)
 	s.Close()
 	if !fake.Closed {
 		t.Error("expected connection to be closed after session Close")

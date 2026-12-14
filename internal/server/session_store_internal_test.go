@@ -95,7 +95,7 @@ func TestSessionStore_evictIdle_closesEvictedConns(t *testing.T) {
 	st := newSessionStore(fakeClock)
 	s := st.getOrCreate("stale")
 	fake := &transport.FakeConnection{}
-	s.GetOrSetConn("srv", fake)
+	s.SetConn("srv", fake)
 	fakeClock.Advance(2 * time.Hour)
 
 	st.evictIdle(fakeClock.Now().Add(-time.Hour))
@@ -197,7 +197,7 @@ func TestSessionStore_get_doesNotCreate(t *testing.T) {
 func TestSessionStore_delete_closesTheSession(t *testing.T) {
 	st := newSessionStore(clock.NewFake())
 	conn := &transport.FakeConnection{}
-	st.getOrCreate("gone").GetOrSetConn("srv", conn)
+	st.getOrCreate("gone").SetConn("srv", conn)
 	st.delete("gone")
 	st.delete("never-existed")
 	if !conn.Closed || st.get("gone") != nil {
@@ -208,8 +208,8 @@ func TestSessionStore_delete_closesTheSession(t *testing.T) {
 func TestSessionStore_closeAll_closesAndForgetsEverySession(t *testing.T) {
 	st := newSessionStore(clock.NewFake())
 	first, second := &transport.FakeConnection{}, &transport.FakeConnection{}
-	st.getOrCreate("a").GetOrSetConn("srv", first)
-	st.getOrCreate("b").GetOrSetConn("srv", second)
+	st.getOrCreate("a").SetConn("srv", first)
+	st.getOrCreate("b").SetConn("srv", second)
 	st.closeAll()
 	if !first.Closed || !second.Closed || st.count() != 0 {
 		t.Fatalf("closed = %v/%v, sessions left = %d", first.Closed, second.Closed, st.count())
@@ -220,11 +220,11 @@ func TestSessionStore_closeServerConnections_onlyClosesTheNamedServer(t *testing
 	st := newSessionStore(clock.NewFake())
 	removed, kept := &transport.FakeConnection{}, &transport.FakeConnection{}
 	session := st.getOrCreate("a")
-	session.GetOrSetConn("removed", removed)
-	session.GetOrSetConn("kept", kept)
+	session.SetConn("removed", removed)
+	session.SetConn("kept", kept)
 	other := st.getOrCreate("b")
 	otherRemoved := &transport.FakeConnection{}
-	other.GetOrSetConn("removed", otherRemoved)
+	other.SetConn("removed", otherRemoved)
 
 	st.closeServerConnections("removed")
 
