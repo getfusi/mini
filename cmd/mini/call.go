@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"maps"
 	"os"
 	"os/signal"
 	"syscall"
@@ -168,17 +167,6 @@ func mustDialCall(ctx context.Context, configDir string, cc callContext) transpo
 		os.Exit(2)
 	}
 	return conn
-}
-
-// withLoginToken leaves the caller's config as written, so a refused call is explained by how the server
-// authenticates, not by the login token sent with it.
-func withLoginToken(ctx context.Context, configDir string, sc config.ServerConfig) config.ServerConfig {
-	if sc.Auth == nil || sc.Auth.Type != config.AuthTypeOAuth2 {
-		return sc
-	}
-	sc.Headers = maps.Clone(sc.Headers)
-	injectToken(ctx, configDir, &sc)
-	return sc
 }
 
 func executeRaw(ctx context.Context, conn transport.Connection, cc callContext) {

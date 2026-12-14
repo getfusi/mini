@@ -10,12 +10,9 @@ import (
 	"strings"
 	"time"
 
-	"golang.org/x/oauth2"
-
 	"github.com/spf13/cobra"
 
 	"github.com/getfusi/mini/internal/auth"
-	"github.com/getfusi/mini/internal/clock"
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/invoke"
 	"github.com/getfusi/mini/internal/ops"
@@ -120,14 +117,6 @@ func undiscoverableLogin(sc config.ServerConfig, file string, connectErr error) 
 		sc.Name, strings.TrimSuffix(reason, ".")+".", file)
 }
 
-type pkceFlowParams struct {
-	configDir    string
-	serverName   string
-	opener       func(string) error
-	sc           *config.ServerConfig
-	locateDaemon daemonLocator
-}
-
 type logInParams struct {
 	configDir    string
 	cfg          *config.Config
@@ -171,161 +160,10 @@ func printConnectFailure(out io.Writer, name string, result loginResult) {
 	printNotice(out, "connecting to %s failed: %s\n", name, result.connectErr)
 }
 
-func pkceFlowParamsFor(configDir string, cfg *config.Config, sc *config.ServerConfig) pkceFlowParams {
-	return pkceFlowParams{configDir: configDir, serverName: sc.Name, opener: authOpener(cfg, *sc, configDir), sc: sc}
-}
-
-func doPKCEFlow(p pkceFlowParams) (loginResult, error) {
-	printNotice(os.Stdout, "Authorizing %s...\n", p.serverName)
-	login, err := startBrowserLogin(context.Background(), p)
-	if err != nil {
-		return loginResult{}, err
-	}
-	printNotice(os.Stdout, "Opening your browser to sign in%s. If it didn't open, go to:\n%s\n\n",
-		signInAt(login.url), login.url)
-	return login.wait()
-}
-
-type browserLogin struct {
-	url  string
-	wait func() (loginResult, error)
-}
-
-type loginResult struct {
-	expiry          time.Time
-	connectErr      string
-	connectRetrying bool
-}
-
-func startBrowserLogin(ctx context.Context, p pkceFlowParams) (browserLogin, error) {
-	if p.locateDaemon != nil {
-		login, err := startDaemonLogin(ctx, p)
-		if !errors.Is(err, errUseLocalLogin) {
-			return login, err
-		}
-	}
-	return startLocalLogin(ctx, p)
-}
-
-func startLocalLogin(ctx context.Context, p pkceFlowParams) (browserLogin, error) {
-	ctx, cancel := context.WithTimeout(ctx, auth.LoginTimeout)
-	params := auth.BeginLoginParams{ConfigDir: p.configDir, ServerName: p.serverName, Clock: clock.System()}
-	login, err := auth.BeginLogin(ctx, *p.sc, params)
-	if err != nil {
-		cancel()
-		return browserLogin{}, err
-	}
-	p.opener(login.AuthURL()) //nolint:errcheck // the caller shows the URL, so a failed open only costs a click
-	wait := func() (loginResult, error) {
-		defer cancel()
-		token, err := finishBrowserLogin(ctx, login, p)
-		if err != nil {
-			return loginResult{}, err
-		}
-		return loginResult{expiry: token.Expiry}, nil
-	}
-	return browserLogin{url: login.AuthURL(), wait: wait}, nil
-}
-
-func finishBrowserLogin(ctx context.Context, login *auth.BrowserLogin, p pkceFlowParams) (*oauth2.Token, error) {
-	defer login.Close() //nolint:errcheck // Close always returns nil
-	saved, err := login.Wait(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("auth flow: %w", err)
-	}
-	if err := auth.SaveLogin(p.configDir, p.serverName, saved); err != nil {
-		return nil, fmt.Errorf("save login: %w", err)
-	}
-	return saved.Token, nil
-}
-
-func authOpener(cfg *config.Config, sc config.ServerConfig, configDir string) func(string) error {
-	cmd, open := cfg.BrowserCommandFor(sc)
-	if !open {
-		return func(string) error { return nil }
-	}
-	browser := auth.Browser{Command: cmd, LaunchDir: auth.LaunchDir(configDir)}
-	if cmd != "" {
-		return browser.Open
-	}
-	return func(url string) error { return openBrowser(browser, url) }
-}
-
 func printAuthResult(out io.Writer, name string, expiry time.Time) {
 	if expiry.IsZero() {
 		printNotice(out, "authorized %s (no expiry)\n", name)
 	} else {
 		printNotice(out, "authorized %s (expires %s)\n", name, expiry.Format(time.RFC3339))
 	}
-}
-
-func injectOAuthTokens(ctx context.Context, configDir string, servers []config.ServerConfig) {
-	for i := range servers {
-		sc := &servers[i]
-		if sc.Auth == nil || sc.Auth.Type != config.AuthTypeOAuth2 {
-			continue
-		}
-		injectToken(ctx, configDir, sc)
-	}
-}
-
-func injectToken(ctx context.Context, configDir string, sc *config.ServerConfig) {
-	if sc.UnsetEnv != nil {
-		return // dialing reports it; a refresh now would send a ${VAR} as the client secret
-	}
-	login, err := auth.LoadLoginFor(configDir, *sc)
-	if auth.IsNotFound(err) {
-		return
-	}
-	if err != nil {
-		printNotice(os.Stderr, "mini: %v\n", transport.ReauthorizationError(sc.Name, err))
-		return
-	}
-	token, err := ensureValidToken(loginRefreshParams{
-		ctx: ctx, configDir: configDir, server: sc, login: login,
-	})
-	if err != nil {
-		return
-	}
-	auth.ApplyBearerToken(sc, token.AccessToken)
-}
-
-type loginRefreshParams struct {
-	ctx       context.Context
-	configDir string
-	server    *config.ServerConfig
-	login     *auth.Login
-}
-
-func ensureValidToken(p loginRefreshParams) (*oauth2.Token, error) {
-	if p.login.Token.Valid() {
-		return p.login.Token, nil
-	}
-	if p.login.Token.RefreshToken == "" {
-		printNotice(os.Stderr, "mini: token for %s is expired — run: mini auth %s\n", p.server.Name, p.server.Name)
-		return nil, fmt.Errorf("expired")
-	}
-	return refreshAndSaveLogin(p)
-}
-
-func refreshAndSaveLogin(p loginRefreshParams) (*oauth2.Token, error) {
-	refreshed, err := auth.Refresh(p.ctx, auth.RefreshParams{Server: *p.server, Login: p.login})
-	if err != nil {
-		printNotice(os.Stderr, "mini: refresh token for %s failed — run: mini auth %s\n", p.server.Name, p.server.Name)
-		return nil, err
-	}
-	p.login.Token = refreshed
-	if saveErr := auth.SaveLogin(p.configDir, p.server.Name, p.login); saveErr != nil {
-		printNotice(os.Stderr, "mini: save refreshed login for %s: %v\n", p.server.Name, saveErr)
-	}
-	return refreshed, nil
-}
-
-var openBrowser = auth.Browser.Open
-
-func signInAt(authURL string) string {
-	if site := auth.SignInSite(authURL); site != "" {
-		return " at " + site
-	}
-	return ""
 }
