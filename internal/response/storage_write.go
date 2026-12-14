@@ -1,8 +1,6 @@
 package response
 
 import (
-	"bytes"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -13,7 +11,7 @@ import (
 )
 
 func (s *Store) WriteRaw(raw []byte) (string, error) {
-	path, err := s.writeBytes(prettyJSON(raw))
+	path, err := s.writeBytes(raw)
 	if err != nil {
 		return "", err
 	}
@@ -38,14 +36,6 @@ func (s *Store) recordWrite(path string, size int64) {
 	toRemove := s.evictOvershoot()
 	s.mu.Unlock()
 	s.restoreRemoveFailed(toRemove)
-}
-
-func prettyJSON(b []byte) []byte {
-	var buf bytes.Buffer
-	if err := json.Indent(&buf, b, "", "  "); err != nil {
-		return b
-	}
-	return buf.Bytes()
 }
 
 func (s *Store) newFileBase() string {

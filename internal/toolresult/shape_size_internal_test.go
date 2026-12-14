@@ -4,10 +4,12 @@ package toolresult
 
 import (
 	"encoding/json"
+	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/getfusi/mini/internal/config"
+	"github.com/getfusi/mini/internal/projection"
 )
 
 func TestShape_aCutThatDoesNotPayForItsNotice_isNotMade(t *testing.T) {
@@ -80,4 +82,69 @@ func TestShape_markupStrippingDoesNotDependOnWhetherACutPays(t *testing.T) {
 	if string(shaped.Raw) != want {
 		t.Fatalf("a skipped 5-char cut must not switch stripping off:\n got %s\nwant %s", shaped.Raw, want)
 	}
+}
+
+const nestingDepth = 9000
+
+var (
+	deepObjects  = strings.Repeat(`{"a":`, nestingDepth) + "1" + strings.Repeat("}", nestingDepth)
+	deepArrays   = strings.Repeat("[", nestingDepth) + strings.Repeat("]", nestingDepth)
+	bodyAndRules = &config.ProjectionConfig{Exclude: []string{"secret"}, StringLimits: bodyLimit.StringLimits}
+)
+
+func inTextBlock(t *testing.T, payload string) json.RawMessage {
+	t.Helper()
+	return json.RawMessage(jsonText(t, map[string]any{"content": []any{textBlock(payload)}}))
+}
+
+func inStructuredContent(_ *testing.T, payload string) json.RawMessage {
+	return json.RawMessage(`{"content":[],"structuredContent":` + payload + `}`)
+}
+
+func TestShape_deeplyNestedResultAllocatesInProportionToItsSize(t *testing.T) {
+	const maxAllocated = 32 << 20
+	for _, tc := range []struct {
+		name   string
+		nested string
+		cfg    *config.ProjectionConfig
+		result func(*testing.T, string) json.RawMessage
+	}{
+		{name: "objects", nested: deepObjects, cfg: bodyLimit, result: inTextBlock},
+		{name: "arrays", nested: deepArrays, cfg: bodyLimit, result: inTextBlock},
+		{name: "objects with an exclude rule", nested: deepObjects, cfg: bodyAndRules, result: inTextBlock},
+		{name: "arrays with an exclude rule", nested: deepArrays, cfg: bodyAndRules, result: inTextBlock},
+		{name: "objects in structuredContent", nested: deepObjects, cfg: bodyLimit, result: inStructuredContent},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := tc.result(t, `{"body":"`+longBody+`","nested":`+tc.nested+`}`)
+			store := newResultStore(t)
+
+			allocated := allocatedBytes(func() {
+				if _, err := Shape(ShapeParams{
+					Raw:        raw,
+					Projection: tc.cfg,
+					Defaults:   projection.DefaultsFrom(config.DefaultConfig()),
+					Writer:     store,
+				}); err != nil {
+					t.Fatal(err)
+				}
+			})
+
+			if n := countFiles(t, store.Dir()); n != 1 {
+				t.Fatalf("the body cut should store one recovery file, found %d", n)
+			}
+			if allocated > maxAllocated {
+				t.Errorf("shaping a %d-byte result %d levels deep allocated %d MB, want under %d MB",
+					len(raw), nestingDepth, allocated>>20, maxAllocated>>20)
+			}
+		})
+	}
+}
+
+func allocatedBytes(f func()) uint64 {
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	f()
+	runtime.ReadMemStats(&after)
+	return after.TotalAlloc - before.TotalAlloc
 }

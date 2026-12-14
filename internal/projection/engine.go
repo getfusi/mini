@@ -23,6 +23,9 @@ type Result struct {
 	Truncated    []Truncation
 }
 
+// Bounds the per-child path copy on a pathologically nested upstream reply.
+const maxNesting = 128
+
 type projCtx struct {
 	cfg       *effectiveConfig
 	depth     int
@@ -45,6 +48,8 @@ func (c projCtx) child(segment string, step config.ExcludeStep, depthDelta int) 
 	}
 	return child
 }
+
+func (c projCtx) tooDeep() bool { return len(c.path) >= maxNesting }
 
 // Apply projects a parsed JSON value using the given config.
 // Falls back to defaults when cfg is nil.
@@ -159,6 +164,9 @@ func project(value any, ctx projCtx) any {
 }
 
 func projectMap(m map[string]any, ctx projCtx) map[string]any {
+	if ctx.tooDeep() {
+		return m
+	}
 	out := make(map[string]any)
 	for k, v := range m {
 		if shouldSkipField(k, ctx) {
@@ -196,6 +204,9 @@ func projectArray(arr []any, ctx projCtx) []any {
 }
 
 func projectNamedArray(arr []any, ctx projCtx, fieldName string) []any {
+	if ctx.tooDeep() {
+		return arr
+	}
 	arr, original := truncateArray(arr, ctx.cfg.arrayLimitFor(fieldName))
 	out := make([]any, len(arr))
 	for i, v := range arr {

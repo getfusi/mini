@@ -79,7 +79,7 @@ func TestIntegrationStorage_unprojectedResponseDoesNotWriteFile(t *testing.T) {
 	}
 }
 
-func TestIntegrationStorage_rawFileIsPrettyPrinted(t *testing.T) {
+func TestIntegrationStorage_rawFileIsStoredAsSent(t *testing.T) {
 	t.Parallel()
 	client, respDir, _ := projectedResponseClient(t, projectedResponseParams{})
 	e := client.execResult("svc", "get_item", nil)
@@ -87,8 +87,9 @@ func TestIntegrationStorage_rawFileIsPrettyPrinted(t *testing.T) {
 		t.Fatal("expected file response")
 	}
 	data := testutil.ReadFile(t, filepath.Join(respDir, e.Notice.File+".json"))
-	if !strings.Contains(string(data), "\n") || !strings.Contains(string(data), "  ") {
-		t.Errorf("raw file should be pretty-printed JSON, got first 100 chars: %s", data[:min(100, len(data))])
+	if strings.Contains(string(data), "\n") {
+		t.Errorf("raw file should hold the upstream's compact result, not re-indent it, got first 100 chars: %s",
+			data[:min(100, len(data))])
 	}
 	if !json.Valid(data) {
 		t.Error("raw file should be valid JSON")

@@ -430,3 +430,57 @@ func TestIncludeFilterOnlyTopLevel_preservesNestedFields(t *testing.T) {
 		}
 	}
 }
+
+func nestedAlternating(containers int, text string) any {
+	var value any = map[string]any{"s": text}
+	for level := containers - 1; level > 0; level-- {
+		if level%2 == 0 {
+			value = map[string]any{"a": value}
+		} else {
+			value = []any{value}
+		}
+	}
+	return value
+}
+
+func innermostText(value any) string {
+	for {
+		switch v := value.(type) {
+		case map[string]any:
+			if s, ok := v["s"].(string); ok {
+				return s
+			}
+			value = v["a"]
+		case []any:
+			value = v[0]
+		default:
+			return ""
+		}
+	}
+}
+
+func TestNestingBound(t *testing.T) {
+	const bound = 128
+	long := strings.Repeat("x", 2000)
+	for _, tc := range []struct {
+		containers int
+		wantCut    bool
+	}{
+		{containers: bound, wantCut: true},
+		{containers: bound + 1, wantCut: false},
+	} {
+		result := projection.Apply(nestedAlternating(tc.containers, long), nil, &projection.Defaults{StringLimit: 100})
+
+		if cut := len(innermostText(result.Summary)) < len(long); cut != tc.wantCut {
+			t.Errorf("%d containers deep: string cut = %v, want %v", tc.containers, cut, tc.wantCut)
+		}
+		if recorded := len(result.Truncated) > 0; recorded != tc.wantCut {
+			t.Errorf(
+				"%d containers deep: truncations = %v, want recorded = %v",
+				tc.containers,
+				result.Truncated,
+				tc.wantCut,
+			)
+		}
+	}
+}

@@ -1,12 +1,70 @@
 package response
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
 )
+
+var (
+	ErrInvalidKey   = errors.New("file must be a key from a __mini notice")
+	ErrOutsideStore = errors.New("path must be within mini response directory")
+)
+
+var responseKey = regexp.MustCompile(`^[0-9]+(_[0-9a-f]{4})?$`)
+
+// ReadRaw returns the stored response a WriteRaw key names. The key may carry its .json extension.
+func (s *Store) ReadRaw(key string) ([]byte, error) {
+	key = strings.TrimSuffix(key, ".json")
+	if !responseKey.MatchString(key) {
+		return nil, ErrInvalidKey
+	}
+	path, err := containedPath(containedPathParams{
+		Dir: s.dir, Path: filepath.Join(s.dir, key+".json"), Resolve: resolveSymlinks,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return os.ReadFile(path)
+}
+
+type containedPathParams struct {
+	Dir     string
+	Path    string
+	Resolve func(string) (string, error)
+}
+
+// containedPath resolves both sides: a symlink in the store must not escape it, and macOS's TempDir is
+// itself a symlink.
+func containedPath(p containedPathParams) (string, error) {
+	dir, err := p.Resolve(p.Dir)
+	if err != nil {
+		return "", fmt.Errorf("%w: resolve response directory: %w", ErrOutsideStore, err)
+	}
+	path, err := p.Resolve(p.Path)
+	if err != nil {
+		return "", fmt.Errorf("%w: resolve response path: %w", ErrOutsideStore, err)
+	}
+	if !strings.HasPrefix(path, dir+string(filepath.Separator)) {
+		return "", ErrOutsideStore
+	}
+	return path, nil
+}
+
+func resolveSymlinks(path string) (string, error) {
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		return resolved, nil
+	}
+	if dir, err := filepath.EvalSymlinks(filepath.Dir(path)); err == nil {
+		return filepath.Join(dir, filepath.Base(path)), nil
+	}
+	return filepath.Abs(path)
+}
 
 func (s *Store) loadExisting() {
 	entries, err := os.ReadDir(s.dir)

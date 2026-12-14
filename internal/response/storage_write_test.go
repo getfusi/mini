@@ -4,6 +4,8 @@ package response
 
 import (
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -59,7 +61,7 @@ func TestWriteRaw_collisionUsesAnotherNameAndPreservesBothPayloads(t *testing.T)
 	if got := string(testutil.ReadFile(t, firstPath)); got != `{"existing":true}` {
 		t.Fatalf("existing payload = %q", got)
 	}
-	if got := string(testutil.ReadFile(t, filepath.Join(s.dir, key+".json"))); got != "{\n  \"new\": true\n}" {
+	if got := string(testutil.ReadFile(t, filepath.Join(s.dir, key+".json"))); got != `{"new":true}` {
 		t.Fatalf("new payload = %q", got)
 	}
 }
@@ -88,43 +90,15 @@ func TestWriteRaw_nonJSONPassesThrough(t *testing.T) {
 	}
 }
 
-func TestWriteRaw_prettyPrintsValidJSON(t *testing.T) {
+func TestWriteRaw_storesTheBytesAsGiven(t *testing.T) {
 	s := newStore(t)
-	compact := []byte(`{"a":1,"b":[1,2,3]}`)
+	compact := []byte(`{"a":1,"id":9007199254740993,"b":[1,2,3]}`)
 	key, err := s.WriteRaw(compact)
 	if err != nil {
 		t.Fatalf("WriteRaw: %v", err)
 	}
-	data := testutil.ReadFile(t, filepath.Join(s.dir, key+".json"))
-	if string(data) == string(compact) {
-		t.Error("expected pretty-printed output to differ from compact input")
-	}
-	if !json.Valid(data) {
-		t.Errorf("expected valid JSON output, got: %s", data)
-	}
-}
-
-func TestPrettyJSON_validJSON(t *testing.T) {
-	compact := []byte(`{"a":1,"b":[1,2,3]}`)
-	pretty := prettyJSON(compact)
-	if !json.Valid(pretty) {
-		t.Errorf("prettyJSON output is not valid JSON: %s", pretty)
-	}
-	if string(pretty) == string(compact) {
-		t.Error("expected pretty-printed output to differ from compact")
-	}
-}
-
-func TestPrettyJSON_invalidJSON_returnsOriginal(t *testing.T) {
-	bad := []byte(`not json at all`)
-	if string(prettyJSON(bad)) != string(bad) {
-		t.Error("expected invalid JSON to pass through unchanged")
-	}
-}
-
-func TestPrettyJSON_emptyObject(t *testing.T) {
-	if !json.Valid(prettyJSON([]byte(`{}`))) {
-		t.Error("expected valid JSON for empty object")
+	if data := testutil.ReadFile(t, filepath.Join(s.dir, key+".json")); string(data) != string(compact) {
+		t.Errorf("stored %s, want the bytes as given: %s", data, compact)
 	}
 }
 
@@ -164,10 +138,73 @@ func TestParseTimestamp_invalidNames(t *testing.T) {
 	}
 }
 
-func TestPrettyJSON_PreservesLargeIntegers(t *testing.T) {
-	input := []byte(`{"id":9007199254740993,"name":"test"}`)
-	got := prettyJSON(input)
-	if !strings.Contains(string(got), "9007199254740993") {
-		t.Errorf("prettyJSON corrupted large integer: %s", got)
+func TestReadRaw_readsWhatAKeyNames(t *testing.T) {
+	s := newStore(t)
+	testutil.WriteFile(t, filepath.Join(s.dir, "1750466675123_cafe.json"), `{"collided":true}`)
+	key, err := s.WriteRaw([]byte(`{"stored":true}`))
+	if err != nil {
+		t.Fatalf("WriteRaw: %v", err)
+	}
+	for key, want := range map[string]string{
+		key:                       `{"stored":true}`,
+		key + ".json":             `{"stored":true}`,
+		"1750466675123_cafe":      `{"collided":true}`,
+		"1750466675123_cafe.json": `{"collided":true}`,
+	} {
+		if got, err := s.ReadRaw(key); err != nil || string(got) != want {
+			t.Errorf("ReadRaw(%q) = %s, %v; want %s", key, got, err, want)
+		}
+	}
+}
+
+func TestReadRaw_rejectsWhatIsNotAKeyBeforeOpeningIt(t *testing.T) {
+	s := newStore(t)
+	testutil.WriteFile(t, filepath.Join(s.dir, "notes.json"), `{"not":"a response"}`)
+	testutil.WriteFile(t, filepath.Join(s.dir, "notes.txt"), "not a response")
+	for _, key := range []string{
+		"", "../1750466675123", "sub/1750466675123", "..", "1750466675123/..", "notes", "notes.json", "notes.txt",
+		"1750466675123_CAFE", "1750466675123_caf", "1750466675123.txt", "-1750466675123",
+	} {
+		if _, err := s.ReadRaw(key); !errors.Is(err, ErrInvalidKey) {
+			t.Errorf("ReadRaw(%q) error = %v, want ErrInvalidKey", key, err)
+		}
+	}
+}
+
+func TestReadRaw_aSymlinkOutOfTheStoreIsRefused(t *testing.T) {
+	s := newStore(t)
+	secret := filepath.Join(t.TempDir(), "secret.json")
+	testutil.WriteFile(t, secret, `{"secret":true}`)
+	if err := os.Symlink(secret, filepath.Join(s.dir, "1750466675123.json")); err != nil {
+		t.Fatal(err)
+	}
+
+	if got, err := s.ReadRaw("1750466675123"); !errors.Is(err, ErrOutsideStore) {
+		t.Errorf("ReadRaw through a symlink out of the store = %s, %v; want ErrOutsideStore", got, err)
+	}
+}
+
+func TestReadRaw_aMissingKeyIsNotFound(t *testing.T) {
+	if _, err := newStore(t).ReadRaw("1750466675123"); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("error = %v, want fs.ErrNotExist", err)
+	}
+}
+
+func TestContainedPath_rejectsResolverFailures(t *testing.T) {
+	for _, failOn := range []string{"/store", "/store/1.json"} {
+		cause := errors.New("resolution failed")
+		_, err := containedPath(containedPathParams{
+			Dir:  "/store",
+			Path: "/store/1.json",
+			Resolve: func(path string) (string, error) {
+				if path == failOn {
+					return "", cause
+				}
+				return path, nil
+			},
+		})
+		if !errors.Is(err, ErrOutsideStore) || !errors.Is(err, cause) {
+			t.Errorf("resolving %s fails: error = %v, want ErrOutsideStore wrapping the cause", failOn, err)
+		}
 	}
 }
