@@ -253,7 +253,7 @@ func TestRunAuthFlow_CloseCancelsReconnectAfterLogin(t *testing.T) {
 		t,
 		authtest.OAuthMCPServerParams{AuthServerURL: authtest.NewTokenServer(t).Srv.URL, BlockConnecting: true},
 	)
-	ctx := startCompletedAuthFlow(t, srv, config.ServerConfig{Name: "svc", Transport: "http", URL: upstream.URL})
+	ctx, _ := startCompletedAuthFlow(t, srv, config.ServerConfig{Name: "svc", Transport: "http", URL: upstream.URL})
 	testutil.WaitForReceive(t, upstream.Connecting, "the OAuth reconnect to reach upstream initialize")
 
 	closed := make(chan struct{})
@@ -270,7 +270,7 @@ func TestRunAuthFlow_CloseCancelsReconnectAfterLogin(t *testing.T) {
 	}
 }
 
-func startCompletedAuthFlow(t *testing.T, srv *Server, sc config.ServerConfig) context.Context {
+func startCompletedAuthFlow(t *testing.T, srv *Server, sc config.ServerConfig) (context.Context, *authFlowState) {
 	t.Helper()
 	sc.Auth = authtest.NewTokenServer(t).AuthConfig()
 	resource, err := auth.CanonicalResourceURI(sc.URL)
@@ -286,7 +286,7 @@ func startCompletedAuthFlow(t *testing.T, srv *Server, sc config.ServerConfig) c
 	flow := newAuthFlow(cancel, login, sc.Name)
 	srv.logins.store(flow)
 	srv.logins.start(func() { srv.runAuthFlow(ctx, sc, flow) })
-	return ctx
+	return ctx, flow
 }
 
 func TestAuthFlow_loginInstallingAnUnrecordedServerRecordsItSoRmRemovesIt(t *testing.T) {
@@ -317,10 +317,7 @@ func TestRunAuthFlow_aLoginOverARunningServerFinishesUncancelled(t *testing.T) {
 	sc := config.ServerConfig{Name: "svc", Transport: "http", URL: upstream.URL}
 	srv.recordConfigServers([]config.ServerConfig{sc})
 
-	startCompletedAuthFlow(t, srv, sc)
-	srv.logins.mu.Lock()
-	flow := srv.logins.byName["svc"]
-	srv.logins.mu.Unlock()
+	_, flow := startCompletedAuthFlow(t, srv, sc)
 	testutil.WaitForReceive(t, flow.done, "the login and its reconnect to finish")
 
 	srv.logins.mu.Lock()
