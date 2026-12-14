@@ -152,7 +152,7 @@ func TestRunAuthFlow_aLoginFinishingAfterItsFileIsDeleted_removesTheServer(t *te
 	ac.ResourceURL = "https://mcp.example.com/mcp"
 	sc := config.ServerConfig{Name: "svc", URL: "https://mcp.example.com/mcp", Auth: ac}
 	configtest.WriteServer(t, srv.configDir, sc)
-	srv.recordConfigServers([]config.ServerConfig{sc})
+	srv.startConnecting(sc)
 	login := authtest.StartLogin(t, ac)
 	flow := storeLogin(srv, login, sc.Name)
 	if err := os.Remove(config.ServerPath(srv.configDir, "svc")); err != nil {
@@ -315,7 +315,7 @@ func TestRunAuthFlow_aLoginOverARunningServerFinishesUncancelled(t *testing.T) {
 		authtest.OAuthMCPServerParams{AuthServerURL: authtest.NewTokenServer(t).Srv.URL},
 	)
 	sc := config.ServerConfig{Name: "svc", Transport: "http", URL: upstream.URL}
-	srv.recordConfigServers([]config.ServerConfig{sc})
+	srv.startConnecting(sc)
 
 	_, flow := startCompletedAuthFlow(t, srv, sc)
 	testutil.WaitForReceive(t, flow.done, "the login and its reconnect to finish")

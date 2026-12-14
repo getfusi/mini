@@ -231,18 +231,18 @@ func TestRetryOpenAfter_stopsForFailuresARetryCantFix(t *testing.T) {
 	srv := newInternalTestServer(t)
 	refused := fmt.Errorf("connect to svc: svc: %w", invoke.ErrAgentCommandNotAllowed)
 
-	if srv.retryOpenAfter(srv.startupInstall(config.ServerConfig{Name: "svc"}), refused, time.Second) {
+	if srv.retryOpenAfter(srv.newConfigServer(config.ServerConfig{Name: "svc"}), refused, time.Second) {
 		t.Error("startup retries a command dangerous_allow_runtime_stdio doesn't allow, so it warns forever")
 	}
 	unset := fmt.Errorf(
 		"connect to svc: %w",
 		&config.UnsetEnvError{Field: "headers.Authorization", Names: []string{"GITHUB_TOKEN"}},
 	)
-	if srv.retryOpenAfter(srv.startupInstall(config.ServerConfig{Name: "svc"}), unset, time.Second) {
+	if srv.retryOpenAfter(srv.newConfigServer(config.ServerConfig{Name: "svc"}), unset, time.Second) {
 		t.Error("startup retries a server whose environment variable isn't set, which a retry can't fix")
 	}
 	if !srv.retryOpenAfter(
-		srv.startupInstall(config.ServerConfig{Name: "svc"}),
+		srv.newConfigServer(config.ServerConfig{Name: "svc"}),
 		errors.New("connection refused"),
 		time.Second,
 	) {
@@ -262,7 +262,7 @@ func TestRetryOpenAfter_aURLWithCredentials_logsItWithoutThem(t *testing.T) {
 		Err: errors.New("connection reset"),
 	})
 
-	srv.retryOpenAfter(srv.startupInstall(config.ServerConfig{Name: "svc"}), failed, time.Second)
+	srv.retryOpenAfter(srv.newConfigServer(config.ServerConfig{Name: "svc"}), failed, time.Second)
 
 	if got := logs.String(); strings.Contains(got, "SECRETKEY") || strings.Contains(got, "demo:") ||
 		!strings.Contains(got, "http://127.0.0.1:1/mcp") {

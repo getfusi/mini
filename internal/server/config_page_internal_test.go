@@ -13,6 +13,7 @@ import (
 
 	"github.com/getfusi/mini/internal/auth"
 	"github.com/getfusi/mini/internal/auth/authtest"
+	"github.com/getfusi/mini/internal/clock"
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/config/configtest"
 	"github.com/getfusi/mini/internal/configui"
@@ -21,8 +22,7 @@ import (
 )
 
 func runningServer(srv *Server) *upstreamServer {
-	srv.recordConfigServers([]config.ServerConfig{{Name: "svc", URL: "https://mcp.example.com/mcp"}})
-	return srv.upstreams.get("svc")
+	return srv.startConnecting(config.ServerConfig{Name: "svc", URL: "https://mcp.example.com/mcp"})
 }
 
 func registerLogin(srv *Server, committed bool) {
@@ -62,10 +62,13 @@ func TestConfigPageBackend_showsEachServerInTheStateItIsIn(t *testing.T) {
 			registerLogin(srv, true)
 		}, want: wantView{state: configui.StateConnecting}},
 		"connecting": {setUp: func(_ *testing.T, srv *Server) {
-			srv.openConnectWindow("svc")
+			srv.startConnecting(config.ServerConfig{Name: "svc"})
 		}, want: wantView{state: configui.StateConnecting}},
 		"still retrying past the startup hold": {setUp: func(_ *testing.T, srv *Server) {
+			fc := clock.NewFake()
+			srv.clock = fc
 			runningServer(srv)
+			fc.Advance(startupHold)
 		}, want: wantView{state: configui.StateConnecting, retrying: true}},
 		"needs a login": {setUp: func(_ *testing.T, srv *Server) {
 			srv.recordFailure(runningServer(srv), needsAuthStatus{})
@@ -132,7 +135,6 @@ func sameView(a, b wantView) bool {
 
 func addConnectedServer(t *testing.T, srv *Server, cfg config.ServerConfig) {
 	t.Helper()
-	srv.recordConfigServers([]config.ServerConfig{cfg})
 	conn := &transport.FakeConnection{Tools: []transport.ToolDefinition{{Name: "getData"}, {Name: "drop"}}}
 	if err := srv.AddConnection(t.Context(), cfg, conn); err != nil {
 		t.Fatal(err)
@@ -212,7 +214,7 @@ func TestConfigPageBackend_afterALoginShowsConnectingUntilTheNewConnectionIsRead
 		authtest.OAuthMCPServerParams{AuthServerURL: authtest.NewTokenServer(t).Srv.URL, BlockConnecting: true},
 	)
 	sc := config.ServerConfig{Name: "svc", Transport: "http", URL: upstream.URL}
-	srv.recordConfigServers([]config.ServerConfig{sc})
+	srv.startConnecting(sc)
 	srv.recordFailure(srv.upstreams.get("svc"), needsAuthStatus{})
 
 	startCompletedAuthFlow(t, srv, sc)

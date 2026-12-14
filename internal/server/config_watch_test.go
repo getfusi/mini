@@ -102,7 +102,11 @@ func addReloadUpstreamNamed(t *testing.T, srv *server.Server, name string) {
 	fake.Responses["tools/call"] = json.RawMessage(
 		`{"content":[{"type":"text","text":"{\"a\":\"` + bulk + `\",\"b\":\"` + bulk + `\",\"secret\":\"` + bulk + `\"}"}]}`,
 	)
-	if err := srv.AddConnection(t.Context(), config.ServerConfig{Name: name}, fake); err != nil {
+	sc, err := config.LoadServer(srv.ConfigDir(), name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.AddConnection(t.Context(), sc, fake); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -137,11 +141,7 @@ func (e *reloadEnv) advanceTick() {
 
 func (e *reloadEnv) assertServerDataKeys(server string, present, absent []string) {
 	e.t.Helper()
-	resp := serve(
-		e.t,
-		e.srv,
-		callTool(server+"__"+"getData", map[string]any{}),
-	)
+	resp := serve(e.t, e.srv, callTool(server+"__getData", map[string]any{}))
 	assertProjectedFields(
 		assertProjectedFieldsParams{T: e.t, Text: toolResultText(e.t, resp), Present: present, Absent: absent},
 	)
@@ -386,7 +386,9 @@ func TestProjectionReload_unreadableServerFileHoldsOnlyItsRules(t *testing.T) {
 
 	env.assertServerDataKeys("held", []string{"a"}, []string{"b", "secret"})
 	env.assertServerDataKeys("kept", []string{"b"}, []string{"a", "secret"})
-	env.assertServerDataKeys("gone", []string{"a", "b", "secret"}, nil)
+	if got := env.srv.ToolCount("gone"); got != 0 {
+		t.Errorf("gone has %d tools after its file was deleted, want it removed", got)
+	}
 
 	if err := os.Remove(heldPath); err != nil {
 		t.Fatal(err)

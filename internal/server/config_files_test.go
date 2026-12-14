@@ -320,20 +320,6 @@ func TestServerReload_removalDuringStartupRetry_staysRemoved(t *testing.T) {
 	e.assertRemoved("flaky")
 }
 
-func TestServerReload_leavesAServerWithNoConfigFileAlone(t *testing.T) {
-	e := newServerReloadEnv(t)
-	e.startWithServers("svc")
-	if err := e.srv.AddConnection(t.Context(), config.ServerConfig{Name: "unsaved"}, fakeConn("getData")); err != nil {
-		t.Fatal(err)
-	}
-
-	e.removeServerFile("svc")
-	e.advanceTick()
-
-	e.assertRemoved("svc")
-	e.assertConnected("unsaved")
-}
-
 func (e *serverReloadEnv) waitForRetryBackoff() {
 	e.t.Helper()
 	if err := e.clock.BlockUntilContext(e.t.Context(), responseCleanupTimer+1); err != nil {

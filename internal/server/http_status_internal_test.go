@@ -38,8 +38,8 @@ func TestServeStatus_refusesARequestWithoutTheDaemonsToken(t *testing.T) {
 func TestServeStatus_reportsWhatTheRunningMiniSees(t *testing.T) {
 	srv := newConfigPageServer(t)
 	srv.settingsErr = errors.New("parse config /x/config.yaml: yaml: line 1: oops")
-	srv.recordConfigServers([]config.ServerConfig{{Name: "linear", URL: "https://mcp.linear.app/mcp"}})
-	srv.recordFailure(srv.upstreams.get("linear"), needsEnvStatus{envVars: []string{"LINEAR_KEY"}})
+	linear := srv.startConnecting(config.ServerConfig{Name: "linear", URL: "https://mcp.linear.app/mcp"})
+	srv.recordFailure(linear, needsEnvStatus{envVars: []string{"LINEAR_KEY"}})
 
 	status, report := getStatus(t, srv, configPageTestToken)
 

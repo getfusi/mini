@@ -20,10 +20,9 @@ import (
 
 func TestRecordFailure_aStaleAttemptDoesNotMarkAServerConfiguredAgainUnderItsName(t *testing.T) {
 	srv := newInternalTestServer(t)
-	srv.recordConfigServers([]config.ServerConfig{{Name: "svc"}})
-	stale := srv.startupInstall(config.ServerConfig{Name: "svc"})
+	stale := srv.startConnecting(config.ServerConfig{Name: "svc"})
 	srv.remove("svc", retireRemoved)
-	srv.recordConfigServers([]config.ServerConfig{{Name: "svc"}})
+	srv.startConnecting(config.ServerConfig{Name: "svc"})
 
 	srv.recordFailure(stale, needsAuthStatus{})
 
@@ -48,7 +47,7 @@ func TestRemove_aServerConfiguredAgainStartsWithoutTheOldStartupState(t *testing
 		}},
 		{name: "had failed", setUp: func(srv *Server) {
 			srv.recordFailure(
-				srv.startupInstall(config.ServerConfig{Name: "svc"}),
+				srv.upstreams.get("svc"),
 				needsAuthStatus{},
 			)
 		}},
@@ -56,12 +55,10 @@ func TestRemove_aServerConfiguredAgainStartsWithoutTheOldStartupState(t *testing
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := newInternalTestServer(t)
-			srv.recordConfigServers([]config.ServerConfig{{Name: "svc"}})
-			srv.openConnectWindow("svc")
+			srv.startConnecting(config.ServerConfig{Name: "svc"})
 			tc.setUp(srv)
 			srv.remove("svc", retireRemoved)
-			srv.recordConfigServers([]config.ServerConfig{{Name: "svc"}})
-			srv.openConnectWindow("svc")
+			srv.startConnecting(config.ServerConfig{Name: "svc"})
 
 			if state := srv.upstreams.get("svc").startupState(srv.clock.Now()); state.phase() != "connecting" {
 				t.Errorf("svc configured again is %s, want connecting", state.phase())
@@ -72,8 +69,7 @@ func TestRemove_aServerConfiguredAgainStartsWithoutTheOldStartupState(t *testing
 
 func TestWaitForStartup_endsWhenTheRequestIsCanceled(t *testing.T) {
 	srv := newInternalTestServer(t)
-	srv.recordConfigServers([]config.ServerConfig{{Name: "svc"}})
-	srv.openConnectWindow("svc")
+	srv.startConnecting(config.ServerConfig{Name: "svc"})
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
@@ -86,8 +82,7 @@ func TestWaitForStartup_aWindowOpenedDuringTheHoldDoesNotExtendIt(t *testing.T) 
 	srv := newInternalTestServer(t)
 	fc := clock.NewFake()
 	srv.clock = fc
-	srv.recordConfigServers([]config.ServerConfig{{Name: "svc"}})
-	srv.openConnectWindow("svc")
+	srv.startConnecting(config.ServerConfig{Name: "svc"})
 	done := make(chan error, 1)
 	go func() { done <- srv.waitForStartup(t.Context()) }()
 	if err := fc.BlockUntilContext(t.Context(), 2); err != nil {
@@ -95,7 +90,7 @@ func TestWaitForStartup_aWindowOpenedDuringTheHoldDoesNotExtendIt(t *testing.T) 
 	}
 
 	fc.Advance(startupHold - time.Second)
-	srv.openConnectWindow("svc")
+	srv.startConnecting(config.ServerConfig{Name: "svc"})
 	fc.Advance(startupHold - time.Second)
 
 	if err := testutil.WaitForReceive(t, done, "the listing to stop waiting at startupHold"); err != nil {

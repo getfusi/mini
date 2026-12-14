@@ -22,6 +22,7 @@ type upstreamServer struct {
 	cfg           config.ServerConfig
 	fromConfig    bool
 	saved         config.ServerConfig
+	open          openFunc // s.openUpstream; a field so a test can hand an incarnation a connection without dialing
 	holdStartedAt time.Time
 	ctx           context.Context
 	cancel        context.CancelFunc
@@ -40,9 +41,8 @@ type upstreamServer struct {
 	// merged into every later load, so the next check must compare with it to not see an edit of the file
 	detectedAuth *config.AuthConfig
 
-	sem         chan struct{}
-	onReconnect func()
-	refresher   toolListRefresher
+	sem       chan struct{}
+	refresher toolListRefresher
 
 	calls          atomic.Int64
 	errs           atomic.Int64
@@ -51,6 +51,8 @@ type upstreamServer struct {
 	lastCallAt     atomic.Pointer[time.Time]
 	lastErrMsg     atomic.Pointer[string]
 }
+
+type openFunc func(context.Context, config.ServerConfig) (transport.Connection, transport.ToolList, error)
 
 type upstreamOrigin struct {
 	fromConfig bool
@@ -62,7 +64,7 @@ func (s *Server) newUpstreamServer(sc config.ServerConfig, origin upstreamOrigin
 	sc.Permissions = nil // appliedPermissions is the only copy, since an edit changes it in place
 	u := &upstreamServer{
 		cfg: sc, fromConfig: origin.fromConfig, saved: withOwnAuth(sc), appliedPermissions: perm,
-		holdStartedAt: s.clock.Now(), ctx: ctx, cancel: cancel, clock: s.clock,
+		holdStartedAt: s.clock.Now(), ctx: ctx, cancel: cancel, clock: s.clock, open: s.openUpstream,
 	}
 	u.refresher.startWorker = func() bool { return u.group.Go(func() { s.runToolRefreshes(u.ctx, u) }) }
 	if sc.MaxPendingRequests > 0 {

@@ -168,7 +168,6 @@ func TestApplyConfig_keepsServersAndProjectionsWhileTheServerFilesCantBeListed(t
 	); err != nil {
 		t.Fatal(err)
 	}
-	srv.recordConfigServers([]config.ServerConfig{{Name: "svc"}})
 	srv.replaceProjections(
 		map[string]map[string]*config.ProjectionConfig{"svc": {"getData": {Alias: "fetch"}}},
 		config.Servers{},
@@ -187,7 +186,7 @@ func TestApplyConfig_keepsServersAndProjectionsWhileTheServerFilesCantBeListed(t
 	srv.applyConfig()
 	removedByName := srv.applyServerFile("svc")
 
-	if !srv.isConfigServer("svc") || removedByName {
+	if !srv.isKnownServer("svc") || removedByName {
 		t.Error("svc was removed because its servers dir couldn't be listed, as if every server file were gone")
 	}
 	if srv.liveProjections("svc") == nil {
@@ -197,7 +196,7 @@ func TestApplyConfig_keepsServersAndProjectionsWhileTheServerFilesCantBeListed(t
 
 func TestBrokenServerOutcome_keepsTheConfigOfAServerMiniLoadedBefore(t *testing.T) {
 	srv := newInternalTestServer(t)
-	srv.recordConfigServers([]config.ServerConfig{{Name: "unconnected", Command: "run"}})
+	srv.startConnecting(config.ServerConfig{Name: "unconnected", Command: "run"})
 
 	if got := srv.brokenServerOutcome("unconnected"); got != "keeping the config it last loaded" {
 		t.Errorf("outcome for a configured server with no upstream = %q, want its last config kept", got)

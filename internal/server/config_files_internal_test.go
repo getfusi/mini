@@ -28,7 +28,6 @@ func TestApplyServerFile_skipsANameAnotherOperationHolds(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
-	srv.recordConfigServers([]config.ServerConfig{{Name: "svc"}})
 	unlock := srv.serverLocks.lock("svc")
 
 	removedWhileHeld := srv.applyServerFile("svc")
@@ -44,7 +43,7 @@ func TestApplyServerFile_skipsANameAnotherOperationHolds(t *testing.T) {
 
 func TestApplyServerFile_reconnectsAServerStoppedAtNeedsAuthOnceItsLoginIsSaved(t *testing.T) {
 	srv, sc := newNeedsAuthServer(t)
-	if srv.applyServerFile("svc"); srv.ToolCount("svc") != 0 || !srv.isConfigServer("svc") {
+	if srv.applyServerFile("svc"); srv.ToolCount("svc") != 0 || !srv.isKnownServer("svc") {
 		t.Fatal("svc was touched before any login was saved")
 	}
 
@@ -136,8 +135,7 @@ func recordNeedsAuth(t *testing.T, srv *Server) config.ServerConfig {
 	}
 	configtest.WriteServer(t, srv.configDir, sc)
 	srv.replaceProjections(map[string]map[string]*config.ProjectionConfig{"svc": sc.Projections}, config.Servers{})
-	srv.recordConfigServers([]config.ServerConfig{sc})
-	srv.recordFailure(srv.startupInstall(sc), needsAuthStatus{})
+	srv.startFailing(sc, transport.ErrReauthRequired)
 	return sc
 }
 
@@ -198,12 +196,11 @@ func TestSettingsChanged_OAuthMiniDetectedFromA401IsNotAnEdit(t *testing.T) {
 	srv := newInternalTestServer(t)
 	saved := config.ServerConfig{Name: "svc", Transport: "http", URL: "https://mcp.example.com/mcp"}
 	configtest.WriteServer(t, srv.configDir, saved)
-	srv.recordConfigServers([]config.ServerConfig{saved})
 
 	if err := config.MarkOAuthDetected(srv.configDir, "svc"); err != nil {
 		t.Fatal(err)
 	}
-	srv.recordFailure(srv.startupInstall(saved), needsAuthStatus{})
+	srv.startFailing(saved, transport.ErrReauthRequired)
 
 	loaded, _, err := config.LookupServer(srv.configDir, "svc")
 	if err != nil {
@@ -227,7 +224,7 @@ func TestSettingsChanged_aWriteToTheRunningConfigsAuthIsNotAnEdit(t *testing.T) 
 		Auth: &config.AuthConfig{Type: config.AuthTypeOAuth2},
 	}
 	running := saved
-	srv.recordConfigServers([]config.ServerConfig{running})
+	srv.startConnecting(running)
 
 	running.Auth.ResourceURL = "https://mcp.example.com"
 	running.Auth.TokenURL = "https://auth.example.com/token"
@@ -377,15 +374,10 @@ func TestSetPermissions(t *testing.T) {
 
 func TestApplyServerFile_keepsANameSavedAgainSinceTheServerSetWasLoaded(t *testing.T) {
 	srv := newInternalTestServer(t)
-	if err := srv.AddConnection(
-		t.Context(),
-		config.ServerConfig{Name: "svc"},
-		&transport.FakeConnection{},
-	); err != nil {
+	saved := config.ServerConfig{Name: "svc", Command: "run"}
+	if err := srv.AddConnection(t.Context(), saved, &transport.FakeConnection{}); err != nil {
 		t.Fatal(err)
 	}
-	saved := config.ServerConfig{Name: "svc", Command: "run"}
-	srv.recordConfigServers([]config.ServerConfig{saved})
 	path := filepath.Join(srv.configDir, "servers", "svc.yaml")
 	configtest.WriteServer(t, srv.configDir, saved)
 

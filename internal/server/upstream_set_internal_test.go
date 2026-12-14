@@ -3,46 +3,39 @@
 package server
 
 import (
+	"context"
 	"testing"
-	"time"
 
 	"github.com/getfusi/mini/internal/config"
+	"github.com/getfusi/mini/internal/transport"
 )
 
-// recordConfigServers doesn't connect; a server not running yet gets an incarnation whose startup hold has passed.
-func (s *Server) recordConfigServers(servers []config.ServerConfig) {
-	for _, sc := range servers {
-		if !sc.IsEnabled() {
-			continue
-		}
-		if u := s.upstreams.get(sc.Name); u != nil {
-			u.fromConfig, u.saved = true, withOwnAuth(sc)
-			continue
-		}
-		u := s.startupInstall(sc)
-		u.holdStartedAt = time.Time{}
-		s.upstreams.swap(sc.Name, u)
-	}
-	s.startupChanged.signal()
+func (s *Server) startWith(sc config.ServerConfig, open openFunc) *upstreamServer {
+	u := s.newConfigServer(sc)
+	u.open = open
+	unlock := s.serverLocks.lock(sc.Name)
+	s.replace(sc.Name, u)
+	unlock()
+	return u
 }
 
-func (s *Server) openConnectWindow(name string) {
-	sc := config.ServerConfig{Name: name}
-	if u := s.upstreams.get(name); u != nil {
-		sc = u.cfg
-	}
-	s.upstreams.swap(
-		name,
-		s.newUpstreamServer(sc, upstreamOrigin{fromConfig: true}),
+func (s *Server) startConnecting(sc config.ServerConfig) *upstreamServer {
+	return s.startWith(
+		sc,
+		func(ctx context.Context, _ config.ServerConfig) (transport.Connection, transport.ToolList, error) {
+			<-ctx.Done()
+			return nil, transport.ToolList{}, ctx.Err()
+		},
 	)
-	s.startupChanged.signal()
 }
 
-func (s *Server) startupInstall(sc config.ServerConfig) *upstreamServer {
-	if u := s.upstreams.get(sc.Name); u != nil {
-		return u
-	}
-	return s.newUpstreamServer(sc, upstreamOrigin{fromConfig: true})
+// startFailing returns once the open loop has stopped, so err must be a failure a retry can't fix.
+func (s *Server) startFailing(sc config.ServerConfig, err error) *upstreamServer {
+	u := s.startWith(sc, func(context.Context, config.ServerConfig) (transport.Connection, transport.ToolList, error) {
+		return nil, transport.ToolList{}, err
+	})
+	s.WaitForStartupConnects()
+	return u
 }
 
 func (s *Server) liveProjections(name string) map[string]*config.ProjectionConfig {

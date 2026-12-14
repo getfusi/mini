@@ -103,21 +103,22 @@ func reconnectHTTPServer(t *testing.T) *mcptest.Server {
 }
 
 type waitForReconnectParams struct {
-	T          *testing.T
-	FakeClock  *clock.Fake
-	Server     *server.Server
-	ServerName string
+	T         *testing.T
+	FakeClock *clock.Fake
+	Server    *server.Server
 }
 
 func waitForReconnect(params waitForReconnectParams) {
 	params.T.Helper()
-	reconnected := make(chan struct{})
-	params.Server.SetReconnectHook(params.ServerName, func() { close(reconnected) })
 	if err := params.FakeClock.BlockUntilContext(params.T.Context(), responseCleanupTimer+1); err != nil {
 		params.T.Fatalf("waiting for reconnect timer: %v", err)
 	}
 	params.FakeClock.Advance(time.Second)
-	testutil.WaitForReceive(params.T, reconnected, "the reconnect to complete")
+	testutil.WaitForReceive(
+		params.T,
+		testutil.RunInBackground(func() error { params.Server.WaitForStartupConnects(); return nil }),
+		"the reconnect to complete",
+	)
 }
 
 func newReconnectSrv(t *testing.T) (*server.Server, *clock.Fake) {
@@ -171,7 +172,7 @@ func TestReconnect_successAfterFailure(t *testing.T) {
 		assertCallSuccessParams{T: t, Server: srv, ServerName: "svc", ToolName: "ping", WantSuccess: false},
 	)
 	errOnCall = false
-	waitForReconnect(waitForReconnectParams{T: t, FakeClock: fakeClock, Server: srv, ServerName: "svc"})
+	waitForReconnect(waitForReconnectParams{T: t, FakeClock: fakeClock, Server: srv})
 	assertCallSuccess(
 		assertCallSuccessParams{T: t, Server: srv, ServerName: "svc", ToolName: "ping", WantSuccess: true},
 	)

@@ -196,8 +196,7 @@ func TestToolListDiscoveryReadsAnswerWithinTheWait(t *testing.T) {
 					)
 				}
 				if tc.startupFirst {
-					s.recordConfigServers([]config.ServerConfig{{Name: "connecting"}})
-					s.openConnectWindow("connecting")
+					s.startConnecting(config.ServerConfig{Name: "connecting"})
 				}
 				started := time.Now()
 				got := readToolsList(s)
@@ -206,6 +205,9 @@ func TestToolListDiscoveryReadsAnswerWithinTheWait(t *testing.T) {
 				}
 				if !strings.Contains(got, "one__old") || !strings.Contains(got, "two__old") {
 					t.Fatalf("read that gave up = %s; want the lists it had", got)
+				}
+				if tc.startupFirst {
+					s.remove("connecting", retireRemoved)
 				}
 				s.waitForUpstreamGoroutines()
 				if got := readToolsList(s); tc.wantPublished != strings.Contains(got, "one__new") {

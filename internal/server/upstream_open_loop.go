@@ -60,7 +60,7 @@ func (s *Server) runOpenLoop(u *upstreamServer, p openLoopParams) {
 		backoff = nextBackoff(backoff)
 	}
 	for {
-		conn, tools, err := s.openUpstream(u.ctx, u.cfg)
+		conn, tools, err := u.open(u.ctx, u.cfg)
 		if err == nil {
 			s.adoptConn(u, conn, tools)
 			p.reportFirstAttempt(nil)
@@ -142,7 +142,7 @@ func (s *Server) adoptConn(u *upstreamServer, conn transport.Connection, toolLis
 		conn.Close() //nolint:errcheck // The incarnation was stopped; Close only releases the unused connection.
 		return
 	}
-	old, hook := u.conn, u.onReconnect
+	old := u.conn
 	u.conn = conn
 	u.storeToolList(toolList)
 	s.publishTools(u, toolList.Tools)
@@ -156,9 +156,6 @@ func (s *Server) adoptConn(u *upstreamServer, conn transport.Connection, toolLis
 	s.attachNotificationHandler(u, conn)
 	s.notifyAllSessions()
 	s.logger.Info("upstream connected", "server", u.cfg.Name, "tools", len(toolList.Tools))
-	if old != nil && hook != nil {
-		hook()
-	}
 }
 
 // recordFailure keeps the tools published, so calls get the failure's remedy until the watcher replaces the server.
@@ -187,21 +184,4 @@ func (s *Server) openUpstream(
 		Logger: s.logger, Config: s.cfg, Server: sc, Clock: s.clock,
 		ConfigDir: s.configDir, ProviderRegistry: s.providerRegistry,
 	}})
-}
-
-// SetReconnectHook sets a callback that fires after the named server reconnects on its own, so tests needn't poll.
-func (s *Server) SetReconnectHook(serverName string, fn func()) {
-	u := s.upstreams.get(serverName)
-	if u == nil {
-		return
-	}
-	u.mu.Lock()
-	u.onReconnect = fn
-	u.mu.Unlock()
-}
-
-// IsReconnecting reports whether the named server's open loop is running.
-func (s *Server) IsReconnecting(serverName string) bool {
-	u := s.upstreams.get(serverName)
-	return u != nil && u.isOpenLoopRunning()
 }

@@ -15,9 +15,9 @@ import (
 	"github.com/getfusi/mini/internal/clock"
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/config/configtest"
+	"github.com/getfusi/mini/internal/mcptest"
 	"github.com/getfusi/mini/internal/server"
 	"github.com/getfusi/mini/internal/testutil"
-	"github.com/getfusi/mini/internal/transport"
 )
 
 func TestBuildAndStart_ReturnsBeforeUpstreamResolves(t *testing.T) {
@@ -45,25 +45,34 @@ const cleanupTimerAndPollTicker = 2
 
 func TestBuildAndStart_ProjectionHotReload(t *testing.T) {
 	dir := shortConfigDir(t)
-	configtest.WriteServer(t, dir, config.ServerConfig{Name: "svc", Command: "echo"})
-	configtest.WriteProjections(t, dir, configtest.ProjectionFile{
-		ServerName: "svc",
-		Tools: map[string]*config.ProjectionConfig{
-			"getData": {
-				IncludeOnly: []string{"a", "b"},
-			},
-		},
+	up := mcptest.NewHTTP(t, mcptest.Upstream{
+		Tools: []mcptest.Tool{{Name: "getData", Description: "d", InputSchema: json.RawMessage(`{"type":"object"}`)}},
+		Methods: map[string]mcptest.Method{"tools/call": func(mcptest.Request) mcptest.Reply {
+			return mcptest.Reply{Result: json.RawMessage(
+				`{"content":[{"type":"text","text":"{\"a\":\"` + longerThanTrimNotice +
+					`\",\"b\":\"` + longerThanTrimNotice +
+					`\",\"secret\":\"` + longerThanTrimNotice + `\"}"}]}`,
+			)}
+		}},
 	})
+	configtest.WriteServer(t, dir, config.ServerConfig{
+		Name: "svc", Transport: "http", URL: up.URL,
+		Projections: map[string]*config.ProjectionConfig{"getData": {IncludeOnly: []string{"a", "b"}}},
+	})
+	servers, err := config.LoadServers(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
 	reloaded := logSignal{msg: "projections reloaded", seen: make(chan struct{}, 1)}
 	fc := clock.NewFake()
 	cfg := config.DefaultConfig()
 	cfg.ResponseDir = t.TempDir()
 	srv := buildAndStart(
 		t.Context(),
-		BuildServerParams{Cfg: cfg, ConfigDir: dir, Logger: slog.New(reloaded), Clock: fc},
+		BuildServerParams{Cfg: cfg, ConfigDir: dir, Logger: slog.New(reloaded), Clock: fc, Servers: servers.Loaded},
 	)
 	defer srv.Close()
-	addGetDataUpstream(t, srv)
+	awaitConnected(t, srv, "svc")
 	waitCtx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()
 	if err := fc.BlockUntilContext(waitCtx, cleanupTimerAndPollTicker); err != nil {
@@ -87,25 +96,6 @@ func TestBuildAndStart_ProjectionHotReload(t *testing.T) {
 
 	if data := projectedGetData(t, srv); data["a"] == nil || data["b"] != nil {
 		t.Fatalf("edited projection (include_only: [a]) not applied after hot reload, got %v", data)
-	}
-}
-
-func addGetDataUpstream(t *testing.T, srv *server.Server) {
-	t.Helper()
-	fake := &transport.FakeConnection{
-		Tools: []transport.ToolDefinition{
-			{Name: "getData", Description: "d", InputSchema: json.RawMessage(`{"type":"object"}`)},
-		},
-		Responses: map[string]json.RawMessage{
-			"tools/call": json.RawMessage(
-				`{"content":[{"type":"text","text":"{\"a\":\"` + longerThanTrimNotice +
-					`\",\"b\":\"` + longerThanTrimNotice +
-					`\",\"secret\":\"` + longerThanTrimNotice + `\"}"}]}`,
-			),
-		},
-	}
-	if err := srv.AddConnection(t.Context(), config.ServerConfig{Name: "svc"}, fake); err != nil {
-		t.Fatal(err)
 	}
 }
 
