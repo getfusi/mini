@@ -52,7 +52,7 @@ func (s *Server) commitAndReplace(
 ) (*firstAttempt, error) {
 	name := sc.Name
 	// Across commit and replace, so the watcher can't see the new token and replace the server in between.
-	unlock := s.serverNames.lock(name)
+	unlock := s.serverLocks.lock(name)
 	defer unlock()
 	if !s.logins.beginCommit(flow) {
 		return nil, errLoginCancelled

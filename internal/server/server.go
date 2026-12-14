@@ -31,8 +31,8 @@ type Server struct {
 	daemonAuthToken  string
 	providerRegistry *provider.Registry
 	// Held across each add_server, remove_server and config check of one name, so its saved and live states agree.
-	serverNames nameLocks
-	// Lock ordering: serverNames → persistMu → u.mu → stateMu → logins.mu; upstreamSet.mu and the
+	serverLocks nameLocks
+	// Lock ordering: serverLocks → persistMu → u.mu → stateMu → logins.mu; upstreamSet.mu and the
 	// goroutineGroups are leaves.
 	stateMu    sync.RWMutex
 	persistMu  sync.Mutex

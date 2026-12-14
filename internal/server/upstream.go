@@ -30,7 +30,7 @@ type upstreamServer struct {
 
 	mu                 sync.RWMutex
 	conn               transport.Connection
-	lastDefs           []transport.ToolDefinition
+	toolDefs           []transport.ToolDefinition
 	appliedPermissions *config.PermissionsConfig
 	ready              bool
 	openLoopRunning    bool
@@ -212,7 +212,7 @@ func (u *upstreamServer) appendPerfStats(st map[string]any) {
 	}
 }
 
-func (u *upstreamServer) recordSaved(session *Session, latencyMs, saved int64) {
+func (u *upstreamServer) recordTokensSaved(session *Session, latencyMs, saved int64) {
 	if saved > 0 {
 		u.estTokensSaved.Add(saved)
 	}

@@ -201,7 +201,7 @@ func TestApplyEditBeforeLogin_aRunningServerItsFileNowDisables_isStopped(t *test
 	edited := sc
 	edited.Enabled = &disabled
 	edited.Args = []string{"--edited"}
-	unlock := srv.serverNames.lock("svc")
+	unlock := srv.serverLocks.lock("svc")
 	defer unlock()
 
 	srv.applyEditBeforeLogin(edited)

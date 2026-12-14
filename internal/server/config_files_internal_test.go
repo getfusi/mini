@@ -29,7 +29,7 @@ func TestApplyServerFile_skipsANameAnotherOperationHolds(t *testing.T) {
 		t.Fatal(err)
 	}
 	srv.recordConfigServers([]config.ServerConfig{{Name: "svc"}})
-	unlock := srv.serverNames.lock("svc")
+	unlock := srv.serverLocks.lock("svc")
 
 	removedWhileHeld := srv.applyServerFile("svc")
 	unlock()
@@ -64,7 +64,7 @@ func TestApplyServerFile_aServerWhoseLoginExpiredWhileConnected_reconnectsOnceAL
 	srv := newInternalTestServer(t)
 	sc := config.ServerConfig{Name: "svc", Command: testutil.Binary(t, "ECHOMCP_BIN")}
 	configtest.WriteServer(t, srv.configDir, sc)
-	unlock := srv.serverNames.lock("svc")
+	unlock := srv.serverLocks.lock("svc")
 	srv.replace("svc", srv.newConfigServer(sc))
 	unlock()
 	srv.WaitForStartupConnects()

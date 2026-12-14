@@ -34,7 +34,7 @@ func (b configPageBackend) ApplyVisibility(name string, p configui.Permissions) 
 		return configui.ServerView{}, configui.ErrUnknownServer
 	}
 	name = s.savedServerName(name)
-	unlock := s.serverNames.lock(name)
+	unlock := s.serverLocks.lock(name)
 	err := s.savePermissions(name, p)
 	toolsChanged := err == nil && s.reconcileLocked(name)
 	unlock()
@@ -116,7 +116,7 @@ func (u *upstreamServer) describeForConfigPage(view *configui.ServerView, now ti
 	case connectedStatus:
 		view.State = configui.StateReady
 		if withTools {
-			view.Tools = configPageTools(u.lastDefs, u.appliedPermissions)
+			view.Tools = configPageTools(u.toolDefs, u.appliedPermissions)
 		}
 	case connectingStatus:
 		view.State = configui.StateConnecting

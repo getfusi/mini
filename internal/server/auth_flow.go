@@ -53,7 +53,7 @@ func (s *Server) beginAuthFlow(ctx context.Context, p authFlowParams) (*authFlow
 	}
 	p.Server = s.savedServerName(p.Server)
 	// A remove_server must not delete files the login is writing, so it runs first or cancels the login.
-	unlock := s.serverNames.lock(p.Server)
+	unlock := s.serverLocks.lock(p.Server)
 	defer unlock()
 	sc, err := s.loadLoginServer(ctx, p)
 	if err != nil {

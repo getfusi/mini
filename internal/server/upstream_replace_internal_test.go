@@ -22,7 +22,7 @@ import (
 func TestReplace_duringBackoff_endsTheOldRetryBeforeReturning(t *testing.T) {
 	srv, fc := newRetryTestServer(t)
 	old := startRetrying(t, srv, fc)
-	unlock := srv.serverNames.lock("svc")
+	unlock := srv.serverLocks.lock("svc")
 	defer unlock()
 
 	srv.replace("svc", srv.newConfigServer(unavailableServer(t)))
@@ -36,7 +36,7 @@ func TestReplace_underAFreeName_leavesALoginStartedForItRunning(t *testing.T) {
 	srv, _ := newRetryTestServer(t)
 	login := authtest.StartLogin(t, &config.AuthConfig{})
 	flow := storeLogin(srv, login, "svc")
-	unlock := srv.serverNames.lock("svc")
+	unlock := srv.serverLocks.lock("svc")
 	defer unlock()
 
 	srv.replace("svc", srv.newConfigServer(unavailableServer(t)))

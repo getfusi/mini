@@ -166,7 +166,7 @@ func (s *Server) applyReload() (config.Servers, map[string]int, error) {
 	projections := serverProjections(servers.Loaded)
 	fresh := projectionCounts(projections)
 	s.replaceProjections(projections, servers)
-	s.reapplyAliases()
+	s.republishAllTools()
 	return servers, fresh, nil
 }
 

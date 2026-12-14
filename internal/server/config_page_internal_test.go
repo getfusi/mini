@@ -278,7 +278,7 @@ func TestConfigPageBackend_aCommandThatCantRunSaysSoUntilItsFileIsFixed(t *testi
 	srv := newInternalTestServer(t)
 	broken := config.ServerConfig{Name: "svc", Command: filepath.Join(t.TempDir(), "does-not-exist")}
 	configtest.WriteServer(t, srv.configDir, broken)
-	unlock := srv.serverNames.lock("svc")
+	unlock := srv.serverLocks.lock("svc")
 	srv.replace("svc", srv.newConfigServer(broken))
 	unlock()
 
@@ -312,7 +312,7 @@ func TestConfigPageBackend_aCommandNotOnMinisPathSaysToInstallItOrNameItsPath(t 
 	srv := newInternalTestServer(t)
 	sc := config.ServerConfig{Name: "svc", Command: "mini-test-no-such-command"}
 	configtest.WriteServer(t, srv.configDir, sc)
-	unlock := srv.serverNames.lock("svc")
+	unlock := srv.serverLocks.lock("svc")
 	srv.replace("svc", srv.newConfigServer(sc))
 	unlock()
 
@@ -327,7 +327,7 @@ func TestConfigPageBackend_applyHidesForAgentsBeforeItRepliesWithoutAReconnect(t
 	srv := newInternalTestServer(t)
 	sc := config.ServerConfig{Name: "svc", Command: testutil.Binary(t, "ECHOMCP_BIN")}
 	configtest.WriteServer(t, srv.configDir, sc)
-	unlock := srv.serverNames.lock("svc")
+	unlock := srv.serverLocks.lock("svc")
 	srv.replace("svc", srv.newConfigServer(sc))
 	unlock()
 	srv.WaitForStartupConnects()
@@ -350,7 +350,7 @@ func TestConfigPageBackend_applyingAnAllowListHidesEveryToolItLeavesOut(t *testi
 	srv := newInternalTestServer(t)
 	sc := config.ServerConfig{Name: "svc", Command: testutil.Binary(t, "ECHOMCP_BIN")}
 	configtest.WriteServer(t, srv.configDir, sc)
-	unlock := srv.serverNames.lock("svc")
+	unlock := srv.serverLocks.lock("svc")
 	srv.replace("svc", srv.newConfigServer(sc))
 	unlock()
 	srv.WaitForStartupConnects()
