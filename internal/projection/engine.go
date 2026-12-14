@@ -23,8 +23,7 @@ type Result struct {
 	Truncated    []Truncation
 }
 
-// Bounds the per-child path copy on a pathologically nested upstream reply.
-const maxNesting = 128
+const maxProjectedNesting = 128
 
 type projCtx struct {
 	cfg       *effectiveConfig
@@ -49,7 +48,7 @@ func (c projCtx) child(segment string, step config.ExcludeStep, depthDelta int) 
 	return child
 }
 
-func (c projCtx) tooDeep() bool { return len(c.path) >= maxNesting }
+func (c projCtx) tooDeep() bool { return len(c.path) >= maxProjectedNesting }
 
 // Apply projects a parsed JSON value using the given config.
 // Falls back to defaults when cfg is nil.

@@ -61,8 +61,9 @@ func TestWriteRaw_collisionUsesAnotherNameAndPreservesBothPayloads(t *testing.T)
 	if got := string(testutil.ReadFile(t, firstPath)); got != `{"existing":true}` {
 		t.Fatalf("existing payload = %q", got)
 	}
-	if got := string(testutil.ReadFile(t, filepath.Join(s.dir, key+".json"))); got != `{"new":true}` {
-		t.Fatalf("new payload = %q", got)
+	got, err := s.ReadRaw(key)
+	if err != nil || string(got) != `{"new":true}` {
+		t.Fatalf("ReadRaw(%q) = %q, %v; want the new payload", key, got, err)
 	}
 }
 

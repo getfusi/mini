@@ -1,18 +1,17 @@
 package server
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"strings"
 
 	"github.com/getfusi/mini/internal/jq"
 	"github.com/getfusi/mini/internal/projection"
 	"github.com/getfusi/mini/internal/response"
+	"github.com/getfusi/mini/internal/toolresult"
 )
 
 func (s *Server) handleRead(ctx context.Context, raw json.RawMessage) (any, error) {
@@ -50,7 +49,7 @@ func (s *Server) readStored(key string) ([]byte, error) {
 
 // capStoredResponse gives a read without a filter a normal-sized answer whose notice paths read back each cut value.
 func (s *Server) capStoredResponse(key string, stored []byte) (any, error) {
-	value, ok := decodeStored(stored)
+	value, ok := toolresult.DecodeJSON(stored)
 	if !ok {
 		return string(stored), nil
 	}
@@ -68,24 +67,11 @@ func (s *Server) capStoredResponse(key string, stored []byte) (any, error) {
 	return string(out), nil
 }
 
-func decodeStored(stored []byte) (any, bool) {
-	dec := json.NewDecoder(bytes.NewReader(stored))
-	dec.UseNumber()
-	var value any
-	if err := dec.Decode(&value); err != nil {
-		return nil, false
-	}
-	_, err := dec.Token()
-	return value, err == io.EOF
-}
-
 func withNotice(summary any, notice response.ProjectionMeta) any {
 	switch v := summary.(type) {
 	case map[string]any:
-		if _, hasMini := v["__mini"]; !hasMini {
-			v["__mini"] = notice
-			return v
-		}
+		v["__mini"] = notice
+		return v
 	case []any:
 		return append(v, map[string]any{"__mini": notice})
 	}

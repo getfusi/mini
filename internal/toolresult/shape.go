@@ -200,7 +200,7 @@ func marshalCompact(v any) (json.RawMessage, error) {
 	return bytes.TrimRight(buf.Bytes(), "\n"), nil
 }
 
-func decodeJSONValue(b []byte) (any, bool) {
+func DecodeJSON(b []byte) (any, bool) {
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.UseNumber()
 	var v any
@@ -223,7 +223,7 @@ func isMiniFreeObject(v any) bool {
 }
 
 func trimmedJSONValue(text string) (any, bool) {
-	return decodeJSONValue([]byte(strings.TrimSpace(text)))
+	return DecodeJSON([]byte(strings.TrimSpace(text)))
 }
 
 func stringLimitOf(defaults *projection.Defaults) int {

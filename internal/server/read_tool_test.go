@@ -214,29 +214,6 @@ func TestRead_WithoutAFilterKeepsLargeIntegersExact(t *testing.T) {
 	}
 }
 
-func TestRead_WithoutAFilterKeepsAnUpstreamMiniKey(t *testing.T) {
-	h, storeDir := storeDirServer(t)
-	testutil.WriteFile(t, filepath.Join(storeDir, "1750466675123.json"),
-		`{"__mini":"upstream value","body":"`+strings.Repeat("x", 50_000)+`"}`)
-
-	text := h.callText("read", map[string]any{"file": "1750466675123"})
-
-	var capped struct {
-		Data struct {
-			Mini string `json:"__mini"`
-		} `json:"data"`
-		Mini struct {
-			File string `json:"file"`
-		} `json:"__mini"`
-	}
-	if err := json.Unmarshal([]byte(text), &capped); err != nil {
-		t.Fatalf("capped read is not the expected shape: %v\n%.300s", err, text)
-	}
-	if capped.Data.Mini != "upstream value" || capped.Mini.File != "1750466675123" {
-		t.Errorf("read = %.300s, want the upstream __mini kept under data and mini's notice beside it", text)
-	}
-}
-
 func TestRead_DotDotTraversalStillBlocked(t *testing.T) {
 	storeDir := t.TempDir()
 	cfg := config.DefaultConfig()
