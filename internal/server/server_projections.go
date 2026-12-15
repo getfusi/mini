@@ -67,7 +67,6 @@ func (p *serverProjections) set(server, tool string, rule *config.ProjectionConf
 	defer p.mu.Unlock()
 	if rule == nil {
 		delete(p.byServer[server], tool)
-		// An empty map would differ from a file with no projections, so the next poll would see a change.
 		if len(p.byServer[server]) == 0 {
 			delete(p.byServer, server)
 		}

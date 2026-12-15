@@ -21,24 +21,23 @@ func (s *Server) loginSavedAt(name string) time.Time {
 
 // applyServerFiles looks at every name each tick, so a name skipped while busy or broken is picked up once it isn't.
 func (s *Server) applyServerFiles() {
+	s.applyEachServerFile() //nolint:errcheck // a listing error must never remove servers; the next tick tries again
+}
+
+func (s *Server) applyEachServerFile() error {
 	names, err := s.namesToApply()
 	if err != nil {
-		return // a listing error must never remove servers; the next tick tries again
+		return err
 	}
 	for _, name := range names {
 		s.applyServerFile(name)
 	}
+	return nil
 }
 
 func (s *Server) reloadServerFiles() (any, error) {
-	names, err := s.namesToApply()
-	if err != nil {
+	if err := s.applyEachServerFile(); err != nil {
 		return nil, err
-	}
-	for _, name := range names {
-		unlock := s.serverLocks.lock(name)
-		s.reconcileLocked(name)
-		unlock()
 	}
 	servers, err := config.LoadServers(s.configDir)
 	if err != nil {
@@ -125,7 +124,7 @@ func (s *Server) applySaved(name string, start func(config.ServerConfig)) {
 }
 
 func (s *Server) startWithSavedRules(sc config.ServerConfig, start func(config.ServerConfig)) {
-	// The new server publishes under the rules live when it connects.
+	// Rules go live before start, so a server it connects publishes its first tool list under them.
 	rulesChanged := s.applySavedProjections(sc)
 	start(sc)
 	if rulesChanged {
@@ -181,7 +180,6 @@ func (s *Server) applySavedProjections(sc config.ServerConfig) (changed bool) {
 	return true
 }
 
-// The poll reads every file on every tick, so a file left broken would otherwise warn every few seconds.
 type loggedProblems struct {
 	mu       sync.Mutex
 	byServer map[string]string
@@ -213,7 +211,6 @@ func (s *Server) logFileProblem(name, message string, err error) {
 	s.logger.Warn(message, "server", name, "path", s.serverFilePath(name), "err", err)
 }
 
-// The file's name can differ from the server's in letter case.
 func (s *Server) serverFilePath(name string) string {
 	if file, err := config.FindServerFile(s.configDir, name); err == nil {
 		return file.Path

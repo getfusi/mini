@@ -398,34 +398,27 @@ func TestApplyServerFile_keepsANameSavedAgainSinceTheServerSetWasLoaded(t *testi
 	}
 }
 
-func TestReloadServerFiles_waitsForABusyServerThenAppliesItsAlias(t *testing.T) {
+func TestReloadServerFiles_skipsABusyServerAndThePollAppliesItsAlias(t *testing.T) {
 	srv := newInternalTestServer(t)
 	installAliasedPing(t, srv, "old")
+	configtest.WriteServer(t, srv.configDir, svcWithPingAlias("run", "check"))
 	unlock := srv.serverLocks.lock("svc")
-	var reply any
-	done := make(chan struct{})
-	go func() { defer close(done); reply, _ = srv.reloadServerFiles() }()
-	waitUntil(
-		t,
-		"reload waits for svc or finishes",
-		func() bool { return srv.NameLockCallers("svc") == 2 || isClosed(done) },
-	)
 
-	if isClosed(done) {
-		t.Error("reload finished while svc was busy, skipping its edit")
+	reply, err := srv.reloadServerFiles()
+	if err != nil {
+		t.Fatal(err)
 	}
-	twoRules := svcWithPingAlias("run", "check")
-	twoRules.Projections["pong"] = &config.ProjectionConfig{IncludeOnly: []string{"a"}}
-	configtest.WriteServer(t, srv.configDir, twoRules)
-	unlock()
-	<-done
-
-	want := map[string]any{"ok": true, "loaded": map[string]int{"svc": 2}}
-	if !reflect.DeepEqual(reply, want) {
+	if want := map[string]any{"ok": true, "loaded": map[string]int{"svc": 1}}; !reflect.DeepEqual(reply, want) {
 		t.Errorf("reload reply = %v, want %v", reply, want)
 	}
+	if got := registeredToolNames(srv); !slices.Equal(got, []string{"svc.old"}) {
+		t.Errorf("tools after a reload while svc is busy = %v, want [svc.old] until the holder finishes", got)
+	}
+	unlock()
+	srv.applyServerFiles()
+
 	if got := registeredToolNames(srv); !slices.Equal(got, []string{"svc.check"}) {
-		t.Errorf("tools after reload = %v, want [svc.check]", got)
+		t.Errorf("tools after the next poll = %v, want [svc.check]", got)
 	}
 }
 
