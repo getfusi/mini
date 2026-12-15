@@ -46,6 +46,8 @@ Before landing a change, run both `./check.sh` and `scripts/conformance.sh`. che
 
 A server URL can carry an API key in its query or a password in its userinfo, so nothing mini prints, logs or returns may show more than `transport.DisplayURL`. When you add an error or log site that can show a server or OAuth URL, add its failure path to `test/integration/redaction_integration_test.go`.
 
+`README.md`, `docs/` (outside `docs/internal`) and `site/` on main describe the latest release, because the README tells readers to install it. When a change alters what users see or type, put its edits to those files on the next release's docs branch (`docs/v0.2` for v0.2), which merges when the release is cut, and leave them out of the code PR. `docs/reference/cli.md` is the exception: a test keeps it in step with the commands, so it changes with the code.
+
 Integration test files are named `*_integration_test.go`, start with `//go:build integration`, and name every test `TestIntegration…`; `tools/testkind` enforces this and `check.sh` runs it.
 
 ## Philosophy

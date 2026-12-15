@@ -99,7 +99,7 @@ You can also write the token into the file directly. mini writes server files re
 A few providers don't let mini register itself. Their file from `mini init` holds placeholder credentials and a comment with setup steps:
 
 1. In the provider's developer settings, create an OAuth app with the redirect URI `http://localhost:6464/callback`, exactly. If the provider offers an app type for MCP clients, pick it, and enable the scopes its MCP guide lists.
-2. In the server's file, uncomment the `auth:` block and fill in the client ID and, if the app has one, the client secret and the issuer:
+2. In the server's file, uncomment the `auth:` block and fill in the issuer, client ID and, if the app has one, the client secret:
 
    ```yaml
    auth:
@@ -109,7 +109,7 @@ A few providers don't let mini register itself. Their file from `mini init` hold
        client_secret: ${ASANA_CLIENT_SECRET}
    ```
 
-   The issuer must match the provider's authorization server exactly, including any path or trailing slash. An app without a client secret can leave it out: mini signs in where the server's login runs, shows that site when the login starts, and from then on refuses a login run anywhere else.
+   The issuer must match the provider's authorization server exactly, including any path or trailing slash.
 3. Run `mini auth NAME`.
 
 If port 6464 is taken, set `auth.callback_port` to another port and register that one in the redirect URI instead. If the provider rejects the redirect URI, compare it with the `redirect_uri` in the link `mini auth` prints.
