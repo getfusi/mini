@@ -139,7 +139,7 @@ mini ships with default projections for popular tools including GitHub, Slack, L
 
 `mini config github` opens GitHub's page in your browser.
 - **What the page shows:** every tool, with its description, the arguments it takes, and whether it's enabled. Tools are grouped into Read only, Makes changes, Destructive and Not labelled, going by the hints the server gives, and a filter narrows a long list.
-- **After a login:** the page says the server is connected, then sums up its tools by kind, with the list folded behind Review. `mini config` shows the list straight away. Either way, each kind starts folded; click its heading to open it.
+- **After a sign-in:** the page says the server is connected, then sums up its tools by kind, with the list folded behind Review. `mini config` shows the list straight away. Either way, each kind starts folded; click its heading to open it.
 - **Turning tools off:** switch a tool to Disabled or back to Enabled, then Apply. mini saves the change to `servers/github.yaml`, and your agents' tool list changes right away, with no reconnect.
 - **Trying a tool:** expand it, fill in its arguments and Run it to see what your agent would get back, and how many tokens mini saved.
 - **When something's wrong:** if the server is still connecting, needs a login, or can't start, the page says so and what to do.
@@ -215,7 +215,7 @@ mini add NAME (--url URL | -- CMD [ARGS...])  Add a server
 mini rm NAME                              Remove a server
 mini status                               Server health and tool counts
 mini test [--timeout T]                   CI health check (exits 1 on any failure)
-mini login NAME                           Log in to a server in your browser
+mini auth NAME                            OAuth2 PKCE flow for a server
 mini config SERVER                        Open a server's page to see, disable and try its tools
 mini init [--import | --from AGENT | --add NAMES]  Setup wizard
 mini cleanup                              Delete expired response files

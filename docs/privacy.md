@@ -4,17 +4,17 @@ mini runs on your computer. Your tools' answers go from each server to mini, and
 
 ## What mini sees
 
-mini handles everything that passes between your agents and the servers you add: the tool calls your agents make, the results the servers send back, and the logins and tokens those servers need. It needs them to trim results, disable tools and log in for you.
+mini handles everything that passes between your agents and the servers you add: the tool calls your agents make, the results the servers send back, and the logins and tokens those servers need. It needs them to trim results, disable tools and sign in for you.
 
 ## What mini sends over the network
 
 - **To the servers you add**, the calls your agents make, with that server's login or token.
-- **To a server's login provider**, the requests a browser login needs, such as exchanging and refreshing a login.
+- **To a server's sign-in provider**, the requests a browser login needs, such as exchanging and refreshing a login.
 - **To mini.getfusi.com**, one request for mini's catalog of servers when you run `mini init`. It carries no account, name or usage data. If the request fails, mini uses the catalog it was built with.
 
 That's all. mini has no telemetry, analytics or crash reporting, and it doesn't check for updates.
 
-When you log in to a provider that supports it, the provider may fetch mini's public client description from mini.getfusi.com. That request comes from the provider, not from your computer.
+When you sign in to a provider that supports it, the provider may fetch mini's public client description from mini.getfusi.com. That request comes from the provider, not from your computer.
 
 ## What stays on your computer
 

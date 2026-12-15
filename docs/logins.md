@@ -2,14 +2,14 @@
 
 A server signs you in one of two ways:
 
-- **A browser login.** Linear, Slack, Sentry, Atlassian and many others. mini opens the provider's login page and keeps the login for you.
+- **A browser login.** Linear, Slack, Sentry, Atlassian and many others. mini opens the provider's sign-in page and keeps the login for you.
 - **A token or API key** that you create on the provider's site and give to mini. GitHub's MCP server works this way.
 
 When `mini init` finishes, it lists each server that still needs a step:
 
 | Line | What to do |
 |---|---|
-| needs a login | Run `mini login NAME`. |
+| needs a login | Run `mini auth NAME`. |
 | needs a token or key | Add a token to the server's file. See [Tokens and API keys](#tokens-and-api-keys). |
 | needs your own OAuth app | Register an app with the provider. See [Your own OAuth app](#your-own-oauth-app). |
 | needs VAR, which isn't set | The server's file uses `${VAR}`. Export it and run `mini daemon restart`, or write its value into the file. |
@@ -18,20 +18,20 @@ When `mini init` finishes, it lists each server that still needs a step:
 ## Browser logins
 
 ```bash
-mini login linear
+mini auth linear
 ```
 
-mini opens your browser on the provider's login page, and prints the link in case the browser doesn't open. After you approve, the browser comes back to mini on `http://localhost:6464/callback`, then the terminal prints `logged in to linear` and the browser opens linear's page in mini, which says it's connected and how many of its tools are enabled; press Review there to choose which ones your agents see. If mini isn't running yet, `mini login` starts it, as an agent would. mini waits 15 minutes for you to finish. If that runs out, it says so and prints the command to try again. Logins come back on the same port, so starting another cancels one still waiting, and its terminal says so.
+mini opens your browser on the provider's sign-in page, and prints the link in case the browser doesn't open. After you approve, the browser comes back to mini on `http://localhost:6464/callback`, then the terminal prints `authorized linear` and the browser opens linear's page in mini, which says it's connected and how many of its tools are enabled; press Review there to choose which ones your agents see. If mini isn't running yet, `mini auth` starts it, as an agent would. mini waits 15 minutes for you to finish. If that runs out, it says so and prints the command to try again. Sign-ins come back on the same port, so starting another cancels one still waiting, and its terminal says so.
 
-`mini add` and `mini init` start the same login for a server that needs one, and the browser lands on the server's page the same way. `mini init` saves the servers it adds when it finishes, except one you log in to, which it saves as the login starts so that mini can run the login and show the server's page. If you quit init, it keeps those servers whose login finished and removes the rest. If mini can't start, the login still works, but the browser stops on the login page.
+`mini add` and `mini init` start the same login for a server that needs one, and the browser lands on the server's page the same way. `mini init` saves the servers it adds when it finishes, except one you log in to, which it saves as the login starts so that mini can run the login and show the server's page. If you quit init, it keeps those servers whose login finished and removes the rest. If mini can't start, the login still works, but the browser stops on the sign-in page.
 
 mini keeps the login in `~/.mini/internal/linear.token.json`, readable only by you, and refreshes it when it expires. A running mini uses a new login without a restart: it reconnects the server with it, whether the server was waiting for a login or already connected.
 
-### Logging in again
+### Signing in again
 
-Run `mini login NAME` again when:
+Run `mini auth NAME` again when:
 
-- `mini status` or your agent says the server needs a login or a new login;
+- `mini status` or your agent says the server needs a login or re-authorization;
 - a call fails because the login lacks a permission (a scope);
 - you changed the server's URL or OAuth settings. mini stops using a login made for different settings.
 
@@ -109,10 +109,10 @@ A few providers don't let mini register itself. Their file from `mini init` hold
        client_secret: ${ASANA_CLIENT_SECRET}
    ```
 
-   The issuer must match the provider's authorization server exactly, including any path or trailing slash. An app without a client secret can leave it out: mini logs in where the server's login runs, shows that site when the login starts, and from then on refuses a login run anywhere else.
-3. Run `mini login NAME`.
+   The issuer must match the provider's authorization server exactly, including any path or trailing slash. An app without a client secret can leave it out: mini signs in where the server's login runs, shows that site when the login starts, and from then on refuses a login run anywhere else.
+3. Run `mini auth NAME`.
 
-If port 6464 is taken, set `auth.callback_port` to another port and register that one in the redirect URI instead. If the provider rejects the redirect URI, compare it with the `redirect_uri` in the link `mini login` prints.
+If port 6464 is taken, set `auth.callback_port` to another port and register that one in the redirect URI instead. If the provider rejects the redirect URI, compare it with the `redirect_uri` in the link `mini auth` prints.
 
 ## Removing a server
 
