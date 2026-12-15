@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/getfusi/mini/internal/auth"
@@ -131,5 +132,19 @@ func TestSignInRemedy_aServerWithItsOwnTokenPointsToTheTokenNotToMiniAuth(t *tes
 		if got != want {
 			t.Errorf("%s: signInRemedy = %q, want %q", name, got, want)
 		}
+	}
+}
+
+func TestSignInRemedy_aStaticHeaderOnAnOAuthServerPointsToTheToken(t *testing.T) {
+	sc := config.ServerConfig{
+		Name: "linear", Transport: "http", URL: "https://mcp.linear.app/mcp",
+		Auth:    &config.AuthConfig{Type: config.AuthTypeOAuth2},
+		Headers: map[string]string{"Authorization": "Bearer lin_api_x"},
+	}
+
+	got := signInRemedy(signInRemedyParams{configDir: "/cfg", server: sc}, &transport.UnauthorizedError{}).Error()
+
+	if !strings.Contains(got, "check the token in "+config.ServerPath("/cfg", "linear")) {
+		t.Errorf("signInRemedy = %q, want it to point to linear's token, which is what mini sent", got)
 	}
 }

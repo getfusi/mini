@@ -9,6 +9,7 @@ import (
 
 	"golang.org/x/oauth2"
 
+	"github.com/getfusi/mini/internal/auth"
 	"github.com/getfusi/mini/internal/auth/authtest"
 	"github.com/getfusi/mini/internal/config"
 )
@@ -69,5 +70,29 @@ func TestInjectToken_loginForAnotherServerURL_isNotSentOrRefreshed(t *testing.T)
 	}
 	if hits := tokenEp.Hits.Load(); hits != 0 {
 		t.Errorf("token endpoint hits = %d, want 0", hits)
+	}
+}
+
+func TestWithLoginToken_leavesTheCallersConfigAsWritten(t *testing.T) {
+	dir := t.TempDir()
+	headers := map[string]string{"X-Team": "a"}
+	sc := config.ServerConfig{
+		Name: "svc", Transport: "http", URL: "https://mcp.example.com/mcp",
+		Auth: &config.AuthConfig{Type: config.AuthTypeOAuth2}, Headers: headers,
+	}
+	saved := &auth.Login{
+		ServerURL: sc.URL, Resource: sc.URL, Issuer: "https://as.example.com", TokenURL: "https://as.example.com/token",
+		Client: auth.LoginClient{ID: "mini"},
+		Token:  &oauth2.Token{AccessToken: "tok", Expiry: time.Now().Add(time.Hour)},
+	}
+	if err := auth.SaveLogin(dir, "svc", saved); err != nil {
+		t.Fatal(err)
+	}
+
+	sent := withLoginToken(t.Context(), dir, sc)
+
+	if sent.Headers["Authorization"] != "Bearer tok" || len(headers) != 1 || !sc.UsesOAuthLogin() {
+		t.Errorf("sent headers %v, caller's headers %v; want the token sent and the caller's config unchanged",
+			sent.Headers, headers)
 	}
 }

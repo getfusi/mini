@@ -10,11 +10,113 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"os"
 	"time"
 
+	"golang.org/x/oauth2"
+
 	"github.com/getfusi/mini/internal/auth"
+	"github.com/getfusi/mini/internal/clock"
+	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/daemon"
 )
+
+type pkceFlowParams struct {
+	configDir    string
+	serverName   string
+	opener       func(string) error
+	sc           *config.ServerConfig
+	locateDaemon daemonLocator
+}
+
+func pkceFlowParamsFor(configDir string, cfg *config.Config, sc *config.ServerConfig) pkceFlowParams {
+	return pkceFlowParams{configDir: configDir, serverName: sc.Name, opener: authOpener(cfg, *sc, configDir), sc: sc}
+}
+
+func doPKCEFlow(p pkceFlowParams) (loginResult, error) {
+	printNotice(os.Stdout, "Authorizing %s...\n", p.serverName)
+	login, err := startBrowserLogin(context.Background(), p)
+	if err != nil {
+		return loginResult{}, err
+	}
+	printNotice(os.Stdout, "Opening your browser to sign in%s. If it didn't open, go to:\n%s\n\n",
+		signInAt(login.url), login.url)
+	return login.wait()
+}
+
+type browserLogin struct {
+	url  string
+	wait func() (loginResult, error)
+}
+
+type loginResult struct {
+	expiry          time.Time
+	connectErr      string
+	connectRetrying bool
+}
+
+func startBrowserLogin(ctx context.Context, p pkceFlowParams) (browserLogin, error) {
+	if p.locateDaemon != nil {
+		login, err := startDaemonLogin(ctx, p)
+		if !errors.Is(err, errUseLocalLogin) {
+			return login, err
+		}
+	}
+	return startLocalLogin(ctx, p)
+}
+
+func startLocalLogin(ctx context.Context, p pkceFlowParams) (browserLogin, error) {
+	ctx, cancel := context.WithTimeout(ctx, auth.LoginTimeout)
+	params := auth.BeginLoginParams{ConfigDir: p.configDir, ServerName: p.serverName, Clock: clock.System()}
+	login, err := auth.BeginLogin(ctx, *p.sc, params)
+	if err != nil {
+		cancel()
+		return browserLogin{}, err
+	}
+	p.opener(login.AuthURL()) //nolint:errcheck // the caller shows the URL, so a failed open only costs a click
+	wait := func() (loginResult, error) {
+		defer cancel()
+		token, err := finishBrowserLogin(ctx, login, p)
+		if err != nil {
+			return loginResult{}, err
+		}
+		return loginResult{expiry: token.Expiry}, nil
+	}
+	return browserLogin{url: login.AuthURL(), wait: wait}, nil
+}
+
+func finishBrowserLogin(ctx context.Context, login *auth.BrowserLogin, p pkceFlowParams) (*oauth2.Token, error) {
+	defer login.Close() //nolint:errcheck // Close always returns nil
+	saved, err := login.Wait(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("auth flow: %w", err)
+	}
+	if err := auth.SaveLogin(p.configDir, p.serverName, saved); err != nil {
+		return nil, fmt.Errorf("save login: %w", err)
+	}
+	return saved.Token, nil
+}
+
+func authOpener(cfg *config.Config, sc config.ServerConfig, configDir string) func(string) error {
+	cmd, open := cfg.BrowserCommandFor(sc)
+	if !open {
+		return func(string) error { return nil }
+	}
+	browser := auth.Browser{Command: cmd, LaunchDir: auth.LaunchDir(configDir)}
+	if cmd != "" {
+		return browser.Open
+	}
+	return func(url string) error { return openBrowser(browser, url) }
+}
+
+var openBrowser = auth.Browser.Open
+
+func signInAt(authURL string) string {
+	if site := auth.SignInSite(authURL); site != "" {
+		return " at " + site
+	}
+	return ""
+}
 
 var errUseLocalLogin = errors.New("no daemon login")
 
