@@ -115,5 +115,6 @@ func (s *Server) setServerProjection(p configureParams, visibleTool string) (any
 		)
 	}
 	s.projections.set(p.ServerName, p.Tool, projection)
+	s.republishServer(p.ServerName)
 	return map[string]any{"ok": true, "scope": "server", "tool": toolFullName(p.ServerName, visibleTool)}, nil
 }

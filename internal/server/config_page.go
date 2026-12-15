@@ -36,11 +36,11 @@ func (b configPageBackend) ApplyVisibility(name string, p configui.Permissions) 
 	name = s.savedServerName(name)
 	unlock := s.serverLocks.lock(name)
 	err := s.savePermissions(name, p)
-	toolsChanged := err == nil && s.reconcileLocked(name)
-	unlock()
-	if toolsChanged {
-		s.notifyAllSessions()
+	if err == nil {
+		s.reconcileLocked(name)
 	}
+	unlock()
+	s.notifyIfToolsChanged()
 	if err != nil {
 		return configui.ServerView{}, err
 	}

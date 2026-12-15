@@ -30,13 +30,14 @@ func TestApplyServerFile_skipsANameAnotherOperationHolds(t *testing.T) {
 	}
 	unlock := srv.serverLocks.lock("svc")
 
-	removedWhileHeld := srv.applyServerFile("svc")
+	srv.applyServerFile("svc")
 	unlock()
 
-	if removedWhileHeld {
+	if !srv.isKnownServer("svc") {
 		t.Error("applyServerFile removed svc while another operation held its name")
 	}
-	if !srv.applyServerFile("svc") {
+	srv.applyServerFile("svc")
+	if srv.isKnownServer("svc") {
 		t.Error("applyServerFile kept svc once its name was free, want the next pass to remove it")
 	}
 }
@@ -338,13 +339,15 @@ func TestSetPermissions(t *testing.T) {
 		if err := srv.AddConnection(t.Context(), config.ServerConfig{Name: "svc"}, conn); err != nil {
 			t.Fatal(err)
 		}
+		srv.reg.TakeListChanged()
 		return srv, srv.upstreams.get("svc")
 	}
 
 	t.Run("a hidden tool stays hidden when the tools are published again", func(t *testing.T) {
 		srv, u := running(t)
 
-		if !u.setPermissions(srv, hidePing) {
+		u.setPermissions(srv, hidePing)
+		if !srv.reg.TakeListChanged() {
 			t.Fatal("hiding a listed tool reported no change to what agents see")
 		}
 		u.republishTools(srv)
@@ -356,7 +359,8 @@ func TestSetPermissions(t *testing.T) {
 	t.Run("hiding a tool the server doesn't offer changes nothing agents see", func(t *testing.T) {
 		srv, u := running(t)
 
-		if u.setPermissions(srv, &config.PermissionsConfig{Hidden: []string{"absent"}}) {
+		u.setPermissions(srv, &config.PermissionsConfig{Hidden: []string{"absent"}})
+		if srv.reg.TakeListChanged() {
 			t.Error("hiding an absent tool reported a change, which would notify agents for nothing")
 		}
 	})
@@ -364,7 +368,8 @@ func TestSetPermissions(t *testing.T) {
 		srv, u := running(t)
 		u.beginStop()
 
-		if u.setPermissions(srv, hidePing) || srv.ToolCount("svc") != 2 {
+		u.setPermissions(srv, hidePing)
+		if srv.reg.TakeListChanged() || srv.ToolCount("svc") != 2 {
 			t.Errorf("a stopped svc took the edit: %d tools listed, want its 2 left as they were", srv.ToolCount("svc"))
 		}
 	})
@@ -379,13 +384,15 @@ func TestApplyServerFile_keepsANameSavedAgainSinceTheServerSetWasLoaded(t *testi
 	path := filepath.Join(srv.configDir, "servers", "svc.yaml")
 	configtest.WriteServer(t, srv.configDir, saved)
 
-	if srv.applyServerFile("svc") {
+	srv.applyServerFile("svc")
+	if !srv.isKnownServer("svc") {
 		t.Error("applyServerFile dropped svc while its file is saved, enabled and unchanged")
 	}
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
-	if !srv.applyServerFile("svc") {
+	srv.applyServerFile("svc")
+	if srv.isKnownServer("svc") {
 		t.Error("applyServerFile kept svc after its file was deleted")
 	}
 }

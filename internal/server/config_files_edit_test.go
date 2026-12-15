@@ -241,6 +241,30 @@ func TestServerReload_anEditThatFailsToConnect_tellsAgentsTheToolsAreGone(t *tes
 	agent.waitForLine("notifications/tools/list_changed")
 }
 
+func TestServerReload_anAliasOnlyEdit_renamesTheToolAndNotifiesAgents(t *testing.T) {
+	e := newServerReloadEnv(t)
+	e.upstream = reconnectHTTPServer(t)
+	e.startWithServers("svc")
+	agent := openAgent(t, e.srv)
+
+	e.writeServer(config.ServerConfig{
+		Name: "svc", Transport: "http", URL: e.upstream.URL,
+		Projections: map[string]*config.ProjectionConfig{"ping": {Alias: "check"}},
+	})
+	e.advanceTick()
+
+	agent.waitForLine("notifications/tools/list_changed")
+	if tools := toolsList(t, e.srv); !containsName(tools, "svc__check") || containsName(tools, "svc__ping") {
+		t.Errorf("tools = %v, want svc__ping listed as svc__check", toolNames(tools))
+	}
+	assertCallSuccess(
+		assertCallSuccessParams{T: t, Server: e.srv, ServerName: "svc", ToolName: "check", WantSuccess: true},
+	)
+	if n := e.upstream.Count("initialize"); n != 1 {
+		t.Errorf("svc connected %d times, want once: an alias needs no reconnect", n)
+	}
+}
+
 func TestServerReload_editedHidden_appliesWithoutAReconnect(t *testing.T) {
 	e := newServerReloadEnv(t)
 	e.upstream = mcptest.NewHTTP(t, mcptest.Upstream{Tools: append(pingTools, otherTools...)})

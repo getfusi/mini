@@ -184,9 +184,9 @@ func TestApplyConfig_keepsServersAndProjectionsWhileTheServerFilesCantBeListed(t
 	})
 
 	srv.applyConfig()
-	removedByName := srv.applyServerFile("svc")
+	srv.applyServerFile("svc")
 
-	if !srv.isKnownServer("svc") || removedByName {
+	if !srv.isKnownServer("svc") {
 		t.Error("svc was removed because its servers dir couldn't be listed, as if every server file were gone")
 	}
 	if !srv.projections.has("svc") {

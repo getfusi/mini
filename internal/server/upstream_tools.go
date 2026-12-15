@@ -102,13 +102,10 @@ func (s *Server) publishRefreshedTools(
 		u.mu.Unlock()
 		return false
 	}
-	changed := !reflect.DeepEqual(u.toolDefs, toolList.Tools)
 	u.storeToolList(toolList)
 	s.publishTools(u, toolList.Tools)
 	u.mu.Unlock()
-	if changed {
-		s.notifyAllSessions()
-	}
+	s.notifyIfToolsChanged()
 	return true
 }
 
@@ -161,6 +158,12 @@ func (s *Server) republishAllTools() {
 	}
 }
 
+func (s *Server) republishServer(name string) {
+	if u := s.upstreams.get(name); u != nil {
+		u.republishTools(s)
+	}
+}
+
 func (u *upstreamServer) republishTools(s *Server) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
@@ -169,31 +172,20 @@ func (u *upstreamServer) republishTools(s *Server) {
 	}
 }
 
-func (s *Server) applyPermissions(sc config.ServerConfig) (visibleChanged bool) {
-	u := s.upstreams.get(sc.Name)
-	if u == nil {
-		return false
+func (s *Server) applyPermissions(sc config.ServerConfig) {
+	if u := s.upstreams.get(sc.Name); u != nil {
+		u.setPermissions(s, sc.Permissions)
 	}
-	return u.setPermissions(s, sc.Permissions)
 }
 
-func (u *upstreamServer) setPermissions(s *Server, perm *config.PermissionsConfig) (visibleChanged bool) {
+func (u *upstreamServer) setPermissions(s *Server, perm *config.PermissionsConfig) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	if u.group.Stopped() || reflect.DeepEqual(u.appliedPermissions, perm) {
-		return false
+		return
 	}
-	previous := u.appliedPermissions
 	u.appliedPermissions = perm
-	if u.toolDefs == nil {
-		return false
+	if u.toolDefs != nil {
+		s.publishTools(u, u.toolDefs)
 	}
-	s.publishTools(u, u.toolDefs)
-	return visibilityDiffers(u.toolDefs, previous, perm)
-}
-
-func visibilityDiffers(defs []transport.ToolDefinition, a, b *config.PermissionsConfig) bool {
-	return slices.ContainsFunc(defs, func(def transport.ToolDefinition) bool {
-		return a.Hides(def.Name) != b.Hides(def.Name)
-	})
 }

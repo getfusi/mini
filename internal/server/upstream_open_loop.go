@@ -63,6 +63,7 @@ func (s *Server) runOpenLoop(u *upstreamServer, p openLoopParams) {
 		conn, tools, err := u.open(u.ctx)
 		if err == nil {
 			s.adoptConn(u, conn, tools)
+			s.notifyIfToolsChanged()
 			p.reportFirstAttempt(nil)
 			return
 		}
@@ -154,7 +155,6 @@ func (s *Server) adoptConn(u *upstreamServer, conn transport.Connection, toolLis
 		old.Close() //nolint:errcheck // The replacement is installed; Close only releases the stale connection.
 	}
 	s.attachNotificationHandler(u, conn)
-	s.notifyAllSessions()
 	s.logger.Info("upstream connected", "server", u.cfg.Name, "tools", len(toolList.Tools))
 }
 

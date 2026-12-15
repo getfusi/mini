@@ -19,13 +19,17 @@ func (s *Server) IsOpening(serverName string) bool {
 
 // AddUpstream replaces whatever runs under sc's name; a failed open leaves the name with no server.
 func (s *Server) AddUpstream(ctx context.Context, sc config.ServerConfig) error {
-	return s.removeThenOpen(ctx, s.newUpstreamServer(sc))
+	err := s.removeThenOpen(ctx, s.newUpstreamServer(sc))
+	s.notifyIfToolsChanged()
+	return err
 }
 
 func (s *Server) AddConnection(ctx context.Context, sc config.ServerConfig, conn transport.Connection) error {
 	u := s.newUpstreamServer(sc)
 	openFirstWith(u, conn)
-	return s.removeThenOpen(ctx, u)
+	err := s.removeThenOpen(ctx, u)
+	s.notifyIfToolsChanged()
+	return err
 }
 
 func (s *Server) removeThenOpen(ctx context.Context, u *upstreamServer) error {

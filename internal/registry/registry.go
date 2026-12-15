@@ -3,6 +3,8 @@ package registry
 import (
 	"fmt"
 	"log/slog"
+	"reflect"
+	"slices"
 	"sort"
 	"sync"
 
@@ -11,10 +13,11 @@ import (
 )
 
 type Registry struct {
-	mu       sync.RWMutex
-	tools    map[string]*ToolEntry
-	hidden   map[string]*ToolEntry // hidden tools (excluded from Lookup)
-	byServer map[string][]*ToolEntry
+	mu          sync.RWMutex
+	tools       map[string]*ToolEntry
+	hidden      map[string]*ToolEntry // hidden tools (excluded from Lookup)
+	byServer    map[string][]*ToolEntry
+	listChanged bool
 }
 
 func New() *Registry {
@@ -104,7 +107,9 @@ func (r *Registry) entryByFullNameLocked(fullName string) (*ToolEntry, bool) {
 func (r *Registry) RemoveServer(serverName string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	before := r.byServer[serverName]
 	r.removeServerLocked(serverName)
+	r.noteListingLocked(serverName, before)
 }
 
 func (r *Registry) removeServerLocked(serverName string) {
@@ -125,8 +130,29 @@ func (r *Registry) removeServerLocked(serverName string) {
 func (r *Registry) ReplaceServer(p ServerParams) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	before := r.byServer[p.Name]
 	r.removeServerLocked(p.Name)
 	r.addServerLocked(p)
+	r.noteListingLocked(p.Name, before)
+}
+
+func (r *Registry) noteListingLocked(serverName string, before []*ToolEntry) {
+	if !slices.EqualFunc(before, r.byServer[serverName], sameListing) {
+		r.listChanged = true
+	}
+}
+
+func sameListing(a, b *ToolEntry) bool {
+	return a.FullName == b.FullName && reflect.DeepEqual(a.Def, b.Def)
+}
+
+// TakeListChanged reports whether the tools agents see changed since the last call.
+func (r *Registry) TakeListChanged() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	changed := r.listChanged
+	r.listChanged = false
+	return changed
 }
 
 func (r *Registry) Lookup(fullName string) (*ToolEntry, error) {

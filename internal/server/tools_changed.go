@@ -10,6 +10,13 @@ import (
 
 var toolsChangedNotif = json.RawMessage(`{"jsonrpc":"2.0","method":"` + transport.NotificationToolsChanged + `"}`)
 
+// notifyIfToolsChanged runs after the whole change with no lock held, so an agent that relists sees the final state.
+func (s *Server) notifyIfToolsChanged() {
+	if s.reg.TakeListChanged() {
+		s.notifyAllSessions()
+	}
+}
+
 func (s *Server) notifyAllSessions() {
 	for _, sess := range s.sessions.snapshotSessions() {
 		sess.notifyToolsChanged()

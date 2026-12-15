@@ -61,6 +61,7 @@ func (s *Server) runConfigReload(ctx context.Context, afterCheck func()) {
 	// An edit made between startup's read and this poller is only caught by applying the config once now.
 	s.applyConfig()
 	s.applyServerFiles()
+	s.notifyIfToolsChanged()
 	ticker := s.clock.NewTicker(configPollInterval)
 	defer ticker.Stop()
 	afterCheck()
@@ -69,6 +70,7 @@ func (s *Server) runConfigReload(ctx context.Context, afterCheck func()) {
 		case <-ticker.Chan():
 			last = s.reloadIfConfigChanged(last)
 			s.applyServerFiles()
+			s.notifyIfToolsChanged()
 			afterCheck()
 		case <-ctx.Done():
 			return

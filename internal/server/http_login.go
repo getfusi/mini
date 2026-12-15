@@ -30,6 +30,7 @@ func (s *Server) serveLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	flow, err := s.beginAuthFlow(r.Context(), authFlowParams{Server: req.Server, LeaveBrowserClosed: true})
+	s.notifyIfToolsChanged()
 	if err != nil {
 		writeLoginError(w, http.StatusUnprocessableEntity, err.Error())
 		return

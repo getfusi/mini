@@ -45,9 +45,74 @@ func TestNotification_toolsChangedAfterRemoveServer(t *testing.T) {
 		callTool("config", map[string]any{"action": "remove_server", "server": "svc"}),
 	)
 
-	if !hasNotification(msgs, "notifications/tools/list_changed") {
-		t.Errorf("expected notifications/tools/list_changed after remove_server; got: %v", msgs)
+	if n := countMethod(msgs, "notifications/tools/list_changed"); n != 1 {
+		t.Errorf("remove_server sent %d notifications/tools/list_changed, want 1; got: %v", n, msgs)
 	}
+}
+
+func TestNotification_toolsChangedAfterSetProjectionChangesAnAlias(t *testing.T) {
+	srv := serverWithPing(t, config.ServerConfig{Name: "svc", Command: "run"})
+
+	msgs := serveAll(t, srv,
+		notification("notifications/initialized", nil),
+		callTool("config", map[string]any{
+			"action": "set_projection", "server": "svc", "tool": "ping", "projection": map[string]any{"alias": "check"},
+		}),
+	)
+
+	if n := countMethod(msgs, "notifications/tools/list_changed"); n != 1 {
+		t.Errorf("set_projection of an alias sent %d notifications/tools/list_changed, want 1; got: %v", n, msgs)
+	}
+	assertCallSuccess(
+		assertCallSuccessParams{T: t, Server: srv, ServerName: "svc", ToolName: "check", WantSuccess: true},
+	)
+}
+
+func TestNotification_toolsChangedAfterReloadChangesAnAlias(t *testing.T) {
+	srv := serverWithPing(t, config.ServerConfig{Name: "svc", Command: "run"})
+	writeTestServerConfig(t, srv, config.ServerConfig{
+		Name: "svc", Command: "run", Projections: map[string]*config.ProjectionConfig{"ping": {Alias: "check"}},
+	})
+
+	msgs := serveAll(t, srv,
+		notification("notifications/initialized", nil),
+		callTool("config", map[string]any{"action": "reload"}),
+	)
+
+	if n := countMethod(msgs, "notifications/tools/list_changed"); n != 1 {
+		t.Errorf("a reload that changed an alias sent %d notifications/tools/list_changed, want 1; got: %v", n, msgs)
+	}
+	assertCallSuccess(
+		assertCallSuccessParams{T: t, Server: srv, ServerName: "svc", ToolName: "check", WantSuccess: true},
+	)
+}
+
+func TestNotification_noNotificationWhenSetProjectionOnlyChangesTrimming(t *testing.T) {
+	srv := serverWithPing(t, config.ServerConfig{Name: "svc", Command: "run"})
+
+	msgs := serveAll(t, srv,
+		notification("notifications/initialized", nil),
+		callTool("config", map[string]any{
+			"action":     "set_projection",
+			"server":     "svc",
+			"tool":       "ping",
+			"projection": map[string]any{"exclude": []string{"x"}},
+		}),
+	)
+
+	if n := countMethod(msgs, "notifications/tools/list_changed"); n != 0 {
+		t.Errorf("a set_projection that only trims output sent %d notifications/tools/list_changed, want 0", n)
+	}
+}
+
+func serverWithPing(t *testing.T, sc config.ServerConfig) *server.Server {
+	t.Helper()
+	srv := newTestServer(t, server.Params{})
+	writeTestServerConfig(t, srv, sc)
+	if err := srv.AddConnection(context.Background(), sc, fakeConnWithResp("ping")); err != nil {
+		t.Fatal(err)
+	}
+	return srv
 }
 
 func TestNotification_noNotificationForOtherConfigureActions(t *testing.T) {
@@ -117,13 +182,4 @@ func countMethod(messages []map[string]any, method string) int {
 		}
 	}
 	return n
-}
-
-func hasNotification(msgs []map[string]any, method string) bool {
-	for _, m := range msgs {
-		if m["method"] == method && m["id"] == nil {
-			return true
-		}
-	}
-	return false
 }
