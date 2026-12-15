@@ -92,7 +92,7 @@ func loadOAuthServerAndConfig(
 	return cfg, sc, nil
 }
 
-// discoverOAuth finds out whether a server mini hasn't connected to yet signs in through a browser, as
+// discoverOAuth finds out whether a server mini hasn't connected to yet logs in through a browser, as
 // `mini status` would, so `mini login` works right after `mini add --no-connect` or a hand-written file.
 func discoverOAuth(ctx context.Context, configDir string, sc config.ServerConfig) (*config.ServerConfig, error) {
 	probed, err := probeAndReload(ctx, configDir, sc)
