@@ -110,7 +110,7 @@ func (s *Server) dialPerSessionConn(
 	if conn := session.Conn(upstream.cfg.Name); conn != nil {
 		return conn, nil
 	}
-	conn, _, err := s.openUpstream(ctx, upstream.cfg)
+	conn, _, err := upstream.open(ctx)
 	if err != nil {
 		return nil, err
 	}

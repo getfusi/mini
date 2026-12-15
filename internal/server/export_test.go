@@ -4,9 +4,84 @@ package server
 
 import (
 	"context"
+	"fmt"
+	"sync/atomic"
 
 	"github.com/getfusi/mini/internal/config"
+	"github.com/getfusi/mini/internal/transport"
 )
+
+// IsOpening reports whether the named server's open loop is running, on a first connect or a reconnect.
+func (s *Server) IsOpening(serverName string) bool {
+	u := s.upstreams.get(serverName)
+	return u != nil && u.isOpenLoopRunning()
+}
+
+// AddUpstream replaces whatever runs under sc's name; a failed open leaves the name with no server.
+func (s *Server) AddUpstream(ctx context.Context, sc config.ServerConfig) error {
+	return s.removeThenOpen(ctx, s.newUpstreamServer(sc))
+}
+
+func (s *Server) AddConnection(ctx context.Context, sc config.ServerConfig, conn transport.Connection) error {
+	u := s.newUpstreamServer(sc)
+	openFirstWith(u, conn)
+	return s.removeThenOpen(ctx, u)
+}
+
+func (s *Server) removeThenOpen(ctx context.Context, u *upstreamServer) error {
+	unlock := s.serverLocks.lock(u.cfg.Name)
+	defer unlock()
+	s.remove(u.cfg.Name, retireReplaced)
+	return s.openAndReplace(ctx, u)
+}
+
+// Later opens, such as a reconnect's, open as usual.
+func openFirstWith(u *upstreamServer, conn transport.Connection) {
+	realOpen := u.open
+	var opened atomic.Bool
+	u.open = func(ctx context.Context) (transport.Connection, transport.ToolList, error) {
+		if opened.Swap(true) {
+			return realOpen(ctx)
+		}
+		tools, err := conn.ListTools(ctx)
+		if err != nil {
+			conn.Close() //nolint:errcheck // ListTools failure is returned; Close only releases the unregistered connection.
+			return nil, transport.ToolList{}, fmt.Errorf("list tools from %s: %w", u.cfg.Name, err)
+		}
+		return conn, tools, nil
+	}
+}
+
+func (s *Server) start(sc config.ServerConfig) *upstreamServer {
+	return s.startWith(sc, nil)
+}
+
+func (s *Server) startWith(sc config.ServerConfig, open openFunc) *upstreamServer {
+	u := s.newUpstreamServer(sc)
+	if open != nil {
+		u.open = open
+	}
+	unlock := s.serverLocks.lock(sc.Name)
+	s.replace(sc.Name, u)
+	unlock()
+	return u
+}
+
+// The server stays connecting, its open loop held, until it is removed.
+func (s *Server) startNeverConnecting(sc config.ServerConfig) *upstreamServer {
+	return s.startWith(sc, func(ctx context.Context) (transport.Connection, transport.ToolList, error) {
+		<-ctx.Done()
+		return nil, transport.ToolList{}, ctx.Err()
+	})
+}
+
+func (s *Server) startFailing(sc config.ServerConfig, terminalErr error) *upstreamServer {
+	u := s.startWith(sc, func(context.Context) (transport.Connection, transport.ToolList, error) {
+		return nil, transport.ToolList{}, terminalErr
+	})
+	u.group.Wait()
+	return u
+}
 
 func (s *Server) RunConfigReload(ctx context.Context, afterCheck func()) {
 	s.runConfigReload(ctx, afterCheck)
@@ -16,9 +91,9 @@ func (s *Server) ReplaceProjections(p map[string]map[string]*config.ProjectionCo
 	s.replaceProjections(p, config.Servers{})
 }
 
-// WaitForStartupConnects waits until no server's open loop is running, so a reconnect started
-// after it returns isn't dropped as one already under way.
-func (s *Server) WaitForStartupConnects() {
+// WaitForOpenLoops waits until no server's open loop is running: a first connect or reconnect has
+// finished, and a reconnect started after it returns isn't dropped as one already under way.
+func (s *Server) WaitForOpenLoops() {
 	for {
 		changed := s.startupChanged.wait()
 		if !s.anyOpening() {

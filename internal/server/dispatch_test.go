@@ -209,7 +209,7 @@ func checkSharedUpstreamFailure(t *testing.T, failure upstreamFailure) {
 		T: t, Server: srv, ServerName: "svc", ToolName: "ping",
 		WantSuccess: failure.wantCallSuccess,
 	})
-	if got := srv.IsReconnecting("svc"); got != failure.wantReconnect {
+	if got := srv.IsOpening("svc"); got != failure.wantReconnect {
 		t.Fatalf("reconnecting after the failed call = %v, want %v", got, failure.wantReconnect)
 	}
 	if failure.wantReconnect {
@@ -298,7 +298,7 @@ func pingShared(t *testing.T, up *mcptest.Server) func() string {
 	srv := serveSharedUpstream(t, config.ServerConfig{Name: "svc", Transport: "http", URL: up.URL})
 	return func() string {
 		text := toolResultText(t, serve(t, srv, callTool("svc__ping", map[string]any{})))
-		if srv.IsReconnecting("svc") {
+		if srv.IsOpening("svc") {
 			t.Error("the call reconnected the upstream")
 		}
 		return text

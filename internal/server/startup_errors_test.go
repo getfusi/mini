@@ -94,7 +94,7 @@ func TestMissingTool_aConfiguredServerThatIsNotConnectedSaysWhy(t *testing.T) {
 func settledStartup(t *testing.T, sc config.ServerConfig) startupRetry {
 	t.Helper()
 	r := connectWithFakeClock(t, sc)
-	r.srv.WaitForStartupConnects()
+	r.srv.WaitForOpenLoops()
 	return r
 }
 

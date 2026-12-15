@@ -25,7 +25,7 @@ func TestReplace_duringBackoff_endsTheOldRetryBeforeReturning(t *testing.T) {
 	unlock := srv.serverLocks.lock("svc")
 	defer unlock()
 
-	srv.replace("svc", srv.newConfigServer(unavailableServer(t)))
+	srv.replace("svc", srv.newUpstreamServer(unavailableServer(t)))
 
 	if old.isOpenLoopRunning() {
 		t.Error("replace returned while the old svc still retries its connect")
@@ -39,7 +39,7 @@ func TestReplace_underAFreeName_leavesALoginStartedForItRunning(t *testing.T) {
 	unlock := srv.serverLocks.lock("svc")
 	defer unlock()
 
-	srv.replace("svc", srv.newConfigServer(unavailableServer(t)))
+	srv.replace("svc", srv.newUpstreamServer(unavailableServer(t)))
 
 	if srv.logins.cancelledOr(flow, nil) != nil {
 		t.Error("svc starting under its free name ended the login started for it, which could no longer save its token")
@@ -51,7 +51,7 @@ func TestReplaceConnected_afterClose_refusesAndClosesTheConn(t *testing.T) {
 	srv.Close()
 	conn := &transport.FakeConnection{}
 
-	err := srv.replaceConnected(srv.newConfigServer(config.ServerConfig{Name: "svc"}), connected{conn: conn})
+	err := srv.replaceConnected(srv.newUpstreamServer(config.ServerConfig{Name: "svc"}), connected{conn: conn})
 
 	if !errors.Is(err, errClosed) {
 		t.Errorf("replaceConnected after Close = %v, want errClosed", err)

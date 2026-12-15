@@ -136,7 +136,7 @@ func TestRunAuthFlow_loginCompletingAfterRemoveServerDoesNotReinstall(t *testing
 			}
 			auth.ExchangeCallbackCode(login, "test-auth-code")
 			srv.runAuthFlow(t.Context(), sc, flow)
-			srv.WaitForStartupConnects()
+			srv.WaitForOpenLoops()
 
 			if got := len(srv.reg.AllFull()) > 0; got != tc.wantTools {
 				t.Errorf("tools registered = %v, want %v", got, tc.wantTools)
@@ -152,7 +152,7 @@ func TestRunAuthFlow_aLoginFinishingAfterItsFileIsDeleted_removesTheServer(t *te
 	ac.ResourceURL = "https://mcp.example.com/mcp"
 	sc := config.ServerConfig{Name: "svc", URL: "https://mcp.example.com/mcp", Auth: ac}
 	configtest.WriteServer(t, srv.configDir, sc)
-	srv.recordConfigServers([]config.ServerConfig{sc})
+	srv.startNeverConnecting(sc)
 	login := authtest.StartLogin(t, ac)
 	flow := storeLogin(srv, login, sc.Name)
 	if err := os.Remove(config.ServerPath(srv.configDir, "svc")); err != nil {
@@ -196,7 +196,7 @@ func TestApplyEditBeforeLogin_aRunningServerItsFileNowDisables_isStopped(t *test
 	t.Cleanup(srv.Close)
 	sc := config.ServerConfig{Name: "svc", Command: echomcp}
 	srv.ConnectUpstreams([]config.ServerConfig{sc})
-	srv.WaitForStartupConnects()
+	srv.WaitForOpenLoops()
 	disabled := false
 	edited := sc
 	edited.Enabled = &disabled
@@ -315,7 +315,7 @@ func TestRunAuthFlow_aLoginOverARunningServerFinishesUncancelled(t *testing.T) {
 		authtest.OAuthMCPServerParams{AuthServerURL: authtest.NewTokenServer(t).Srv.URL},
 	)
 	sc := config.ServerConfig{Name: "svc", Transport: "http", URL: upstream.URL}
-	srv.recordConfigServers([]config.ServerConfig{sc})
+	srv.startNeverConnecting(sc)
 
 	_, flow := startCompletedAuthFlow(t, srv, sc)
 	testutil.WaitForReceive(t, flow.done, "the login and its reconnect to finish")

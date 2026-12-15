@@ -28,7 +28,6 @@ func TestApplyServerFile_skipsANameAnotherOperationHolds(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
-	srv.recordConfigServers([]config.ServerConfig{{Name: "svc"}})
 	unlock := srv.serverLocks.lock("svc")
 
 	removedWhileHeld := srv.applyServerFile("svc")
@@ -44,13 +43,13 @@ func TestApplyServerFile_skipsANameAnotherOperationHolds(t *testing.T) {
 
 func TestApplyServerFile_reconnectsAServerStoppedAtNeedsAuthOnceItsLoginIsSaved(t *testing.T) {
 	srv, sc := newNeedsAuthServer(t)
-	if srv.applyServerFile("svc"); srv.ToolCount("svc") != 0 || !srv.isConfigServer("svc") {
+	if srv.applyServerFile("svc"); srv.ToolCount("svc") != 0 || !srv.isKnownServer("svc") {
 		t.Fatal("svc was touched before any login was saved")
 	}
 
 	writeLogin(t, srv)
 	srv.applyServerFile("svc")
-	srv.WaitForStartupConnects()
+	srv.WaitForOpenLoops()
 
 	if srv.ToolCount("svc") == 0 {
 		t.Error("svc still has no tools after its login was saved, want it reconnected")
@@ -64,16 +63,14 @@ func TestApplyServerFile_aServerWhoseLoginExpiredWhileConnected_reconnectsOnceAL
 	srv := newInternalTestServer(t)
 	sc := config.ServerConfig{Name: "svc", Command: testutil.Binary(t, "ECHOMCP_BIN")}
 	configtest.WriteServer(t, srv.configDir, sc)
-	unlock := srv.serverLocks.lock("svc")
-	srv.replace("svc", srv.newConfigServer(sc))
-	unlock()
-	srv.WaitForStartupConnects()
+	srv.start(sc)
+	srv.WaitForOpenLoops()
 	expired := srv.upstreams.get("svc")
 	srv.recordFailure(expired, needsAuthStatus{})
 
 	writeLogin(t, srv)
 	srv.applyServerFile("svc")
-	srv.WaitForStartupConnects()
+	srv.WaitForOpenLoops()
 
 	if srv.upstreams.get("svc") == expired {
 		t.Error("svc still runs on its expired login after a new one was saved, want it reconnected")
@@ -97,10 +94,10 @@ func TestApplyServerFile_aLoginSavedWhileTheFileIsHalfWrittenAppliesOnceItIsComp
 func TestApplyServerFile_leavesAServerAtNeedsAuthWithoutANewLogin(t *testing.T) {
 	srv := newInternalTestServer(t)
 	writeLogin(t, srv)
-	recordNeedsAuth(t, srv)
+	startNeedingAuth(t, srv)
 
 	srv.applyServerFile("svc")
-	srv.WaitForStartupConnects()
+	srv.WaitForOpenLoops()
 
 	if srv.ToolCount("svc") != 0 {
 		t.Error("svc reconnected without a login saved since its attempt")
@@ -110,7 +107,7 @@ func TestApplyServerFile_leavesAServerAtNeedsAuthWithoutANewLogin(t *testing.T) 
 func connectsWithin(srv *Server, d time.Duration) bool {
 	done := make(chan struct{})
 	go func() {
-		srv.WaitForStartupConnects()
+		srv.WaitForOpenLoops()
 		close(done)
 	}()
 	select {
@@ -124,10 +121,10 @@ func connectsWithin(srv *Server, d time.Duration) bool {
 func newNeedsAuthServer(t *testing.T) (*Server, config.ServerConfig) {
 	t.Helper()
 	srv := newInternalTestServer(t)
-	return srv, recordNeedsAuth(t, srv)
+	return srv, startNeedingAuth(t, srv)
 }
 
-func recordNeedsAuth(t *testing.T, srv *Server) config.ServerConfig {
+func startNeedingAuth(t *testing.T, srv *Server) config.ServerConfig {
 	t.Helper()
 	sc := config.ServerConfig{
 		Name:        "svc",
@@ -136,8 +133,7 @@ func recordNeedsAuth(t *testing.T, srv *Server) config.ServerConfig {
 	}
 	configtest.WriteServer(t, srv.configDir, sc)
 	srv.replaceProjections(map[string]map[string]*config.ProjectionConfig{"svc": sc.Projections}, config.Servers{})
-	srv.recordConfigServers([]config.ServerConfig{sc})
-	srv.recordFailure(srv.startupInstall(sc), needsAuthStatus{})
+	srv.startFailing(sc, transport.ErrReauthRequired)
 	return sc
 }
 
@@ -153,7 +149,7 @@ func TestApplyServerFile_anEditCancelsALoginStartedForTheOldSettings(t *testing.
 	sc.Args = []string{"--moved"}
 	configtest.WriteServer(t, srv.configDir, sc)
 	srv.applyServerFile("svc")
-	srv.WaitForStartupConnects()
+	srv.WaitForOpenLoops()
 
 	if err := srv.logins.cancelledOr(browser, nil); !errors.Is(err, errLoginSettingsEdit) {
 		t.Errorf("the browser login ended with %v, want it cancelled because svc's settings changed", err)
@@ -169,7 +165,7 @@ func TestApplyServerFile_aLoginSavedWhileABrowserLoginWaits_cancelsItAndReconnec
 
 	writeLogin(t, srv)
 	srv.applyServerFile("svc")
-	srv.WaitForStartupConnects()
+	srv.WaitForOpenLoops()
 
 	if err := srv.logins.cancelledOr(browser, nil); !errors.Is(err, errLoginSavedAnother) {
 		t.Errorf("the browser login ended with %v, want it cancelled because another login was saved", err)
@@ -198,12 +194,11 @@ func TestSettingsChanged_OAuthMiniDetectedFromA401IsNotAnEdit(t *testing.T) {
 	srv := newInternalTestServer(t)
 	saved := config.ServerConfig{Name: "svc", Transport: "http", URL: "https://mcp.example.com/mcp"}
 	configtest.WriteServer(t, srv.configDir, saved)
-	srv.recordConfigServers([]config.ServerConfig{saved})
 
 	if err := config.MarkOAuthDetected(srv.configDir, "svc"); err != nil {
 		t.Fatal(err)
 	}
-	srv.recordFailure(srv.startupInstall(saved), needsAuthStatus{})
+	srv.startFailing(saved, transport.ErrReauthRequired)
 
 	loaded, _, err := config.LookupServer(srv.configDir, "svc")
 	if err != nil {
@@ -227,7 +222,7 @@ func TestSettingsChanged_aWriteToTheRunningConfigsAuthIsNotAnEdit(t *testing.T) 
 		Auth: &config.AuthConfig{Type: config.AuthTypeOAuth2},
 	}
 	running := saved
-	srv.recordConfigServers([]config.ServerConfig{running})
+	srv.startNeverConnecting(running)
 
 	running.Auth.ResourceURL = "https://mcp.example.com"
 	running.Auth.TokenURL = "https://auth.example.com/token"
@@ -377,15 +372,10 @@ func TestSetPermissions(t *testing.T) {
 
 func TestApplyServerFile_keepsANameSavedAgainSinceTheServerSetWasLoaded(t *testing.T) {
 	srv := newInternalTestServer(t)
-	if err := srv.AddConnection(
-		t.Context(),
-		config.ServerConfig{Name: "svc"},
-		&transport.FakeConnection{},
-	); err != nil {
+	saved := config.ServerConfig{Name: "svc", Command: "run"}
+	if err := srv.AddConnection(t.Context(), saved, &transport.FakeConnection{}); err != nil {
 		t.Fatal(err)
 	}
-	saved := config.ServerConfig{Name: "svc", Command: "run"}
-	srv.recordConfigServers([]config.ServerConfig{saved})
 	path := filepath.Join(srv.configDir, "servers", "svc.yaml")
 	configtest.WriteServer(t, srv.configDir, saved)
 

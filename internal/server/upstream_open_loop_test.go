@@ -60,7 +60,7 @@ func TestReconnect_rpcErrorDoesNotTriggerReconnect(t *testing.T) {
 	if env["error"] == nil {
 		t.Errorf("expected ok=false for RPC error, got: %v", env)
 	}
-	if srv.IsReconnecting("svc") {
+	if srv.IsOpening("svc") {
 		t.Error("RPC error should not trigger reconnect")
 	}
 }
@@ -103,21 +103,22 @@ func reconnectHTTPServer(t *testing.T) *mcptest.Server {
 }
 
 type waitForReconnectParams struct {
-	T          *testing.T
-	FakeClock  *clock.Fake
-	Server     *server.Server
-	ServerName string
+	T         *testing.T
+	FakeClock *clock.Fake
+	Server    *server.Server
 }
 
 func waitForReconnect(params waitForReconnectParams) {
 	params.T.Helper()
-	reconnected := make(chan struct{})
-	params.Server.SetReconnectHook(params.ServerName, func() { close(reconnected) })
 	if err := params.FakeClock.BlockUntilContext(params.T.Context(), responseCleanupTimer+1); err != nil {
 		params.T.Fatalf("waiting for reconnect timer: %v", err)
 	}
 	params.FakeClock.Advance(time.Second)
-	testutil.WaitForReceive(params.T, reconnected, "the reconnect to complete")
+	testutil.WaitForReceive(
+		params.T,
+		testutil.RunInBackground(func() error { params.Server.WaitForOpenLoops(); return nil }),
+		"the reconnect to complete",
+	)
 }
 
 func newReconnectSrv(t *testing.T) (*server.Server, *clock.Fake) {
@@ -171,7 +172,7 @@ func TestReconnect_successAfterFailure(t *testing.T) {
 		assertCallSuccessParams{T: t, Server: srv, ServerName: "svc", ToolName: "ping", WantSuccess: false},
 	)
 	errOnCall = false
-	waitForReconnect(waitForReconnectParams{T: t, FakeClock: fakeClock, Server: srv, ServerName: "svc"})
+	waitForReconnect(waitForReconnectParams{T: t, FakeClock: fakeClock, Server: srv})
 	assertCallSuccess(
 		assertCallSuccessParams{T: t, Server: srv, ServerName: "svc", ToolName: "ping", WantSuccess: true},
 	)
@@ -266,21 +267,21 @@ func TestReconnect_anUpstreamThatStartsRefusingAnonymousCalls_isReconnectedAndNe
 	fakeClock := clock.NewFake()
 	srv := newTestServer(t, server.Params{ConfigDir: configDir, Clock: fakeClock})
 	srv.ConnectUpstreams([]config.ServerConfig{{Name: "svc", Transport: "http", URL: up.URL}})
-	srv.WaitForStartupConnects()
+	srv.WaitForOpenLoops()
 	assertCallSuccess(
 		assertCallSuccessParams{T: t, Server: srv, ServerName: "svc", ToolName: "ping", WantSuccess: true},
 	)
 	refuse.Store(true)
 
 	requireToolError(t, serve(t, srv, callTool("svc__ping", map[string]any{})), "")
-	if !srv.IsReconnecting("svc") {
+	if !srv.IsOpening("svc") {
 		t.Fatal("a 401 from an upstream that accepted anonymous calls did not reconnect it")
 	}
 	if err := fakeClock.BlockUntilContext(t.Context(), responseCleanupTimer+1); err != nil {
 		t.Fatalf("waiting for the reconnect's backoff: %v", err)
 	}
 	fakeClock.Advance(time.Second)
-	srv.WaitForStartupConnects()
+	srv.WaitForOpenLoops()
 
 	requireToolError(t, serve(t, srv, callTool("svc__ping", map[string]any{})), "server_needs_auth")
 	if !config.IsOAuthDetected(configDir, "svc") {
@@ -309,7 +310,7 @@ func TestReconnect_reauthErrorDoesNotStartReconnect(t *testing.T) {
 	}
 	srv.AddConnection(context.Background(), config.ServerConfig{Name: "svc"}, errConn)
 	serve(t, srv, callTool("svc__ping", map[string]any{}))
-	if srv.IsReconnecting("svc") {
+	if srv.IsOpening("svc") {
 		t.Error("ErrReauthRequired should not trigger reconnect")
 	}
 }
@@ -359,8 +360,8 @@ func TestReconnect_transientTokenRefreshKeepsLoop(t *testing.T) {
 	if err := fakeClock.BlockUntilContext(loopCtx, responseCleanupTimer+1); err != nil {
 		t.Fatalf("reconnect loop stopped after transient token refresh failure: %v", err)
 	}
-	if !srv.IsReconnecting("svc") {
-		t.Error("expected IsReconnecting=true after transient token refresh failure")
+	if !srv.IsOpening("svc") {
+		t.Error("expected IsOpening=true after transient token refresh failure")
 	}
 	if hits := tokenHits.Load(); hits < 1 {
 		t.Errorf("tokenHits = %d, want >= 1 (refresh path must have run)", hits)
@@ -391,7 +392,7 @@ func TestReconnect_reauthDialFailureStopsLoop(t *testing.T) {
 
 	stopped := make(chan struct{})
 	go func() {
-		for srv.IsReconnecting("svc") {
+		for srv.IsOpening("svc") {
 			runtime.Gosched()
 		}
 		close(stopped)

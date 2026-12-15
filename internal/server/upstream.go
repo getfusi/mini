@@ -20,8 +20,8 @@ import (
 // stopped. A config edit or a login replaces it with a new incarnation.
 type upstreamServer struct {
 	cfg           config.ServerConfig
-	fromConfig    bool
 	saved         config.ServerConfig
+	open          openFunc // a field so a test can hand an incarnation a connection without dialing
 	holdStartedAt time.Time
 	ctx           context.Context
 	cancel        context.CancelFunc
@@ -40,9 +40,8 @@ type upstreamServer struct {
 	// merged into every later load, so the next check must compare with it to not see an edit of the file
 	detectedAuth *config.AuthConfig
 
-	sem         chan struct{}
-	onReconnect func()
-	refresher   toolListRefresher
+	sem       chan struct{}
+	refresher toolListRefresher
 
 	calls          atomic.Int64
 	errs           atomic.Int64
@@ -52,17 +51,18 @@ type upstreamServer struct {
 	lastErrMsg     atomic.Pointer[string]
 }
 
-type upstreamOrigin struct {
-	fromConfig bool
-}
+type openFunc func(context.Context) (transport.Connection, transport.ToolList, error)
 
-func (s *Server) newUpstreamServer(sc config.ServerConfig, origin upstreamOrigin) *upstreamServer {
+func (s *Server) newUpstreamServer(sc config.ServerConfig) *upstreamServer {
 	ctx, cancel := context.WithCancel(context.Background())
 	perm := sc.Permissions
 	sc.Permissions = nil // appliedPermissions is the only copy, since an edit changes it in place
 	u := &upstreamServer{
-		cfg: sc, fromConfig: origin.fromConfig, saved: withOwnAuth(sc), appliedPermissions: perm,
+		cfg: sc, saved: withOwnAuth(sc), appliedPermissions: perm,
 		holdStartedAt: s.clock.Now(), ctx: ctx, cancel: cancel, clock: s.clock,
+	}
+	u.open = func(ctx context.Context) (transport.Connection, transport.ToolList, error) {
+		return s.openUpstream(ctx, u.cfg)
 	}
 	u.refresher.startWorker = func() bool { return u.group.Go(func() { s.runToolRefreshes(u.ctx, u) }) }
 	if sc.MaxPendingRequests > 0 {
@@ -75,10 +75,6 @@ func (s *Server) newUpstreamServer(sc config.ServerConfig, origin upstreamOrigin
 func withOwnAuth(sc config.ServerConfig) config.ServerConfig {
 	sc.Auth = sc.Auth.Clone()
 	return sc
-}
-
-func (s *Server) newConfigServer(sc config.ServerConfig) *upstreamServer {
-	return s.newUpstreamServer(sc, upstreamOrigin{fromConfig: true})
 }
 
 type callToolParams struct {

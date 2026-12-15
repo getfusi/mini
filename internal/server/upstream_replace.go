@@ -40,6 +40,15 @@ func (s *Server) replaceConnected(u *upstreamServer, c connected) error {
 	return nil
 }
 
+func (s *Server) openAndReplace(ctx context.Context, u *upstreamServer) error {
+	conn, tools, err := u.open(ctx)
+	if err != nil {
+		u.cancel()
+		return err
+	}
+	return s.replaceConnected(u, connected{conn: conn, tools: tools})
+}
+
 // firstAttempt is a new incarnation's first connect; after a failure a retry can fix, the open loop goes on retrying.
 type firstAttempt struct {
 	u      *upstreamServer
@@ -134,47 +143,22 @@ func (u *upstreamServer) awaitStopped() { u.group.Wait() }
 func (s *Server) ConnectUpstreams(servers []config.ServerConfig) {
 	for _, sc := range servers {
 		if sc.IsEnabled() {
-			s.startConfigServer(sc)
+			s.startUnlessRunning(sc)
 		}
 	}
 }
 
-func (s *Server) startConfigServer(sc config.ServerConfig) {
+func (s *Server) startUnlessRunning(sc config.ServerConfig) {
 	unlock := s.serverLocks.lock(sc.Name)
 	defer unlock()
 	if s.upstreams.get(sc.Name) != nil {
 		s.logger.Info("startup connect skipped, the server is already running", "server", sc.Name)
 		return
 	}
-	s.replace(sc.Name, s.newConfigServer(sc))
+	s.replace(sc.Name, s.newUpstreamServer(sc))
 }
 
 var errClosed = errors.New("mini is shutting down")
-
-// AddUpstream connects sc and replaces whatever runs under its name. A failed connect leaves the
-// name with no server.
-func (s *Server) AddUpstream(ctx context.Context, sc config.ServerConfig) error {
-	unlock := s.serverLocks.lock(sc.Name)
-	defer unlock()
-	s.remove(sc.Name, retireReplaced)
-	conn, toolList, err := s.openUpstream(ctx, sc)
-	if err != nil {
-		return err
-	}
-	return s.replaceConnected(s.newUpstreamServer(sc, upstreamOrigin{}), connected{conn: conn, tools: toolList})
-}
-
-func (s *Server) AddConnection(ctx context.Context, sc config.ServerConfig, conn transport.Connection) error {
-	unlock := s.serverLocks.lock(sc.Name)
-	defer unlock()
-	s.remove(sc.Name, retireReplaced)
-	toolList, err := conn.ListTools(ctx)
-	if err != nil {
-		conn.Close() //nolint:errcheck // ListTools failure is returned; Close only releases the unregistered connection.
-		return fmt.Errorf("list tools from %s: %w", sc.Name, err)
-	}
-	return s.replaceConnected(s.newUpstreamServer(sc, upstreamOrigin{}), connected{conn: conn, tools: toolList})
-}
 
 type connected struct {
 	conn  transport.Connection

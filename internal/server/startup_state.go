@@ -146,9 +146,6 @@ func (s *Server) classifyStartup(upstreams []*upstreamServer) (map[string]*upstr
 			ready[u.cfg.Name] = u
 			continue
 		}
-		if !u.fromConfig {
-			continue
-		}
 		switch state.status.(type) {
 		case connectingStatus:
 			report.starting = append(report.starting, u.cfg.Name)

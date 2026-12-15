@@ -25,7 +25,6 @@ func previewServer(t *testing.T, conn transport.Connection) *Server {
 	t.Helper()
 	srv := newInternalTestServer(t)
 	sc := config.ServerConfig{Name: "svc", Permissions: &config.PermissionsConfig{Hidden: []string{"drop"}}}
-	srv.recordConfigServers([]config.ServerConfig{sc})
 	if err := srv.AddConnection(t.Context(), sc, conn); err != nil {
 		t.Fatal(err)
 	}
@@ -287,7 +286,6 @@ func TestConfigPageCall_addsItsTimeToTheServersAverage(t *testing.T) {
 	srv := newInternalTestServer(t)
 	srv.clock = fake
 	sc := config.ServerConfig{Name: "svc"}
-	srv.recordConfigServers([]config.ServerConfig{sc})
 	if err := srv.AddConnection(t.Context(), sc, conn); err != nil {
 		t.Fatal(err)
 	}

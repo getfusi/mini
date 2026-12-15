@@ -200,7 +200,7 @@ func TestServeLogin_failedSaveIsASaveLoginError(t *testing.T) {
 
 func TestServeLogin_aRunningServersFailedReconnectIsOKWithItsConnectError(t *testing.T) {
 	f := newLoginFixture(t, authtest.OAuthMCPServerParams{FailConnecting: true})
-	f.srv.recordConfigServers([]config.ServerConfig{f.sc})
+	f.srv.startNeverConnecting(f.sc)
 	stream := f.postLogin(t.Context(), t, "svc")
 
 	authtest.CompleteAuthorization(t, stream.authURL(t), "test-auth-code")
@@ -310,7 +310,7 @@ func TestServeLogin_cancelledLoginReportsWhy(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newLoginFixture(t, authtest.OAuthMCPServerParams{})
-			recordLoadedServer(t, f.srv, "svc")
+			startLoadedServer(t, f.srv, "svc")
 			stream := f.postLogin(t.Context(), t, "svc")
 			stream.authURL(t)
 
@@ -372,7 +372,7 @@ func TestServeLogin_reloadMatchingTheLoginsSettingsDoesNotCancelIt(t *testing.T)
 	f := newLoginFixture(t, authtest.OAuthMCPServerParams{})
 	before := f.sc
 	before.Headers = map[string]string{"X-Before-Probe": "1"}
-	f.srv.recordConfigServers([]config.ServerConfig{before})
+	f.srv.startNeverConnecting(before)
 	stream := f.postLogin(t.Context(), t, "svc")
 	authURL := stream.authURL(t)
 
@@ -384,13 +384,13 @@ func TestServeLogin_reloadMatchingTheLoginsSettingsDoesNotCancelIt(t *testing.T)
 	}
 }
 
-func recordLoadedServer(t *testing.T, srv *Server, name string) {
+func startLoadedServer(t *testing.T, srv *Server, name string) {
 	t.Helper()
 	sc, found, err := config.LookupServer(srv.configDir, name)
 	if err != nil || !found {
 		t.Fatalf("load %s: found=%v err=%v", name, found, err)
 	}
-	srv.recordConfigServers([]config.ServerConfig{sc})
+	srv.startNeverConnecting(sc)
 }
 
 func TestRetriesAfter(t *testing.T) {

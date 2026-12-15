@@ -81,7 +81,7 @@ func (s *Server) loadLoginServer(ctx context.Context, p authFlowParams) (config.
 // applyEditBeforeLogin makes the login for the file's settings, so only a later edit cancels it.
 func (s *Server) applyEditBeforeLogin(sc config.ServerConfig) {
 	if !sc.IsEnabled() {
-		if s.removeConfigServer(sc.Name) {
+		if s.removeIfRunning(sc.Name) {
 			s.notifyAllSessions()
 		}
 		return
@@ -91,7 +91,7 @@ func (s *Server) applyEditBeforeLogin(sc config.ServerConfig) {
 		return
 	}
 	s.logger.Info("applying the server's edited settings before its login", "server", sc.Name)
-	s.replace(sc.Name, s.newConfigServer(sc))
+	s.replace(sc.Name, s.newUpstreamServer(sc))
 	s.notifyAllSessions()
 }
 

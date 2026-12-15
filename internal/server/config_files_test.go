@@ -62,7 +62,7 @@ func (e *serverReloadEnv) connectConfigured() {
 		e.t.Fatalf("broken servers: %+v", servers.Broken)
 	}
 	e.srv.ConnectUpstreams(servers.Loaded)
-	e.srv.WaitForStartupConnects()
+	e.srv.WaitForOpenLoops()
 }
 
 func (e *serverReloadEnv) startWithServers(names ...string) {
@@ -148,7 +148,7 @@ func TestServerReload_savedServer_connectsAndNotifiesAgents(t *testing.T) {
 
 			e.writeServer(config.ServerConfig{Name: "svc", Transport: "http", URL: e.upstream.URL})
 			e.advanceTick()
-			e.srv.WaitForStartupConnects()
+			e.srv.WaitForOpenLoops()
 
 			e.assertConnected("svc", "kept")
 			agent.waitForLine("notifications/tools/list_changed")
@@ -171,14 +171,14 @@ func TestServerReload_anOAuthServerSavedWhileRunningConnectsOnceItsLoginIsSaved(
 	}}
 	e.writeServer(sc)
 	e.advanceTick()
-	e.srv.WaitForStartupConnects()
+	e.srv.WaitForOpenLoops()
 	e.assertRemoved("svc")
 
 	authtest.SaveToken(t, authtest.TokenFile{ConfigDir: e.dir, ServerName: "svc", Server: sc, Token: &oauth2.Token{
 		AccessToken: accessToken, TokenType: "Bearer", Expiry: e.clock.Now().Add(time.Hour),
 	}})
 	e.advanceTick()
-	e.srv.WaitForStartupConnects()
+	e.srv.WaitForOpenLoops()
 
 	e.assertConnected("svc")
 }
@@ -207,12 +207,12 @@ func TestServerReload_aTokenMiniRefreshesWhileFailingIsNotANewLogin(t *testing.T
 	}})
 	e.writeServer(sc)
 	e.startPoller()
-	e.srv.WaitForStartupConnects()
+	e.srv.WaitForOpenLoops()
 	afterFirstAttempt := refreshes.Load()
 
 	for range 3 {
 		e.advanceTick()
-		e.srv.WaitForStartupConnects()
+		e.srv.WaitForOpenLoops()
 	}
 
 	if got := refreshes.Load(); got != afterFirstAttempt {
@@ -315,23 +315,9 @@ func TestServerReload_removalDuringStartupRetry_staysRemoved(t *testing.T) {
 	e.removeServerFile("flaky")
 	e.startPoller()
 	e.clock.Advance(time.Second)
-	e.srv.WaitForStartupConnects()
+	e.srv.WaitForOpenLoops()
 
 	e.assertRemoved("flaky")
-}
-
-func TestServerReload_leavesAServerWithNoConfigFileAlone(t *testing.T) {
-	e := newServerReloadEnv(t)
-	e.startWithServers("svc")
-	if err := e.srv.AddConnection(t.Context(), config.ServerConfig{Name: "unsaved"}, fakeConn("getData")); err != nil {
-		t.Fatal(err)
-	}
-
-	e.removeServerFile("svc")
-	e.advanceTick()
-
-	e.assertRemoved("svc")
-	e.assertConnected("unsaved")
 }
 
 func (e *serverReloadEnv) waitForRetryBackoff() {

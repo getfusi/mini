@@ -303,7 +303,7 @@ func TestStartAuth_aStartupAttemptFinishingAfterTheLoginLeavesTheLoginsTools(t *
 
 	e.completeLogin()
 	savedTokenListing.release()
-	e.srv.WaitForStartupConnects()
+	e.srv.WaitForOpenLoops()
 
 	assertSvcServes(t, e.srv, "svc__from_login")
 }

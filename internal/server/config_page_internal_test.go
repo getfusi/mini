@@ -13,6 +13,7 @@ import (
 
 	"github.com/getfusi/mini/internal/auth"
 	"github.com/getfusi/mini/internal/auth/authtest"
+	"github.com/getfusi/mini/internal/clock"
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/config/configtest"
 	"github.com/getfusi/mini/internal/configui"
@@ -20,9 +21,8 @@ import (
 	"github.com/getfusi/mini/internal/transport"
 )
 
-func runningServer(srv *Server) *upstreamServer {
-	srv.recordConfigServers([]config.ServerConfig{{Name: "svc", URL: "https://mcp.example.com/mcp"}})
-	return srv.upstreams.get("svc")
+func connectingServer(srv *Server) *upstreamServer {
+	return srv.startNeverConnecting(config.ServerConfig{Name: "svc", URL: "https://mcp.example.com/mcp"})
 }
 
 func registerLogin(srv *Server, committed bool) {
@@ -54,27 +54,30 @@ func TestConfigPageBackend_showsEachServerInTheStateItIsIn(t *testing.T) {
 			registerLogin(srv, false)
 		}, want: wantView{state: configui.StateLoggingIn}},
 		"logging in over one that needs a login": {setUp: func(_ *testing.T, srv *Server) {
-			srv.recordFailure(runningServer(srv), needsAuthStatus{})
+			srv.recordFailure(connectingServer(srv), needsAuthStatus{})
 			registerLogin(srv, false)
 		}, want: wantView{state: configui.StateLoggingIn}},
 		"login saved, next connect not in yet": {setUp: func(_ *testing.T, srv *Server) {
-			srv.recordFailure(runningServer(srv), needsAuthStatus{})
+			srv.recordFailure(connectingServer(srv), needsAuthStatus{})
 			registerLogin(srv, true)
 		}, want: wantView{state: configui.StateConnecting}},
 		"connecting": {setUp: func(_ *testing.T, srv *Server) {
-			srv.openConnectWindow("svc")
+			srv.startNeverConnecting(config.ServerConfig{Name: "svc"})
 		}, want: wantView{state: configui.StateConnecting}},
 		"still retrying past the startup hold": {setUp: func(_ *testing.T, srv *Server) {
-			runningServer(srv)
+			fc := clock.NewFake()
+			srv.clock = fc
+			connectingServer(srv)
+			fc.Advance(startupHold)
 		}, want: wantView{state: configui.StateConnecting, retrying: true}},
 		"needs a login": {setUp: func(_ *testing.T, srv *Server) {
-			srv.recordFailure(runningServer(srv), needsAuthStatus{})
+			srv.recordFailure(connectingServer(srv), needsAuthStatus{})
 		}, want: wantView{state: configui.StateNeedsAuth}},
 		"needs an environment variable": {setUp: func(_ *testing.T, srv *Server) {
-			srv.recordFailure(runningServer(srv), needsEnvStatus{envVars: []string{"API_KEY"}})
+			srv.recordFailure(connectingServer(srv), needsEnvStatus{envVars: []string{"API_KEY"}})
 		}, want: wantView{state: configui.StateFailed, missingEnv: []string{"API_KEY"}}},
 		"added by an agent, not trusted": {setUp: func(_ *testing.T, srv *Server) {
-			srv.recordFailure(runningServer(srv), notTrustedStatus{})
+			srv.recordFailure(connectingServer(srv), notTrustedStatus{})
 		}, want: wantView{state: configui.StateFailed, untrusted: true}},
 		"in its file, not loaded yet": {setUp: func(t *testing.T, srv *Server) {
 			configtest.WriteServer(t, srv.configDir, config.ServerConfig{Name: "svc", URL: "https://mcp.example.com/mcp"})
@@ -132,7 +135,6 @@ func sameView(a, b wantView) bool {
 
 func addConnectedServer(t *testing.T, srv *Server, cfg config.ServerConfig) {
 	t.Helper()
-	srv.recordConfigServers([]config.ServerConfig{cfg})
 	conn := &transport.FakeConnection{Tools: []transport.ToolDefinition{{Name: "getData"}, {Name: "drop"}}}
 	if err := srv.AddConnection(t.Context(), cfg, conn); err != nil {
 		t.Fatal(err)
@@ -184,7 +186,7 @@ func TestConfigPageBackend_namesAURLServersHostAloneAndNoHostForAStdioServer(t *
 
 func TestConfigPageBackend_namesTheHostWhileALoginIsInTheBrowser(t *testing.T) {
 	srv := newInternalTestServer(t)
-	runningServer(srv)
+	connectingServer(srv)
 	registerLogin(srv, false)
 
 	view, err := configPageBackend{srv}.Server("svc")
@@ -212,7 +214,7 @@ func TestConfigPageBackend_afterALoginShowsConnectingUntilTheNewConnectionIsRead
 		authtest.OAuthMCPServerParams{AuthServerURL: authtest.NewTokenServer(t).Srv.URL, BlockConnecting: true},
 	)
 	sc := config.ServerConfig{Name: "svc", Transport: "http", URL: upstream.URL}
-	srv.recordConfigServers([]config.ServerConfig{sc})
+	srv.startNeverConnecting(sc)
 	srv.recordFailure(srv.upstreams.get("svc"), needsAuthStatus{})
 
 	startCompletedAuthFlow(t, srv, sc)
@@ -278,9 +280,7 @@ func TestConfigPageBackend_aCommandThatCantRunSaysSoUntilItsFileIsFixed(t *testi
 	srv := newInternalTestServer(t)
 	broken := config.ServerConfig{Name: "svc", Command: filepath.Join(t.TempDir(), "does-not-exist")}
 	configtest.WriteServer(t, srv.configDir, broken)
-	unlock := srv.serverLocks.lock("svc")
-	srv.replace("svc", srv.newConfigServer(broken))
-	unlock()
+	srv.start(broken)
 
 	failed := waitForPageView(t, srv, func(v configui.ServerView) bool { return v.CommandProblem != "" })
 	configtest.WriteServer(
@@ -312,9 +312,7 @@ func TestConfigPageBackend_aCommandNotOnMinisPathSaysToInstallItOrNameItsPath(t 
 	srv := newInternalTestServer(t)
 	sc := config.ServerConfig{Name: "svc", Command: "mini-test-no-such-command"}
 	configtest.WriteServer(t, srv.configDir, sc)
-	unlock := srv.serverLocks.lock("svc")
-	srv.replace("svc", srv.newConfigServer(sc))
-	unlock()
+	srv.start(sc)
 
 	view := waitForPageView(t, srv, func(v configui.ServerView) bool { return v.CommandProblem != "" })
 
@@ -327,10 +325,8 @@ func TestConfigPageBackend_applyHidesForAgentsBeforeItRepliesWithoutAReconnect(t
 	srv := newInternalTestServer(t)
 	sc := config.ServerConfig{Name: "svc", Command: testutil.Binary(t, "ECHOMCP_BIN")}
 	configtest.WriteServer(t, srv.configDir, sc)
-	unlock := srv.serverLocks.lock("svc")
-	srv.replace("svc", srv.newConfigServer(sc))
-	unlock()
-	srv.WaitForStartupConnects()
+	srv.start(sc)
+	srv.WaitForOpenLoops()
 	running := srv.upstreams.get("svc")
 
 	view, err := configPageBackend{srv}.ApplyVisibility("svc", configui.Permissions{
@@ -350,10 +346,8 @@ func TestConfigPageBackend_applyingAnAllowListHidesEveryToolItLeavesOut(t *testi
 	srv := newInternalTestServer(t)
 	sc := config.ServerConfig{Name: "svc", Command: testutil.Binary(t, "ECHOMCP_BIN")}
 	configtest.WriteServer(t, srv.configDir, sc)
-	unlock := srv.serverLocks.lock("svc")
-	srv.replace("svc", srv.newConfigServer(sc))
-	unlock()
-	srv.WaitForStartupConnects()
+	srv.start(sc)
+	srv.WaitForOpenLoops()
 
 	view, err := configPageBackend{srv}.ApplyVisibility("svc", configui.Permissions{
 		NewTools: configui.NewToolsHidden, Listed: []string{"gone"},

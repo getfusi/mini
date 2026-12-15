@@ -151,7 +151,7 @@ func TestToolsChangedRefresh_aConnectionError_reconnects(t *testing.T) {
 
 	emitToolsChanged(conn.FakeConnection)
 
-	eventually(t, func() bool { return srv.IsReconnecting("svc") })
+	eventually(t, func() bool { return srv.IsOpening("svc") })
 }
 
 func TestToolsChangedRefresh_hittingItsOwnDeadline_doesNotReconnect(t *testing.T) {
@@ -166,7 +166,7 @@ func TestToolsChangedRefresh_hittingItsOwnDeadline_doesNotReconnect(t *testing.T
 	emitToolsChanged(conn.FakeConnection)
 	testutil.WaitForReceive(t, conn.refreshes, "a second refresh, which starts only after the first has finished")
 
-	if srv.IsReconnecting("svc") {
+	if srv.IsOpening("svc") {
 		t.Fatal("a refresh that timed out reconnected the upstream")
 	}
 }
