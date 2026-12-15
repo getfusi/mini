@@ -2,7 +2,7 @@
 
 The app bundles dependencies which contain the following licenses:
 
-## preact - 11.2.0 (MIT)
+## preact - 11.3.0 (MIT)
 
 The MIT License (MIT)
 
