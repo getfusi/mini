@@ -12,35 +12,8 @@ import (
 
 func TestSession_Conn_nilWhenEmpty(t *testing.T) {
 	s := newSession(clock.NewFake())
-	if conn := s.Conn("anyserver"); conn != nil {
+	if conn := s.Conn(upstreamNamed("anyserver")); conn != nil {
 		t.Errorf("expected nil for empty session, got %v", conn)
-	}
-}
-
-func TestSession_GetOrSetConn_storesFirst(t *testing.T) {
-	s := newSession(clock.NewFake())
-	fake := &transport.FakeConnection{}
-	got := s.GetOrSetConn("srv", fake)
-	if got != fake {
-		t.Error("expected stored connection to be returned")
-	}
-	if s.Conn("srv") != fake {
-		t.Error("expected Conn to return stored connection")
-	}
-}
-
-func TestSession_GetOrSetConn_returnsExistingOnRace(t *testing.T) {
-	s := newSession(clock.NewFake())
-	first := &transport.FakeConnection{}
-	second := &transport.FakeConnection{}
-
-	s.GetOrSetConn("srv", first)
-	got := s.GetOrSetConn("srv", second)
-	if got != first {
-		t.Error("expected existing connection to win the race")
-	}
-	if !second.Closed {
-		t.Error("expected losing connection to be closed")
 	}
 }
 
@@ -65,9 +38,28 @@ func TestSession_idleDuration_falseAfterTouch(t *testing.T) {
 func TestSession_Close_closesConns(t *testing.T) {
 	s := newSession(clock.NewFake())
 	fake := &transport.FakeConnection{}
-	s.GetOrSetConn("srv", fake)
+	s.SetConn(upstreamNamed("srv"), fake)
 	s.Close()
 	if !fake.Closed {
 		t.Error("expected connection to be closed after session Close")
+	}
+}
+
+func TestSession_ForgetAndCloseConn_keepsAConnectionStoredAfterTheFailedOne(t *testing.T) {
+	s := newSession(clock.NewFake())
+	u := upstreamNamed("srv")
+	older, newer := &transport.FakeConnection{}, &transport.FakeConnection{}
+	s.SetConn(u, newer)
+
+	s.ForgetAndCloseConn(u, older)
+
+	if s.Conn(u) != newer {
+		t.Error("the newer connection was forgotten, want it kept because only the older one failed")
+	}
+	if newer.Closed {
+		t.Error("the newer connection was closed, want it left open")
+	}
+	if !older.Closed {
+		t.Error("the failed older connection was left open, want it closed")
 	}
 }

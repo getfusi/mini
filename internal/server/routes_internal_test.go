@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/getfusi/mini/internal/clock"
+	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/response"
 	"github.com/getfusi/mini/internal/transport"
 )
@@ -219,4 +220,8 @@ func TestNormalizeToolCallResult(t *testing.T) {
 
 func discardLogger() *slog.Logger {
 	return slog.New(slog.NewTextHandler(io.Discard, nil))
+}
+
+func upstreamNamed(name string) *upstreamServer {
+	return &upstreamServer{cfg: config.ServerConfig{Name: name}}
 }

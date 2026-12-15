@@ -13,6 +13,7 @@ import (
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/mcptest"
 	"github.com/getfusi/mini/internal/server"
+	"github.com/getfusi/mini/internal/testutil"
 )
 
 func TestPerSession_rpcErrorKeepsConn(t *testing.T) {
@@ -67,6 +68,57 @@ func TestPerSession_aConnectionThatFailsToListToolsIsNotKeptForTheSession(t *tes
 			got,
 			want,
 		)
+	}
+}
+
+func TestPerSession_aServerReplacedDuringADial_servesTheSessionFromTheReplacement(t *testing.T) {
+	var holdOnDial atomic.Int64
+	held := newHeldStep(t)
+	var old *mcptest.Server
+	old = mcptest.NewHTTP(t, mcptest.Upstream{Methods: map[string]mcptest.Method{
+		"tools/list": func(mcptest.Request) mcptest.Reply {
+			if initializeCount(old) == holdOnDial.Load() {
+				held.hold()
+			}
+			return mcptest.Reply{Result: map[string]any{"tools": pingTools}}
+		},
+		"tools/call": pongMethods["tools/call"],
+	}})
+	replacement := mcptest.NewHTTP(t, mcptest.Upstream{Tools: pingTools, Methods: pongMethods})
+	srv, mini := newHTTPTestServer(t, server.Params{ConfigDir: t.TempDir()})
+	svc := config.ServerConfig{
+		Name: "svc", Transport: "http", URL: old.URL, SessionMode: config.SessionModePerSession,
+	}
+	if err := srv.AddUpstream(context.Background(), svc); err != nil {
+		t.Fatalf("AddUpstream(old): %v", err)
+	}
+	call := pingCall(t, mini)
+	holdOnDial.Store(initializeCount(old) + 1)
+
+	firstDone := make(chan string, 1)
+	go func() { firstDone <- httpExecToolText(call) }()
+	held.awaitReached("the first call's dial to list the old server's tools")
+	svc.URL = replacement.URL
+	if err := srv.AddUpstream(context.Background(), svc); err != nil {
+		t.Fatalf("AddUpstream(replacement): %v", err)
+	}
+	secondDone := make(chan string, 1)
+	go func() { secondDone <- httpExecToolText(call) }()
+	second := testutil.WaitForReceive(t, secondDone, "a call to the replacement while the old server's dial is held")
+	held.release()
+	first := testutil.WaitForReceive(t, firstDone, "the first call")
+
+	if !strings.Contains(first, "reconfigured or removed") {
+		t.Errorf("first call = %q, want it refused because the server changed while connecting", first)
+	}
+	if second != "pong" {
+		t.Errorf("second call = %q, want pong from the replacement", second)
+	}
+	if got := old.Count("tools/call"); got != 0 {
+		t.Errorf("old server got %d calls, want 0: the session kept the replaced server's connection", got)
+	}
+	if got := replacement.Count("tools/call"); got != 1 {
+		t.Errorf("replacement got %d calls, want 1", got)
 	}
 }
 

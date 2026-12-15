@@ -95,7 +95,7 @@ func TestSessionStore_evictIdle_closesEvictedConns(t *testing.T) {
 	st := newSessionStore(fakeClock)
 	s := st.getOrCreate("stale")
 	fake := &transport.FakeConnection{}
-	s.GetOrSetConn("srv", fake)
+	s.SetConn(upstreamNamed("srv"), fake)
 	fakeClock.Advance(2 * time.Hour)
 
 	st.evictIdle(fakeClock.Now().Add(-time.Hour))
@@ -197,7 +197,7 @@ func TestSessionStore_get_doesNotCreate(t *testing.T) {
 func TestSessionStore_delete_closesTheSession(t *testing.T) {
 	st := newSessionStore(clock.NewFake())
 	conn := &transport.FakeConnection{}
-	st.getOrCreate("gone").GetOrSetConn("srv", conn)
+	st.getOrCreate("gone").SetConn(upstreamNamed("srv"), conn)
 	st.delete("gone")
 	st.delete("never-existed")
 	if !conn.Closed || st.get("gone") != nil {
@@ -208,31 +208,57 @@ func TestSessionStore_delete_closesTheSession(t *testing.T) {
 func TestSessionStore_closeAll_closesAndForgetsEverySession(t *testing.T) {
 	st := newSessionStore(clock.NewFake())
 	first, second := &transport.FakeConnection{}, &transport.FakeConnection{}
-	st.getOrCreate("a").GetOrSetConn("srv", first)
-	st.getOrCreate("b").GetOrSetConn("srv", second)
+	st.getOrCreate("a").SetConn(upstreamNamed("srv"), first)
+	st.getOrCreate("b").SetConn(upstreamNamed("srv"), second)
 	st.closeAll()
 	if !first.Closed || !second.Closed || st.count() != 0 {
 		t.Fatalf("closed = %v/%v, sessions left = %d", first.Closed, second.Closed, st.count())
 	}
 }
 
-func TestSessionStore_closeServerConnections_onlyClosesTheNamedServer(t *testing.T) {
+func TestSessionStore_closeServerConnections_onlyClosesTheRetiredServer(t *testing.T) {
 	st := newSessionStore(clock.NewFake())
-	removed, kept := &transport.FakeConnection{}, &transport.FakeConnection{}
+	retired, replacement, other := upstreamNamed("svc"), upstreamNamed("svc"), upstreamNamed("other")
+	retiredConn, replacementConn, otherConn := &transport.FakeConnection{}, &transport.FakeConnection{}, &transport.FakeConnection{}
 	session := st.getOrCreate("a")
-	session.GetOrSetConn("removed", removed)
-	session.GetOrSetConn("kept", kept)
-	other := st.getOrCreate("b")
-	otherRemoved := &transport.FakeConnection{}
-	other.GetOrSetConn("removed", otherRemoved)
+	session.SetConn(retired, retiredConn)
+	session.SetConn(replacement, replacementConn)
+	session.SetConn(other, otherConn)
+	otherSession := st.getOrCreate("b")
+	otherSessionConn := &transport.FakeConnection{}
+	otherSession.SetConn(retired, otherSessionConn)
 
-	st.closeServerConnections("removed")
+	st.closeServerConnections(retired)
 
-	if !removed.Closed || !otherRemoved.Closed || session.Conn("removed") != nil || other.Conn("removed") != nil {
-		t.Fatal("a removed server's per-session connection survived")
+	if !retiredConn.Closed || !otherSessionConn.Closed || session.Conn(retired) != nil ||
+		otherSession.Conn(retired) != nil {
+		t.Fatal("a retired server's per-session connection survived")
 	}
-	if kept.Closed || session.Conn("kept") != kept {
+	if replacementConn.Closed || session.Conn(replacement) != replacementConn {
+		t.Fatal("the replacement's per-session connection, which has the same name, was closed")
+	}
+	if otherConn.Closed || session.Conn(other) != otherConn {
 		t.Fatal("another server's per-session connection was closed")
+	}
+}
+
+func TestSessionStore_closeServerConnections_forgetsTheRetiredServersDialLock(t *testing.T) {
+	st := newSessionStore(clock.NewFake())
+	retired := upstreamNamed("svc")
+	session := st.getOrCreate("a")
+	unlock, err := session.lockDial(t.Context(), retired)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unlock()
+
+	st.closeServerConnections(retired)
+
+	session.dialLocksMu.Lock()
+	_, kept := session.dialLocks[retired]
+	session.dialLocksMu.Unlock()
+	if kept {
+		t.Fatal("the session kept the retired server's dial lock")
 	}
 }
 
