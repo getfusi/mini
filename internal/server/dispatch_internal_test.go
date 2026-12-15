@@ -8,7 +8,6 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -20,7 +19,7 @@ import (
 	"github.com/getfusi/mini/internal/transport"
 )
 
-var okResult = json.RawMessage(`{"content":[{"type":"text","text":"ok"}]}`)
+var pingOKResult = json.RawMessage(`{"content":[{"type":"text","text":"ok"}]}`)
 
 func newPerSessionDispatch(t *testing.T, conn *transport.FakeConnection) (*Server, dispatchParams) {
 	t.Helper()
@@ -125,42 +124,49 @@ func TestDispatchPerSession_CapabilityErrorPreservesConnectionForNextCall(t *tes
 }
 
 func TestCallPerSession_aCallWaitingForAnotherCallsDial_returnsWhenCancelled(t *testing.T) {
-	srv, call := newPerSessionDispatch(t, &transport.FakeConnection{})
-	call.Session = newSession(clock.NewFake())
-	t.Cleanup(call.Session.Close)
-	dialStarted, release := make(chan struct{}), make(chan struct{})
-	signalDialStarted := sync.OnceFunc(func() { close(dialStarted) })
-	releaseDial := sync.OnceFunc(func() { close(release) })
-	t.Cleanup(releaseDial)
-	call.Upstream.open = func(context.Context) (transport.Connection, transport.ToolList, error) {
-		signalDialStarted()
-		<-release
-		return nil, transport.ToolList{}, errors.New("dial failed")
-	}
-	callWith := func(ctx context.Context) func() error {
-		return func() error {
-			_, err := srv.callPerSession(ctx, call)
-			return err
+	synctest.Test(t, func(t *testing.T) {
+		session := newSession(clock.NewFake())
+		defer session.Close()
+		release := make(chan struct{})
+		defer close(release)
+		upstream := upstreamNamed("svc")
+		upstream.clock = clock.NewFake()
+		upstream.open = func(context.Context) (transport.Connection, transport.ToolList, error) {
+			<-release
+			return nil, transport.ToolList{}, errors.New("dial failed")
 		}
-	}
+		srv := &Server{logger: discardLogger()}
+		call := dispatchParams{Upstream: upstream, Tool: "test", Session: session}
+		callWith := func(ctx context.Context) func() error {
+			return func() error {
+				_, err := srv.callPerSession(ctx, call)
+				return err
+			}
+		}
 
-	first := testutil.RunInBackground(callWith(t.Context()))
-	testutil.WaitForReceive(t, dialStarted, "the first call to start dialing")
-	ctx, cancel := context.WithCancel(t.Context())
-	second := testutil.RunInBackground(callWith(ctx))
-	cancel()
+		testutil.RunInBackground(callWith(context.Background()))
+		synctest.Wait()
+		ctx, cancel := context.WithCancel(context.Background())
+		second := testutil.RunInBackground(callWith(ctx))
+		synctest.Wait()
+		cancel()
+		synctest.Wait()
 
-	if err := testutil.WaitForReceive(t, second, "the cancelled second call"); !errors.Is(err, context.Canceled) {
-		t.Errorf("second call error = %v, want context.Canceled while the first call is still dialing", err)
-	}
-	releaseDial()
-	testutil.WaitForReceive(t, first, "the first call")
+		select {
+		case err := <-second:
+			if !errors.Is(err, context.Canceled) {
+				t.Errorf("second call error = %v, want context.Canceled while the first call is still dialing", err)
+			}
+		default:
+			t.Error("the second call kept waiting for the first call's dial after its context was cancelled")
+		}
+	})
 }
 
 func TestCallPerSession_aCallToAReplacement_doesNotUseTheReplacedServersConnection(t *testing.T) {
-	oldConn := &transport.FakeConnection{Responses: map[string]json.RawMessage{"tools/call": okResult}}
+	oldConn := &transport.FakeConnection{Responses: map[string]json.RawMessage{"tools/call": pingOKResult}}
 	srv, call := newPerSessionDispatch(t, oldConn)
-	replacementConn := &transport.FakeConnection{Responses: map[string]json.RawMessage{"tools/call": okResult}}
+	replacementConn := &transport.FakeConnection{Responses: map[string]json.RawMessage{"tools/call": pingOKResult}}
 	replacement := &upstreamServer{cfg: call.Upstream.cfg, clock: call.Upstream.clock}
 	replacement.open = func(context.Context) (transport.Connection, transport.ToolList, error) {
 		return replacementConn, transport.ToolList{}, nil
@@ -170,8 +176,11 @@ func TestCallPerSession_aCallToAReplacement_doesNotUseTheReplacedServersConnecti
 	if _, err := srv.callPerSession(t.Context(), call); err != nil {
 		t.Fatalf("call to the replacement: %v", err)
 	}
-	if oldConn.LastParams != nil || replacementConn.LastParams == nil {
-		t.Errorf("the call went to the replaced server's connection, want the replacement's own")
+	if oldConn.LastParams != nil {
+		t.Error("the replaced server's connection got the call, want it left unused")
+	}
+	if replacementConn.LastParams == nil {
+		t.Error("the replacement's own connection did not get the call")
 	}
 }
 
@@ -179,7 +188,7 @@ func TestCallPerSession_concurrentFirstCalls_dialOnce(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		session := newSession(clock.NewFake())
 		defer session.Close()
-		conn := &transport.FakeConnection{Responses: map[string]json.RawMessage{"tools/call": okResult}}
+		conn := &transport.FakeConnection{Responses: map[string]json.RawMessage{"tools/call": pingOKResult}}
 		release := make(chan struct{})
 		var dials atomic.Int32
 		upstream := upstreamNamed("svc")
@@ -207,4 +216,42 @@ func TestCallPerSession_concurrentFirstCalls_dialOnce(t *testing.T) {
 			t.Errorf("dials = %d, want 1: the second call must wait for the first call's dial and reuse it", got)
 		}
 	})
+}
+
+func TestCallPerSession_aConnectionError_closesAndForgetsTheSessionsConnection(t *testing.T) {
+	conn := &transport.FakeConnection{Err: &transport.ConnectionError{Err: errors.New("connection reset")}}
+	srv, call := newPerSessionDispatch(t, conn)
+
+	if _, err := srv.callPerSession(t.Context(), call); !transport.IsConnectionError(err) {
+		t.Fatalf("call error = %v, want the upstream's connection error", err)
+	}
+	if !conn.Closed {
+		t.Error("the failed connection was left open")
+	}
+	if call.Session.Conn(call.Upstream) != nil {
+		t.Error("the session kept the failed connection, want the next call to dial a new one")
+	}
+}
+
+func TestCallPerSession_whileTheSharedConnectionIsDown_stillDialsItsOwn(t *testing.T) {
+	sessionConn := &transport.FakeConnection{Responses: map[string]json.RawMessage{"tools/call": pingOKResult}}
+	upstream := upstreamNamed("svc")
+	upstream.clock = clock.NewFake()
+	upstream.open = func(context.Context) (transport.Connection, transport.ToolList, error) {
+		return sessionConn, transport.ToolList{}, nil
+	}
+	session := newSession(clock.NewFake())
+	t.Cleanup(session.Close)
+	srv := &Server{logger: discardLogger()}
+	if upstream.currentConn() != nil || upstream.group.Stopped() {
+		t.Fatal("setup: want a running server with no shared connection")
+	}
+
+	_, err := srv.callPerSession(t.Context(), dispatchParams{Upstream: upstream, Tool: "test", Session: session})
+	if err != nil {
+		t.Fatalf("call = %v, want the session to dial its own connection", err)
+	}
+	if sessionConn.LastParams == nil {
+		t.Error("the session's own connection did not get the call")
+	}
 }

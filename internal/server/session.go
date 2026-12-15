@@ -121,7 +121,7 @@ func (s *Session) SetConn(upstream *upstreamServer, conn transport.Connection) {
 	s.conns[upstream] = conn
 }
 
-func (s *Session) CloseConn(upstream *upstreamServer) {
+func (s *Session) CloseRetiredConn(upstream *upstreamServer) {
 	s.mu.Lock()
 	conn := s.conns[upstream]
 	delete(s.conns, upstream)
@@ -132,8 +132,7 @@ func (s *Session) CloseConn(upstream *upstreamServer) {
 	}
 }
 
-// ForgetAndCloseConn forgets conn only while it is still the stored one: a late failure must not drop the
-// connection a later dial stored.
+// ForgetAndCloseConn leaves a newer stored connection in place, since a call can fail after another call has redialed.
 func (s *Session) ForgetAndCloseConn(upstream *upstreamServer, conn transport.Connection) {
 	s.mu.Lock()
 	if s.conns[upstream] == conn {
@@ -143,8 +142,6 @@ func (s *Session) ForgetAndCloseConn(upstream *upstreamServer, conn transport.Co
 	conn.Close() //nolint:errcheck // The caller returns its own error.
 }
 
-// A one-slot channel rather than a mutex, so a call waiting for another call's dial can give up when its
-// context ends.
 func (s *Session) lockDial(ctx context.Context, upstream *upstreamServer) (unlock func(), err error) {
 	s.dialLocksMu.Lock()
 	lock := s.dialLocks[upstream]

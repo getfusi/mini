@@ -85,8 +85,8 @@ func (s *Server) getOrDialSessionConn(
 	if err != nil {
 		return nil, err
 	}
-	// Stored before the check: retire marks the server stopped before it closes the session connections, so
-	// either the check sees the stop or retire finds and closes this connection.
+	// Store before the Stopped check: retire stops the server before closing session connections, so one side
+	// always catches this one.
 	session.SetConn(upstream, conn)
 	return refuseIfRetiredWhileDialing(upstream, conn, session)
 }

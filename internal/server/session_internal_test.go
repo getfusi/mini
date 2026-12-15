@@ -7,13 +7,8 @@ import (
 	"time"
 
 	"github.com/getfusi/mini/internal/clock"
-	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/transport"
 )
-
-func upstreamNamed(name string) *upstreamServer {
-	return &upstreamServer{cfg: config.ServerConfig{Name: name}}
-}
 
 func TestSession_Conn_nilWhenEmpty(t *testing.T) {
 	s := newSession(clock.NewFake())
@@ -47,5 +42,24 @@ func TestSession_Close_closesConns(t *testing.T) {
 	s.Close()
 	if !fake.Closed {
 		t.Error("expected connection to be closed after session Close")
+	}
+}
+
+func TestSession_ForgetAndCloseConn_keepsAConnectionStoredAfterTheFailedOne(t *testing.T) {
+	s := newSession(clock.NewFake())
+	u := upstreamNamed("srv")
+	older, newer := &transport.FakeConnection{}, &transport.FakeConnection{}
+	s.SetConn(u, newer)
+
+	s.ForgetAndCloseConn(u, older)
+
+	if s.Conn(u) != newer {
+		t.Error("the newer connection was forgotten, want it kept because only the older one failed")
+	}
+	if newer.Closed {
+		t.Error("the newer connection was closed, want it left open")
+	}
+	if !older.Closed {
+		t.Error("the failed older connection was left open, want it closed")
 	}
 }

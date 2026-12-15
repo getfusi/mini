@@ -227,6 +227,25 @@ func TestSessionStore_closeServerConnections_onlyClosesTheRetiredServer(t *testi
 	otherSession := st.getOrCreate("b")
 	otherSessionConn := &transport.FakeConnection{}
 	otherSession.SetConn(retired, otherSessionConn)
+
+	st.closeServerConnections(retired)
+
+	if !retiredConn.Closed || !otherSessionConn.Closed || session.Conn(retired) != nil ||
+		otherSession.Conn(retired) != nil {
+		t.Fatal("a retired server's per-session connection survived")
+	}
+	if replacementConn.Closed || session.Conn(replacement) != replacementConn {
+		t.Fatal("the replacement's per-session connection, which has the same name, was closed")
+	}
+	if otherConn.Closed || session.Conn(other) != otherConn {
+		t.Fatal("another server's per-session connection was closed")
+	}
+}
+
+func TestSessionStore_closeServerConnections_forgetsTheRetiredServersDialLock(t *testing.T) {
+	st := newSessionStore(clock.NewFake())
+	retired := upstreamNamed("svc")
+	session := st.getOrCreate("a")
 	unlock, err := session.lockDial(t.Context(), retired)
 	if err != nil {
 		t.Fatal(err)
@@ -235,18 +254,11 @@ func TestSessionStore_closeServerConnections_onlyClosesTheRetiredServer(t *testi
 
 	st.closeServerConnections(retired)
 
-	if !retiredConn.Closed || !otherSessionConn.Closed || session.Conn(retired) != nil ||
-		otherSession.Conn(retired) != nil {
-		t.Fatal("a retired server's per-session connection survived")
-	}
-	if session.dialLocks[retired] != nil {
+	session.dialLocksMu.Lock()
+	_, kept := session.dialLocks[retired]
+	session.dialLocksMu.Unlock()
+	if kept {
 		t.Fatal("the session kept the retired server's dial lock")
-	}
-	if replacementConn.Closed || session.Conn(replacement) != replacementConn {
-		t.Fatal("the replacement's per-session connection, which has the same name, was closed")
-	}
-	if otherConn.Closed || session.Conn(other) != otherConn {
-		t.Fatal("another server's per-session connection was closed")
 	}
 }
 
