@@ -109,7 +109,7 @@ func OAuthClientNote(name, file string, ac *config.AuthConfig) string {
 	}
 	return fmt.Sprintf(
 		"%s %s; if the app has a client secret, add client_secret and "+
-			"auth.issuer to %s (mini auth %s names the issuer), since mini can't read the secret from the agent",
+			"auth.issuer to %s (mini login %s names the issuer), since mini can't read the secret from the agent",
 		name,
 		kept,
 		file,

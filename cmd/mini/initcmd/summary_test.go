@@ -136,9 +136,9 @@ func TestSummary_skipsImportNotesAndFailuresShowEvenAfterTheScreens(t *testing.T
 		"files was imported without its cwd, which mini doesn't support yet; if it fails to start, edit /config/servers/files.yaml\n",
 		"team was imported with its static X-Team header, since TEAM_VAR wasn't set; to use TEAM_VAR instead, set X-Team: ${TEAM_VAR} in /config/servers/team.yaml\n",
 		"acme kept its OAuth client ID and callback port; if the app has a client secret, add client_secret and "+
-			"auth.issuer to /config/servers/acme.yaml (mini auth acme names the issuer), since mini can't read the secret from the agent\n",
+			"auth.issuer to /config/servers/acme.yaml (mini login acme names the issuer), since mini can't read the secret from the agent\n",
 		"beta kept its OAuth client ID; if the app has a client secret, add client_secret and "+
-			"auth.issuer to /config/servers/beta.yaml (mini auth beta names the issuer), since mini can't read the secret from the agent\n",
+			"auth.issuer to /config/servers/beta.yaml (mini login beta names the issuer), since mini can't read the secret from the agent\n",
 		"fs in Codex hides tools that mini's files shows to every agent; to hide them, edit /config/servers/files.yaml\n",
 		"Could not read Cursor's config (/home/.cursor/mcp.json), so none of its servers were imported: invalid character\n",
 		"Could not add broken: disk full\n",
