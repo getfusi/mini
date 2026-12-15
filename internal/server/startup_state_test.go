@@ -125,8 +125,8 @@ func TestConfigStatus_aServerStillUnconnectedWhenItsWindowEndsIsDelayed(t *testi
 }
 
 func TestConfigStatus_aFailureARetryCantFixIsReportedWithItsRemedy(t *testing.T) {
-	needsAuth := httptest.NewServer(http.HandlerFunc(requireBearer))
-	t.Cleanup(needsAuth.Close)
+	needsLogin := httptest.NewServer(http.HandlerFunc(requireBearer))
+	t.Cleanup(needsLogin.Close)
 	cases := []struct {
 		name       string
 		server     config.ServerConfig
@@ -134,7 +134,7 @@ func TestConfigStatus_aFailureARetryCantFixIsReportedWithItsRemedy(t *testing.T)
 	}{
 		{
 			name:       "needs a login",
-			server:     httpServer("svc", needsAuth.URL),
+			server:     httpServer("svc", needsLogin.URL),
 			wantReason: []string{`action "login"`},
 		},
 		{
@@ -142,7 +142,7 @@ func TestConfigStatus_aFailureARetryCantFixIsReportedWithItsRemedy(t *testing.T)
 			server: config.ServerConfig{
 				Name:      "svc",
 				Transport: "http",
-				URL:       needsAuth.URL,
+				URL:       needsLogin.URL,
 				UnsetEnv: &config.UnsetEnvError{
 					Field: "headers.Authorization",
 					Names: []string{"MINI_TEST_UNSET_A", "MINI_TEST_UNSET_B"},
@@ -158,7 +158,7 @@ func TestConfigStatus_aFailureARetryCantFixIsReportedWithItsRemedy(t *testing.T)
 			server: config.ServerConfig{
 				Name:      "svc",
 				Transport: "http",
-				URL:       needsAuth.URL,
+				URL:       needsLogin.URL,
 				UnsetEnv: &config.UnsetEnvError{
 					Field:    "headers.Authorization",
 					Names:    []string{"MINI_TEST_UNSET_A"},
@@ -195,9 +195,9 @@ func TestConfigStatus_aFailureARetryCantFixIsReportedWithItsRemedy(t *testing.T)
 }
 
 func TestConfigStatus_aFailedServerThatConnectsIsConnectedOnly(t *testing.T) {
-	needsAuth := httptest.NewServer(http.HandlerFunc(requireBearer))
-	t.Cleanup(needsAuth.Close)
-	r := connectWithFakeClock(t, httpServer("svc", needsAuth.URL))
+	needsLogin := httptest.NewServer(http.HandlerFunc(requireBearer))
+	t.Cleanup(needsLogin.Close)
+	r := connectWithFakeClock(t, httpServer("svc", needsLogin.URL))
 	r.srv.WaitForOpenLoops()
 
 	if err := r.srv.AddConnection(
@@ -228,7 +228,7 @@ func TestConfigStatus_aServerRemovedDuringStartupIsNotListed(t *testing.T) {
 
 func TestConfigStatus_anAttemptFailingAfterItsServerWasReplacedKeepsTheNewServersReason(t *testing.T) {
 	staleAttempt := newHeldStep(t)
-	r := connectWithFakeClock(t, httpServer("svc", heldNeedsAuthUpstream(t, staleAttempt)))
+	r := connectWithFakeClock(t, httpServer("svc", heldNeedsLoginUpstream(t, staleAttempt)))
 	staleAttempt.awaitReached("the first attempt to reach the upstream")
 
 	assertRemoveOk(t, r.srv, "svc")
@@ -243,7 +243,7 @@ func TestConfigStatus_anAttemptFailingAfterItsServerWasReplacedKeepsTheNewServer
 	}
 }
 
-func heldNeedsAuthUpstream(t *testing.T, step *heldStep) (url string) {
+func heldNeedsLoginUpstream(t *testing.T, step *heldStep) (url string) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		step.hold()
 		requireBearer(w, r)
@@ -259,9 +259,9 @@ func needingUnsetEnv(name, envVar string) config.ServerConfig {
 }
 
 func TestConfigStatus_aStartupFailureReasonNeverCarriesTheUpstreamError(t *testing.T) {
-	needsAuth := httptest.NewServer(http.HandlerFunc(requireBearer))
-	t.Cleanup(needsAuth.Close)
-	r := connectWithFakeClock(t, httpServer("svc", needsAuth.URL+"/mcp?token=s3cret"))
+	needsLogin := httptest.NewServer(http.HandlerFunc(requireBearer))
+	t.Cleanup(needsLogin.Close)
+	r := connectWithFakeClock(t, httpServer("svc", needsLogin.URL+"/mcp?token=s3cret"))
 	r.srv.WaitForOpenLoops()
 
 	if status := statusOf(t, r.srv); status.stateOf("svc") != "failed" || strings.Contains(status.raw, "s3cret") {

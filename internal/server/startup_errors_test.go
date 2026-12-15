@@ -34,8 +34,8 @@ func missingToolErrorOf(t *testing.T, resp map[string]any) missingToolError {
 }
 
 func TestMissingTool_aConfiguredServerThatIsNotConnectedSaysWhy(t *testing.T) {
-	needsAuth := httptest.NewServer(http.HandlerFunc(requireBearer))
-	t.Cleanup(needsAuth.Close)
+	needsLogin := httptest.NewServer(http.HandlerFunc(requireBearer))
+	t.Cleanup(needsLogin.Close)
 	cases := []struct {
 		name          string
 		start         func(t *testing.T) startupRetry
@@ -58,12 +58,12 @@ func TestMissingTool_aConfiguredServerThatIsNotConnectedSaysWhy(t *testing.T) {
 			want:       "server_needs_login",
 			wantAction: "login",
 			start: func(t *testing.T) startupRetry {
-				return settledStartup(t, httpServer("svc", needsAuth.URL))
+				return settledStartup(t, httpServer("svc", needsLogin.URL))
 			},
 		},
 		{name: "environment variables unset", want: "server_needs_env", start: func(t *testing.T) startupRetry {
 			return settledStartup(t, config.ServerConfig{
-				Name: "svc", Transport: "http", URL: needsAuth.URL,
+				Name: "svc", Transport: "http", URL: needsLogin.URL,
 				UnsetEnv: &config.UnsetEnvError{Field: "headers.Authorization", Names: []string{"MINI_TEST_UNSET"}},
 			})
 		}},

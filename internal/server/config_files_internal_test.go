@@ -42,8 +42,8 @@ func TestApplyServerFile_skipsANameAnotherOperationHolds(t *testing.T) {
 	}
 }
 
-func TestApplyServerFile_reconnectsAServerStoppedAtNeedsAuthOnceItsLoginIsSaved(t *testing.T) {
-	srv, sc := newNeedsAuthServer(t)
+func TestApplyServerFile_reconnectsAServerStoppedAtNeedsLoginOnceItsLoginIsSaved(t *testing.T) {
+	srv, sc := newNeedsLoginServer(t)
 	if srv.applyServerFile("svc"); srv.ToolCount("svc") != 0 || !srv.isKnownServer("svc") {
 		t.Fatal("svc was touched before any login was saved")
 	}
@@ -79,7 +79,7 @@ func TestApplyServerFile_aServerWhoseLoginExpiredWhileConnected_reconnectsOnceAL
 }
 
 func TestApplyServerFile_aLoginSavedWhileTheFileIsHalfWrittenAppliesOnceItIsComplete(t *testing.T) {
-	srv, sc := newNeedsAuthServer(t)
+	srv, sc := newNeedsLoginServer(t)
 	writeLogin(t, srv)
 	testutil.WriteFile(t, config.ServerPath(srv.configDir, "svc"), "")
 
@@ -92,7 +92,7 @@ func TestApplyServerFile_aLoginSavedWhileTheFileIsHalfWrittenAppliesOnceItIsComp
 	}
 }
 
-func TestApplyServerFile_leavesAServerAtNeedsAuthWithoutANewLogin(t *testing.T) {
+func TestApplyServerFile_leavesAServerAtNeedsLoginWithoutANewLogin(t *testing.T) {
 	srv := newInternalTestServer(t)
 	writeLogin(t, srv)
 	startNeedingAuth(t, srv)
@@ -119,7 +119,7 @@ func connectsWithin(srv *Server, d time.Duration) bool {
 	}
 }
 
-func newNeedsAuthServer(t *testing.T) (*Server, config.ServerConfig) {
+func newNeedsLoginServer(t *testing.T) (*Server, config.ServerConfig) {
 	t.Helper()
 	srv := newInternalTestServer(t)
 	return srv, startNeedingAuth(t, srv)
@@ -144,7 +144,7 @@ func writeLogin(t *testing.T, srv *Server) {
 }
 
 func TestApplyServerFile_anEditCancelsALoginStartedForTheOldSettings(t *testing.T) {
-	srv, sc := newNeedsAuthServer(t)
+	srv, sc := newNeedsLoginServer(t)
 	browser := waitForBrowserLogin(t, srv)
 
 	sc.Args = []string{"--moved"}
@@ -161,7 +161,7 @@ func TestApplyServerFile_anEditCancelsALoginStartedForTheOldSettings(t *testing.
 }
 
 func TestApplyServerFile_aLoginSavedWhileABrowserLoginWaits_cancelsItAndReconnects(t *testing.T) {
-	srv, _ := newNeedsAuthServer(t)
+	srv, _ := newNeedsLoginServer(t)
 	browser := waitForBrowserLogin(t, srv)
 
 	writeLogin(t, srv)

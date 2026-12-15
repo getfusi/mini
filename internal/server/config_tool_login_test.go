@@ -24,27 +24,6 @@ func newServerWithDir(t *testing.T, configDir string) *server.Server {
 	return newTestServer(t, server.Params{Config: cfg, ConfigDir: configDir})
 }
 
-func configureResult(t *testing.T, srv *server.Server, args map[string]any) map[string]any {
-	t.Helper()
-	resp := serve(t, srv, callTool("config", args))
-	text := toolResultText(t, resp)
-	var result map[string]any
-	if err := json.Unmarshal([]byte(text), &result); err != nil {
-		t.Fatalf("expected JSON result, got: %s", text)
-	}
-	return result
-}
-
-func writeOAuthServer(t *testing.T, dir string) config.ServerConfig {
-	t.Helper()
-	sc := config.ServerConfig{
-		Name: "myserver", Transport: "http", URL: "https://mcp.example.com/mcp",
-		Auth: &config.AuthConfig{Type: config.AuthTypeOAuth2, ClientID: "cid"},
-	}
-	configtest.WriteServer(t, dir, sc)
-	return sc
-}
-
 func TestLoginAction_invalidServerName_returnsError(t *testing.T) {
 	dir := t.TempDir()
 	srv := newServerWithDir(t, dir)

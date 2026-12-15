@@ -112,9 +112,9 @@ func TestProxyToolsList_heldThroughARetryableFailureInsideTheWindow(t *testing.T
 }
 
 func TestProxyToolsList_notHeldForAServerThatFailedForGood(t *testing.T) {
-	needsAuth := httptest.NewServer(http.HandlerFunc(requireBearer))
-	t.Cleanup(needsAuth.Close)
-	r := connectWithFakeClock(t, httpServer("svc", needsAuth.URL))
+	needsLogin := httptest.NewServer(http.HandlerFunc(requireBearer))
+	t.Cleanup(needsLogin.Close)
+	r := connectWithFakeClock(t, httpServer("svc", needsLogin.URL))
 	r.srv.WaitForOpenLoops()
 
 	if got := responseText(serve(t, r.srv, rpc("tools/list", nil))); strings.Contains(got, `"error"`) {

@@ -110,7 +110,7 @@ func (s *Server) applySavedServer(sc config.ServerConfig) {
 	}
 }
 
-// The login action replaces the server itself; this catches logins saved outside the daemon or while the file was unreadable.
+// A login this daemon runs replaces the server itself; this catches logins saved outside it or while the file was unreadable.
 func (s *Server) loginSavedSinceAuthFailed(name string) bool {
 	u := s.upstreams.get(name)
 	if u == nil {
