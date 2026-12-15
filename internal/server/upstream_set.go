@@ -144,10 +144,6 @@ func (s *Server) getUpstream(serverName string) (*upstreamServer, error) {
 	return u, nil
 }
 
-func (s *Server) snapshotUpstreams() []*upstreamServer {
-	return s.upstreams.snapshot()
-}
-
 func (s *Server) snapshotConnectedUpstreams() []*upstreamServer {
 	upstreams := s.upstreams.snapshot()
 	return slices.DeleteFunc(upstreams, func(u *upstreamServer) bool { return u.currentConn() == nil })

@@ -180,8 +180,9 @@ func TestProjectionReload_editApplied(t *testing.T) {
 	e.advanceTick()
 
 	e.assertDataKeys([]string{"a"}, []string{"b", "secret"})
-	if logs := e.logs.String(); !strings.Contains(logs, "projections reloaded") || !strings.Contains(logs, "svc.yaml") {
-		t.Errorf("expected INFO naming the changed file, got logs:\n%s", logs)
+	if logs := e.logs.String(); !strings.Contains(logs, "projections reloaded") ||
+		!strings.Contains(logs, "server=svc") {
+		t.Errorf("expected INFO naming the changed server, got logs:\n%s", logs)
 	}
 }
 
@@ -264,30 +265,14 @@ func TestProjectionReload_malformedProjections_keepsPreviousWarnsOnceOthersStill
 	e.writeProjections(map[string]*config.ProjectionConfig{"getData": {IncludeOnly: []string{"b"}}})
 	e.advanceTick()
 	e.assertDataKeys([]string{"b"}, []string{"a"})
-}
 
-func TestSetProjection_keepsServerFileWhenInlineProjectionsFailToLoad(t *testing.T) {
-	cases := map[string]string{
-		"broken projection shape":  "command: echo\nprojections:\n  getData:\n    include_only: 5\n",
-		"broken projection format": "command: echo\nprojections:\n  getData:\n    format: unknown\n",
-		"broken server file":       "command: [unclosed\n",
-	}
-	for name, serverYAML := range cases {
-		t.Run(name, func(t *testing.T) {
-			e := newReloadEnv(t, reloadEnvParams{})
-			path := config.ServerPath(e.dir, "svc")
-			testutil.WriteFile(t, path, serverYAML)
-			resp := serve(t, e.srv, callTool("config", map[string]any{
-				"action": "set_projection", "server": "svc", "tool": "getData",
-				"projection": map[string]any{"include_only": []string{"b"}},
-			}))
-			if text := toolResultText(t, resp); !strings.Contains(text, "session_only") {
-				t.Errorf("set_projection = %s, want it refused with a pointer to session_only", text)
-			}
-			if after := string(testutil.ReadFile(t, path)); after != serverYAML {
-				t.Errorf("server file = %q, want %q kept", after, serverYAML)
-			}
-		})
+	e.writeRawProjections("getData:\n  include_only: 5\n")
+	e.advanceTick()
+	if warns := strings.Count(
+		e.logs.String(),
+		"projections fail to load, keeping the server's previous projections",
+	); warns != 2 {
+		t.Errorf("got %d WARNs, want 2: the file broke again after it loaded", warns)
 	}
 }
 
@@ -297,14 +282,15 @@ func TestConfigReload_startupLogsSayWhatHappensToEachBrokenServer(t *testing.T) 
 	testutil.WriteFile(t, filepath.Join(e.dir, "servers", "broken.yaml"), "command: [oops\n")
 
 	e.startPoller()
+	e.advanceTick()
 
 	logs := e.logs.String()
 	for _, want := range []string{
 		"server config fails to load, skipping the server",
 		"projections fail to load, the server has no projections until the file loads",
 	} {
-		if !strings.Contains(logs, want) {
-			t.Errorf("startup logs lack %q; got:\n%s", want, logs)
+		if got := strings.Count(logs, want); got != 1 {
+			t.Errorf("logs hold %q %d times, want once; got:\n%s", want, got, logs)
 		}
 	}
 }

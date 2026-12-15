@@ -357,7 +357,7 @@ func TestReapplyAliases_duringARefreshPublish_doesNotRace(t *testing.T) {
 	})
 	wg.Go(func() {
 		for range 100 {
-			s.republishAllTools()
+			s.republishServerTools("svc")
 		}
 	})
 

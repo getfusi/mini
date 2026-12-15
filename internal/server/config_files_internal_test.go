@@ -7,6 +7,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -133,7 +135,7 @@ func startNeedingAuth(t *testing.T, srv *Server) config.ServerConfig {
 		Projections: map[string]*config.ProjectionConfig{"*": {IncludeOnly: []string{"a"}}},
 	}
 	configtest.WriteServer(t, srv.configDir, sc)
-	srv.projections.reload(map[string]map[string]*config.ProjectionConfig{"svc": sc.Projections}, config.Servers{})
+	srv.projections.setServer("svc", sc.Projections)
 	srv.startFailing(sc, transport.ErrReauthRequired)
 	return sc
 }
@@ -393,5 +395,41 @@ func TestApplyServerFile_keepsANameSavedAgainSinceTheServerSetWasLoaded(t *testi
 	srv.applyServerFile("svc")
 	if srv.isKnownServer("svc") {
 		t.Error("applyServerFile kept svc after its file was deleted")
+	}
+}
+
+func TestReloadServerFiles_skipsABusyServerAndThePollAppliesItsAlias(t *testing.T) {
+	srv := newInternalTestServer(t)
+	installAliasedPing(t, srv, "old")
+	configtest.WriteServer(t, srv.configDir, svcWithPingAlias("run", "check"))
+	unlock := srv.serverLocks.lock("svc")
+
+	reply, err := srv.reloadServerFiles()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string]any{"ok": true, "loaded": map[string]int{"svc": 1}}; !reflect.DeepEqual(reply, want) {
+		t.Errorf("reload reply = %v, want %v", reply, want)
+	}
+	if got := registeredToolNames(srv); !slices.Equal(got, []string{"svc.old"}) {
+		t.Errorf("tools after a reload while svc is busy = %v, want [svc.old] until the holder finishes", got)
+	}
+	unlock()
+	srv.applyServerFiles()
+
+	if got := registeredToolNames(srv); !slices.Equal(got, []string{"svc.check"}) {
+		t.Errorf("tools after the next poll = %v, want [svc.check]", got)
+	}
+}
+
+func TestBrokenServerOutcome_keepsTheConfigOfAServerMiniLoadedBefore(t *testing.T) {
+	srv := newInternalTestServer(t)
+	srv.startNeverConnecting(config.ServerConfig{Name: "unconnected", Command: "run"})
+
+	if got := srv.brokenServerOutcome("unconnected"); got != "keeping the config it last loaded" {
+		t.Errorf("outcome for a configured server with no upstream = %q, want its last config kept", got)
+	}
+	if got := srv.brokenServerOutcome("never-started"); got != "skipping the server" {
+		t.Errorf("outcome for a server mini never started = %q, want it skipped", got)
 	}
 }
