@@ -98,44 +98,6 @@ func TestPrintCallOutputToonReturnsEncodingError(t *testing.T) {
 	}
 }
 
-func TestResolveCallProjection(t *testing.T) {
-	exact := &config.ProjectionConfig{}
-	wildcard := &config.ProjectionConfig{}
-
-	t.Run("nil projections", func(t *testing.T) {
-		if resolveCallProjection(&config.ServerConfig{}, "tool") != nil {
-			t.Error("expected nil")
-		}
-	})
-	t.Run("exact match", func(t *testing.T) {
-		sc := &config.ServerConfig{Projections: map[string]*config.ProjectionConfig{"tool": exact}}
-		if resolveCallProjection(sc, "tool") != exact {
-			t.Error("expected exact match")
-		}
-	})
-	t.Run("wildcard fallback", func(t *testing.T) {
-		sc := &config.ServerConfig{Projections: map[string]*config.ProjectionConfig{"*": wildcard}}
-		if resolveCallProjection(sc, "other") != wildcard {
-			t.Error("expected wildcard")
-		}
-	})
-	t.Run("exact wins over wildcard", func(t *testing.T) {
-		sc := &config.ServerConfig{Projections: map[string]*config.ProjectionConfig{
-			"tool": exact,
-			"*":    wildcard,
-		}}
-		if resolveCallProjection(sc, "tool") != exact {
-			t.Error("expected exact to win")
-		}
-	})
-	t.Run("no match returns nil", func(t *testing.T) {
-		sc := &config.ServerConfig{Projections: map[string]*config.ProjectionConfig{"other": exact}}
-		if resolveCallProjection(sc, "tool") != nil {
-			t.Error("expected nil")
-		}
-	})
-}
-
 func TestParseParams_sendsAnEmptyObjectWhenNoParamsAreGiven(t *testing.T) {
 	params, ok := parseParams([]string{"everything", "echo"})
 	if !ok || params == nil || len(params) != 0 {

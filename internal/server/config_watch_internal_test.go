@@ -168,7 +168,7 @@ func TestApplyConfig_keepsServersAndProjectionsWhileTheServerFilesCantBeListed(t
 	); err != nil {
 		t.Fatal(err)
 	}
-	srv.replaceProjections(
+	srv.projections.replaceAll(
 		map[string]map[string]*config.ProjectionConfig{"svc": {"getData": {Alias: "fetch"}}},
 		config.Servers{},
 	)
@@ -203,5 +203,17 @@ func TestBrokenServerOutcome_keepsTheConfigOfAServerMiniLoadedBefore(t *testing.
 	}
 	if got := srv.brokenServerOutcome("never-started"); got != "skipping the server" {
 		t.Errorf("outcome for a server mini never started = %q, want it skipped", got)
+	}
+}
+
+func TestSetIfNone_leavesTheCallersRulesUnchangedWhenALiveRuleIsSet(t *testing.T) {
+	srv := newInternalTestServer(t)
+	rules := map[string]*config.ProjectionConfig{"getData": {Alias: "fetch"}}
+
+	srv.projections.setIfNone("svc", rules)
+	srv.projections.set("svc", "listItems", &config.ProjectionConfig{})
+
+	if len(rules) != 1 || rules["listItems"] != nil {
+		t.Errorf("the config's rules = %v, want only getData: a live set_projection wrote into them", rules)
 	}
 }

@@ -51,3 +51,41 @@ func TestServerConfig_IsEnabled(t *testing.T) {
 		})
 	}
 }
+
+func TestProjectionForTool(t *testing.T) {
+	exact := &config.ProjectionConfig{}
+	wildcard := &config.ProjectionConfig{}
+
+	t.Run("nil projections", func(t *testing.T) {
+		if config.ProjectionForTool(nil, "tool") != nil {
+			t.Error("expected nil")
+		}
+	})
+	t.Run("exact match", func(t *testing.T) {
+		rules := map[string]*config.ProjectionConfig{"tool": exact}
+		if config.ProjectionForTool(rules, "tool") != exact {
+			t.Error("expected exact match")
+		}
+	})
+	t.Run("wildcard fallback", func(t *testing.T) {
+		rules := map[string]*config.ProjectionConfig{"*": wildcard}
+		if config.ProjectionForTool(rules, "other") != wildcard {
+			t.Error("expected wildcard")
+		}
+	})
+	t.Run("exact wins over wildcard", func(t *testing.T) {
+		rules := map[string]*config.ProjectionConfig{
+			"tool": exact,
+			"*":    wildcard,
+		}
+		if config.ProjectionForTool(rules, "tool") != exact {
+			t.Error("expected exact to win")
+		}
+	})
+	t.Run("no match returns nil", func(t *testing.T) {
+		rules := map[string]*config.ProjectionConfig{"other": exact}
+		if config.ProjectionForTool(rules, "tool") != nil {
+			t.Error("expected nil")
+		}
+	})
+}

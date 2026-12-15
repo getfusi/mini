@@ -163,9 +163,9 @@ func (s *Server) applyReload() (config.Servers, map[string]int, error) {
 		return config.Servers{}, nil, err
 	}
 	s.logReloadProblems(servers)
-	projections := serverProjections(servers.Loaded)
+	projections := loadedProjections(servers.Loaded)
 	fresh := projectionCounts(projections)
-	s.replaceProjections(projections, servers)
+	s.projections.replaceAll(projections, servers)
 	s.republishAllTools()
 	return servers, fresh, nil
 }
@@ -231,15 +231,13 @@ func (s *Server) brokenServerOutcome(name string) string {
 }
 
 func (s *Server) brokenProjectionsOutcome(name string) string {
-	s.stateMu.RLock()
-	defer s.stateMu.RUnlock()
-	if s.projections[name] != nil {
+	if s.projections.forServer(name) != nil {
 		return "keeping the server's previous projections"
 	}
 	return "the server has no projections until the file loads"
 }
 
-func serverProjections(servers []config.ServerConfig) map[string]map[string]*config.ProjectionConfig {
+func loadedProjections(servers []config.ServerConfig) map[string]map[string]*config.ProjectionConfig {
 	projections := make(map[string]map[string]*config.ProjectionConfig, len(servers))
 	for _, sc := range servers {
 		if sc.Projections != nil {
@@ -252,20 +250,6 @@ func serverProjections(servers []config.ServerConfig) map[string]map[string]*con
 func keepsLiveProjections(servers config.Servers, name string) bool {
 	sc, loaded := servers.Find(name)
 	return servers.IsBroken(name) || (loaded && sc.ProjectionsErr != nil)
-}
-
-func (s *Server) replaceProjections(
-	projections map[string]map[string]*config.ProjectionConfig,
-	servers config.Servers,
-) {
-	s.stateMu.Lock()
-	defer s.stateMu.Unlock()
-	for name, live := range s.projections {
-		if keepsLiveProjections(servers, name) {
-			projections[name] = live
-		}
-	}
-	s.projections = projections
 }
 
 func projectionCounts(projections map[string]map[string]*config.ProjectionConfig) map[string]int {

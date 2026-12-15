@@ -113,7 +113,7 @@ func TestAdoptConn_aReconnectUsesReloadedAliases(t *testing.T) {
 		&transport.FakeConnection{Tools: tools},
 	)
 
-	srv.replaceProjections(map[string]map[string]*config.ProjectionConfig{
+	srv.projections.replaceAll(map[string]map[string]*config.ProjectionConfig{
 		"gh": {"list_pull_requests": {Alias: "new_alias"}},
 	}, config.Servers{})
 

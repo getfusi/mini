@@ -9,9 +9,7 @@ import (
 )
 
 func (s *Server) liveProjections(name string) map[string]*config.ProjectionConfig {
-	s.stateMu.RLock()
-	defer s.stateMu.RUnlock()
-	return s.projections[name]
+	return s.projections.forServer(name)
 }
 
 func (s *Server) hasAuthFlow(name string) bool {
