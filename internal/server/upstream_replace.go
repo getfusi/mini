@@ -90,7 +90,7 @@ func (s *Server) swapIn(name string, next *upstreamServer, reason retireReason) 
 	}
 	s.startupChanged.signal()
 	if next != nil {
-		s.seedProjectionsIfNone(next.cfg)
+		s.projections.seedIfAbsent(next.cfg.Name, next.cfg.Projections)
 	}
 	return true
 }
@@ -114,9 +114,7 @@ func (s *Server) retire(name string, u *upstreamServer, reason retireReason) {
 		s.sessions.closeServerConnections(u)
 	}
 	if reason == retireRemoved {
-		s.stateMu.Lock()
-		delete(s.projections, name)
-		s.stateMu.Unlock()
+		s.projections.forget(name)
 	}
 }
 
@@ -165,15 +163,4 @@ var errClosed = errors.New("mini is shutting down")
 type connected struct {
 	conn  transport.Connection
 	tools transport.ToolList
-}
-
-func (s *Server) seedProjectionsIfNone(sc config.ServerConfig) {
-	if sc.Projections == nil {
-		return
-	}
-	s.stateMu.Lock()
-	defer s.stateMu.Unlock()
-	if s.projections[sc.Name] == nil {
-		s.projections[sc.Name] = sc.Projections
-	}
 }

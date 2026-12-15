@@ -15,11 +15,10 @@ type projectionRules struct {
 }
 
 func (s *Server) rulesFor(server, tool string, session *Session) projectionRules {
-	rules := projectionRules{Session: session.Projection(toolFullName(server, tool))}
-	s.stateMu.RLock()
-	defer s.stateMu.RUnlock()
-	rules.Server = s.projections[server][tool]
-	return rules
+	return projectionRules{
+		Session: session.Projection(toolFullName(server, tool)),
+		Server:  s.projections.exactRule(server, tool),
+	}
 }
 
 func (s *Server) getProjection(session *Session, p configureParams) (any, error) {
@@ -63,9 +62,8 @@ func (s *Server) toolForAlias(server, alias string) (string, bool) {
 }
 
 func (s *Server) configuredAliases(server string) ([]string, map[string]string) {
-	s.stateMu.RLock()
-	defer s.stateMu.RUnlock()
-	return slices.Collect(maps.Keys(s.projections[server])), config.AliasesFromProjections(s.projections[server])
+	rules := s.projections.snapshot(server)
+	return slices.Collect(maps.Keys(rules)), config.AliasesFromProjections(rules)
 }
 
 func (s *Server) setProjection(session *Session, p configureParams) (any, error) {
@@ -116,19 +114,6 @@ func (s *Server) setServerProjection(p configureParams, visibleTool string) (any
 			err,
 		)
 	}
-	s.publishServerProjection(p.ServerName, p.Tool, projection)
+	s.projections.set(p.ServerName, p.Tool, projection)
 	return map[string]any{"ok": true, "scope": "server", "tool": toolFullName(p.ServerName, visibleTool)}, nil
-}
-
-func (s *Server) publishServerProjection(serverName, tool string, projection *config.ProjectionConfig) {
-	s.stateMu.Lock()
-	defer s.stateMu.Unlock()
-	if projection == nil {
-		delete(s.projections[serverName], tool)
-		return
-	}
-	if s.projections[serverName] == nil {
-		s.projections[serverName] = make(map[string]*config.ProjectionConfig)
-	}
-	s.projections[serverName][tool] = projection
 }

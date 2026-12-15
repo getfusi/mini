@@ -168,7 +168,7 @@ func TestApplyConfig_keepsServersAndProjectionsWhileTheServerFilesCantBeListed(t
 	); err != nil {
 		t.Fatal(err)
 	}
-	srv.replaceProjections(
+	srv.projections.reload(
 		map[string]map[string]*config.ProjectionConfig{"svc": {"getData": {Alias: "fetch"}}},
 		config.Servers{},
 	)
@@ -189,7 +189,7 @@ func TestApplyConfig_keepsServersAndProjectionsWhileTheServerFilesCantBeListed(t
 	if !srv.isKnownServer("svc") || removedByName {
 		t.Error("svc was removed because its servers dir couldn't be listed, as if every server file were gone")
 	}
-	if srv.liveProjections("svc") == nil {
+	if !srv.projections.has("svc") {
 		t.Error("svc's projections were dropped because its servers dir couldn't be listed")
 	}
 }

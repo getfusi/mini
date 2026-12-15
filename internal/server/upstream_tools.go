@@ -151,16 +151,8 @@ func (s *Server) publishTools(u *upstreamServer, defs []transport.ToolDefinition
 		Name:            u.cfg.Name,
 		Defs:            defs,
 		Perm:            u.appliedPermissions,
-		AliasByToolName: s.currentAliasesFor(u.cfg.Name),
+		AliasByToolName: config.AliasesFromProjections(s.projections.snapshot(u.cfg.Name)),
 	})
-}
-
-func (s *Server) currentAliasesFor(serverName string) map[string]string {
-	s.stateMu.RLock()
-	defer s.stateMu.RUnlock()
-	return config.AliasesFromProjections(
-		s.projections[serverName],
-	) // walked under the lock: set_projection writes into this map
 }
 
 func (s *Server) republishAllTools() {

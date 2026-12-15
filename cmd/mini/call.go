@@ -116,7 +116,7 @@ func runCallCmd(p runCallParams) {
 	conn := mustDialCall(ctx, p.configDir, cc)
 	defer conn.Close() //nolint:errcheck // The call result is authoritative; closing a killed stdio process may report its exit status.
 
-	projCfg := resolveCallProjection(cc.sc, cc.toolName)
+	projCfg := config.ProjectionForTool(cc.sc.Projections, cc.toolName)
 	projFormat := config.ProjectionFormat(projCfg)
 	mode := resolveCallOutput(p.flags, projFormat, cc.cfg.ResponseFormat)
 	if mode == callOutputRaw {
@@ -234,7 +234,7 @@ func buildInvokeParams(conn transport.Connection, cc callContext, store *respons
 		Tool:     cc.toolName,
 		Params:   cc.params,
 		Conn:     conn,
-		ProjCfg:  resolveCallProjection(cc.sc, cc.toolName),
+		ProjCfg:  config.ProjectionForTool(cc.sc.Projections, cc.toolName),
 		ProjDefs: projection.DefaultsFrom(cc.cfg),
 		Builder:  response.NewBuilder(store),
 		Clock:    cc.clock,
@@ -314,16 +314,6 @@ func resolveCallOutput(f callFlags, projFormat, cfgFormat config.ResponseFormat)
 		return callOutputToon
 	}
 	return callOutputJSON
-}
-
-func resolveCallProjection(sc *config.ServerConfig, toolName string) *config.ProjectionConfig {
-	if sc.Projections == nil {
-		return nil
-	}
-	if p := sc.Projections[toolName]; p != nil {
-		return p
-	}
-	return sc.Projections["*"]
 }
 
 func printCallOutput(env *response.Envelope, mode callOutput) error {

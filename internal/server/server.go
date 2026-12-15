@@ -22,7 +22,7 @@ type Server struct {
 	startupChanged   *broadcast
 	stopWaiting      chan struct{}
 	stopWaitingOnce  sync.Once
-	projections      map[string]map[string]*config.ProjectionConfig
+	projections      *serverProjections
 	store            *response.Store
 	projDefaults     *projection.Defaults
 	sessions         *sessionStore
@@ -32,9 +32,8 @@ type Server struct {
 	providerRegistry *provider.Registry
 	// Held across each add_server, remove_server and config check of one name, so its saved and live states agree.
 	serverLocks nameLocks
-	// Lock ordering: serverLocks → persistMu → u.mu → stateMu → logins.mu; upstreamSet.mu and the
-	// goroutineGroups are leaves.
-	stateMu    sync.RWMutex
+	// Lock ordering: serverLocks → persistMu → u.mu → logins.mu; upstreamSet.mu, the projections' and
+	// registry's locks and the goroutineGroups are leaves.
 	persistMu  sync.Mutex
 	logins     *logins
 	reloadLoop backgroundLoop

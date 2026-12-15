@@ -8,12 +8,6 @@ import (
 	"github.com/getfusi/mini/internal/config"
 )
 
-func (s *Server) liveProjections(name string) map[string]*config.ProjectionConfig {
-	s.stateMu.RLock()
-	defer s.stateMu.RUnlock()
-	return s.projections[name]
-}
-
 func (s *Server) hasAuthFlow(name string) bool {
 	s.logins.mu.Lock()
 	defer s.logins.mu.Unlock()

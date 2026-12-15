@@ -275,14 +275,5 @@ func (s *Server) resolveProjection(server, tool string, session *Session) *confi
 	if p := session.Projection(toolFullName(server, tool)); p != nil {
 		return p
 	}
-	s.stateMu.RLock()
-	defer s.stateMu.RUnlock()
-	toolMap := s.projections[server]
-	if toolMap == nil {
-		return nil
-	}
-	if p := toolMap[tool]; p != nil {
-		return p
-	}
-	return toolMap["*"]
+	return s.projections.ruleForTool(server, tool)
 }

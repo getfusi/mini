@@ -99,21 +99,7 @@ type statusInputs struct {
 
 func (s *Server) snapshotStatusInputs() statusInputs {
 	ready, report := s.classifyStartup(s.upstreams.snapshot())
-	s.stateMu.RLock()
-	defer s.stateMu.RUnlock()
-	return statusInputs{ready: ready, startup: report, projections: snapshotProjectionNames(s.projections)}
-}
-
-func snapshotProjectionNames(projections map[string]map[string]*config.ProjectionConfig) map[string][]string {
-	projInfo := make(map[string][]string)
-	for srv, tools := range projections {
-		names := make([]string, 0, len(tools))
-		for t := range tools {
-			names = append(names, t)
-		}
-		projInfo[srv] = names
-	}
-	return projInfo
+	return statusInputs{ready: ready, startup: report, projections: s.projections.toolNamesByServer()}
 }
 
 func buildServerStatus(upstreams map[string]*upstreamServer, reg *registry.Registry) map[string]any {

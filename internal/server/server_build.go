@@ -36,7 +36,7 @@ func New(p Params) *Server {
 	}
 	s := newServer(serverInitParams{
 		Config: p.Config, ConfigDir: p.ConfigDir,
-		Projections: serverProjections(servers.Loaded), Logger: p.Logger,
+		Projections: loadedProjections(servers.Loaded), Logger: p.Logger,
 	})
 	applyParams(s, p)
 	store := mustStore(storeInitParams{Config: p.Config, ConfigDir: p.ConfigDir, Logger: p.Logger, Clock: s.clock})
@@ -83,7 +83,7 @@ func newServer(p serverInitParams) *Server {
 		upstreams:        newUpstreamSet(),
 		startupChanged:   newBroadcast(),
 		stopWaiting:      make(chan struct{}),
-		projections:      p.Projections,
+		projections:      newServerProjections(p.Projections),
 		projDefaults:     projection.DefaultsFrom(p.Config),
 		logins:           newLogins(),
 		logger:           p.Logger,
