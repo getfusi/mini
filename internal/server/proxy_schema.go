@@ -10,6 +10,8 @@ import (
 	"github.com/getfusi/mini/internal/transport"
 )
 
+// mini does not serve the ui:// resources cards load, so a tool only a card can call is left out
+// and a card declaration is removed.
 func upstreamToolSchemas(entries []*registry.ToolEntry) ([]map[string]any, error) {
 	out := make([]map[string]any, 0, len(entries))
 	for _, e := range entries {
@@ -38,9 +40,6 @@ func proxyUpstreamToolSchema(e *registry.ToolEntry) (map[string]any, error) {
 	return m, nil
 }
 
-// mini does not serve ui:// resources, so a card declared by an upstream tool cannot load
-// in a client; the client shows "Unable to reach mini" instead of the tool's text result.
-// See getfusi/mini#51.
 func withoutCardDeclaration(tool map[string]any) {
 	meta, ok := tool["_meta"].(map[string]any)
 	if !ok {
