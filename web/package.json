@@ -15,20 +15,20 @@
     "check": "prettier --check . && prettier --config .prettierrc.json --check ../internal/webtheme/fit_name.js ../internal/webtheme/sign_in.json && tsc && tsc -p e2e && npm run lint && vitest run && vite build && scripts/check-dist.sh"
   },
   "dependencies": {
-    "preact": "11.2.0"
+    "preact": "11.3.0"
   },
   "devDependencies": {
-    "@playwright/test": "1.65.1",
+    "@playwright/test": "1.65.2",
     "@testing-library/dom": "10.4.2",
     "@testing-library/preact": "3.2.6",
-    "@testing-library/user-event": "14.6.13",
+    "@testing-library/user-event": "14.6.14",
     "@types/node": "26.6.11",
     "happy-dom": "21.0.4",
-    "oxlint": "1.96.0",
+    "oxlint": "1.97.0",
     "oxlint-tsgolint": "7.0.2009",
-    "prettier": "3.10.1",
+    "prettier": "3.10.2",
     "typescript": "7.0.2",
-    "vite": "8.4.0",
+    "vite": "8.4.2",
     "vitest": "5.1.2"
   }
 }
