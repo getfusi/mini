@@ -29,8 +29,11 @@ func newPerSessionDispatch(t *testing.T, conn *transport.FakeConnection) (*Serve
 	})
 	t.Cleanup(srv.Close)
 	return srv, dispatchParams{
-		Upstream: &upstreamServer{cfg: config.ServerConfig{Name: "svc", SessionMode: config.SessionModePerSession}},
-		Tool:     "test", Session: session,
+		Upstream: &upstreamServer{
+			cfg:   config.ServerConfig{Name: "svc", SessionMode: config.SessionModePerSession},
+			clock: fakeClock,
+		},
+		Tool: "test", Session: session,
 	}
 }
 
@@ -42,7 +45,7 @@ func TestCallPerSession_UnsupportedArgumentsFailBeforeUpstreamCall(t *testing.T)
 		},
 	}
 	srv, call := newPerSessionDispatch(t, conn)
-	call.Params = map[string]any{"unsupported": make(chan int)}
+	call.Args = map[string]any{"unsupported": make(chan int)}
 
 	_, err := srv.callPerSession(t.Context(), call)
 	var unsupported *json.UnsupportedTypeError
@@ -99,7 +102,7 @@ func TestDispatchPerSession_CapabilityErrorPreservesConnectionForNextCall(t *tes
 	srv, call := newPerSessionDispatch(t, conn)
 	call.MRTR = &transport.ToolCallMRTR{}
 
-	if raw, err := srv.dispatchRawCall(t.Context(), call); !errors.Is(err, upstreamErr) || len(raw) != 0 {
+	if raw, err := srv.callBySessionMode(t.Context(), call); !errors.Is(err, upstreamErr) || len(raw) != 0 {
 		t.Fatalf("first call = %s, %#v; want the original capability error and no result", raw, err)
 	}
 	if call.Session.Conn("svc") != conn || conn.Closed {
@@ -107,7 +110,7 @@ func TestDispatchPerSession_CapabilityErrorPreservesConnectionForNextCall(t *tes
 	}
 
 	conn.SetError(nil)
-	raw, err := srv.dispatchRawCall(t.Context(), call)
+	raw, err := srv.callBySessionMode(t.Context(), call)
 	if err != nil || string(raw) != string(result) {
 		t.Fatalf("follow-up call = %s, %v; want successful result on the retained connection", raw, err)
 	}

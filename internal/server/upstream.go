@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -40,7 +39,6 @@ type upstreamServer struct {
 	// merged into every later load, so the next check must compare with it to not see an edit of the file
 	detectedAuth *config.AuthConfig
 
-	sem       chan struct{}
 	refresher toolListRefresher
 
 	calls          atomic.Int64
@@ -65,9 +63,6 @@ func (s *Server) newUpstreamServer(sc config.ServerConfig) *upstreamServer {
 		return s.openUpstream(ctx, u.cfg)
 	}
 	u.refresher.startWorker = func() bool { return u.group.Go(func() { s.runToolRefreshes(u.ctx, u) }) }
-	if sc.MaxPendingRequests > 0 {
-		u.sem = make(chan struct{}, sc.MaxPendingRequests)
-	}
 	return u
 }
 
@@ -77,48 +72,20 @@ func withOwnAuth(sc config.ServerConfig) config.ServerConfig {
 	return sc
 }
 
-type callToolParams struct {
-	Tool string
-	Args map[string]any
-	MRTR *transport.ToolCallMRTR
-}
-
-func (u *upstreamServer) callTool(ctx context.Context, p callToolParams) (json.RawMessage, error) {
-	if err := u.acquireSem(); err != nil {
-		return nil, err
-	}
-	if u.sem != nil {
-		defer func() { <-u.sem }()
-	}
-	params, err := json.Marshal(transport.NewToolCallParams(p.Tool, p.Args, p.MRTR))
+func (u *upstreamServer) callTool(
+	ctx context.Context,
+	conn transport.Connection,
+	call transport.ToolCallParams,
+) (json.RawMessage, error) {
+	params, err := json.Marshal(call)
 	if err != nil {
 		return nil, fmt.Errorf("marshal params: %w", err)
 	}
-	return u.dispatchCall(ctx, params)
-}
-
-func (u *upstreamServer) acquireSem() error {
-	if u.sem == nil {
-		return nil
-	}
-	select {
-	case u.sem <- struct{}{}:
-		return nil
-	default:
-		slog.Warn("upstream request queue full", "server", u.cfg.Name, "limit", cap(u.sem))
-		return fmt.Errorf("upstream %s: request queue full (limit %d)", u.cfg.Name, cap(u.sem))
-	}
-}
-
-func (u *upstreamServer) dispatchCall(ctx context.Context, params json.RawMessage) (json.RawMessage, error) {
-	now := u.clock.Now()
+	start := u.clock.Now()
 	u.calls.Add(1)
-	u.lastCallAt.Store(&now)
-	conn := u.currentConn()
-	if conn == nil {
-		return nil, fmt.Errorf("server %q is still connecting; try again in a few seconds", u.cfg.Name)
-	}
-	raw, err := callConn(ctx, conn, params)
+	u.lastCallAt.Store(&start)
+	raw, err := conn.Call(ctx, "tools/call", params)
+	u.totalLatencyMs.Add(u.clock.Since(start).Milliseconds())
 	if err != nil {
 		u.recordCallError(err)
 		return nil, err
@@ -128,12 +95,6 @@ func (u *upstreamServer) dispatchCall(ctx context.Context, params json.RawMessag
 		u.recordError(toolErr.Error())
 	}
 	return raw, toolErr
-}
-
-func callConn(ctx context.Context, conn transport.Connection, params json.RawMessage) (json.RawMessage, error) {
-	// Not under u.mu, so a reconnect needn't wait for in-flight calls. Closing mid-call is safe: HTTP Close stops
-	// only the notification listener, and stdio Close kills the subprocess, which fails the call.
-	return conn.Call(ctx, "tools/call", params)
 }
 
 func (u *upstreamServer) currentConn() transport.Connection {
@@ -164,7 +125,6 @@ func (u *upstreamServer) stats() map[string]any {
 	u.appendLastCall(st)
 	u.appendLastError(st)
 	u.appendStatus(st)
-	u.appendPending(st)
 	u.appendPerfStats(st)
 	return st
 }
@@ -187,14 +147,6 @@ func (u *upstreamServer) appendStatus(st map[string]any) {
 		return
 	}
 	st["status"] = "connected"
-}
-
-func (u *upstreamServer) appendPending(st map[string]any) {
-	if u.sem == nil {
-		return
-	}
-	st["pending"] = len(u.sem)
-	st["pending_limit"] = cap(u.sem)
 }
 
 func (u *upstreamServer) appendPerfStats(st map[string]any) {

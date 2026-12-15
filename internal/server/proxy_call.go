@@ -161,9 +161,8 @@ func (s *Server) proxyCallUpstream(ctx context.Context, p proxyCallParams) (any,
 	}
 	raw, latencyMs, toolErr := s.dispatchRaw(
 		ctx,
-		dispatchParams{Upstream: upstream, Tool: p.Tool, Params: p.Params, Session: p.Session, MRTR: p.MRTR},
+		dispatchParams{Upstream: upstream, Tool: p.Tool, Args: p.Params, Session: p.Session, MRTR: p.MRTR},
 	)
-	upstream.totalLatencyMs.Add(latencyMs)
 	raw = resultForClient(raw, p.MRTR)
 	if errors.Is(toolErr, invoke.ErrInputRequired) && p.MRTR != nil {
 		p.Session.recordCall(latencyMs, 0, false)

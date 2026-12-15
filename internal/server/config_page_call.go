@@ -24,11 +24,10 @@ func (b configPageBackend) Call(ctx context.Context, req configui.CallRequest) (
 	}
 	session := newSession(b.s.clock)
 	defer session.Close()
-	raw, latencyMs, err := b.s.dispatchRaw(
+	raw, _, err := b.s.dispatchRaw(
 		ctx,
-		dispatchParams{Upstream: u, Tool: req.Tool, Params: args, Session: session},
+		dispatchParams{Upstream: u, Tool: req.Tool, Args: args, Session: session},
 	)
-	u.totalLatencyMs.Add(latencyMs)
 	received := resultForClient(raw, nil)
 	if errors.Is(err, invoke.ErrToolReturnedError) {
 		return callResult(raw, received), nil

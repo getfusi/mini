@@ -728,14 +728,13 @@ func faultServer(t *testing.T, p faultClientParams) *mcpClient {
 }
 
 type faultServerParams struct {
-	ConfigDir          string
-	ServerName         string
-	Fixtures           string
-	FaultJSON          string
-	ToolTimeout        string
-	HandshakeTimeout   string
-	MaxPendingRequests int
-	ControlFile        string
+	ConfigDir        string
+	ServerName       string
+	Fixtures         string
+	FaultJSON        string
+	ToolTimeout      string
+	HandshakeTimeout string
+	ControlFile      string
 }
 
 func writeFaultServer(t *testing.T, p faultServerParams) {
@@ -747,7 +746,6 @@ func writeFaultServer(t *testing.T, p faultServerParams) {
 	})
 	server.ToolTimeout = p.ToolTimeout
 	server.HandshakeTimeout = p.HandshakeTimeout
-	server.MaxPendingRequests = p.MaxPendingRequests
 	if p.ControlFile != "" {
 		server.Args = append(server.Args, "--control-file", p.ControlFile)
 	}

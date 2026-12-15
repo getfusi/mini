@@ -183,92 +183,10 @@ func TestUpstream_contextCancelledDuringCall(t *testing.T) {
 	}
 }
 
-func TestQueueDepth_rejectsWhenFull(t *testing.T) {
-	srv := newTestServer(t, server.Params{})
-	blocked, release := make(chan struct{}), make(chan struct{})
-	slow := newBlockingConn(blocked, release)
-	srv.AddConnection(context.Background(), config.ServerConfig{Name: "svc", MaxPendingRequests: 1}, slow)
-	go func() {
-		serve(t, srv, callTool("svc__op", map[string]any{}))
-	}()
-	<-blocked
-	resp := serve(t, srv, callTool("svc__op", map[string]any{}))
-	text := toolResultText(t, resp)
-	var env map[string]any
-	if err := json.Unmarshal([]byte(text), &env); err != nil {
-		t.Fatalf("expected JSON envelope: %s", text)
-	}
-	if env["error"] == nil {
-		t.Errorf("expected ok=false for queue-full rejection, got: %v", env)
-	}
-	close(release)
-}
-
-func TestQueueDepth_zeroMeansUnlimited(t *testing.T) {
-	srv := newTestServer(t, server.Params{})
-	ctx := context.Background()
-
-	fake := &transport.FakeConnection{
-		Tools:     []transport.ToolDefinition{{Name: "op", InputSchema: json.RawMessage(`{}`)}},
-		Responses: map[string]json.RawMessage{"tools/call": toolJSON(`{"result":"ok"}`)},
-	}
-
-	sc := config.ServerConfig{Name: "svc", MaxPendingRequests: 0}
-	srv.AddConnection(ctx, sc, fake)
-
-	for range 5 {
-		successText(t, serve(t, srv, callTool("svc__op", map[string]any{})))
-	}
-}
-
-func TestQueueDepth_slotReleasedAfterCompletion(t *testing.T) {
-	srv := newTestServer(t, server.Params{})
-	var mu sync.Mutex
-	calls := 0
-	slow := &callbackConnection{
-		tools: []transport.ToolDefinition{{Name: "op", InputSchema: json.RawMessage(`{}`)}},
-		call: func() (json.RawMessage, error) {
-			mu.Lock()
-			calls++
-			mu.Unlock()
-			time.Sleep(10 * time.Millisecond)
-			return toolJSON("done"), nil
-		},
-	}
-	srv.AddConnection(context.Background(), config.ServerConfig{Name: "svc", MaxPendingRequests: 1}, slow)
-	successText(t, serve(t, srv, callTool("svc__op", map[string]any{})))
-	successText(t, serve(t, srv, callTool("svc__op", map[string]any{})))
-}
-
-func TestQueueDepth_timeoutReleasesSlot(t *testing.T) {
-	srv := newTestServer(t, server.Params{})
-	ctx := context.Background()
-	slow := &ctxAwareConnection{tools: []transport.ToolDefinition{{Name: "op", InputSchema: json.RawMessage(`{}`)}}}
-	srv.AddConnection(ctx, config.ServerConfig{Name: "svc", MaxPendingRequests: 1, ToolTimeout: "50ms"}, slow)
-	serve(t, srv, callTool("svc__op", map[string]any{}))
-	slow2 := &ctxAwareConnection{
-		tools:  []transport.ToolDefinition{{Name: "op", InputSchema: json.RawMessage(`{}`)}},
-		result: toolJSON(`{"result":"ok"}`),
-	}
-	srv.AddConnection(ctx, config.ServerConfig{Name: "svc2", MaxPendingRequests: 1}, slow2)
-	successText(t, serve(t, srv, callTool("svc2__op", map[string]any{})))
-}
-
 func fakeToolConn(name string) *transport.FakeConnection {
 	return &transport.FakeConnection{
 		Tools:     []transport.ToolDefinition{{Name: name, Description: name, InputSchema: json.RawMessage(`{}`)}},
 		Responses: map[string]json.RawMessage{},
-	}
-}
-
-func newBlockingConn(blocked, release chan struct{}) *callbackConnection {
-	return &callbackConnection{
-		tools: []transport.ToolDefinition{{Name: "op", InputSchema: json.RawMessage(`{}`)}},
-		call: func() (json.RawMessage, error) {
-			blocked <- struct{}{}
-			<-release
-			return toolJSON("done"), nil
-		},
 	}
 }
 
@@ -310,21 +228,6 @@ func (c *slowConnection) ListTools(_ context.Context) (transport.ToolList, error
 
 func (c *slowConnection) Close() error { return nil }
 
-type callbackConnection struct {
-	tools []transport.ToolDefinition
-	call  func() (json.RawMessage, error)
-}
-
-func (c *callbackConnection) ListTools(_ context.Context) (transport.ToolList, error) {
-	return transport.ToolList{Tools: c.tools}, nil
-}
-
-func (c *callbackConnection) Call(_ context.Context, _ string, _ json.RawMessage) (json.RawMessage, error) {
-	return c.call()
-}
-
-func (c *callbackConnection) Close() error { return nil }
-
 func fakeWorkConn() *transport.FakeConnection {
 	return &transport.FakeConnection{
 		Tools: []transport.ToolDefinition{
@@ -335,25 +238,6 @@ func fakeWorkConn() *transport.FakeConnection {
 		},
 	}
 }
-
-type ctxAwareConnection struct {
-	tools  []transport.ToolDefinition
-	result json.RawMessage
-}
-
-func (c *ctxAwareConnection) ListTools(_ context.Context) (transport.ToolList, error) {
-	return transport.ToolList{Tools: c.tools}, nil
-}
-
-func (c *ctxAwareConnection) Call(ctx context.Context, _ string, _ json.RawMessage) (json.RawMessage, error) {
-	if c.result != nil {
-		return c.result, nil
-	}
-	<-ctx.Done()
-	return nil, ctx.Err()
-}
-
-func (c *ctxAwareConnection) Close() error { return nil }
 
 func mustMarshal(v any) string {
 	b, _ := json.Marshal(v)

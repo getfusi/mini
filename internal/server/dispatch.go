@@ -13,24 +13,38 @@ import (
 type dispatchParams struct {
 	Upstream *upstreamServer
 	Tool     string
-	Params   map[string]any
+	Args     map[string]any
 	Session  *Session
 	MRTR     *transport.ToolCallMRTR
+}
+
+func (p dispatchParams) toolCall() transport.ToolCallParams {
+	return transport.NewToolCallParams(p.Tool, p.Args, p.MRTR)
 }
 
 func (s *Server) dispatchRaw(ctx context.Context, p dispatchParams) (json.RawMessage, int64, error) {
 	ctx, cancel := applyToolTimeout(ctx, p.Upstream.cfg.ToolTimeout)
 	defer cancel()
 	start := s.clock.Now()
-	raw, err := s.dispatchRawCall(ctx, p)
+	raw, err := s.callBySessionMode(ctx, p)
 	return raw, s.clock.Since(start).Milliseconds(), invoke.ExplainInputRequired(p.Upstream.cfg.Name, err)
 }
 
-func (s *Server) dispatchRawCall(ctx context.Context, p dispatchParams) (json.RawMessage, error) {
+func (s *Server) callBySessionMode(ctx context.Context, p dispatchParams) (json.RawMessage, error) {
 	if p.Upstream.cfg.SessionMode == config.SessionModePerSession {
 		return s.callPerSession(ctx, p)
 	}
-	raw, err := p.Upstream.callTool(ctx, callToolParams{Tool: p.Tool, Args: p.Params, MRTR: p.MRTR})
+	return s.callShared(ctx, p)
+}
+
+func (s *Server) callShared(ctx context.Context, p dispatchParams) (json.RawMessage, error) {
+	// The call runs outside u.mu, so a reconnect needn't wait for in-flight calls. Closing mid-call is safe: HTTP
+	// Close stops only the notification listener, and stdio Close kills the subprocess, which fails the call.
+	conn := p.Upstream.currentConn()
+	if conn == nil {
+		return nil, fmt.Errorf("server %q is still connecting; try again in a few seconds", p.Upstream.cfg.Name)
+	}
+	raw, err := p.Upstream.callTool(ctx, conn, p.toolCall())
 	if needsReconnect(err) {
 		s.reconnect(p.Upstream)
 	}
@@ -38,38 +52,21 @@ func (s *Server) dispatchRawCall(ctx context.Context, p dispatchParams) (json.Ra
 }
 
 func (s *Server) callPerSession(ctx context.Context, p dispatchParams) (json.RawMessage, error) {
-	args, err := json.Marshal(transport.NewToolCallParams(p.Tool, p.Params, p.MRTR))
-	if err != nil {
-		return nil, fmt.Errorf("marshal params: %w", err)
-	}
 	conn, err := s.getOrDialSessionConn(ctx, p.Upstream, p.Session)
 	if err != nil {
 		return nil, fmt.Errorf("per_session dial: %w", err)
 	}
-	raw, err := conn.Call(ctx, "tools/call", args)
-	if err != nil {
-		return nil, s.handleSessionConnErr(sessionConnErrParams{
-			Upstream: p.Upstream, Session: p.Session, Conn: conn, Err: err,
-		})
+	raw, err := p.Upstream.callTool(ctx, conn, p.toolCall())
+	if needsReconnect(err) {
+		s.evictAndCloseSessionConn(p, conn, err)
 	}
-	return raw, invoke.CheckResult(raw)
+	return raw, err
 }
 
-type sessionConnErrParams struct {
-	Upstream *upstreamServer
-	Session  *Session
-	Conn     transport.Connection
-	Err      error
-}
-
-func (s *Server) handleSessionConnErr(p sessionConnErrParams) error {
-	if !needsReconnect(p.Err) {
-		return p.Err
-	}
-	s.logger.Warn("evicting per-session connection", "server", p.Upstream.cfg.Name, "err", p.Err)
-	p.Session.EvictConn(p.Upstream.cfg.Name, p.Conn)
-	p.Conn.Close() //nolint:errcheck // The call error is returned; Close only releases the evicted connection.
-	return p.Err
+func (s *Server) evictAndCloseSessionConn(p dispatchParams, conn transport.Connection, err error) {
+	s.logger.Warn("evicting per-session connection", "server", p.Upstream.cfg.Name, "err", err)
+	p.Session.EvictConn(p.Upstream.cfg.Name, conn)
+	conn.Close() //nolint:errcheck // The call error is returned; Close only releases the evicted connection.
 }
 
 func (s *Server) getOrDialSessionConn(
