@@ -24,12 +24,8 @@ func (s *Server) applyServerFiles() {
 	if err != nil {
 		return // a listing error must never remove servers; the next tick tries again
 	}
-	toolsChanged := false
 	for _, name := range names {
-		toolsChanged = s.applyServerFile(name) || toolsChanged
-	}
-	if toolsChanged {
-		s.notifyAllSessions()
+		s.applyServerFile(name)
 	}
 }
 
@@ -43,29 +39,29 @@ func (s *Server) namesToApply() ([]string, error) {
 	return slices.Compact(names), nil
 }
 
-func (s *Server) applyServerFile(name string) (toolsChanged bool) {
+func (s *Server) applyServerFile(name string) {
 	unlock, ok := s.serverLocks.tryLock(name)
 	if !ok {
-		return false
+		return
 	}
 	defer unlock()
-	return s.reconcileLocked(name)
+	s.reconcileLocked(name)
 }
 
-func (s *Server) reconcileLocked(name string) (toolsChanged bool) {
-	return s.applySaved(name, s.applySavedServer)
+func (s *Server) reconcileLocked(name string) {
+	s.applySaved(name, s.applySavedServer)
 }
 
-func (s *Server) applySaved(name string, start func(config.ServerConfig) bool) (toolsChanged bool) {
+func (s *Server) applySaved(name string, start func(config.ServerConfig)) {
 	sc, saved := s.lookupSavedServer(name)
 	switch saved {
 	case savedGone:
-		return s.removeIfRunning(name)
+		s.removeIfRunning(name)
 	case savedUnreadable:
-		return false
+		return
 	case savedStartable:
+		start(sc)
 	}
-	return start(sc)
 }
 
 type savedState int
@@ -89,32 +85,29 @@ func (s *Server) lookupSavedServer(name string) (config.ServerConfig, savedState
 	return sc, savedStartable
 }
 
-func (s *Server) removeIfRunning(name string) bool {
+func (s *Server) removeIfRunning(name string) {
 	if !s.isKnownServer(name) {
-		return false
+		return
 	}
 	s.remove(name, retireRemoved)
 	s.logger.Info("server removed by config change", "server", name)
-	return true
 }
 
-func (s *Server) applySavedServer(sc config.ServerConfig) (toolsChanged bool) {
+func (s *Server) applySavedServer(sc config.ServerConfig) {
 	switch {
 	case !s.isKnownServer(sc.Name):
 		s.logger.Info("server added by config change", "server", sc.Name)
-		// not reported as a tools change: the server notifies agents itself once it connects
 		s.replace(sc.Name, s.newUpstreamServer(sc))
 	case s.settingsChanged(sc):
 		s.logger.Info("reconnecting server with its changed settings", "server", sc.Name)
 		s.replace(sc.Name, s.newUpstreamServer(sc))
-		return true
 	case s.loginSavedSinceAuthFailed(sc.Name):
 		s.logger.Info("reconnecting server with its saved login", "server", sc.Name)
 		s.logins.cancel(sc.Name, errLoginSavedAnother)
 		s.replace(sc.Name, s.newUpstreamServer(sc))
-		return true
+	default:
+		s.applyPermissions(sc)
 	}
-	return s.applyPermissions(sc)
 }
 
 // start_auth replaces the server itself; this catches logins saved outside the daemon or while the file was unreadable.

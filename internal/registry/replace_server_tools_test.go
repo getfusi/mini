@@ -1,6 +1,7 @@
 package registry_test
 
 import (
+	"encoding/json"
 	"runtime"
 	"slices"
 	"sync"
@@ -118,4 +119,70 @@ func fullNames(entries []*registry.ToolEntry) []string {
 		names[i] = e.FullName
 	}
 	return names
+}
+
+func TestReplaceServer_reportsAListChangeOnlyForWhatAgentsSee(t *testing.T) {
+	hideSecret := &config.PermissionsConfig{Hidden: []string{"secret"}}
+	listed := registry.ServerParams{Name: "svc", Defs: defs("ping", "secret"), Perm: hideSecret}
+	replaceWithEdited := func(edit func(p *registry.ServerParams)) func(*registry.Registry) {
+		return func(reg *registry.Registry) {
+			p := listed
+			p.Defs = slices.Clone(listed.Defs)
+			edit(&p)
+			reg.ReplaceServer(p)
+		}
+	}
+	cases := map[string]struct {
+		change func(*registry.Registry)
+		want   bool
+	}{
+		"the same definitions": {change: replaceWithEdited(func(*registry.ServerParams) {}), want: false},
+		"an alias": {change: replaceWithEdited(func(p *registry.ServerParams) {
+			p.AliasByToolName = map[string]string{"ping": "check"}
+		}), want: true},
+		"a description": {
+			change: replaceWithEdited(func(p *registry.ServerParams) { p.Defs[0].Description = "new" }),
+			want:   true,
+		},
+		"an annotation": {change: replaceWithEdited(func(p *registry.ServerParams) {
+			p.Defs[0].Annotations = json.RawMessage(`{"readOnlyHint":true}`)
+		}), want: true},
+		"a hidden tool's definition": {change: replaceWithEdited(func(p *registry.ServerParams) {
+			p.Defs[1].Description = "new"
+		}), want: false},
+		"a tool becoming hidden": {change: replaceWithEdited(func(p *registry.ServerParams) {
+			p.Perm = &config.PermissionsConfig{Hidden: []string{"ping", "secret"}}
+		}), want: true},
+		"removing a server with listed tools": {
+			change: func(reg *registry.Registry) { reg.RemoveServer("svc") },
+			want:   true,
+		},
+		"adding a server": {change: func(reg *registry.Registry) {
+			reg.AddServer(registry.ServerParams{Name: "other", Defs: defs("pong")})
+		}, want: true},
+		"adding a server with no listed tools": {change: func(reg *registry.Registry) {
+			hidePong := &config.PermissionsConfig{Hidden: []string{"pong"}}
+			reg.AddServer(registry.ServerParams{Name: "other", Defs: defs("pong"), Perm: hidePong})
+		}, want: false},
+		"removing an unknown server": {
+			change: func(reg *registry.Registry) { reg.RemoveServer("other") },
+			want:   false,
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			reg := registry.New()
+			reg.ReplaceServer(listed)
+			reg.ConsumeListingChange()
+
+			tc.change(reg)
+
+			if got := reg.ConsumeListingChange(); got != tc.want {
+				t.Errorf("ConsumeListingChange after %s = %v, want %v", name, got, tc.want)
+			}
+			if reg.ConsumeListingChange() {
+				t.Error("a second ConsumeListingChange reported the same change again")
+			}
+		})
+	}
 }

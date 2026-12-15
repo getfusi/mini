@@ -24,17 +24,8 @@ func (s *Server) handleConfigure(ctx context.Context, raw json.RawMessage, sessi
 		return nil, fmt.Errorf("invalid params: %w", err)
 	}
 	result, err := s.dispatchConfigureAction(ctx, p, session)
-	if err == nil {
-		s.notifyToolsChanged(p.Action)
-	}
+	s.notifyIfToolsChanged()
 	return result, err
-}
-
-func (s *Server) notifyToolsChanged(action string) {
-	// a server add_server connects notifies agents itself once it adopts the connection
-	if action == "remove_server" {
-		s.notifyAllSessions()
-	}
 }
 
 func (s *Server) dispatchConfigureAction(ctx context.Context, p configureParams, session *Session) (any, error) {

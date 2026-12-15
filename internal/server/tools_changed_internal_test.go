@@ -3,6 +3,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"slices"
 	"sync"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/getfusi/mini/internal/clock"
+	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/testutil"
 	"github.com/getfusi/mini/internal/transport"
 )
@@ -63,11 +65,12 @@ func assertNoToolsChanged(t *testing.T, stream <-chan json.RawMessage) {
 }
 
 func receiveCount(stream <-chan json.RawMessage) int {
-	select {
-	case <-stream:
-		return 1
-	default:
-		return 0
+	for n := 0; ; n++ {
+		select {
+		case <-stream:
+		default:
+			return n
+		}
 	}
 }
 
@@ -246,4 +249,56 @@ func TestForwardToolsChangedTagsOnlyToolListens(t *testing.T) {
 	if !ok || string(tagged.Params.Meta.SubscriptionID) != "1" {
 		t.Fatalf("written = %+v, want a notification tagged for listen 1", written[0])
 	}
+}
+
+func TestNotification_reconnectTellsAgentsOnlyWhenItChangesTheTools(t *testing.T) {
+	ping := transport.ToolDefinition{Name: "ping", InputSchema: json.RawMessage(`{}`)}
+	cases := map[string]struct {
+		reconnectTools []transport.ToolDefinition
+		want           int
+	}{
+		"the same tools": {reconnectTools: []transport.ToolDefinition{ping}, want: 0},
+		"a renamed tool": {
+			reconnectTools: []transport.ToolDefinition{{Name: "pong", InputSchema: json.RawMessage(`{}`)}},
+			want:           1,
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			srv := newInternalTestServer(t)
+			opens := [][]transport.ToolDefinition{{ping}, tc.reconnectTools}
+			u := srv.startWith(
+				config.ServerConfig{Name: "svc"},
+				func(context.Context) (transport.Connection, transport.ToolList, error) {
+					tools := opens[0]
+					opens = opens[1:]
+					return &transport.FakeConnection{}, transport.ToolList{Tools: tools}, nil
+				},
+			)
+			srv.WaitForOpenLoops()
+			stream := readyAgentStream(srv)
+
+			srv.startOpenLoop(u, openLoopParams{immediate: true})
+			srv.WaitForOpenLoops()
+
+			if got := receiveCount(stream); got != tc.want {
+				t.Errorf("a reconnect bringing back %s sent %d tools/list_changed, want %d", name, got, tc.want)
+			}
+		})
+	}
+}
+
+func readyAgentStream(srv *Server) <-chan json.RawMessage {
+	session := srv.sessions.getOrCreate("agent")
+	session.clientReady.Store(true)
+	stream, _ := session.openToolsChangedStream()
+	return stream
+}
+
+func startListing(srv *Server, sc config.ServerConfig, tool string) {
+	listed := transport.ToolList{Tools: []transport.ToolDefinition{{Name: tool, InputSchema: json.RawMessage(`{}`)}}}
+	srv.startWith(sc, func(context.Context) (transport.Connection, transport.ToolList, error) {
+		return &transport.FakeConnection{}, listed, nil
+	})
+	srv.WaitForOpenLoops()
 }

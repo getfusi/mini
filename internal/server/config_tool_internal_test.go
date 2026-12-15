@@ -29,7 +29,7 @@ func TestSetServerProjectionWaitsForPersistLockBeforeMemoryUpdate(t *testing.T) 
 			ServerName: "svc",
 			Tool:       "myTool",
 			Projection: &config.ProjectionConfig{Exclude: []string{"secret"}},
-		}, "myTool")
+		})
 		done <- err
 	}()
 

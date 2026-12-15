@@ -79,7 +79,7 @@ func (s *Server) setProjection(session *Session, p configureParams) (any, error)
 	if p.SessionOnly {
 		return s.setSessionProjection(session, p, visibleTool), nil
 	}
-	return s.setServerProjection(p, visibleTool)
+	return s.setServerProjection(p)
 }
 
 func validateProjectionTarget(p configureParams) error {
@@ -101,7 +101,7 @@ func (s *Server) setSessionProjection(session *Session, p configureParams, visib
 	return map[string]any{"ok": true, "scope": "session", "tool": toolFullName(p.ServerName, visibleTool)}
 }
 
-func (s *Server) setServerProjection(p configureParams, visibleTool string) (any, error) {
+func (s *Server) setServerProjection(p configureParams) (any, error) {
 	s.persistMu.Lock()
 	defer s.persistMu.Unlock()
 
@@ -115,5 +115,17 @@ func (s *Server) setServerProjection(p configureParams, visibleTool string) (any
 		)
 	}
 	s.projections.set(p.ServerName, p.Tool, projection)
-	return map[string]any{"ok": true, "scope": "server", "tool": toolFullName(p.ServerName, visibleTool)}, nil
+	s.republishServerTools(p.ServerName)
+	tool := toolFullName(p.ServerName, s.toolNameAgentsSee(p.ServerName, p.Tool, projection))
+	return map[string]any{"ok": true, "scope": "server", "tool": tool}, nil
+}
+
+func (s *Server) toolNameAgentsSee(server, upstreamTool string, rule *config.ProjectionConfig) string {
+	if name, listed := s.reg.ListedToolName(server, upstreamTool); listed {
+		return name
+	}
+	if rule != nil && rule.Alias != "" {
+		return rule.Alias
+	}
+	return upstreamTool
 }

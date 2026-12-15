@@ -3,6 +3,8 @@ package registry
 import (
 	"fmt"
 	"log/slog"
+	"reflect"
+	"slices"
 	"sort"
 	"sync"
 
@@ -11,10 +13,11 @@ import (
 )
 
 type Registry struct {
-	mu       sync.RWMutex
-	tools    map[string]*ToolEntry
-	hidden   map[string]*ToolEntry // hidden tools (excluded from Lookup)
-	byServer map[string][]*ToolEntry
+	mu             sync.RWMutex
+	tools          map[string]*ToolEntry
+	hidden         map[string]*ToolEntry // hidden tools (excluded from Lookup)
+	byServer       map[string][]*ToolEntry
+	listingChanged bool
 }
 
 func New() *Registry {
@@ -35,7 +38,9 @@ type ServerParams struct {
 func (r *Registry) AddServer(p ServerParams) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	before := r.byServer[p.Name]
 	r.addServerLocked(p)
+	r.recordListingChangeLocked(p.Name, before)
 }
 
 func (r *Registry) addServerLocked(p ServerParams) {
@@ -104,7 +109,9 @@ func (r *Registry) entryByFullNameLocked(fullName string) (*ToolEntry, bool) {
 func (r *Registry) RemoveServer(serverName string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	before := r.byServer[serverName]
 	r.removeServerLocked(serverName)
+	r.recordListingChangeLocked(serverName, before)
 }
 
 func (r *Registry) removeServerLocked(serverName string) {
@@ -125,8 +132,41 @@ func (r *Registry) removeServerLocked(serverName string) {
 func (r *Registry) ReplaceServer(p ServerParams) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	before := r.byServer[p.Name]
 	r.removeServerLocked(p.Name)
 	r.addServerLocked(p)
+	r.recordListingChangeLocked(p.Name, before)
+}
+
+func (r *Registry) recordListingChangeLocked(serverName string, before []*ToolEntry) {
+	if !slices.EqualFunc(before, r.byServer[serverName], sameListing) {
+		r.listingChanged = true
+	}
+}
+
+func sameListing(a, b *ToolEntry) bool {
+	return a.FullName == b.FullName && reflect.DeepEqual(a.Def, b.Def)
+}
+
+// ConsumeListingChange reports whether the tools agents see changed since the last call, by any caller, and clears
+// it.
+func (r *Registry) ConsumeListingChange() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	changed := r.listingChanged
+	r.listingChanged = false
+	return changed
+}
+
+func (r *Registry) ListedToolName(server, upstreamTool string) (string, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	for _, e := range r.byServer[server] {
+		if e.ToolName.UpstreamName == upstreamTool {
+			return e.ToolName.Name(), true
+		}
+	}
+	return "", false
 }
 
 func (r *Registry) Lookup(fullName string) (*ToolEntry, error) {

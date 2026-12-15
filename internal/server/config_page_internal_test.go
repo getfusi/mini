@@ -379,3 +379,22 @@ func TestConfigPageBackend_applyToAFileMiniCantRewriteNamesTheFile(t *testing.T)
 		t.Errorf("Apply to an anchored file = %v, want ErrCannotSave naming the file", err)
 	}
 }
+
+func TestConfigPageBackend_applyTellsAgentsTheToolsChangedBeforeItReplies(t *testing.T) {
+	srv := newInternalTestServer(t)
+	sc := config.ServerConfig{Name: "svc", Command: "run"}
+	configtest.WriteServer(t, srv.configDir, sc)
+	startListing(srv, sc, "ping")
+	stream := readyAgentStream(srv)
+
+	_, err := configPageBackend{srv}.ApplyVisibility("svc", configui.Permissions{
+		NewTools: configui.NewToolsVisible, Listed: []string{"ping"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := receiveCount(stream); got != 1 {
+		t.Errorf("hiding svc's only tool sent %d tools/list_changed by the time Apply replied, want 1", got)
+	}
+}

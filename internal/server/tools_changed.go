@@ -10,6 +10,15 @@ import (
 
 var toolsChangedNotif = json.RawMessage(`{"jsonrpc":"2.0","method":"` + transport.NotificationToolsChanged + `"}`)
 
+// Every operation that publishes or removes tools ends with this once its whole change is done, so an agent that
+// relists sees the final state. One that skips it leaves its change to be announced by whichever operation calls this
+// next.
+func (s *Server) notifyIfToolsChanged() {
+	if s.reg.ConsumeListingChange() {
+		s.notifyAllSessions()
+	}
+}
+
 func (s *Server) notifyAllSessions() {
 	for _, sess := range s.sessions.snapshotSessions() {
 		sess.notifyToolsChanged()

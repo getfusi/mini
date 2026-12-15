@@ -31,6 +31,7 @@ func (s *Server) awaitAuthAndReplace(ctx context.Context, sc config.ServerConfig
 		return loginOutcome{err: s.logins.cancelledOr(flow, fmt.Errorf("auth flow: %w", err))}
 	}
 	attempt, err := s.commitAndReplace(sc, flow, savedLogin)
+	s.notifyIfToolsChanged()
 	if errors.Is(err, errLoginCancelled) {
 		return loginOutcome{err: s.logins.cancelledOr(flow, err)}
 	}
@@ -68,14 +69,10 @@ func (s *Server) commitAndReplace(
 
 // replaceAfterLogin replaces even an unchanged server, so a fresh provider loads the saved token.
 func (s *Server) replaceAfterLogin(name string) (attempt *firstAttempt) {
-	changed := s.applySaved(name, func(sc config.ServerConfig) bool {
+	s.applySaved(name, func(sc config.ServerConfig) {
 		attempt = s.replaceReportingFirstAttempt(name, s.newUpstreamServer(sc))
 		s.logger.Info("reconnecting after auth", "server", name)
-		return true
 	})
-	if changed {
-		s.notifyAllSessions()
-	}
 	return attempt
 }
 

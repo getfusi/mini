@@ -79,3 +79,17 @@ func loginWith(t *testing.T, sc config.ServerConfig, accessToken string) *auth.L
 	t.Helper()
 	return authtest.LoginFor(t, sc, &oauth2.Token{AccessToken: accessToken})
 }
+
+func TestAwaitAuthAndReplace_tellsAgentsWhenTheReplaceRemovesListedTools(t *testing.T) {
+	f := newLoginFixture(t, authtest.OAuthMCPServerParams{FailConnecting: true})
+	startListing(f.srv, f.sc, "ping")
+	stream := readyAgentStream(f.srv)
+	login := f.postLogin(t.Context(), t, "svc")
+
+	authtest.CompleteAuthorization(t, login.authURL(t), "test-auth-code")
+	login.next(t)
+
+	if got := receiveCount(stream); got != 1 {
+		t.Errorf("a login that replaced svc, whose new connect failed, sent %d tools/list_changed, want 1", got)
+	}
+}
