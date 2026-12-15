@@ -82,6 +82,9 @@ func writeImportNotes(b *strings.Builder, r Report) {
 		file := config.ServerPath(r.ConfigDir, name)
 		fmt.Fprintln(b, IgnoredSettingsNote(name, r.Import.DroppedSettings[name], file))
 	}
+	for _, name := range slices.Sorted(maps.Keys(r.Import.OAuthClients)) {
+		fmt.Fprintln(b, OAuthClientNote(name, config.ServerPath(r.ConfigDir, name), r.Import.OAuthClients[name]))
+	}
 	for _, l := range r.Import.LoosenedLimits {
 		entry, file := PrintableEntryName(l.Entry.Name), config.ServerPath(r.ConfigDir, l.Server)
 		fmt.Fprintf(b, "%s in %s hides tools that mini's %s shows to every agent; to hide them, edit %s\n",
@@ -97,6 +100,21 @@ func writeImportNotes(b *strings.Builder, r Report) {
 func IgnoredSettingsNote(name string, settings []string, file string) string {
 	return fmt.Sprintf("%s was imported without its %s, which mini doesn't support yet; if it fails to start, edit %s",
 		name, strings.Join(settings, ", "), file)
+}
+
+func OAuthClientNote(name, file string, ac *config.AuthConfig) string {
+	kept := "kept its OAuth client ID"
+	if ac.CallbackPort != 0 {
+		kept += " and callback port"
+	}
+	return fmt.Sprintf(
+		"%s %s; if the app has a client secret, add client_secret and "+
+			"auth.issuer to %s (mini auth %s names the issuer), since mini can't read the secret from the agent",
+		name,
+		kept,
+		file,
+		name,
+	)
 }
 
 func StaticHeaderNotes(name string, unused map[string]string, file string) []string {

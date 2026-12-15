@@ -43,7 +43,7 @@ func credentialSteps(authKind catalog.AuthKind, setupURL string) (intro string, 
 			[]string{
 				"auth:",
 				"    type: oauth2",
-				"    issuer: " + issuerPlaceholder,
+				"    issuer: " + issuerPlaceholder + "  # omit this line unless your app has a client secret",
 				"    client_id: " + clientIDPlaceholder,
 				"    client_secret: " + clientSecretPlaceholder + "  # leave this line out if your app has none",
 			}

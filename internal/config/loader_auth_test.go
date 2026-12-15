@@ -132,6 +132,20 @@ func TestLoadServerConfig_bundledAuthMatchesRenamedKnownServer(t *testing.T) {
 	}
 }
 
+func TestLoadServerConfig_bundledIssuerAppliesToOwnClient(t *testing.T) {
+	dir := t.TempDir()
+	configtest.WriteServer(t, dir, config.ServerConfig{
+		Name:      "slack",
+		Transport: "http",
+		URL:       "https://mcp.slack.com/mcp",
+		Auth:      &config.AuthConfig{Type: "oauth2", ClientID: "x"},
+	})
+	sc := mustLoadOneServer(t, dir)
+	if sc.Auth == nil || sc.Auth.ClientID != "x" || sc.Auth.Issuer != "https://mcp.slack.com" {
+		t.Errorf("Auth = %+v, want the imported client with Slack's bundled issuer", sc.Auth)
+	}
+}
+
 func TestLoadServerConfig_bundledAuthRejectsVendorNameInPath(t *testing.T) {
 	dir := t.TempDir()
 	configtest.WriteServer(t, dir, config.ServerConfig{

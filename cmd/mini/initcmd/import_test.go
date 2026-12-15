@@ -357,6 +357,41 @@ func TestPlanImport_caveatsFromEveryAgentLandOnTheImportedServer(t *testing.T) {
 	}
 }
 
+func TestPlanImport_anOAuthClientFromAnyEntryStaysWithTheServer(t *testing.T) {
+	plain := remoteEntry("https://claude.example/mcp", "")
+	withClient := remoteEntry("https://claude.example/mcp", "")
+	client := &config.AuthConfig{Type: config.AuthTypeOAuth2, ClientID: "abc123", CallbackPort: 3118}
+	withClient.Config.Auth = client
+	plan := planFor([]agents.Agent{
+		agentWith("Claude Desktop", map[string]agents.Server{"claude": plain}),
+		agentWith("Claude Code", map[string]agents.Server{"claude": withClient}),
+	})
+	if got := importedNames(plan); !reflect.DeepEqual(got, []string{"claude"}) {
+		t.Fatalf("imported = %v, want the one server", got)
+	}
+	if got := plan.picked()[0].Auth; !reflect.DeepEqual(got, client) {
+		t.Errorf("imported auth = %+v, want the client from the second entry %+v", got, client)
+	}
+	if got := plan.OAuthClients["claude"]; !reflect.DeepEqual(got, client) {
+		t.Errorf("OAuthClients[claude] = %+v, want %+v", got, client)
+	}
+}
+
+func TestPlanImport_aPortOnlyEntryDoesNotHideAnotherEntrysClientID(t *testing.T) {
+	portOnly := remoteEntry("https://claude.example/mcp", "")
+	portOnly.Config.Auth = &config.AuthConfig{Type: config.AuthTypeOAuth2, CallbackPort: 3118}
+	withClient := remoteEntry("https://claude.example/mcp", "")
+	withClient.Config.Auth = &config.AuthConfig{Type: config.AuthTypeOAuth2, ClientID: "abc123", CallbackPort: 3118}
+	plan := planFor([]agents.Agent{
+		agentWith("Claude Desktop", map[string]agents.Server{"claude": portOnly}),
+		agentWith("Claude Code", map[string]agents.Server{"claude": withClient}),
+	})
+	want := &config.AuthConfig{Type: config.AuthTypeOAuth2, ClientID: "abc123", CallbackPort: 3118}
+	if got := plan.picked()[0].Auth; !reflect.DeepEqual(got, want) {
+		t.Errorf("imported auth = %+v, want the client ID and port together %+v", got, want)
+	}
+}
+
 func TestNormalizeName(t *testing.T) {
 	for in, want := range map[string]string{
 		"github": "github", "GitHub": "github", "my_server": "my_server", "a  b..c": "a-b-c",

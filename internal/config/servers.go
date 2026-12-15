@@ -162,6 +162,10 @@ func loadServerFile(configDir, path string) (ServerConfig, error) {
 // but never overrides a server's own auth: block.
 func mergeKnownAuth(dir string, sc *ServerConfig) {
 	if sc.Auth != nil {
+		if bundled := bundledAuth(*sc); bundled != nil && bundled.Type == AuthTypeOAuth2 &&
+			sc.Auth.Issuer == "" && bundled.Issuer != "" {
+			sc.Auth.Issuer = bundled.Issuer
+		}
 		return
 	}
 	if ac := bundledAuth(*sc); ac != nil {

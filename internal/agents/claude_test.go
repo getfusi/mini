@@ -84,10 +84,37 @@ func TestClaudeReader(t *testing.T) {
 			want:   Server{Config: stdio("s", "run"), Disabled: true},
 		},
 		{
-			name:   "claude oauth client is dropped and named",
+			name:   "claude oauth client ID and callback port are kept",
 			file:   "claude.json",
-			config: `{"mcpServers":{"s":{"type":"http","url":"https://example.com/mcp","oauth":{"clientId":"synthetic"}}}}`,
-			want:   Server{Config: remote("s", "https://example.com/mcp", nil), IgnoredRunSettings: []string{"oauth"}},
+			config: `{"mcpServers":{"s":{"type":"http","url":"https://example.com/mcp","oauth":{"clientId":"abc123","callbackPort":3118}}}}`,
+			want: Server{Config: withAuth(remote("s", "https://example.com/mcp", nil), &config.AuthConfig{
+				Type: config.AuthTypeOAuth2, ClientID: "abc123", CallbackPort: 3118,
+			})},
+		},
+		{
+			name:   "claude oauth callback port alone is kept for dynamic registration",
+			file:   "claude.json",
+			config: `{"mcpServers":{"s":{"type":"http","url":"https://example.com/mcp","oauth":{"callbackPort":8080}}}}`,
+			want: Server{Config: withAuth(remote("s", "https://example.com/mcp", nil), &config.AuthConfig{
+				Type: config.AuthTypeOAuth2, CallbackPort: 8080,
+			})},
+		},
+		{
+			name:   "claude oauth keys mini has no counterpart for are named",
+			file:   "claude.json",
+			config: `{"mcpServers":{"s":{"type":"http","url":"https://example.com/mcp","oauth":{"clientId":"abc123","scopes":"a b"}}}}`,
+			want: Server{
+				Config: withAuth(remote("s", "https://example.com/mcp", nil), &config.AuthConfig{
+					Type: config.AuthTypeOAuth2, ClientID: "abc123",
+				}),
+				IgnoredRunSettings: []string{"oauth.scopes"},
+			},
+		},
+		{
+			name:   "claude entry without oauth is unchanged",
+			file:   "claude.json",
+			config: `{"mcpServers":{"s":{"type":"http","url":"https://example.com/mcp"}}}`,
+			want:   Server{Config: remote("s", "https://example.com/mcp", nil)},
 		},
 		{
 			name:   "cursor editor placeholders are kept in the agent",
@@ -125,6 +152,40 @@ func TestReadClaude_projectServersAreLeftToTheirProjects(t *testing.T) {
 	}
 }
 
+func TestReadClaude_aNonObjectOAuthOnlyAffectsItsEntry(t *testing.T) {
+	path := writeClientConfig(t, "claude.json", `{"mcpServers":{
+		"bad":{"type":"http","url":"https://bad.example.com/mcp","oauth":true},
+		"good":{"type":"http","url":"https://good.example.com/mcp","oauth":{"clientId":"abc123"}}
+	}}`)
+	got, err := ReadClaude(path)
+	if err != nil {
+		t.Fatalf("ReadClaude: %v", err)
+	}
+	bad, good := got["bad"], got["good"]
+	if bad.Config.Auth != nil || !slices.Equal(bad.IgnoredRunSettings, []string{"oauth"}) {
+		t.Errorf("bad entry = %#v; want no auth and oauth named as ignored", bad)
+	}
+	wantGood := withAuth(remote("good", "https://good.example.com/mcp", nil), &config.AuthConfig{
+		Type: config.AuthTypeOAuth2, ClientID: "abc123",
+	})
+	if !reflect.DeepEqual(good, Server{Config: wantGood}) {
+		t.Errorf("good entry = %#v; want %#v", good, Server{Config: wantGood})
+	}
+}
+
+func TestReadClaude_aMistypedClientIDIsNamedAsIgnored(t *testing.T) {
+	path := writeClientConfig(t, "claude.json", `{"mcpServers":{
+		"acme":{"type":"http","url":"https://acme.example.com/mcp","oauth":{"clientId":123,"callbackPort":3118}}
+	}}`)
+	got, err := ReadClaude(path)
+	if err != nil {
+		t.Fatalf("ReadClaude: %v", err)
+	}
+	if ignored := got["acme"].IgnoredRunSettings; !slices.Equal(ignored, []string{"oauth.clientId"}) {
+		t.Errorf("ignored settings = %v, want the unreadable client ID named", ignored)
+	}
+}
+
 func TestReadClaude_missingFileIsAnError(t *testing.T) {
 	if _, err := ReadClaude(filepath.Join(tempDir(t), "missing.json")); err == nil {
 		t.Fatal("expected an error for a missing file")
@@ -137,4 +198,9 @@ func TestReadClaude_aMalformedEntryIsAnError(t *testing.T) {
 	); err == nil {
 		t.Fatal("expected a parse error")
 	}
+}
+
+func withAuth(sc config.ServerConfig, auth *config.AuthConfig) config.ServerConfig {
+	sc.Auth = auth
+	return sc
 }

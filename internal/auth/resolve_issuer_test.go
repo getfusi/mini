@@ -10,6 +10,8 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"golang.org/x/oauth2"
+
 	"github.com/getfusi/mini/internal/auth"
 	"github.com/getfusi/mini/internal/auth/authtest"
 	"github.com/getfusi/mini/internal/config"
@@ -106,21 +108,23 @@ func TestUnboundRegistrationRequiresFreshRegistration(t *testing.T) {
 	}
 }
 
-func TestConfiguredClientRequiresExactIssuerBinding(t *testing.T) {
+func TestConfiguredClientIssuerBinding(t *testing.T) {
 	issuer := newRegistrationIssuer(t, "unused-client")
 	for _, tc := range []struct {
 		name, binding, clientID string
 		secret, authMethod      string
 		wantError               bool
 	}{
-		{name: "missing issuer", clientID: "configured", wantError: true},
+		{name: "public client without issuer trusts discovery", clientID: "configured"},
+		{name: "client with secret needs issuer", clientID: "configured", secret: "configured-secret", wantError: true},
+		{name: "client authentication needs issuer", clientID: "configured", authMethod: "client_secret_basic", wantError: true},
 		{name: "different issuer", binding: "https://old.example", clientID: "configured", wantError: true},
 		{name: "trailing slash differs", binding: issuer.server.URL + "/", clientID: "configured", wantError: true},
 		{name: "matching issuer", binding: issuer.server.URL, clientID: "configured"},
 		{name: "portable metadata client", clientID: auth.ClientMetadataURL},
 		{name: "metadata URL with secret", clientID: auth.ClientMetadataURL, secret: "configured-secret", wantError: true},
 		{name: "metadata URL with client authentication", clientID: auth.ClientMetadataURL, authMethod: "client_secret_basic", wantError: true},
-		{name: "URL without metadata path", clientID: "https://client.example", wantError: true},
+		{name: "URL without metadata path is a public client", clientID: "https://client.example"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			sc := config.ServerConfig{URL: issuer.server.URL + "/mcp", Auth: &config.AuthConfig{
@@ -142,5 +146,58 @@ func TestConfiguredClientRequiresExactIssuerBinding(t *testing.T) {
 	}
 	if count := issuer.registrations.Load(); count != 0 {
 		t.Fatalf("configured client silently re-registered %d times", count)
+	}
+}
+
+func TestConfiguredClientWithoutIssuerIsHeldToItsLastLoginIssuer(t *testing.T) {
+	issuer := newRegistrationIssuer(t, "unused-client")
+	for _, tc := range []struct {
+		name, lastIssuer, lastClient string
+		wantError                    bool
+	}{
+		{name: "same issuer as last login", lastIssuer: issuer.server.URL, lastClient: "configured"},
+		{name: "issuer moved since last login", lastIssuer: "https://old.example", lastClient: "configured", wantError: true},
+		{name: "last login was another client", lastIssuer: "https://old.example", lastClient: "other"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			sc := config.ServerConfig{
+				URL:  issuer.server.URL + "/mcp",
+				Auth: &config.AuthConfig{Type: "oauth2", ClientID: "configured"},
+			}
+			saveConfiguredLogin(t, savedLoginParams{
+				Dir: dir, ServerURL: sc.URL, Issuer: tc.lastIssuer,
+				Client: auth.LoginClient{ID: tc.lastClient, Configured: true},
+			})
+
+			got, err := auth.ResolveEndpoints(context.Background(), &sc, resolveParams(dir, "srv"))
+
+			if (err != nil) != tc.wantError {
+				t.Fatalf("resolved=%+v error=%v wantError=%v", got, err, tc.wantError)
+			}
+			if err != nil && !strings.Contains(err.Error(), "set auth.issuer to") {
+				t.Errorf("error = %v, want it to say how to accept the move", err)
+			}
+		})
+	}
+}
+
+type savedLoginParams struct {
+	Dir, ServerURL, Issuer string
+	Client                 auth.LoginClient
+}
+
+func saveConfiguredLogin(t *testing.T, p savedLoginParams) {
+	t.Helper()
+	resource, err := auth.CanonicalResourceURI(p.ServerURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	login := &auth.Login{
+		Resource: resource, ServerURL: resource, Issuer: p.Issuer, TokenURL: p.Issuer + "/token",
+		Client: p.Client, Token: &oauth2.Token{AccessToken: "access"},
+	}
+	if err := auth.SaveLogin(p.Dir, "srv", login); err != nil {
+		t.Fatal(err)
 	}
 }

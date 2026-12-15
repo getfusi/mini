@@ -181,7 +181,8 @@ func doPKCEFlow(p pkceFlowParams) (loginResult, error) {
 	if err != nil {
 		return loginResult{}, err
 	}
-	printNotice(os.Stdout, "Opening your browser to sign in. If it didn't open, go to:\n%s\n\n", login.url)
+	printNotice(os.Stdout, "Opening your browser to sign in%s. If it didn't open, go to:\n%s\n\n",
+		signInAt(login.url), login.url)
 	return login.wait()
 }
 
@@ -321,3 +322,10 @@ func refreshAndSaveLogin(p loginRefreshParams) (*oauth2.Token, error) {
 }
 
 var openBrowser = auth.Browser.Open
+
+func signInAt(authURL string) string {
+	if site := auth.SignInSite(authURL); site != "" {
+		return " at " + site
+	}
+	return ""
+}
