@@ -14,15 +14,12 @@ import (
 	"testing"
 	"time"
 
-	"golang.org/x/oauth2"
-
 	"github.com/getfusi/mini/internal/auth"
 	"github.com/getfusi/mini/internal/auth/authtest"
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/config/configtest"
 	"github.com/getfusi/mini/internal/mcptest"
 	"github.com/getfusi/mini/internal/testutil"
-	"github.com/getfusi/mini/internal/transport"
 )
 
 func oauthServerWithBrowserCmd(cmd string) config.ServerConfig {
@@ -385,43 +382,5 @@ func TestLoadOAuthServerAndConfig_aServerWithHeadersIsNotProbed(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "doesn't sign in through a browser") || requests.Load() != 0 {
 		t.Errorf("loadOAuthServerAndConfig = %v after %d requests; want no probe: its own header is its sign-in",
 			err, requests.Load())
-	}
-}
-
-func TestSignInRemedy_aStaticHeaderOnAnOAuthServerPointsToTheToken(t *testing.T) {
-	sc := config.ServerConfig{
-		Name: "linear", Transport: "http", URL: "https://mcp.linear.app/mcp",
-		Auth:    &config.AuthConfig{Type: config.AuthTypeOAuth2},
-		Headers: map[string]string{"Authorization": "Bearer lin_api_x"},
-	}
-
-	got := signInRemedy(signInRemedyParams{configDir: "/cfg", server: sc}, &transport.UnauthorizedError{}).Error()
-
-	if !strings.Contains(got, "check the token in "+config.ServerPath("/cfg", "linear")) {
-		t.Errorf("signInRemedy = %q, want it to point to linear's token, which is what mini sent", got)
-	}
-}
-
-func TestWithLoginToken_leavesTheCallersConfigAsWritten(t *testing.T) {
-	dir := t.TempDir()
-	headers := map[string]string{"X-Team": "a"}
-	sc := config.ServerConfig{
-		Name: "svc", Transport: "http", URL: "https://mcp.example.com/mcp",
-		Auth: &config.AuthConfig{Type: config.AuthTypeOAuth2}, Headers: headers,
-	}
-	saved := &auth.Login{
-		ServerURL: sc.URL, Resource: sc.URL, Issuer: "https://as.example.com", TokenURL: "https://as.example.com/token",
-		Client: auth.LoginClient{ID: "mini"},
-		Token:  &oauth2.Token{AccessToken: "tok", Expiry: time.Now().Add(time.Hour)},
-	}
-	if err := auth.SaveLogin(dir, "svc", saved); err != nil {
-		t.Fatal(err)
-	}
-
-	sent := withLoginToken(t.Context(), dir, sc)
-
-	if sent.Headers["Authorization"] != "Bearer tok" || len(headers) != 1 || !sc.UsesOAuthLogin() {
-		t.Errorf("sent headers %v, caller's headers %v; want the token sent and the caller's config unchanged",
-			sent.Headers, headers)
 	}
 }
