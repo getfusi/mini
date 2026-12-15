@@ -7,11 +7,17 @@ import (
 
 	"github.com/getfusi/mini/internal/registry"
 	"github.com/getfusi/mini/internal/toolresult"
+	"github.com/getfusi/mini/internal/transport"
 )
 
+// mini does not serve the ui:// resources cards load, so a tool only a card can call is left out
+// and a card declaration is removed.
 func upstreamToolSchemas(entries []*registry.ToolEntry) ([]map[string]any, error) {
 	out := make([]map[string]any, 0, len(entries))
 	for _, e := range entries {
+		if cardOnly(e.Def) {
+			continue
+		}
 		schema, err := proxyUpstreamToolSchema(e)
 		if err != nil {
 			return nil, err
@@ -26,11 +32,52 @@ func proxyUpstreamToolSchema(e *registry.ToolEntry) (map[string]any, error) {
 	if err != nil {
 		return nil, fmt.Errorf("tool %q: %w", e.FullName, err)
 	}
+	withoutCardDeclaration(m)
 	m["name"] = e.Server + "__" + e.ToolName.Name()
 	m["inputSchema"] = proxyInputSchema(e)
 	toolresult.AdaptOutputSchema(m)
 	prefixDisplayTitles(m, e.Server)
 	return m, nil
+}
+
+func withoutCardDeclaration(tool map[string]any) {
+	meta, ok := tool["_meta"].(map[string]any)
+	if !ok {
+		return
+	}
+	delete(meta, "ui/resourceUri")
+	delete(meta, "openai/outputTemplate")
+	if ui, ok := meta["ui"].(map[string]any); ok {
+		delete(ui, "resourceUri")
+		if len(ui) == 0 {
+			delete(meta, "ui")
+		}
+	}
+	if len(meta) == 0 {
+		delete(tool, "_meta")
+	}
+}
+
+func cardOnly(def transport.ToolDefinition) bool {
+	var meta map[string]any
+	if json.Unmarshal(def.Meta, &meta) != nil {
+		return false
+	}
+	if meta["openai/visibility"] == "private" {
+		return true
+	}
+	ui, _ := meta["ui"].(map[string]any)
+	visibility, ok := ui["visibility"].([]any)
+	return ok && !audiencesInclude(visibility, "model")
+}
+
+func audiencesInclude(audiences []any, want string) bool {
+	for _, audience := range audiences {
+		if audience == want {
+			return true
+		}
+	}
+	return false
 }
 
 func prefixDisplayTitles(tool map[string]any, server string) {
