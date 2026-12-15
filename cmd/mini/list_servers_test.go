@@ -44,7 +44,7 @@ func TestRunListShowsConnectionStates(t *testing.T) {
 		t.Fatalf("runList: %v", err)
 	}
 	got := strings.Join(strings.Fields(out.String()), " ")
-	for _, want := range []string{"ready http ready", "login http needs-auth", "token http token-refused", "disabled http disabled", "failed http failed", "broken - invalid"} {
+	for _, want := range []string{"ready http ready", "login http needs-login", "token http token-refused", "disabled http disabled", "failed http failed", "broken - invalid"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("list missing %q: %s", want, out.String())
 		}

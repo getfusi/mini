@@ -184,7 +184,7 @@ func TestConnectUpstreams_reauthAfterRetry_logsTheAuthError(t *testing.T) {
 	r.waitForBackoffTimer(t)
 	r.clock.Advance(time.Second)
 
-	if err := logs.next(t, "upstream needs authorization, not retrying")["err"]; err.String() == "" {
+	if err := logs.next(t, "upstream needs a login, not retrying")["err"]; err.String() == "" {
 		t.Error("authorization warning should carry the upstream error")
 	}
 }

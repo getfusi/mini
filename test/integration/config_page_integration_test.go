@@ -19,7 +19,7 @@ func TestIntegrationConfigPage_startsMiniWhenNoneRunsAndReusesItTheNextTime(t *t
 	t.Parallel()
 	cfg := shortConfigDir(t)
 	settings := config.DefaultConfig()
-	settings.DisableAuthBrowserOpen = true
+	settings.DisableLoginBrowserOpen = true
 	configtest.WriteConfig(t, cfg, settings)
 	writeFakeServer(t, cfg, fakeServerParams{ServerName: "svc", Fixtures: filepath.Join(fixturesDir, "github")})
 
@@ -47,7 +47,7 @@ func TestIntegrationConfigPage_aToolDisabledFromThePageLeavesTheAgentsToolList(t
 	t.Parallel()
 	cfg := shortConfigDir(t)
 	settings := config.DefaultConfig()
-	settings.DisableAuthBrowserOpen = true
+	settings.DisableLoginBrowserOpen = true
 	configtest.WriteConfig(t, cfg, settings)
 	writeFakeServer(t, cfg, fakeServerParams{ServerName: "svc", Fixtures: filepath.Join(fixturesDir, "github")})
 	out, stderr, code := runCLI(t, cfg, "config", "svc")

@@ -60,7 +60,7 @@ func (needsEnvStatus) startupFailure()   {}
 func (notTrustedStatus) startupFailure() {}
 
 func (needsAuthStatus) logMessage() string {
-	return "upstream needs authorization, not retrying"
+	return "upstream needs a login, not retrying"
 }
 
 func (needsEnvStatus) logMessage() string {

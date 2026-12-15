@@ -77,14 +77,14 @@ func (d cliDriver) callTool(call toolCall) (toolResult, error) {
 	return toolResult{ResultType: transport.ResultComplete}, err
 }
 
-// withReauthorization runs `mini auth` and tries once more when an auth scenario's request is refused, as a user
+// withReauthorization runs `mini login` and tries once more when an auth scenario's request is refused, as a user
 // does after a scope challenge; mini doesn't retry a failed call itself.
 func (d cliDriver) withReauthorization(attempt func() error) error {
 	err := attempt()
 	if err == nil || !d.reauthorize || !isUnauthorized(err) {
 		return err
 	}
-	if authErr := d.mini.auth().failure("mini auth retry"); authErr != nil {
+	if authErr := d.mini.login().failure("mini login retry"); authErr != nil {
 		return errors.Join(err, authErr)
 	}
 	return attempt()

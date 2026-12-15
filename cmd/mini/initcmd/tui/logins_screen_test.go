@@ -41,15 +41,15 @@ func (f *fakeChecks) screen() *loginsScreen {
 
 var testSteps = serverSteps{
 	file:  func(name string) string { return "~/.mini/servers/" + name + ".yaml" },
-	login: func(name string) string { return "mini auth " + name },
+	login: func(name string) string { return "mini login " + name },
 }
 
 // The warnings unwrapped, as a 200-column window shows them.
 const (
 	oneLoginLeft = "\n\n⚠ mini can't use this server until you log in to it. " +
-		"You can always log in later using mini auth <name>."
+		"You can always log in later using mini login <name>."
 	loginsLeft = "\n\n⚠ mini can't use these servers until you log in to them. " +
-		"You can always log in later using mini auth <name>."
+		"You can always log in later using mini login <name>."
 )
 
 const checkingScreen = "⠋ Checking how to log in to your servers…\n\n> Continue"
@@ -386,7 +386,7 @@ func TestLoginsScreen_aLoginShowsItsURLThenHowItEnded(t *testing.T) {
 
 	_, cmd := s.handle(press("enter"))
 	s.update(cmd())
-	want := "> linear  sign in at auth.example in your browser; if it didn't open, use this link:\n" +
+	want := "> linear  log in at auth.example in your browser; if it didn't open, use this link:\n" +
 		"          https://auth.example/linear\n"
 	if text := loginsText(s); !strings.Contains(text, want) {
 		t.Fatalf("screen:\n%s\nwant linear waiting with its URL below", text)

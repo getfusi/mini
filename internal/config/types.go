@@ -130,13 +130,12 @@ type Config struct {
 	// test environments where upstreams run on localhost.
 	DangerousAllowPrivateURLs bool `yaml:"dangerous_allow_private_urls"`
 
-	// BrowserCommand sets the browser to open for OAuth flows. Applies to both
-	// `mini auth` (CLI) and agent-initiated auth (config:start_auth).
+	// BrowserCommand sets the browser mini opens for a login.
 	BrowserCommand string `yaml:"browser_command,omitempty"`
 
-	// DisableAuthBrowserOpen prevents mini from opening the browser automatically
-	// during config:start_auth. The auth URL is still returned to the agent.
-	DisableAuthBrowserOpen bool `yaml:"disable_auth_browser_open,omitempty"`
+	// DisableLoginBrowserOpen stops mini opening a browser for any login. The login URL is still
+	// printed or returned.
+	DisableLoginBrowserOpen bool `yaml:"disable_login_browser_open,omitempty"`
 }
 
 type SessionMode string

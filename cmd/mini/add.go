@@ -66,7 +66,7 @@ func bindAddFlags(cmd *cobra.Command, sf *serverFlags, imports *importFlags) {
 	flags := cmd.Flags()
 	flags.StringVar(&sf.url, "url", "", "HTTP/SSE server URL")
 	flags.Var(&sf.headers, "header", "HTTP header as Key=Value (repeatable)")
-	flags.BoolVar(&sf.noConnect, "no-connect", false, "skip connectivity check and OAuth authorization")
+	flags.BoolVar(&sf.noConnect, "no-connect", false, "skip the connection check and the login")
 	flags.StringVar(&imports.claude, "from-claude", "", "import from Claude Desktop / Claude Code config JSON")
 	flags.StringVar(&imports.cursor, "from-cursor", "", "import from Cursor mcp.json config")
 	flags.StringVar(&imports.codex, "from-codex", "", "import from Codex config.toml")
@@ -294,7 +294,7 @@ func parseHeaders(pairs []string) map[string]string {
 func connectAndAuthorizeIfNeeded(configDir, name string, out io.Writer) {
 	scp, err := loadServerConfigForAdd(configDir, name)
 	if err != nil {
-		printNotice(out, "warning: could not reload config to check for required auth: %v\n", err)
+		printNotice(out, "warning: could not reload config to check whether it needs a login: %v\n", err)
 		return
 	}
 	if scp == nil {
@@ -375,10 +375,10 @@ type authorizeParams struct {
 func authorizeServer(p authorizeParams) {
 	cfg, err := config.LoadMain(p.configDir)
 	if err != nil {
-		printNotice(p.out, "warning: reload config for auth: %v\n", err)
+		printNotice(p.out, "warning: reload config for the login: %v\n", err)
 		return
 	}
-	printNotice(p.out, "%s requires OAuth authorization\n", p.name)
+	printNotice(p.out, "%s needs a login\n", p.name)
 	err = logIn(logInParams{
 		configDir: p.configDir, cfg: cfg, sc: &p.sc, out: p.out, locateDaemon: daemonLocatorFor(p.configDir),
 	})
@@ -389,10 +389,10 @@ func authorizeServer(p authorizeParams) {
 
 func printAuthorizationFailure(out io.Writer, name string, err error) {
 	explained := auth.ExplainLogin(name, err)
-	if !strings.Contains(explained, "mini auth "+name) {
-		explained += "\nTo sign in again, run:\n  mini auth " + name
+	if !strings.Contains(explained, "mini login "+name) {
+		explained += "\nTo log in again, run:\n  mini login " + name
 	}
-	printNotice(out, "note: automatic authorization failed:\n  %s\n", strings.ReplaceAll(explained, "\n", "\n  "))
+	printNotice(out, "note: the login failed:\n  %s\n", strings.ReplaceAll(explained, "\n", "\n  "))
 }
 
 func checkHeaderFlags(pairs []string) error {

@@ -58,7 +58,7 @@ func TestConfigureStartAuth_canceledDiscoveryLeavesNoFlow(t *testing.T) {
 func TestConfigureStartAuth_handoffSurvivesRequestCancellationAndCloseJoins(t *testing.T) {
 	srv := newInternalAuthTestServer(t)
 	t.Cleanup(srv.Close)
-	srv.cfg.DisableAuthBrowserOpen = true
+	srv.cfg.DisableLoginBrowserOpen = true
 	tokenServer := authtest.NewTokenServer(t)
 	upstream := authtest.NewOAuthMCPServer(
 		t,

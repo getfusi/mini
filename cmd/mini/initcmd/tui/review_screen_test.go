@@ -82,7 +82,7 @@ func TestReview_listsEachAddedServerWithWhatItStillNeeds(t *testing.T) {
 	}, Checking: map[string]bool{"linear": true}, EndingInstead: nil, Offering: []screen{&fakeScreen{}}})
 	want := "5 servers will be added to mini:\n" +
 		"  canva   ✓ ready\n" +
-		"  sentry  needs a login, run: mini auth sentry\n" +
+		"  sentry  needs a login, run: mini login sentry\n" +
 		"  asana   needs your own OAuth app: follow the comment at the top of ~/.mini/servers/asana.yaml\n" +
 		"  github  needs a token or key: follow the comment at the top of ~/.mini/servers/github.yaml\n" +
 		"  linear  checking…"
@@ -104,7 +104,7 @@ func TestReview_aFinishedCheckUpdatesTheServersState(t *testing.T) {
 		s.body(10, false),
 	); !strings.Contains(
 		body,
-		"linear  needs a login, run: mini auth linear",
+		"linear  needs a login, run: mini login linear",
 	) {
 		t.Errorf("body:\n%s\nwant linear's login named once its check finished", body)
 	}

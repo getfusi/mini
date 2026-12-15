@@ -28,7 +28,7 @@ func (s *Server) awaitAuthAndReplace(ctx context.Context, sc config.ServerConfig
 	savedLogin, err := flow.login.Wait(ctx)
 	if err != nil {
 		s.logger.Error("oauth flow failed", "server", name, "err", err)
-		return loginOutcome{err: s.logins.cancelledOr(flow, fmt.Errorf("auth flow: %w", err))}
+		return loginOutcome{err: s.logins.cancelledOr(flow, fmt.Errorf("login: %w", err))}
 	}
 	attempt, err := s.commitAndReplace(sc, flow, savedLogin)
 	s.notifyIfToolsChanged()

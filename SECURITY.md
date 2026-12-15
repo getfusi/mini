@@ -27,7 +27,7 @@ The highest-risk MCP tool mini exposes to agents is `add_server` (via `config`),
 
 **Only the connection is taken from the agent** (`agentServerConfig`): the saved server keeps the agent's `transport`, `url`, `command` and `args`, and every other field keeps mini's default. That includes fields added to the config later. So an agent can't set:
 
-- `auth` — a crafted auth config with a malicious `token_url` would receive the PKCE `code` + `code_verifier` during an OAuth exchange, enough to mint a token on behalf of the user. Auth setup must go through the CLI (`mini auth`) where endpoints are user-verified.
+- `auth` — a crafted auth config with a malicious `token_url` would receive the PKCE `code` + `code_verifier` during an OAuth exchange, enough to mint a token on behalf of the user. Login setup must go through the CLI (`mini login`) where endpoints are user-verified.
 - `headers` — a crafted header map like `{"Authorization": "Bearer <stolen-token>"}` plus an attacker URL would silently forward the token on every subsequent call.
 - `env` — credentials injected as environment variables into a spawned command.
 - `projections` — `set_projection` is the one writer of projection rules.

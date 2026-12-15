@@ -56,7 +56,7 @@ func ensureValidToken(p loginRefreshParams) (*oauth2.Token, error) {
 		return p.login.Token, nil
 	}
 	if p.login.Token.RefreshToken == "" {
-		printNotice(os.Stderr, "mini: token for %s is expired — run: mini auth %s\n", p.server.Name, p.server.Name)
+		printNotice(os.Stderr, "mini: the login for %s expired — run: mini login %s\n", p.server.Name, p.server.Name)
 		return nil, fmt.Errorf("expired")
 	}
 	return refreshAndSaveLogin(p)
@@ -65,7 +65,12 @@ func ensureValidToken(p loginRefreshParams) (*oauth2.Token, error) {
 func refreshAndSaveLogin(p loginRefreshParams) (*oauth2.Token, error) {
 	refreshed, err := auth.Refresh(p.ctx, auth.RefreshParams{Server: *p.server, Login: p.login})
 	if err != nil {
-		printNotice(os.Stderr, "mini: refresh token for %s failed — run: mini auth %s\n", p.server.Name, p.server.Name)
+		printNotice(
+			os.Stderr,
+			"mini: refreshing the login for %s failed — run: mini login %s\n",
+			p.server.Name,
+			p.server.Name,
+		)
 		return nil, err
 	}
 	p.login.Token = refreshed

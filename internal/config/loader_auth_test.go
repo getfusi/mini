@@ -437,8 +437,8 @@ func TestConfig_BrowserCommandFor(t *testing.T) {
 			BrowserCommand: "global-cmd",
 		}, sc: withBrowser("open -a Firefox"), wantCommand: "open -a Firefox", wantOpen: true},
 		{name: "disabled overrides every command", cfg: config.Config{
-			BrowserCommand:         "global-cmd",
-			DisableAuthBrowserOpen: true,
+			BrowserCommand:          "global-cmd",
+			DisableLoginBrowserOpen: true,
 		}, sc: withBrowser("per-server-cmd"), wantCommand: "", wantOpen: false},
 	}
 	for _, tc := range tests {

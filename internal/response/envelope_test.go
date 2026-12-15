@@ -122,7 +122,7 @@ func TestOmittedFields(t *testing.T) {
 
 func TestBuildError(t *testing.T) {
 	env := response.BuildError(response.BuildErrorParams{
-		Code: "auth_expired", Message: "Token expired", Retryable: true, Action: "Run: mini auth refresh ci",
+		Code: "auth_expired", Message: "Token expired", Retryable: true, Action: "Run: mini login ci",
 	})
 	if env.Error != "auth_expired" {
 		t.Errorf("unexpected error code: %s", env.Error)

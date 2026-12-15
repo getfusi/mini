@@ -274,10 +274,10 @@ func TestRunAdd(t *testing.T) {
 		if err := runAdd(dir, []string{"myserver", "--url", oauthSrv.URL}, &out); err != nil {
 			t.Fatalf("runAdd: %v", err)
 		}
-		if !strings.Contains(out.String(), "requires OAuth authorization") {
+		if !strings.Contains(out.String(), "needs a login") {
 			t.Errorf("output = %q, want it to mention OAuth is required", out.String())
 		}
-		if !strings.Contains(out.String(), "To sign in again, run:\n    mini auth myserver") {
+		if !strings.Contains(out.String(), "To log in again, run:\n    mini login myserver") {
 			t.Errorf("output = %q, want a graceful failure message pointing at manual retry", out.String())
 		}
 		var sc config.ServerConfig
@@ -583,7 +583,7 @@ func TestConnectAndAuthorizeIfNeeded_onlyStaticAuthSkipsLogin(t *testing.T) {
 			})
 			var out bytes.Buffer
 			connectAndAuthorizeIfNeeded(dir, "svc", &out)
-			if got := strings.Contains(out.String(), "requires OAuth authorization"); got != tt.wantLogin {
+			if got := strings.Contains(out.String(), "needs a login"); got != tt.wantLogin {
 				t.Errorf("login attempted = %v, want %v; output = %q", got, tt.wantLogin, out.String())
 			}
 		})

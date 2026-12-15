@@ -264,7 +264,7 @@ func TestRunUnattended_aServerNeedingTheUsersCredentialsGetsThemCommentedOut(t *
 	if !strings.Contains(github, "# Create a token at https://github.example/tokens, then uncomment:") {
 		t.Errorf("github.yaml:\n%s\nwant the token step as a comment", github)
 	}
-	if status := statusNamed(t, report.Servers, "github"); status.Step("github.yaml", "mini auth github") !=
+	if status := statusNamed(t, report.Servers, "github"); status.Step("github.yaml", "mini login github") !=
 		"needs a token or key: follow the comment at the top of github.yaml" {
 		t.Errorf("github = %+v, want manual configuration", status)
 	}

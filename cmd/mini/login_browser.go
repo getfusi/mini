@@ -30,16 +30,16 @@ type pkceFlowParams struct {
 }
 
 func pkceFlowParamsFor(configDir string, cfg *config.Config, sc *config.ServerConfig) pkceFlowParams {
-	return pkceFlowParams{configDir: configDir, serverName: sc.Name, opener: authOpener(cfg, *sc, configDir), sc: sc}
+	return pkceFlowParams{configDir: configDir, serverName: sc.Name, opener: loginOpener(cfg, *sc, configDir), sc: sc}
 }
 
 func doPKCEFlow(p pkceFlowParams) (loginResult, error) {
-	printNotice(os.Stdout, "Authorizing %s...\n", p.serverName)
+	printNotice(os.Stdout, "Logging in to %s...\n", p.serverName)
 	login, err := startBrowserLogin(context.Background(), p)
 	if err != nil {
 		return loginResult{}, err
 	}
-	printNotice(os.Stdout, "Opening your browser to sign in%s. If it didn't open, go to:\n%s\n\n",
+	printNotice(os.Stdout, "Opening your browser to log in%s. If it didn't open, go to:\n%s\n\n",
 		signInAt(login.url), login.url)
 	return login.wait()
 }
@@ -89,7 +89,7 @@ func finishBrowserLogin(ctx context.Context, login *auth.BrowserLogin, p pkceFlo
 	defer login.Close() //nolint:errcheck // Close always returns nil
 	saved, err := login.Wait(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("auth flow: %w", err)
+		return nil, fmt.Errorf("login: %w", err)
 	}
 	if err := auth.SaveLogin(p.configDir, p.serverName, saved); err != nil {
 		return nil, fmt.Errorf("save login: %w", err)
@@ -97,7 +97,7 @@ func finishBrowserLogin(ctx context.Context, login *auth.BrowserLogin, p pkceFlo
 	return saved.Token, nil
 }
 
-func authOpener(cfg *config.Config, sc config.ServerConfig, configDir string) func(string) error {
+func loginOpener(cfg *config.Config, sc config.ServerConfig, configDir string) func(string) error {
 	cmd, open := cfg.BrowserCommandFor(sc)
 	if !open {
 		return func(string) error { return nil }

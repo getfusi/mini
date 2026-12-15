@@ -64,7 +64,7 @@ func TestMarkOAuthIfRequired_secondCallSkipsRewrite(t *testing.T) {
 	connErr := fmt.Errorf("list tools: %w", &transport.UnauthorizedError{WWWAuthenticate: "Bearer"})
 
 	if err := markOAuthIfRequired(context.Background(), p, connErr); err == nil ||
-		!strings.Contains(err.Error(), "requires OAuth authorization") {
+		!strings.Contains(err.Error(), "needs a login") {
 		t.Fatalf("first call: err = %v, want oauth-required error", err)
 	}
 
@@ -78,7 +78,7 @@ func TestMarkOAuthIfRequired_secondCallSkipsRewrite(t *testing.T) {
 	t.Cleanup(func() { os.Chmod(metaPath, 0o600) }) //nolint:errcheck
 
 	err := markOAuthIfRequired(context.Background(), p, connErr)
-	if err == nil || !strings.Contains(err.Error(), "requires OAuth authorization") {
+	if err == nil || !strings.Contains(err.Error(), "needs a login") {
 		t.Errorf(
 			"second call: err = %v, want the oauth-required error (a rewrite attempt would have failed and returned the bare connErr instead)",
 			err,

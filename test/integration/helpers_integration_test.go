@@ -115,7 +115,7 @@ func parseToolCallResult(raw json.RawMessage) (string, bool) {
 
 func runCLI(t *testing.T, configDir string, args ...string) (stdout, stderr string, exitCode int) {
 	t.Helper()
-	stopDaemonsAtCleanup(t, configDir) // mini auth, add and config start one
+	stopDaemonsAtCleanup(t, configDir) // mini login, add and config start one
 	cmd := exec.Command(miniBin, cliArgs(configDir, args)...)
 	var outBuf, errBuf strings.Builder
 	cmd.Stdout = &outBuf

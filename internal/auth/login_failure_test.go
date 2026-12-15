@@ -27,8 +27,8 @@ func TestPKCECallback_FailedExchange_PageSaysWhatHappenedAndWhatToDo(t *testing.
 			name:    "expiredCode",
 			status:  http.StatusBadRequest,
 			body:    `{"error":"invalid_grant","error_description":"code expired"}`,
-			message: "The sign-in took too long, or this link was already used.",
-			command: "mini auth example",
+			message: "The login took too long, or this link was already used.",
+			command: "mini login example",
 			hidden:  "invalid_grant",
 		},
 		{
@@ -36,14 +36,14 @@ func TestPKCECallback_FailedExchange_PageSaysWhatHappenedAndWhatToDo(t *testing.
 			status:  http.StatusUnauthorized,
 			body:    `{"error":"invalid_client"}`,
 			message: "The provider rejected the client configured for this server.",
-			command: "mini auth example",
+			command: "mini login example",
 		},
 		{
 			name:    "providerDown",
 			status:  http.StatusBadGateway,
 			body:    strings.Repeat("<p>bad gateway</p>", 50_000),
 			message: "The provider is unavailable right now.",
-			command: "mini auth example",
+			command: "mini login example",
 			hidden:  "bad gateway",
 		},
 	} {
@@ -81,7 +81,7 @@ func TestPKCECallback_UnreachableTokenEndpoint_PageSaysProviderIsUnavailable(t *
 	requireFailurePage(
 		t,
 		response.body,
-		failurePage{message: "The provider is unavailable right now.", command: "mini auth example"},
+		failurePage{message: "The provider is unavailable right now.", command: "mini login example"},
 	)
 	if strings.Contains(response.body, closedAddr) || strings.Contains(response.body, "dial") {
 		t.Errorf("page shows the network error: %q", response.body)
@@ -92,10 +92,10 @@ func TestPKCECallback_ProviderError_PageSaysWhatToDo(t *testing.T) {
 	for _, tc := range []struct {
 		name, code, message, command string
 	}{
-		{name: "declined", code: "access_denied", message: "Access was denied", command: "mini auth example"},
-		{name: "providerDown", code: "temporarily_unavailable", message: "The provider is unavailable right now.", command: "mini auth example"},
-		{name: "rejectedClient", code: "unauthorized_client", message: "rejected the client configured", command: "mini auth example"},
-		{name: "other", code: "invalid_scope", message: "mini couldn&#39;t finish signing in.", command: "mini auth example"},
+		{name: "declined", code: "access_denied", message: "Access was denied", command: "mini login example"},
+		{name: "providerDown", code: "temporarily_unavailable", message: "The provider is unavailable right now.", command: "mini login example"},
+		{name: "rejectedClient", code: "unauthorized_client", message: "rejected the client configured", command: "mini login example"},
+		{name: "other", code: "invalid_scope", message: "mini couldn&#39;t finish logging in.", command: "mini login example"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			login := authtest.StartLogin(t, authtest.NewTokenServer(t).AuthConfig())
@@ -113,14 +113,14 @@ func TestExplainLogin_saysWhatThePageSays(t *testing.T) {
 		code string
 		want string
 	}{
-		{name: "declined", code: "access_denied", want: "Access was denied, so example isn't connected to mini.\nTo sign in again, run:\n  mini auth example"},
+		{name: "declined", code: "access_denied", want: "Access was denied, so example isn't connected to mini.\nTo log in again, run:\n  mini login example"},
 		{
 			name: "providerDown", code: "temporarily_unavailable",
-			want: "The provider is unavailable right now.\nTry again later. To sign in again, run:\n  mini auth example",
+			want: "The provider is unavailable right now.\nTry again later. To log in again, run:\n  mini login example",
 		},
 		{
 			name: "otherShowsTheDetail", code: "invalid_scope",
-			want: "mini couldn't finish signing in.\nTo sign in again, run:\n  mini auth example\n  detail: oauth authorization failed: invalid_scope",
+			want: "mini couldn't finish logging in.\nTo log in again, run:\n  mini login example\n  detail: oauth authorization failed: invalid_scope",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -144,8 +144,8 @@ func TestExplainLogin_otherErrorsReadAsThemselves(t *testing.T) {
 
 func TestExplainLogin_timeoutSaysSoAndNamesTheRetryCommand(t *testing.T) {
 	err := fmt.Errorf("auth flow: %w", context.DeadlineExceeded)
-	want := "Sign-in timed out: the browser didn't come back to mini within 15 minutes.\n" +
-		"To sign in again, run:\n  mini auth example"
+	want := "Login timed out: the browser didn't come back to mini within 15 minutes.\n" +
+		"To log in again, run:\n  mini login example"
 	if got := auth.ExplainLogin("example", err); got != want {
 		t.Errorf("ExplainLogin = %q, want %q", got, want)
 	}
@@ -174,7 +174,7 @@ func TestPKCECallback_RejectedClient_AdviceFitsWhereTheClientCameFrom(t *testing
 			name:    "metadataDocument",
 			client:  auth.LoginClient{ID: auth.ClientMetadataURL},
 			message: "The provider doesn&#39;t accept mini&#39;s published client.",
-			command: "mini auth example",
+			command: "mini login example",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

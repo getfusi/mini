@@ -91,7 +91,7 @@ func TestPlainConnectError_commonFailures_readAsOneSentenceWithTheURL(t *testing
 
 func TestPlainConnectError_otherErrors_areReturnedAsTheyAre(t *testing.T) {
 	reauth := fmt.Errorf(
-		"example requires OAuth authorization; run `mini auth example`: %w",
+		"example needs a login; run `mini login example`: %w",
 		transport.ErrReauthRequired,
 	)
 	odd := errors.New("something mini has no sentence for")

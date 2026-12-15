@@ -156,7 +156,7 @@ func TestPKCECallback_wrongStateErrorLeavesLoginUsable(t *testing.T) {
 	mock := authtest.NewTokenServer(t)
 	login := authtest.StartLogin(t, mock.AuthConfig())
 	response := requestLoginCallback(t, login, url.Values{"state": {"wrong-state"}, "error": {"access_denied"}})
-	if response.status != http.StatusBadRequest || !strings.Contains(response.body, "earlier or different sign-in") {
+	if response.status != http.StatusBadRequest || !strings.Contains(response.body, "earlier or different login") {
 		t.Fatalf("callback = %d %q, want the old-link page", response.status, response.body)
 	}
 	authtest.CompleteAuthorization(t, login.AuthURL(), "test-auth-code")
@@ -193,9 +193,9 @@ func TestPKCECallback_pageShowsOutcomeOffline(t *testing.T) {
 		{name: "signedIn", query: url.Values{"code": {"synthetic-code"}}, status: http.StatusOK, outcome: "example is now connected to mini.", namesServer: true},
 		{name: "declined", query: url.Values{"error": {"access_denied"}}, status: http.StatusOK, outcome: "Access was denied, so example isn't connected to mini.", namesServer: true},
 		{name: "declinedShowsReason", query: url.Values{"error": {"access_denied"}, "error_description": {"User is not assigned to the client application"}}, status: http.StatusOK, outcome: "User is not assigned to the client application", namesServer: true},
-		{name: "providerError", query: url.Values{"error": {"server_error"}}, status: http.StatusOK, outcome: "Sign-in failed", namesServer: true},
-		{name: "missingCode", query: url.Values{}, status: http.StatusBadRequest, outcome: "Sign-in failed", namesServer: true},
-		{name: "stateMismatchHidesServer", query: url.Values{"state": {"wrong-state"}}, status: http.StatusBadRequest, outcome: "Old sign-in link"},
+		{name: "providerError", query: url.Values{"error": {"server_error"}}, status: http.StatusOK, outcome: "Login failed", namesServer: true},
+		{name: "missingCode", query: url.Values{}, status: http.StatusBadRequest, outcome: "Login failed", namesServer: true},
+		{name: "stateMismatchHidesServer", query: url.Values{"state": {"wrong-state"}}, status: http.StatusBadRequest, outcome: "Old login link"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			login := authtest.StartLogin(t, authtest.NewTokenServer(t).AuthConfig())
@@ -223,8 +223,8 @@ func TestPKCECallback_repeatedOrStaleCallback_isNotShownAsAFailure(t *testing.T)
 		query              url.Values
 		status             int
 	}{
-		{name: "repeated", label: "Already received", title: "example sign-in received", query: url.Values{"code": {"synthetic-code"}}, status: http.StatusConflict},
-		{name: "stale", label: "Old sign-in link", title: "old sign-in link", query: url.Values{"state": {"wrong-state"}}, status: http.StatusBadRequest},
+		{name: "repeated", label: "Already received", title: "example login received", query: url.Values{"code": {"synthetic-code"}}, status: http.StatusConflict},
+		{name: "stale", label: "Old login link", title: "old login link", query: url.Values{"state": {"wrong-state"}}, status: http.StatusBadRequest},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			response := requestLoginCallback(t, login, tc.query)
@@ -240,7 +240,7 @@ func TestPKCECallback_repeatedOrStaleCallback_isNotShownAsAFailure(t *testing.T)
 					body,
 				)
 			}
-			if strings.Contains(body, "Sign-in failed") ||
+			if strings.Contains(body, "Login failed") ||
 				strings.Contains(body, `class="sign-in-status sign-in-danger`) {
 				t.Errorf("%s callback is shown as a failed sign-in; body %q", tc.name, body)
 			}

@@ -88,7 +88,7 @@ func subcommands(opts *rootOptions) []*cobra.Command {
 		newRmCmd(opts),
 		newStatusCmd(opts),
 		newCleanupCmd(opts),
-		newAuthCmd(opts),
+		newLoginCmd(opts),
 		newConfigCmd(opts),
 		newTestCmd(opts),
 		newInitCmd(opts),

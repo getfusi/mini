@@ -110,7 +110,7 @@ func markOAuthIfRequired(ctx context.Context, p DialParams, connErr error) error
 		return connErr
 	}
 	return fmt.Errorf(
-		"%s requires OAuth authorization; run `mini auth %s`: %w: %w",
+		"%s needs a login; run `mini login %s`: %w: %w",
 		p.Server.Name, p.Server.Name, transport.ErrReauthRequired, connErr,
 	)
 }

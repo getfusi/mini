@@ -109,7 +109,7 @@ func OAuthClientNote(name, file string, ac *config.AuthConfig) string {
 	}
 	return fmt.Sprintf(
 		"%s %s; if the app has a client secret, add client_secret and "+
-			"auth.issuer to %s (mini auth %s names the issuer), since mini can't read the secret from the agent",
+			"auth.issuer to %s (mini login %s names the issuer), since mini can't read the secret from the agent",
 		name,
 		kept,
 		file,
@@ -159,7 +159,7 @@ func writeFailures(b *strings.Builder, r Report) {
 // LoginCommands gives the command that logs in to a server, written as the summary writes its commands.
 func LoginCommands(configDir string) func(server string) string {
 	c := connectionsFor(configDir)
-	return func(server string) string { return miniCommand(c, "auth", server) }
+	return func(server string) string { return miniCommand(c, "login", server) }
 }
 
 // Commands carry the config directory whenever agents are given one, so they act on the same servers.
@@ -206,7 +206,7 @@ func writeSteps(b *strings.Builder, r Report) {
 	fmt.Fprintln(b, "These servers need one more step:")
 	width := Widest(unfinished, func(s ServerStatus) string { return s.Name })
 	for _, s := range unfinished {
-		step := s.Step(config.ServerPath(r.ConfigDir, s.Name), miniCommand(r.Agents, "auth", s.Name))
+		step := s.Step(config.ServerPath(r.ConfigDir, s.Name), miniCommand(r.Agents, "login", s.Name))
 		fmt.Fprintf(b, "  %-*s  %s\n", width, s.Name, step)
 	}
 	fmt.Fprintln(b, "https://mini.getfusi.com/docs/logins/ explains each step.")

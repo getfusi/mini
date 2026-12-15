@@ -59,7 +59,7 @@ func (m miniCLI) add(url string, flags ...string) cliResult {
 	return m.run(append([]string{"add", serverName, "--url", url}, flags...)...)
 }
 
-func (m miniCLI) auth() cliResult { return m.run("auth", serverName) }
+func (m miniCLI) login() cliResult { return m.run("login", serverName) }
 
 func (m miniCLI) listTools() ([]string, error) {
 	result := m.run("ls", serverName)

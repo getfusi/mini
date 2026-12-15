@@ -206,7 +206,7 @@ func startOAuthReloadEnv(t *testing.T) *oauthReloadEnv {
 	t.Helper()
 	tokens := authtest.NewTokenServer(t)
 	cfg := config.DefaultConfig()
-	cfg.DisableAuthBrowserOpen = true
+	cfg.DisableLoginBrowserOpen = true
 	e := &oauthReloadEnv{
 		serverReloadEnv: &serverReloadEnv{reloadEnv: buildReloadEnvWithConfig(t, evalTempDir(t), cfg)},
 		tokens:          tokens,

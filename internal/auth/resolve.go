@@ -159,7 +159,7 @@ func validateConfiguredIssuer(a *config.AuthConfig, meta *ServerMeta, lastLoginI
 
 func movedIssuerError(lastLoginIssuer, issuer string) error {
 	return fmt.Errorf(
-		"the server's login moved from issuer %q, where this client last signed in, to %q; "+
+		"the server's login moved from issuer %q, where this client last logged in, to %q; "+
 			"if the move is expected, set auth.issuer to %q",
 		lastLoginIssuer,
 		issuer,

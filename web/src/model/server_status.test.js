@@ -43,7 +43,7 @@ test("serverStatus says what happened and one next step for each state", () => {
     [
       { state: "needs_auth" },
       "needs_auth",
-      "linear needs you to log in. This page updates once it connects. To log in, run:\n$ mini auth linear",
+      "linear needs you to log in. This page updates once it connects. To log in, run:\n$ mini login linear",
     ],
     [
       { state: "failed", missing_env: ["LINEAR_KEY"], unset_env_remedy: oneRemedy },
@@ -174,7 +174,7 @@ test("A ready server whose login was rejected needs a new login, with the same r
   assert.equal(serverStatus(server).kind, "needs_auth");
   assert.equal(
     messageText(serverStatus(server).message),
-    "linear needs a new login: its sign-in was rejected, so agents' calls to it fail. To log in again, run:\n$ mini auth linear",
+    "linear needs a new login: its login was rejected, so agents' calls to it fail. To log in again, run:\n$ mini login linear",
   );
   assert.equal(stateLabel(server), "needs login");
   assert.equal(serverStatus({ ...server, login_revoked: false }).kind, "ready");

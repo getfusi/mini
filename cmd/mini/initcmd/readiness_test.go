@@ -89,14 +89,14 @@ func TestServerStatusStep_aMissingVariableOrRefusedToken_getsMiniStatussRemedy(t
 			"export SMOKE_TOKEN and run `mini daemon restart`, or write it into s.yaml"},
 		{TokenRefusedState{}, "turned mini away (401): check the token in s.yaml"},
 	} {
-		if got := (ServerStatus{Readiness: tc.readiness}).Step("s.yaml", "mini auth s"); got != tc.want {
+		if got := (ServerStatus{Readiness: tc.readiness}).Step("s.yaml", "mini login s"); got != tc.want {
 			t.Errorf("%T step = %q, want %q", tc.readiness, got, tc.want)
 		}
 	}
 }
 
 func TestServerStatusStepZeroReadinessNeedsNoStep(t *testing.T) {
-	if got := (ServerStatus{}).Step("server.yaml", "mini auth server"); got != "" {
+	if got := (ServerStatus{}).Step("server.yaml", "mini login server"); got != "" {
 		t.Errorf("zero status step = %q, want none", got)
 	}
 }

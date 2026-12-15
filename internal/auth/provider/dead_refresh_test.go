@@ -187,7 +187,7 @@ func TestRegistryLoginRevoked_holdsFromARejectedRefreshTokenUntilANewLoginIsComm
 		t.Fatal(err)
 	}
 	if registry.LoginRevoked("srv") {
-		t.Error("LoginRevoked after mini auth committed a new login, want false")
+		t.Error("LoginRevoked after mini login committed a new login, want false")
 	}
 	if registry.LoginRevoked("other") {
 		t.Error("LoginRevoked for a server with no provider, want false")

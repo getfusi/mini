@@ -96,7 +96,7 @@ func launcherPath(t *testing.T, target string) string {
 
 func TestLauncherPage_saysWhatOpensAndLoadsNothingButTheTarget(t *testing.T) {
 	for _, tc := range []struct{ target, want string }{
-		{secretURL, "Opening sign-in…"},
+		{secretURL, "Opening login…"},
 		{"http://127.0.0.1:51234/#t=SECRET-ENTRY", "Opening mini…"},
 	} {
 		page := string(launcherPage(tc.target))

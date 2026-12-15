@@ -68,7 +68,7 @@ func TestSummary_aRunWithoutScreensListsWhatNoScreenShowed(t *testing.T) {
 		"These servers need one more step:\n",
 		"  github  needs a token or key: follow the comment at the top of /cfg/servers/github.yaml\n",
 		"  asana   needs your own OAuth app: follow the comment at the top of /cfg/servers/asana.yaml\n",
-		"  notion  needs a login, run: mini --config '/srv/my mini' auth notion\n",
+		"  notion  needs a login, run: mini --config '/srv/my mini' login notion\n",
 		"  search  needs a token or key: follow the comment at the top of /cfg/servers/search.yaml\n",
 		"Already configured in mini: linear\n",
 		"Imported from your agents instead of the catalog: slack\n",
@@ -78,7 +78,7 @@ func TestSummary_aRunWithoutScreensListsWhatNoScreenShowed(t *testing.T) {
 	}
 	report.Interactive = true
 	got := plainSummary(report)
-	requireLines(t, got, "  notion  needs a login, run: mini --config '/srv/my mini' auth notion\n")
+	requireLines(t, got, "  notion  needs a login, run: mini --config '/srv/my mini' login notion\n")
 	if strings.Contains(got, "Already configured") || strings.Contains(got, "Imported from your agents") {
 		t.Errorf("after the screens ran, summary:\n%s\nwant no already-configured lines: Catalog showed them", got)
 	}
@@ -94,7 +94,7 @@ func TestSummary_aServerStillNeedingALoginAfterTheScreensIsNamedWithItsCommand(t
 	})
 	want := "Added 1 server to mini: linear.\n" +
 		"These servers need one more step:\n" +
-		"  linear  needs a login, run: mini auth linear\n" +
+		"  linear  needs a login, run: mini login linear\n" +
 		"https://mini.getfusi.com/docs/logins/ explains each step.\n" +
 		"Connected mini to Claude Code. Restart it to start using mini.\n"
 	if got != want {
@@ -136,9 +136,9 @@ func TestSummary_skipsImportNotesAndFailuresShowEvenAfterTheScreens(t *testing.T
 		"files was imported without its cwd, which mini doesn't support yet; if it fails to start, edit /config/servers/files.yaml\n",
 		"team was imported with its static X-Team header, since TEAM_VAR wasn't set; to use TEAM_VAR instead, set X-Team: ${TEAM_VAR} in /config/servers/team.yaml\n",
 		"acme kept its OAuth client ID and callback port; if the app has a client secret, add client_secret and "+
-			"auth.issuer to /config/servers/acme.yaml (mini auth acme names the issuer), since mini can't read the secret from the agent\n",
+			"auth.issuer to /config/servers/acme.yaml (mini login acme names the issuer), since mini can't read the secret from the agent\n",
 		"beta kept its OAuth client ID; if the app has a client secret, add client_secret and "+
-			"auth.issuer to /config/servers/beta.yaml (mini auth beta names the issuer), since mini can't read the secret from the agent\n",
+			"auth.issuer to /config/servers/beta.yaml (mini login beta names the issuer), since mini can't read the secret from the agent\n",
 		"fs in Codex hides tools that mini's files shows to every agent; to hide them, edit /config/servers/files.yaml\n",
 		"Could not read Cursor's config (/home/.cursor/mcp.json), so none of its servers were imported: invalid character\n",
 		"Could not add broken: disk full\n",

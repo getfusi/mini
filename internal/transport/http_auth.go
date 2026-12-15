@@ -45,18 +45,18 @@ func isUnauthorized(err error) bool {
 	return errors.As(err, &uerr)
 }
 
-// ErrReauthRequired marks failures that only `mini auth <server>` can fix.
-var ErrReauthRequired = errors.New("re-authorization required")
+// ErrReauthRequired marks failures that only `mini login <server>` can fix.
+var ErrReauthRequired = errors.New("login required")
 
 // ReauthorizationError wraps cause with the remedy users should run.
 func ReauthorizationError(serverName string, cause error) error {
-	msg := fmt.Sprintf("%s requires re-authorization; run `mini auth %s`: %v", serverName, serverName, cause)
+	msg := fmt.Sprintf("%s needs a new login; run `mini login %s`: %v", serverName, serverName, cause)
 	return &authRemedyError{msg: msg, cause: cause}
 }
 
 // NotLoggedInError reports that serverName has no stored token.
 func NotLoggedInError(serverName string) error {
-	return &authRemedyError{msg: fmt.Sprintf("%s is not logged in; run `mini auth %s`", serverName, serverName)}
+	return &authRemedyError{msg: fmt.Sprintf("%s is not logged in; run `mini login %s`", serverName, serverName)}
 }
 
 type authRemedyError struct {

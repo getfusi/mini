@@ -39,7 +39,7 @@ func newLoginFixture(t *testing.T, p authtest.OAuthMCPServerParams) *loginFixtur
 	t.Helper()
 	srv := newInternalAuthTestServer(t)
 	t.Cleanup(srv.Close)
-	srv.cfg.DisableAuthBrowserOpen = true
+	srv.cfg.DisableLoginBrowserOpen = true
 	tokenServer := authtest.NewTokenServer(t)
 	p.AuthServerURL = tokenServer.Srv.URL
 	f := &loginFixture{srv: srv, handled: make(chan struct{}, 8), upstream: authtest.NewOAuthMCPServer(t, p)}
@@ -136,7 +136,7 @@ func TestServeLogin_leavesTheBrowserClosedWhereStartAuthOpensIt(t *testing.T) {
 		t.Skip("Unix-only: the browser command uses shell redirection")
 	}
 	f := newLoginFixture(t, authtest.OAuthMCPServerParams{})
-	f.srv.cfg.DisableAuthBrowserOpen = false
+	f.srv.cfg.DisableLoginBrowserOpen = false
 	opened := filepath.Join(t.TempDir(), "opened")
 	f.sc.Auth.BrowserCmd = `printf '%s\n' >> ` + opened
 	configtest.WriteServer(t, f.srv.configDir, f.sc)
@@ -174,7 +174,7 @@ func TestServeLogin_deniedLoginSaysWhatThePageSays(t *testing.T) {
 	denyAuthorization(t, stream.authURL(t))
 
 	line := stream.next(t)
-	want := "Access was denied, so svc isn't connected to mini.\nTo sign in again, run:\n  mini auth svc"
+	want := "Access was denied, so svc isn't connected to mini.\nTo log in again, run:\n  mini login svc"
 	if line["error"] == nil || line["message"] != want {
 		t.Errorf("outcome = %v, want an error saying %q", line, want)
 	}
@@ -301,12 +301,12 @@ func TestServeLogin_cancelledLoginReportsWhy(t *testing.T) {
 			edited.Headers = map[string]string{"X-Edited": "1"}
 			configtest.WriteServer(t, f.srv.configDir, edited)
 			f.srv.applyServerFiles()
-		}, "login cancelled: the server's settings changed; run `mini auth` again to sign in with them"},
+		}, "login cancelled: the server's settings changed; run `mini login` again to log in with them"},
 		{"remove_server", func(t *testing.T, f *loginFixture) {
 			if _, err := f.srv.removeServerFromAgent("svc"); err != nil {
 				t.Fatal(err)
 			}
-		}, "login cancelled: the server was removed; add it again with `mini add` to sign in"},
+		}, "login cancelled: the server was removed; add it again with `mini add` to log in"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newLoginFixture(t, authtest.OAuthMCPServerParams{})
@@ -334,7 +334,7 @@ func TestServeLogin_anotherServersLoginTakesOverTheCallbackPort(t *testing.T) {
 
 	f.postLogin(t.Context(), t, "other").authURL(t)
 
-	want := "login cancelled: a sign-in to other started, which needs the same port; sign in again once it's done"
+	want := "login cancelled: a login to other started, which needs the same port; log in again once it's done"
 	if line := waiting.next(t); line["message"] != want {
 		t.Errorf("svc's outcome = %v, want %q", line, want)
 	}

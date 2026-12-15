@@ -27,7 +27,7 @@ type initFlags struct {
 const initLong = `Set up mini in four steps:
   1. bring in the servers Claude Code, Codex, Cursor and your other agents use,
   2. pick more from mini's catalog,
-  3. log in to the servers that sign in through a browser,
+  3. log in to the servers that need a browser login,
   4. connect mini to your agents, backing up each settings file it changes.
 Servers that are already in mini are never changed.
 

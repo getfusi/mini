@@ -49,16 +49,8 @@ mini add local -- npx -y server-package
 | `--from-cursor string` | import from Cursor mcp.json config |
 | `--from-openclaw string` | import from OpenClaw (MoltBot) openclaw.json config |
 | `--header string` | HTTP header as Key=Value (repeatable) |
-| `--no-connect` | skip connectivity check and OAuth authorization |
+| `--no-connect` | skip the connection check and the login |
 | `--url string` | HTTP/SSE server URL |
-
-## mini auth
-
-Log in to a server in your browser.
-
-```
-mini auth NAME
-```
 
 ## mini call
 
@@ -283,7 +275,7 @@ mini init [flags]
 Set up mini in four steps:\
 &nbsp;&nbsp;1. bring in the servers Claude Code, Codex, Cursor and your other agents use,\
 &nbsp;&nbsp;2. pick more from mini's catalog,\
-&nbsp;&nbsp;3. log in to the servers that sign in through a browser,\
+&nbsp;&nbsp;3. log in to the servers that need a browser login,\
 &nbsp;&nbsp;4. connect mini to your agents, backing up each settings file it changes.\
 Servers that are already in mini are never changed.
 
@@ -306,6 +298,14 @@ mini init --add linear,sentry
 | `--add strings` | catalog servers to add, without asking (comma-separated names) |
 | `--from string` | import the servers of one agent (claude-code, claude-desktop, codex, cursor) or config file, without asking |
 | `--import` | import the servers of every agent found, without asking |
+
+## mini login
+
+Log in to a server in your browser.
+
+```
+mini login NAME
+```
 
 ## mini ls
 

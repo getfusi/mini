@@ -23,7 +23,7 @@ import (
 func newServerWithDir(t *testing.T, configDir string) *server.Server {
 	t.Helper()
 	cfg := config.DefaultConfig()
-	cfg.DisableAuthBrowserOpen = true
+	cfg.DisableLoginBrowserOpen = true
 	return newTestServer(t, server.Params{Config: cfg, ConfigDir: configDir})
 }
 

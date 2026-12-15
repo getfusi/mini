@@ -26,7 +26,7 @@ func TestAddUpstream_detectsOAuthFrom401(t *testing.T) {
 
 	sc := loadServerConfig(t, dir, "needsauth")
 	err := srv.AddUpstream(context.Background(), sc)
-	testutil.ErrorContains(t, err, "mini auth needsauth")
+	testutil.ErrorContains(t, err, "mini login needsauth")
 
 	if !config.IsOAuthDetected(dir, "needsauth") {
 		t.Error("expected the oauth-detected marker to be written")
@@ -86,7 +86,7 @@ func TestAddUpstream_bare401WithNoEvidenceDoesNotMarkOAuth(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected AddUpstream to return an error")
 	}
-	if strings.Contains(err.Error(), "requires OAuth authorization") {
+	if strings.Contains(err.Error(), "needs a login") {
 		t.Errorf("error should not claim OAuth is required, got: %v", err)
 	}
 

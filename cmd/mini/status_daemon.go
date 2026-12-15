@@ -127,7 +127,7 @@ func daemonServerStatus(v configui.ServerView) (status string, failed bool) {
 	case configui.StateReady:
 		return "ok", false
 	case configui.StateNeedsAuth:
-		return fmt.Sprintf("needs a login; run `mini auth %s`", v.Name), true
+		return fmt.Sprintf("needs a login; run `mini login %s`", v.Name), true
 	case configui.StateLoggingIn:
 		return "logging in", false
 	case configui.StateDisabled:

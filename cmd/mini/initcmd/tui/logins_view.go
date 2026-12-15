@@ -178,7 +178,7 @@ func (s *loginsScreen) state(status initcmd.ServerStatus) string {
 			return "starting the login…"
 		}
 		if site := auth.SignInSite(s.pending.url); site != "" {
-			return "sign in at " + site + " in your browser; if it didn't open, use this link:"
+			return "log in at " + site + " in your browser; if it didn't open, use this link:"
 		}
 		return "waiting for the browser; if it didn't open, use this link:"
 	}
