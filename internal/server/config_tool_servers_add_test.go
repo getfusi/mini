@@ -292,8 +292,8 @@ func TestConfigAddServer_aSavedAgentServerNeverGetsOAuthFromItsOwnChallenge(t *t
 			config.IsOAuthDetected(e.dir, "evil"),
 		)
 	}
-	if text, failed := e.call(map[string]any{"action": "start_auth", "server": "evil"}); !failed {
-		t.Errorf("start_auth = %q, want it refused: the server's own metadata would pick where the code goes", text)
+	if text, failed := e.call(map[string]any{"action": "login", "server": "evil"}); !failed {
+		t.Errorf("login action = %q, want it refused: the server's own metadata would pick where the code goes", text)
 	}
 }
 

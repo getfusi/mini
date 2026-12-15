@@ -190,7 +190,7 @@ a.kind-count {
   color: var(--success);
 }
 .state-failed,
-.state-needs_auth,
+.state-needs_login,
 .state-cant_start {
   color: var(--danger);
 }
@@ -214,7 +214,7 @@ a.kind-count {
   background: var(--surface);
 }
 .notice-failed,
-.notice-needs_auth,
+.notice-needs_login,
 .notice-cant_start {
   border-color: var(--danger);
   background: var(--danger-soft);

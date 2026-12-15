@@ -421,14 +421,14 @@ func TestIntegrationRedaction_startAuth_returnsNoCredentials(t *testing.T) {
 
 	agent := connect(t, cfg)
 	started := toolCallText(t, agent.mustCall("tools/call", map[string]any{
-		"name": "config", "arguments": map[string]any{"action": "start_auth", "server": "svc"},
+		"name": "config", "arguments": map[string]any{"action": "login", "server": "svc"},
 	}))
-	out.add("start_auth", started)
+	out.add("config login", started)
 
 	var reply struct{ URL string }
 	mustUnmarshal(t, []byte(started), &reply)
 	if authURLResource(t, reply.URL) == "" {
-		t.Fatalf("start_auth = %q, want a login URL with a resource", started)
+		t.Fatalf("login action = %q, want a login URL with a resource", started)
 	}
 	out.assertNoCredentials()
 }

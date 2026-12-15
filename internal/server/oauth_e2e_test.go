@@ -85,7 +85,7 @@ func (g *tokenGate) accept(token string) {
 	g.rejectedWithToken.Store(0)
 }
 
-func completeStartAuth(t *testing.T, srv *server.Server, name string) {
+func completeLoginAction(t *testing.T, srv *server.Server, name string) {
 	t.Helper()
 	authtest.CompleteAuthorization(t, startAuth(t, srv, name), "test-code")
 }
@@ -94,11 +94,11 @@ func startAuth(t *testing.T, srv *server.Server, name string) string {
 	t.Helper()
 	result := parseEnvelope(
 		t,
-		toolResultText(t, serve(t, srv, callTool("config", map[string]any{"action": "start_auth", "server": name}))),
+		toolResultText(t, serve(t, srv, callTool("config", map[string]any{"action": "login", "server": name}))),
 	)
 	url, _ := result["url"].(string)
 	if url == "" {
-		t.Fatalf("start_auth = %v, want an authorization URL", result)
+		t.Fatalf("login action = %v, want an authorization URL", result)
 	}
 	return url
 }
@@ -147,7 +147,7 @@ func waitForServerConnected(t *testing.T, srv *server.Server, svcName string) {
 	t.Fatalf("timed out waiting for %s to connect after OAuth flow", svcName)
 }
 
-func TestStartAuth_e2e_connectsAfterOAuthFlow(t *testing.T) {
+func TestLoginAction_e2e_connectsAfterOAuthFlow(t *testing.T) {
 	const accessToken = "e2e-valid-token"
 	tokenSrv := fakeTokenServer(t, accessToken)
 	mcpSrv := fakeOAuthMCPServer(t, accessToken, []mcptest.Tool{
@@ -162,12 +162,12 @@ func TestStartAuth_e2e_connectsAfterOAuthFlow(t *testing.T) {
 			MCPURL:     mcpSrv.URL,
 		},
 	)
-	completeStartAuth(t, srv, "protected")
+	completeLoginAction(t, srv, "protected")
 
 	waitForServerConnected(t, srv, "protected")
 }
 
-func TestStartAuth_opensServerBrowserCommandWithAuthURL(t *testing.T) {
+func TestLoginAction_opensServerBrowserCommandWithAuthURL(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Unix-only: the browser command uses shell redirection")
 	}
@@ -194,7 +194,7 @@ func TestStartAuth_opensServerBrowserCommandWithAuthURL(t *testing.T) {
 	authURL := startAuth(t, srv, "protected")
 
 	if opened := authtest.LaunchedURL(t, waitForFileContent(t, openedPath)); opened != authURL {
-		t.Errorf("browser launched %q, want the start_auth URL %q", opened, authURL)
+		t.Errorf("browser launched %q, want the login action URL %q", opened, authURL)
 	}
 }
 
@@ -212,7 +212,7 @@ func waitForFileContent(t *testing.T, path string) string {
 	return ""
 }
 
-func TestStartAuth_e2e_toolsAccessibleAfterAuth(t *testing.T) {
+func TestLoginAction_e2e_toolsAccessibleAfterAuth(t *testing.T) {
 	const accessToken = "e2e-tools-token"
 	tokenSrv := fakeTokenServer(t, accessToken)
 	mcpSrv := fakeOAuthMCPServer(t, accessToken, []mcptest.Tool{
@@ -228,7 +228,7 @@ func TestStartAuth_e2e_toolsAccessibleAfterAuth(t *testing.T) {
 			MCPURL:     mcpSrv.URL,
 		},
 	)
-	completeStartAuth(t, srv, "mysvc")
+	completeLoginAction(t, srv, "mysvc")
 
 	for range 100 {
 		listText := toolListJSON(t, serve(t, srv, rpc("tools/list", nil)))
@@ -264,7 +264,7 @@ func readYAMLFile(t *testing.T, path string, out any) {
 	}
 }
 
-func TestStartAuth_e2e_withStaleToken_browserTokenUsedOnFirstRequest(t *testing.T) {
+func TestLoginAction_e2e_withStaleToken_browserTokenUsedOnFirstRequest(t *testing.T) {
 	dir := t.TempDir()
 	upstream := newTokenGate(t)
 	tokens := authtest.NewTokenServer(t)
@@ -283,7 +283,7 @@ func TestStartAuth_e2e_withStaleToken_browserTokenUsedOnFirstRequest(t *testing.
 	tokens.Status.Store(http.StatusOK)
 	upstream.accept("browser-token")
 
-	completeStartAuth(t, mini, "srv")
+	completeLoginAction(t, mini, "srv")
 	waitForServerConnected(t, mini, "srv")
 	serve(t, mini, rpc("tools/list", nil))
 
@@ -292,7 +292,7 @@ func TestStartAuth_e2e_withStaleToken_browserTokenUsedOnFirstRequest(t *testing.
 	}
 }
 
-func TestStartAuth_aStartupAttemptFinishingAfterTheLoginLeavesTheLoginsTools(t *testing.T) {
+func TestLoginAction_aStartupAttemptFinishingAfterTheLoginLeavesTheLoginsTools(t *testing.T) {
 	savedTokenListing := newHeldStep(t)
 	e := newOAuthEnv(t, func(loginToken string) *mcptest.Server {
 		return toolPerTokenUpstream(t, loginToken, savedTokenListing)

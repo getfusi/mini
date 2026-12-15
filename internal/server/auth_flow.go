@@ -114,7 +114,7 @@ func (s *Server) launchAuthFlow(ctx context.Context, sc config.ServerConfig, p a
 
 func (s *Server) maybeOpenAuthBrowser(sc config.ServerConfig, authURL string) {
 	if browserCmd, open := s.cfg.BrowserCommandFor(sc); open {
-		//nolint:errcheck // Browser launch is optional; handleStartAuth returns the URL for manual use.
+		//nolint:errcheck // Browser launch is optional; handleLogin returns the URL for manual use.
 		_ = auth.Browser{Command: browserCmd, LaunchDir: auth.LaunchDir(s.configDir)}.Open(authURL)
 	}
 }

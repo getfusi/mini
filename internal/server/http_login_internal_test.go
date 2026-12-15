@@ -131,7 +131,7 @@ func TestServeLogin_urlLineComesFirstAndOutcomeFollowsTheReconnect(t *testing.T)
 	}
 }
 
-func TestServeLogin_leavesTheBrowserClosedWhereStartAuthOpensIt(t *testing.T) {
+func TestServeLogin_leavesTheBrowserClosedWhereTheLoginActionOpensIt(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Unix-only: the browser command uses shell redirection")
 	}
@@ -142,7 +142,7 @@ func TestServeLogin_leavesTheBrowserClosedWhereStartAuthOpensIt(t *testing.T) {
 	configtest.WriteServer(t, f.srv.configDir, f.sc)
 
 	f.postLogin(t.Context(), t, "svc").authURL(t)
-	started, err := configureStartAuth(t.Context(), f.srv)
+	started, err := configureLoginAction(t.Context(), f.srv)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +150,7 @@ func TestServeLogin_leavesTheBrowserClosedWhereStartAuthOpensIt(t *testing.T) {
 	agentURL, _ := started.(map[string]any)["url"].(string)
 	got := strings.Split(strings.TrimSuffix(waitForOpenedURLs(t, opened), "\n"), "\n")
 	if len(got) != 1 || authtest.LaunchedURL(t, got[0]) != agentURL {
-		t.Errorf("browser opened %q, want only a launcher for start_auth's URL %q", got, agentURL)
+		t.Errorf("browser opened %q, want only a launcher for login action's URL %q", got, agentURL)
 	}
 }
 

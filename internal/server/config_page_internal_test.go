@@ -54,11 +54,11 @@ func TestConfigPageBackend_showsEachServerInTheStateItIsIn(t *testing.T) {
 			registerLogin(srv, false)
 		}, want: wantView{state: configui.StateLoggingIn}},
 		"logging in over one that needs a login": {setUp: func(_ *testing.T, srv *Server) {
-			srv.recordFailure(connectingServer(srv), needsAuthStatus{})
+			srv.recordFailure(connectingServer(srv), needsLoginStatus{})
 			registerLogin(srv, false)
 		}, want: wantView{state: configui.StateLoggingIn}},
 		"login saved, next connect not in yet": {setUp: func(_ *testing.T, srv *Server) {
-			srv.recordFailure(connectingServer(srv), needsAuthStatus{})
+			srv.recordFailure(connectingServer(srv), needsLoginStatus{})
 			registerLogin(srv, true)
 		}, want: wantView{state: configui.StateConnecting}},
 		"connecting": {setUp: func(_ *testing.T, srv *Server) {
@@ -71,8 +71,8 @@ func TestConfigPageBackend_showsEachServerInTheStateItIsIn(t *testing.T) {
 			fc.Advance(startupHold)
 		}, want: wantView{state: configui.StateConnecting, retrying: true}},
 		"needs a login": {setUp: func(_ *testing.T, srv *Server) {
-			srv.recordFailure(connectingServer(srv), needsAuthStatus{})
-		}, want: wantView{state: configui.StateNeedsAuth}},
+			srv.recordFailure(connectingServer(srv), needsLoginStatus{})
+		}, want: wantView{state: configui.StateNeedsLogin}},
 		"needs an environment variable": {setUp: func(_ *testing.T, srv *Server) {
 			srv.recordFailure(connectingServer(srv), needsEnvStatus{envVars: []string{"API_KEY"}})
 		}, want: wantView{state: configui.StateFailed, missingEnv: []string{"API_KEY"}}},
@@ -215,7 +215,7 @@ func TestConfigPageBackend_afterALoginShowsConnectingUntilTheNewConnectionIsRead
 	)
 	sc := config.ServerConfig{Name: "svc", Transport: "http", URL: upstream.URL}
 	srv.startNeverConnecting(sc)
-	srv.recordFailure(srv.upstreams.get("svc"), needsAuthStatus{})
+	srv.recordFailure(srv.upstreams.get("svc"), needsLoginStatus{})
 
 	startCompletedAuthFlow(t, srv, sc)
 	testutil.WaitForReceive(t, upstream.Connecting, "the login's reconnect to reach the upstream")

@@ -170,6 +170,51 @@ func TestConfigureUnknownAction(t *testing.T) {
 	}
 }
 
+func TestConfigureRetiredAuthActionsAreUnknown(t *testing.T) {
+	srv := newTestServer(t, server.Params{})
+	for _, action := range []string{"start_auth", "auth_status"} {
+		resp := serve(t, srv, callTool("config", map[string]any{"action": action, "server": "svc"}))
+		assertIsErrorResult(t, resp)
+		if text := toolResultText(t, resp); !strings.Contains(text, "unknown configure action") {
+			t.Errorf("config %q: expected unknown configure action, got: %s", action, text)
+		}
+	}
+}
+
+func TestConfigureEveryAdvertisedActionIsDispatched(t *testing.T) {
+	srv := newTestServer(t, server.Params{})
+	for _, action := range advertisedConfigActions(t, srv) {
+		resp := serve(t, srv, callTool("config", map[string]any{"action": action}))
+		if text := toolResultText(t, resp); strings.Contains(text, "unknown configure action") {
+			t.Errorf("config action %q is advertised by the schema but not dispatched: %s", action, text)
+		}
+	}
+}
+
+func advertisedConfigActions(t *testing.T, srv *server.Server) []string {
+	t.Helper()
+	var tools []struct {
+		Name        string `json:"name"`
+		InputSchema struct {
+			Properties struct {
+				Action struct {
+					Description string `json:"description"`
+				} `json:"action"`
+			} `json:"properties"`
+		} `json:"inputSchema"`
+	}
+	if err := json.Unmarshal([]byte(toolListJSON(t, serve(t, srv, rpc("tools/list", nil)))), &tools); err != nil {
+		t.Fatalf("decode tools/list: %v", err)
+	}
+	for _, tool := range tools {
+		if tool.Name == "config" {
+			return strings.Split(tool.InputSchema.Properties.Action.Description, " | ")
+		}
+	}
+	t.Fatal("tools/list has no config tool")
+	return nil
+}
+
 func reloadResult(t *testing.T, dir string, editsAfterStart map[string]string) map[string]any {
 	t.Helper()
 	srv := newTestServer(t, server.Params{ConfigDir: dir})

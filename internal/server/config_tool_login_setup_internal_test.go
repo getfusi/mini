@@ -22,7 +22,7 @@ import (
 	"github.com/getfusi/mini/internal/transport"
 )
 
-func TestConfigureStartAuth_canceledRequestSkipsDiscovery(t *testing.T) {
+func TestConfigureLogin_canceledRequestSkipsDiscovery(t *testing.T) {
 	var requests atomic.Int32
 	upstream := testutil.Serve(t, func(http.ResponseWriter, *http.Request) { requests.Add(1) })
 	srv := newInternalAuthTestServer(t)
@@ -34,14 +34,14 @@ func TestConfigureStartAuth_canceledRequestSkipsDiscovery(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	_, err := configureStartAuth(ctx, srv)
+	_, err := configureLoginAction(ctx, srv)
 
 	if !errors.Is(err, context.Canceled) || requests.Load() != 0 || authFlow(srv, "svc") != nil {
-		t.Fatalf("start_auth error=%v discovery requests=%d flow=%v", err, requests.Load(), authFlow(srv, "svc"))
+		t.Fatalf("login action error=%v discovery requests=%d flow=%v", err, requests.Load(), authFlow(srv, "svc"))
 	}
 }
 
-func TestConfigureStartAuth_canceledDiscoveryLeavesNoFlow(t *testing.T) {
+func TestConfigureLogin_canceledDiscoveryLeavesNoFlow(t *testing.T) {
 	srv := newInternalAuthTestServer(t)
 	t.Cleanup(srv.Close)
 	cancel, started, result := startStalledAuthSetup(t, srv)
@@ -49,13 +49,13 @@ func TestConfigureStartAuth_canceledDiscoveryLeavesNoFlow(t *testing.T) {
 
 	cancel()
 
-	err := testutil.WaitForReceive(t, result, "start_auth to return without waiting for the stalled handler")
+	err := testutil.WaitForReceive(t, result, "login action to return without waiting for the stalled handler")
 	if !errors.Is(err, context.Canceled) || authFlow(srv, "svc") != nil {
-		t.Fatalf("start_auth error=%v flow=%v", err, authFlow(srv, "svc"))
+		t.Fatalf("login action error=%v flow=%v", err, authFlow(srv, "svc"))
 	}
 }
 
-func TestConfigureStartAuth_handoffSurvivesRequestCancellationAndCloseJoins(t *testing.T) {
+func TestConfigureLogin_handoffSurvivesRequestCancellationAndCloseJoins(t *testing.T) {
 	srv := newInternalAuthTestServer(t)
 	t.Cleanup(srv.Close)
 	srv.cfg.DisableLoginBrowserOpen = true
@@ -69,14 +69,14 @@ func TestConfigureStartAuth_handoffSurvivesRequestCancellationAndCloseJoins(t *t
 		Auth: authConfigWithFreeCallbackPort(t, tokenServer.AuthConfig()),
 	})
 	ctx, cancel := context.WithCancel(t.Context())
-	_, err := configureStartAuth(ctx, srv)
+	_, err := configureLoginAction(ctx, srv)
 	if err != nil {
 		t.Fatal(err)
 	}
 	cancel()
 	flow := authFlow(srv, "svc")
 	if flow == nil {
-		t.Fatal("start_auth did not register the OAuth flow")
+		t.Fatal("login action did not register the OAuth flow")
 	}
 	auth.ExchangeCallbackCode(flow.login, "test-auth-code")
 	testutil.WaitForReceive(
@@ -105,17 +105,17 @@ func startStalledAuthSetup(t *testing.T, srv *Server) (context.CancelFunc, <-cha
 	})
 	ctx, cancel := context.WithCancel(t.Context())
 	result, done := make(chan error, 1), make(chan struct{})
-	go func() { _, err := configureStartAuth(ctx, srv); result <- err; close(done) }()
+	go func() { _, err := configureLoginAction(ctx, srv); result <- err; close(done) }()
 	t.Cleanup(func() {
 		close(release)
-		testutil.WaitForReceive(t, done, "start_auth to finish after discovery is released")
+		testutil.WaitForReceive(t, done, "login action to finish after discovery is released")
 	})
 	t.Cleanup(cancel)
 	return cancel, started, result
 }
 
-func configureStartAuth(ctx context.Context, srv *Server) (any, error) {
-	return srv.handleConfigure(ctx, json.RawMessage(`{"action":"start_auth","server":"svc"}`), nil)
+func configureLoginAction(ctx context.Context, srv *Server) (any, error) {
+	return srv.handleConfigure(ctx, json.RawMessage(`{"action":"login","server":"svc"}`), nil)
 }
 
 func authFlow(srv *Server, name string) *authFlowState {
@@ -168,16 +168,16 @@ func TestRemoveServerFromAgent_nameInAnotherCase_forgetsTheSavedNamesProvider(t 
 	}
 }
 
-func TestStartAuth_waitsUntilAnAddOrRemoveOfTheNameFinishes(t *testing.T) {
+func TestLoginAction_waitsUntilAnAddOrRemoveOfTheNameFinishes(t *testing.T) {
 	srv := newInternalTestServer(t)
 	unlock := sync.OnceFunc(srv.serverLocks.lock("svc"))
 	t.Cleanup(unlock)
 
 	started := make(chan struct{})
-	go func() { defer close(started); _, _ = srv.handleStartAuth(t.Context(), "svc") }() // svc isn't saved, so it fails either way
+	go func() { defer close(started); _, _ = srv.handleLogin(t.Context(), "svc") }() // svc isn't saved, so it fails either way
 	waitUntil(
 		t,
-		"start_auth waits for svc or finishes",
+		"login action waits for svc or finishes",
 		func() bool { return srv.NameLockCallers("svc") == 2 || isClosed(started) },
 	)
 	startedMidChange := isClosed(started)
@@ -186,7 +186,7 @@ func TestStartAuth_waitsUntilAnAddOrRemoveOfTheNameFinishes(t *testing.T) {
 
 	if startedMidChange {
 		t.Error(
-			"start_auth for svc ran while an add_server or remove_server of svc held it, so it could write files the remove deletes",
+			"login action for svc ran while an add_server or remove_server of svc held it, so it could write files the remove deletes",
 		)
 	}
 }

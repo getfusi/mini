@@ -14,7 +14,7 @@
     "disabled",
     "failed",
     "logging_in",
-    "needs_auth",
+    "needs_login",
     "ready"
   ]
 }

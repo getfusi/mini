@@ -41,7 +41,7 @@ type (
 	connectedStatus  struct{}
 	connectingStatus struct{}
 	delayedStatus    struct{ missingCommand string }
-	needsAuthStatus  struct{}
+	needsLoginStatus struct{}
 	needsEnvStatus   struct {
 		envVars      []string
 		shellProblem string
@@ -52,14 +52,14 @@ type (
 func (connectedStatus) startupStatus()   {}
 func (connectingStatus) startupStatus()  {}
 func (delayedStatus) startupStatus()     {}
-func (needsAuthStatus) startupStatus()   {}
+func (needsLoginStatus) startupStatus()  {}
 func (needsEnvStatus) startupStatus()    {}
 func (notTrustedStatus) startupStatus()  {}
-func (needsAuthStatus) startupFailure()  {}
+func (needsLoginStatus) startupFailure() {}
 func (needsEnvStatus) startupFailure()   {}
 func (notTrustedStatus) startupFailure() {}
 
-func (needsAuthStatus) logMessage() string {
+func (needsLoginStatus) logMessage() string {
 	return "upstream needs a login, not retrying"
 }
 
@@ -110,7 +110,7 @@ func (st startupState) phase() startupPhase {
 		return phaseConnecting
 	case delayedStatus:
 		return phaseDelayed
-	case needsAuthStatus, needsEnvStatus, notTrustedStatus:
+	case needsLoginStatus, needsEnvStatus, notTrustedStatus:
 		return phaseFailed
 	}
 	return phaseFailed
@@ -120,7 +120,7 @@ func terminalStartupFailure(err error) (startupFailure, bool) {
 	var unset *config.UnsetEnvError
 	switch {
 	case errors.Is(err, transport.ErrReauthRequired):
-		return needsAuthStatus{}, true
+		return needsLoginStatus{}, true
 	case errors.Is(err, invoke.ErrAgentCommandNotAllowed):
 		return notTrustedStatus{}, true
 	case errors.As(err, &unset) && unset != nil:
@@ -149,7 +149,7 @@ func (s *Server) classifyStartup(upstreams []*upstreamServer) (map[string]*upstr
 		switch state.status.(type) {
 		case connectingStatus:
 			report.starting = append(report.starting, u.cfg.Name)
-		case delayedStatus, needsAuthStatus, needsEnvStatus, notTrustedStatus:
+		case delayedStatus, needsLoginStatus, needsEnvStatus, notTrustedStatus:
 			report.unavailable[u.cfg.Name] = map[string]any{"state": state.phase(), "reason": state.reason(u.cfg.Name)}
 		case connectedStatus:
 		}
@@ -168,7 +168,7 @@ func (st startupState) reason(name string) string {
 			"server %q is still connecting; its tools appear when it's ready. Try again in a few seconds.", name)
 	case delayedStatus:
 		return status.reason(name)
-	case needsAuthStatus:
+	case needsLoginStatus:
 		return status.reason(name)
 	case needsEnvStatus:
 		return status.reason(name)
@@ -220,9 +220,9 @@ func envVarList(names []string) string {
 	return "the environment variables " + strings.Join(names, ", ")
 }
 
-func (needsAuthStatus) reason(name string) string {
+func (needsLoginStatus) reason(name string) string {
 	return fmt.Sprintf(
-		`server %q needs authorization: call config with action "start_auth" and server %q, `+
+		`server %q needs a login: call config with action "login" and server %q, `+
 			"then finish the login in the browser.", name, name)
 }
 
