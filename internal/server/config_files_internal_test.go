@@ -133,7 +133,7 @@ func startNeedingAuth(t *testing.T, srv *Server) config.ServerConfig {
 		Projections: map[string]*config.ProjectionConfig{"*": {IncludeOnly: []string{"a"}}},
 	}
 	configtest.WriteServer(t, srv.configDir, sc)
-	srv.projections.reload(map[string]map[string]*config.ProjectionConfig{"svc": sc.Projections}, config.Servers{})
+	srv.projections.setAll("svc", sc.Projections)
 	srv.startFailing(sc, transport.ErrReauthRequired)
 	return sc
 }

@@ -304,18 +304,18 @@ func TestConnectUpstreams_runtimeAddWhileDialInFlight_doesNotOverwriteRuntimeCon
 }
 
 func TestConnectUpstreams_projectionsReloadedDuringRetry_installUsesLiveProjections(t *testing.T) {
-	aliasPing := func(alias string) map[string]map[string]*config.ProjectionConfig {
-		return map[string]map[string]*config.ProjectionConfig{"svc": {"ping": {Alias: alias}}}
+	aliasPing := func(alias string) map[string]*config.ProjectionConfig {
+		return map[string]*config.ProjectionConfig{"ping": {Alias: alias}}
 	}
 	cases := []struct {
 		name        string
-		reloaded    map[string]map[string]*config.ProjectionConfig
+		reloaded    map[string]*config.ProjectionConfig
 		wantListed  string
 		wantMissing string
 	}{
 		{
 			name:        "projections removed",
-			reloaded:    map[string]map[string]*config.ProjectionConfig{},
+			reloaded:    nil,
 			wantListed:  "svc__ping",
 			wantMissing: "svc__old_alias",
 		},
@@ -332,13 +332,13 @@ func TestConnectUpstreams_projectionsReloadedDuringRetry_installUsesLiveProjecti
 			r := startupRetry{clock: clock.NewFake()}
 			r.srv = newConnectTestServerLogging(t, discardLogs(), r.clock)
 			defer r.srv.Close()
-			r.srv.ReloadProjectionsFrom(aliasPing("old_alias"))
+			r.srv.SetLiveProjections("svc", aliasPing("old_alias"))
 			r.srv.ConnectUpstreams([]config.ServerConfig{
-				{Name: "svc", Transport: "http", URL: ts.URL, Projections: aliasPing("old_alias")["svc"]},
+				{Name: "svc", Transport: "http", URL: ts.URL, Projections: aliasPing("old_alias")},
 			})
 
 			r.waitForBackoffTimer(t)
-			r.srv.ReloadProjectionsFrom(tc.reloaded)
+			r.srv.SetLiveProjections("svc", tc.reloaded)
 			r.clock.Advance(time.Second)
 			r.srv.WaitForOpenLoops()
 

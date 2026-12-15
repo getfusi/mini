@@ -20,14 +20,14 @@ func TestServerProjections_aLiveRuleSetDoesNotWriteIntoTheConfigItWasSeededFrom(
 	}
 }
 
-func TestServerProjections_aLiveRuleSetDoesNotWriteIntoTheRulesItWasReloadedFrom(t *testing.T) {
+func TestServerProjections_aLiveRuleSetDoesNotWriteIntoTheRulesItWasSetFrom(t *testing.T) {
 	srv := newInternalTestServer(t)
 	rules := map[string]*config.ProjectionConfig{"getData": {Alias: "fetch"}}
 
-	srv.projections.reload(map[string]map[string]*config.ProjectionConfig{"svc": rules}, config.Servers{})
+	srv.projections.setAll("svc", rules)
 	srv.projections.set("svc", "listItems", &config.ProjectionConfig{})
 
 	if len(rules) != 1 || rules["listItems"] != nil {
-		t.Errorf("the reloaded rules = %v, want only getData: a live set_projection wrote into them", rules)
+		t.Errorf("the rules set = %v, want only getData: a live set_projection wrote into them", rules)
 	}
 }

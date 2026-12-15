@@ -73,16 +73,42 @@ func TestRemoveServerFromAgent_anAddOfTheNameWaitsUntilTheRemoveFinishes(t *test
 	}
 }
 
-func TestChangeSavedFiles_keepsSetProjectionOutUntilTheChangeFinishes(t *testing.T) {
+func TestRemoveServerFromAgent_aSetProjectionOfTheNameWaitsUntilTheRemoveFinishes(t *testing.T) {
 	srv := newInternalTestServer(t)
+	configtest.WriteServer(t, srv.configDir, config.ServerConfig{Name: "svc", Command: "run"})
+	resume := pauseDetaching(t, srv)
+	removed := make(chan struct{})
+	go func() { defer close(removed); _, _ = srv.removeServerFromAgent("svc") }() // the outcome checked is set_projection's
+	waitUntil(t, "the remove holds svc", func() bool { return srv.NameLockHeld("svc") })
 
-	_ = srv.changeSavedFiles(func() error {
-		if srv.persistMu.TryLock() {
-			srv.persistMu.Unlock()
-			t.Error("set_projection could save svc.yaml during the change, racing with a remove")
-		}
-		return nil
-	})
+	set := make(chan error, 1)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_, err := srv.setServerProjection(configureParams{
+			ServerName: "svc", Tool: "ping", Projection: &config.ProjectionConfig{Alias: "check"},
+		})
+		set <- err
+	}()
+	waitUntil(
+		t,
+		"set_projection waits for svc or finishes",
+		func() bool { return srv.NameLockCallers("svc") == 2 || isClosed(done) },
+	)
+	setFinishedMidRemove := isClosed(done)
+	resume()
+	<-removed
+	<-done
+
+	if setFinishedMidRemove {
+		t.Error("set_projection of svc ran while remove_server of svc was still in progress")
+	}
+	if err := <-set; err == nil {
+		t.Error("set_projection of a removed svc succeeded, want an error: the file is gone")
+	}
+	if srv.projections.has("svc") {
+		t.Errorf("svc has live rules %v after its remove", srv.projections.snapshot("svc"))
+	}
 }
 
 func TestAddServerFromAgent_aTokenRefreshForTheNamesEarlierServerLeavesNoToken(t *testing.T) {

@@ -3,9 +3,12 @@
 package server
 
 import (
+	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/getfusi/mini/internal/config"
@@ -14,152 +17,7 @@ import (
 	"github.com/getfusi/mini/internal/transport"
 )
 
-func mustFingerprint(t *testing.T, dir string) map[string]string {
-	t.Helper()
-	fp, err := fingerprintConfigSources(dir)
-	if err != nil {
-		t.Fatalf("fingerprintConfigSources: %v", err)
-	}
-	return fp
-}
-
-func TestFingerprintProjectionSources(t *testing.T) {
-	t.Run("missing servers dir yields empty fingerprint", func(t *testing.T) {
-		fp := mustFingerprint(t, t.TempDir())
-		if len(fp) != 0 {
-			t.Errorf("expected empty fingerprint, got %v", fp)
-		}
-	})
-
-	t.Run("covers server yaml but not other files", func(t *testing.T) {
-		dir := t.TempDir()
-		configtest.WriteServer(t, dir, config.ServerConfig{Name: "svc", Transport: "stdio"})
-		testutil.WriteFile(t, filepath.Join(dir, "servers", "notes.txt"), "ignored")
-		fp := mustFingerprint(t, dir)
-		if len(fp) != 1 {
-			t.Errorf("expected 1 entry, got %v", fp)
-		}
-	})
-
-	t.Run("same size content change changes hash", func(t *testing.T) {
-		dir := t.TempDir()
-		original, replacement := "command: aaaaa\n", "command: bbbbb\n"
-		if len(original) != len(replacement) {
-			t.Fatal("same-size fixtures differ in size")
-		}
-		p := config.ServerPath(dir, "svc")
-		testutil.WriteFile(t, p, original)
-		before := mustFingerprint(t, dir)
-		testutil.WriteFile(t, p, replacement)
-		after := mustFingerprint(t, dir)
-		if before[p] == after[p] {
-			t.Error("expected hash to change on same-size content edit")
-		}
-	})
-
-	t.Run("identical content yields identical fingerprint", func(t *testing.T) {
-		dir := t.TempDir()
-		configtest.WriteServer(t, dir, config.ServerConfig{Name: "svc", Transport: "stdio"})
-		if a, b := mustFingerprint(t, dir), mustFingerprint(t, dir); !reflect.DeepEqual(a, b) {
-			t.Errorf("expected stable fingerprint, got %v vs %v", a, b)
-		}
-	})
-
-	t.Run("unreadable file keeps siblings and reads as changed once it recovers", func(t *testing.T) {
-		dir := t.TempDir()
-		configtest.WriteServer(t, dir, config.ServerConfig{Name: "other", Transport: "stdio"})
-		sibling := filepath.Join(dir, "servers", "other.yaml")
-		broken := filepath.Join(dir, "servers", "svc.yaml")
-		if err := os.Mkdir(broken, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		first, second := mustFingerprint(t, dir), mustFingerprint(t, dir)
-		if _, ok := first[sibling]; !ok {
-			t.Fatalf("fingerprint %v is missing the readable sibling", first)
-		}
-		if first[broken] == "" || first[broken] != second[broken] {
-			t.Fatalf(
-				"unreadable file fingerprints %q then %q, want one stable non-empty value",
-				first[broken],
-				second[broken],
-			)
-		}
-		if err := os.Remove(broken); err != nil {
-			t.Fatal(err)
-		}
-		configtest.WriteServer(t, dir, config.ServerConfig{Name: "svc", Transport: "stdio"})
-		if recovered := mustFingerprint(t, dir); recovered[broken] == first[broken] {
-			t.Error("fingerprint unchanged after the unreadable file became readable")
-		}
-	})
-
-	t.Run("file absent at hash time is skipped", func(t *testing.T) {
-		if h, ok := fileFingerprint(filepath.Join(t.TempDir(), "gone.yaml")); ok {
-			t.Errorf("fileFingerprint(absent) = %q, true; want it skipped", h)
-		}
-	})
-
-	t.Run("ignores config.yaml", func(t *testing.T) {
-		dir := t.TempDir()
-		fixtureConfig := config.DefaultConfig()
-		fixtureConfig.LogLevel = "debug"
-		configtest.WriteConfig(t, dir, fixtureConfig)
-
-		if fp := mustFingerprint(t, dir); len(fp) != 0 {
-			t.Errorf("fingerprint = %v, want config.yaml left out", fp)
-		}
-	})
-}
-
-func TestChangedPaths(t *testing.T) {
-	tests := []struct {
-		name string
-		prev map[string]string
-		curr map[string]string
-		want []string
-	}{
-		{name: "no change", prev: map[string]string{"a": "1"}, curr: map[string]string{"a": "1"}, want: nil},
-		{
-			name: "nil prev reports all current",
-			prev: nil,
-			curr: map[string]string{"a": "1", "b": "2"},
-			want: []string{"a", "b"},
-		},
-		{
-			name: "added file",
-			prev: map[string]string{"a": "1"},
-			curr: map[string]string{"a": "1", "b": "2"},
-			want: []string{"b"},
-		},
-		{
-			name: "removed file",
-			prev: map[string]string{"a": "1", "b": "2"},
-			curr: map[string]string{"a": "1"},
-			want: []string{"b"},
-		},
-		{
-			name: "modified hash",
-			prev: map[string]string{"a": "1"},
-			curr: map[string]string{"a": "9"},
-			want: []string{"a"},
-		},
-		{
-			name: "rename is add plus remove",
-			prev: map[string]string{"a": "1"},
-			curr: map[string]string{"b": "1"},
-			want: []string{"a", "b"},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := changedPaths(tt.prev, tt.curr); !reflect.DeepEqual(got, tt.want) {
-				t.Errorf("changedPaths(%v, %v) = %v, want %v", tt.prev, tt.curr, got, tt.want)
-			}
-		})
-	}
-}
-
-func TestApplyConfig_keepsServersAndProjectionsWhileTheServerFilesCantBeListed(t *testing.T) {
+func TestApplyServerFile_keepsServersAndProjectionsWhileTheServerFilesCantBeListed(t *testing.T) {
 	srv := newInternalTestServer(t)
 	if err := srv.AddConnection(
 		t.Context(),
@@ -168,10 +26,7 @@ func TestApplyConfig_keepsServersAndProjectionsWhileTheServerFilesCantBeListed(t
 	); err != nil {
 		t.Fatal(err)
 	}
-	srv.projections.reload(
-		map[string]map[string]*config.ProjectionConfig{"svc": {"getData": {Alias: "fetch"}}},
-		config.Servers{},
-	)
+	srv.projections.setAll("svc", map[string]*config.ProjectionConfig{"getData": {Alias: "fetch"}})
 	configtest.WriteServer(t, srv.configDir, config.ServerConfig{Name: "svc", Command: "run"})
 	serversDir := filepath.Join(srv.configDir, "servers")
 	if err := os.Chmod(serversDir, 0); err != nil {
@@ -183,7 +38,6 @@ func TestApplyConfig_keepsServersAndProjectionsWhileTheServerFilesCantBeListed(t
 		}
 	})
 
-	srv.applyConfig()
 	srv.applyServerFile("svc")
 
 	if !srv.isKnownServer("svc") {
@@ -192,6 +46,98 @@ func TestApplyConfig_keepsServersAndProjectionsWhileTheServerFilesCantBeListed(t
 	if !srv.projections.has("svc") {
 		t.Error("svc's projections were dropped because its servers dir couldn't be listed")
 	}
+}
+
+func TestConfigReload_aServerBusyAtThePollKeepsItsAliasUntilItsURLEditApplies(t *testing.T) {
+	srv, fc := newRetryTestServer(t)
+	installAliasedPing(t, srv, "old")
+	checked := make(chan struct{}, 8)
+	ctx, cancel := context.WithCancel(context.Background())
+	stopped := make(chan struct{})
+	go func() { defer close(stopped); srv.runConfigReload(ctx, func() { checked <- struct{}{} }) }()
+	t.Cleanup(func() { cancel(); <-stopped })
+	testutil.WaitForReceive(t, checked, "the first poll check")
+
+	configtest.WriteServer(t, srv.configDir, svcWithPingAlias("run-v2", "new"))
+	unlock := srv.serverLocks.lock("svc")
+	fc.Advance(configPollInterval)
+	testutil.WaitForReceive(t, checked, "the poll check while svc is busy")
+
+	if got := registeredToolNames(srv); !slices.Equal(got, []string{"svc.old"}) {
+		t.Errorf("tools while svc is busy = %v, want [svc.old]: the running server took the edit's alias", got)
+	}
+	unlock()
+	fc.Advance(configPollInterval)
+	testutil.WaitForReceive(t, checked, "the poll check after svc is free")
+
+	if got := runningCommand(srv, "svc"); got != "run-v2" {
+		t.Errorf("running svc's command = %q, want run-v2 from the edit", got)
+	}
+	if rule := srv.projections.exactRule("svc", "ping"); rule == nil || rule.Alias != "new" {
+		t.Errorf("live ping rule = %+v, want alias new", rule)
+	}
+}
+
+func TestReloadServerFiles_waitsForABusyServerThenAppliesItsAlias(t *testing.T) {
+	srv := newInternalTestServer(t)
+	installAliasedPing(t, srv, "old")
+	configtest.WriteServer(t, srv.configDir, svcWithPingAlias("run", "check"))
+	unlock := srv.serverLocks.lock("svc")
+	var reply any
+	done := make(chan struct{})
+	go func() { defer close(done); reply, _ = srv.reloadServerFiles() }()
+	waitUntil(
+		t,
+		"reload waits for svc or finishes",
+		func() bool { return srv.NameLockCallers("svc") == 2 || isClosed(done) },
+	)
+
+	if isClosed(done) {
+		t.Error("reload finished while svc was busy, skipping its edit")
+	}
+	unlock()
+	<-done
+
+	want := map[string]any{"ok": true, "loaded": map[string]int{"svc": 1}}
+	if !reflect.DeepEqual(reply, want) {
+		t.Errorf("reload reply = %v, want %v", reply, want)
+	}
+	if got := registeredToolNames(srv); !slices.Equal(got, []string{"svc.check"}) {
+		t.Errorf("tools after reload = %v, want [svc.check]", got)
+	}
+}
+
+func installAliasedPing(t *testing.T, srv *Server, alias string) {
+	t.Helper()
+	configtest.WriteServer(t, srv.configDir, svcWithPingAlias("run", alias))
+	sc, err := config.LoadServer(srv.configDir, "svc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn := &transport.FakeConnection{
+		Tools: []transport.ToolDefinition{{Name: "ping", InputSchema: json.RawMessage(`{}`)}},
+	}
+	if err := srv.AddConnection(t.Context(), sc, conn); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func svcWithPingAlias(command, alias string) config.ServerConfig {
+	return config.ServerConfig{
+		Name:        "svc",
+		Command:     command,
+		Projections: map[string]*config.ProjectionConfig{"ping": {Alias: alias}},
+	}
+}
+
+func runningCommand(srv *Server, name string) string {
+	u := srv.upstreams.get(name)
+	if u == nil {
+		return ""
+	}
+	u.mu.RLock()
+	defer u.mu.RUnlock()
+	return u.cfg.Command
 }
 
 func TestBrokenServerOutcome_keepsTheConfigOfAServerMiniLoadedBefore(t *testing.T) {

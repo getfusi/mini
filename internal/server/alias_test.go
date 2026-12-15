@@ -251,12 +251,12 @@ func TestAlias_reloadUpdatesAliases(t *testing.T) {
 			srv := newTestServer(t, server.Params{ConfigDir: dir})
 			t.Cleanup(srv.Close)
 
-			configtest.WriteServer(t, dir, config.ServerConfig{Name: "gh"})
+			configtest.WriteServer(t, dir, config.ServerConfig{Name: "gh", Command: "run"})
 
 			fake := fakeConn("list_pull_requests")
 			srv.AddConnection(
 				context.Background(),
-				config.ServerConfig{Name: "gh", Projections: tt.initialProjection},
+				config.ServerConfig{Name: "gh", Command: "run", Projections: tt.initialProjection},
 				fake,
 			)
 

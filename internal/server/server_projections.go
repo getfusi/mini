@@ -2,6 +2,7 @@ package server
 
 import (
 	"maps"
+	"reflect"
 	"slices"
 	"sync"
 
@@ -91,19 +92,16 @@ func (p *serverProjections) forget(server string) {
 	delete(p.byServer, server)
 }
 
-func (p *serverProjections) reload(loaded map[string]map[string]*config.ProjectionConfig, servers config.Servers) {
-	next := cloneEachServer(loaded)
+func (p *serverProjections) setAll(server string, rules map[string]*config.ProjectionConfig) (changed bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	for name, live := range p.byServer {
-		if keepsLiveProjections(servers, name) {
-			next[name] = live
-		}
+	if reflect.DeepEqual(p.byServer[server], rules) {
+		return false
 	}
-	p.byServer = next
-}
-
-func keepsLiveProjections(servers config.Servers, name string) bool {
-	sc, loaded := servers.Find(name)
-	return servers.IsBroken(name) || (loaded && sc.ProjectionsErr != nil)
+	if rules == nil {
+		delete(p.byServer, server)
+	} else {
+		p.byServer[server] = maps.Clone(rules)
+	}
+	return true
 }

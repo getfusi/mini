@@ -2,11 +2,7 @@ package server
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"os"
 	"slices"
-	"sort"
 	"sync"
 	"time"
 
@@ -57,9 +53,7 @@ func (s *Server) runConfigReload(ctx context.Context, afterCheck func()) {
 	if afterCheck == nil {
 		afterCheck = func() {}
 	}
-	last, _ := s.fingerprintOrWarn()
 	// An edit made between startup's read and this poller is only caught by applying the config once now.
-	s.applyConfig()
 	s.applyServerFiles()
 	s.notifyIfToolsChanged()
 	ticker := s.clock.NewTicker(configPollInterval)
@@ -68,7 +62,6 @@ func (s *Server) runConfigReload(ctx context.Context, afterCheck func()) {
 	for {
 		select {
 		case <-ticker.Chan():
-			last = s.reloadIfConfigChanged(last)
 			s.applyServerFiles()
 			s.notifyIfToolsChanged()
 			afterCheck()
@@ -78,106 +71,21 @@ func (s *Server) runConfigReload(ctx context.Context, afterCheck func()) {
 	}
 }
 
-func (s *Server) reloadIfConfigChanged(last map[string]string) map[string]string {
-	current, ok := s.fingerprintOrWarn()
-	if !ok {
-		return last
-	}
-	changed := changedPaths(last, current)
-	if len(changed) == 0 {
-		return last
-	}
-	if fresh := s.applyConfig(); len(fresh) > 0 {
-		s.logger.Info("projections reloaded", "files", changed)
-	}
-	return current
-}
-
-func (s *Server) applyConfig() map[string]int {
-	_, fresh, err := s.applyReload()
-	if err != nil {
-		s.logger.Warn("config reload: keeping the current config", "err", err)
-		return nil
-	}
-	return fresh
-}
-
-func (s *Server) fingerprintOrWarn() (map[string]string, bool) {
-	fp, err := fingerprintConfigSources(s.configDir)
-	if err != nil {
-		s.logger.Warn("config reload: fingerprint config sources", "err", err)
-		return nil, false
-	}
-	return fp, true
-}
-
-func fingerprintConfigSources(configDir string) (map[string]string, error) {
-	paths, err := config.ServerDirFiles(configDir)
-	if err != nil {
-		return nil, err
-	}
-	fp := make(map[string]string, len(paths))
-	for _, p := range paths {
-		if h, ok := fileFingerprint(p); ok {
-			fp[p] = h
-		}
-	}
-	return fp, nil
-}
-
-const unreadableFingerprint = "unreadable"
-
-func fileFingerprint(path string) (string, bool) {
-	data, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
-		return "", false
-	}
-	if err != nil {
-		// Not a scan failure: the loader reports it and holds back only this file's server.
-		return unreadableFingerprint, true
-	}
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:]), true
-}
-
-func changedPaths(prev, curr map[string]string) []string {
-	var changed []string
-	for p, h := range curr {
-		if prev[p] != h {
-			changed = append(changed, p)
-		}
-	}
-	for p := range prev {
-		if _, ok := curr[p]; !ok {
-			changed = append(changed, p)
-		}
-	}
-	sort.Strings(changed)
-	return changed
-}
-
-func (s *Server) applyReload() (config.Servers, map[string]int, error) {
-	// Otherwise a set_projection between this load and the replace would be overwritten by the file's older contents.
-	s.persistMu.Lock()
-	defer s.persistMu.Unlock()
+func (s *Server) reloadServerFiles() (any, error) {
 	servers, err := config.LoadServers(s.configDir)
 	if err != nil {
-		return config.Servers{}, nil, err
+		return nil, err
 	}
-	s.logReloadProblems(servers)
-	projections := loadedProjections(servers.Loaded)
-	fresh := projectionCounts(projections)
-	s.projections.reload(projections, servers)
-	s.republishAllTools()
-	return servers, fresh, nil
-}
-
-func (s *Server) reloadProjections() (any, error) {
-	servers, fresh, err := s.applyReload()
+	names, err := s.namesToApply()
 	if err != nil {
 		return nil, err
 	}
-	return buildReloadResult(servers, fresh), nil
+	for _, name := range names {
+		unlock := s.serverLocks.lock(name)
+		s.reconcileLocked(name)
+		unlock()
+	}
+	return buildReloadResult(servers, projectionCounts(loadedProjections(servers.Loaded))), nil
 }
 
 func buildReloadResult(servers config.Servers, fresh map[string]int) map[string]any {
@@ -200,29 +108,36 @@ func sourceErrorPaths(errors []config.SourceError) []string {
 	return paths
 }
 
-func (s *Server) logReloadProblems(servers config.Servers) {
-	for _, se := range servers.Broken {
-		s.logger.Warn(
-			"server config fails to load, "+s.brokenServerOutcome(se.ServerName),
-			"server",
-			se.ServerName,
-			"path",
-			se.Path,
-			"err",
-			se.Err,
-		)
+// The poll reads every file on every tick, so a file left broken would otherwise warn every few seconds.
+type loggedProblems struct {
+	mu       sync.Mutex
+	byServer map[string]string
+}
+
+func (l *loggedProblems) isNew(name, problem string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.byServer[name] == problem {
+		return false
 	}
-	for _, se := range servers.BrokenProjections() {
-		s.logger.Warn(
-			"projections fail to load, "+s.brokenProjectionsOutcome(se.ServerName),
-			"server",
-			se.ServerName,
-			"path",
-			se.Path,
-			"err",
-			se.Err,
-		)
+	if l.byServer == nil {
+		l.byServer = make(map[string]string)
 	}
+	l.byServer[name] = problem
+	return true
+}
+
+func (l *loggedProblems) forget(name string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	delete(l.byServer, name)
+}
+
+func (s *Server) logFileProblem(name, message string, err error) {
+	if !s.loggedProblems.isNew(name, err.Error()) {
+		return
+	}
+	s.logger.Warn(message, "server", name, "path", config.ServerPath(s.configDir, name), "err", err)
 }
 
 func (s *Server) brokenServerOutcome(name string) string {

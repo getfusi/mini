@@ -53,12 +53,16 @@ func (s *Server) reconcileLocked(name string) {
 }
 
 func (s *Server) applySaved(name string, start func(config.ServerConfig)) {
-	sc, saved := s.lookupSavedServer(name)
+	sc, saved, err := s.lookupSavedServer(name)
 	switch saved {
 	case savedGone:
 		s.removeIfRunning(name)
+		s.projections.forget(name)
+		s.loggedProblems.forget(name)
 	case savedUnreadable:
-		return
+		if err != nil {
+			s.logFileProblem(name, "server config fails to load, "+s.brokenServerOutcome(name), err)
+		}
 	case savedStartable:
 		start(sc)
 	}
@@ -72,17 +76,17 @@ const (
 	savedUnreadable
 )
 
-func (s *Server) lookupSavedServer(name string) (config.ServerConfig, savedState) {
+func (s *Server) lookupSavedServer(name string) (config.ServerConfig, savedState, error) {
 	sc, found, err := config.LookupServer(s.configDir, name)
 	switch {
 	case err != nil:
-		return sc, savedUnreadable
+		return sc, savedUnreadable, err
 	case !found || !sc.IsEnabled():
-		return sc, savedGone
+		return sc, savedGone, nil
 	case sc.Command == "" && sc.URL == "": // an empty or half-written file decodes without error
-		return sc, savedUnreadable
+		return sc, savedUnreadable, nil
 	}
-	return sc, savedStartable
+	return sc, savedStartable, nil
 }
 
 func (s *Server) removeIfRunning(name string) {
@@ -93,7 +97,26 @@ func (s *Server) removeIfRunning(name string) {
 	s.logger.Info("server removed by config change", "server", name)
 }
 
+func (s *Server) applySavedProjections(sc config.ServerConfig) (changed bool) {
+	if sc.ProjectionsErr != nil {
+		s.logFileProblem(
+			sc.Name,
+			"projections fail to load, "+s.brokenProjectionsOutcome(sc.Name),
+			sc.ProjectionsErr.Err,
+		)
+		return false
+	}
+	s.loggedProblems.forget(sc.Name)
+	if !s.projections.setAll(sc.Name, sc.Projections) {
+		return false
+	}
+	s.logger.Info("projections reloaded", "server", sc.Name)
+	return true
+}
+
 func (s *Server) applySavedServer(sc config.ServerConfig) {
+	// Set before a replace, so the old server is never republished under the new rules.
+	rulesChanged := s.applySavedProjections(sc)
 	switch {
 	case !s.isKnownServer(sc.Name):
 		s.logger.Info("server added by config change", "server", sc.Name)
@@ -107,6 +130,9 @@ func (s *Server) applySavedServer(sc config.ServerConfig) {
 		s.replace(sc.Name, s.newUpstreamServer(sc))
 	default:
 		s.applyPermissions(sc)
+		if rulesChanged {
+			s.republishServerTools(sc.Name)
+		}
 	}
 }
 
