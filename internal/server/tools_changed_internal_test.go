@@ -65,11 +65,12 @@ func assertNoToolsChanged(t *testing.T, stream <-chan json.RawMessage) {
 }
 
 func receiveCount(stream <-chan json.RawMessage) int {
-	select {
-	case <-stream:
-		return 1
-	default:
-		return 0
+	for n := 0; ; n++ {
+		select {
+		case <-stream:
+		default:
+			return n
+		}
 	}
 }
 
@@ -292,4 +293,12 @@ func readyAgentStream(srv *Server) <-chan json.RawMessage {
 	session.clientReady.Store(true)
 	stream, _ := session.openToolsChangedStream()
 	return stream
+}
+
+func startListing(srv *Server, sc config.ServerConfig, tool string) {
+	listed := transport.ToolList{Tools: []transport.ToolDefinition{{Name: tool, InputSchema: json.RawMessage(`{}`)}}}
+	srv.startWith(sc, func(context.Context) (transport.Connection, transport.ToolList, error) {
+		return &transport.FakeConnection{}, listed, nil
+	})
+	srv.WaitForOpenLoops()
 }

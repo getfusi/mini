@@ -4,6 +4,7 @@ package server_test
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 
 	"github.com/getfusi/mini/internal/config"
@@ -51,25 +52,64 @@ func TestNotification_toolsChangedAfterRemoveServer(t *testing.T) {
 }
 
 func TestNotification_toolsChangedAfterSetProjectionChangesAnAlias(t *testing.T) {
-	srv := serverWithPing(t, config.ServerConfig{Name: "svc", Command: "run"})
-
-	msgs := serveAll(t, srv,
-		notification("notifications/initialized", nil),
-		callTool("config", map[string]any{
-			"action": "set_projection", "server": "svc", "tool": "ping", "projection": map[string]any{"alias": "check"},
-		}),
-	)
-
-	if n := countMethod(msgs, "notifications/tools/list_changed"); n != 1 {
-		t.Errorf("set_projection of an alias sent %d notifications/tools/list_changed, want 1; got: %v", n, msgs)
+	cases := map[string]struct {
+		savedAlias, tool, alias, wantName string
+	}{
+		"setting an alias":                   {tool: "ping", alias: "check", wantName: "check"},
+		"setting the alias back to its name": {savedAlias: "check", tool: "check", alias: "ping", wantName: "ping"},
 	}
-	assertCallSuccess(
-		assertCallSuccessParams{T: t, Server: srv, ServerName: "svc", ToolName: "check", WantSuccess: true},
-	)
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			sc := config.ServerConfig{Name: "svc", Command: "run"}
+			if tc.savedAlias != "" {
+				sc.Projections = map[string]*config.ProjectionConfig{"ping": {Alias: tc.savedAlias}}
+			}
+			srv := savedServerWithPing(t, sc)
+
+			msgs := serveAll(t, srv,
+				notification("notifications/initialized", nil),
+				callTool("config", map[string]any{
+					"action": "set_projection", "server": "svc", "tool": tc.tool,
+					"projection": map[string]any{"alias": tc.alias},
+				}),
+			)
+
+			if n := countMethod(msgs, "notifications/tools/list_changed"); n != 1 {
+				t.Errorf(
+					"set_projection of an alias sent %d notifications/tools/list_changed, want 1; got: %v",
+					n,
+					msgs,
+				)
+			}
+			if got := setProjectionReplyTool(t, msgs); got != "svc."+tc.wantName {
+				t.Errorf("set_projection replied tool %q, want the name agents now see, svc.%s", got, tc.wantName)
+			}
+			assertCallSuccess(
+				assertCallSuccessParams{T: t, Server: srv, ServerName: "svc", ToolName: tc.wantName, WantSuccess: true},
+			)
+		})
+	}
+}
+
+func setProjectionReplyTool(t *testing.T, msgs []map[string]any) string {
+	t.Helper()
+	for _, m := range msgs {
+		result, _ := m["result"].(map[string]any)
+		if _, isCall := result["content"]; !isCall {
+			continue
+		}
+		var reply struct{ Tool string }
+		if err := json.Unmarshal([]byte(toolResultText(t, m)), &reply); err != nil {
+			t.Fatalf("set_projection reply is not JSON: %v", err)
+		}
+		return reply.Tool
+	}
+	t.Fatalf("no set_projection reply in %v", msgs)
+	return ""
 }
 
 func TestNotification_toolsChangedAfterReloadChangesAnAlias(t *testing.T) {
-	srv := serverWithPing(t, config.ServerConfig{Name: "svc", Command: "run"})
+	srv := savedServerWithPing(t, config.ServerConfig{Name: "svc", Command: "run"})
 	writeTestServerConfig(t, srv, config.ServerConfig{
 		Name: "svc", Command: "run", Projections: map[string]*config.ProjectionConfig{"ping": {Alias: "check"}},
 	})
@@ -88,7 +128,7 @@ func TestNotification_toolsChangedAfterReloadChangesAnAlias(t *testing.T) {
 }
 
 func TestNotification_noNotificationWhenSetProjectionOnlyChangesTrimming(t *testing.T) {
-	srv := serverWithPing(t, config.ServerConfig{Name: "svc", Command: "run"})
+	srv := savedServerWithPing(t, config.ServerConfig{Name: "svc", Command: "run"})
 
 	msgs := serveAll(t, srv,
 		notification("notifications/initialized", nil),
@@ -105,7 +145,7 @@ func TestNotification_noNotificationWhenSetProjectionOnlyChangesTrimming(t *test
 	}
 }
 
-func serverWithPing(t *testing.T, sc config.ServerConfig) *server.Server {
+func savedServerWithPing(t *testing.T, sc config.ServerConfig) *server.Server {
 	t.Helper()
 	srv := newTestServer(t, server.Params{})
 	writeTestServerConfig(t, srv, sc)

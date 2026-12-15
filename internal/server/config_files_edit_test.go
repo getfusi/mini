@@ -265,6 +265,21 @@ func TestServerReload_anAliasOnlyEdit_renamesTheToolAndNotifiesAgents(t *testing
 	}
 }
 
+func TestServerReload_anAliasSavedBeforeThePollerStarts_isAnnouncedByItsFirstPass(t *testing.T) {
+	e := newServerReloadEnv(t)
+	e.writeServer(config.ServerConfig{Name: "svc", Transport: "http", URL: e.upstream.URL})
+	e.connectConfigured()
+	agent := openAgent(t, e.srv)
+
+	e.writeServer(config.ServerConfig{
+		Name: "svc", Transport: "http", URL: e.upstream.URL,
+		Projections: map[string]*config.ProjectionConfig{"ping": {Alias: "check"}},
+	})
+	e.startPoller()
+
+	agent.waitForLine("notifications/tools/list_changed")
+}
+
 func TestServerReload_editedHidden_appliesWithoutAReconnect(t *testing.T) {
 	e := newServerReloadEnv(t)
 	e.upstream = mcptest.NewHTTP(t, mcptest.Upstream{Tools: append(pingTools, otherTools...)})

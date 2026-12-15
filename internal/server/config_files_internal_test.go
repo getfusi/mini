@@ -339,7 +339,6 @@ func TestSetPermissions(t *testing.T) {
 		if err := srv.AddConnection(t.Context(), config.ServerConfig{Name: "svc"}, conn); err != nil {
 			t.Fatal(err)
 		}
-		srv.reg.TakeListChanged()
 		return srv, srv.upstreams.get("svc")
 	}
 
@@ -347,7 +346,7 @@ func TestSetPermissions(t *testing.T) {
 		srv, u := running(t)
 
 		u.setPermissions(srv, hidePing)
-		if !srv.reg.TakeListChanged() {
+		if !srv.reg.ConsumeListingChange() {
 			t.Fatal("hiding a listed tool reported no change to what agents see")
 		}
 		u.republishTools(srv)
@@ -360,7 +359,7 @@ func TestSetPermissions(t *testing.T) {
 		srv, u := running(t)
 
 		u.setPermissions(srv, &config.PermissionsConfig{Hidden: []string{"absent"}})
-		if srv.reg.TakeListChanged() {
+		if srv.reg.ConsumeListingChange() {
 			t.Error("hiding an absent tool reported a change, which would notify agents for nothing")
 		}
 	})
@@ -369,7 +368,7 @@ func TestSetPermissions(t *testing.T) {
 		u.beginStop()
 
 		u.setPermissions(srv, hidePing)
-		if srv.reg.TakeListChanged() || srv.ToolCount("svc") != 2 {
+		if srv.reg.ConsumeListingChange() || srv.ToolCount("svc") != 2 {
 			t.Errorf("a stopped svc took the edit: %d tools listed, want its 2 left as they were", srv.ToolCount("svc"))
 		}
 	})

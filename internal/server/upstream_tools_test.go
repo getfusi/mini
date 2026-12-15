@@ -34,6 +34,18 @@ func TestToolsChangedRefreshesOnlyNotifyingUpstream(t *testing.T) {
 	})
 }
 
+func TestToolsChangedRefresh_aChangedListTellsAgentsWithoutWaitingForATick(t *testing.T) {
+	srv := newTestServer(t, server.Params{})
+	conn := fakeConn("old")
+	addProxyConn(addProxyConnParams{T: t, Server: srv, Name: "svc", Connection: conn})
+	agent := openAgent(t, srv)
+
+	conn.SetTools(fakeConn("new").Tools)
+	emitToolsChanged(conn)
+
+	agent.waitForLine("notifications/tools/list_changed")
+}
+
 func TestToolsChangedRefreshFailureKeepsOldCatalog(t *testing.T) {
 	srv := newTestServer(t, server.Params{})
 	defer srv.Close()

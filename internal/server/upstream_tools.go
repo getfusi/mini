@@ -158,7 +158,7 @@ func (s *Server) republishAllTools() {
 	}
 }
 
-func (s *Server) republishServer(name string) {
+func (s *Server) republishServerTools(name string) {
 	if u := s.upstreams.get(name); u != nil {
 		u.republishTools(s)
 	}

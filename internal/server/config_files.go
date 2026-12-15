@@ -58,6 +58,7 @@ func (s *Server) applySaved(name string, start func(config.ServerConfig)) {
 	case savedGone:
 		s.removeIfRunning(name)
 	case savedUnreadable:
+		return
 	case savedStartable:
 		start(sc)
 	}

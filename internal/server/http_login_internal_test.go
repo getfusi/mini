@@ -411,3 +411,17 @@ func TestRetriesAfter(t *testing.T) {
 		})
 	}
 }
+
+func TestServeLogin_aLoginThatAppliesAnEditTellsAgentsBeforeTheURLLine(t *testing.T) {
+	f := newLoginFixture(t, authtest.OAuthMCPServerParams{})
+	before := f.sc
+	before.Headers = map[string]string{"X-Before-Edit": "1"}
+	startListing(f.srv, before, "ping")
+	stream := readyAgentStream(f.srv)
+
+	f.postLogin(t.Context(), t, "svc").authURL(t)
+
+	if got := receiveCount(stream); got != 1 {
+		t.Errorf("a login that replaced svc and its listed tools sent %d tools/list_changed, want 1", got)
+	}
+}
