@@ -154,8 +154,8 @@ func TestPerSession_anUpstreamThatStartsRefusingAnonymousCalls_isRedialedAndNeed
 	if refused := httpExecToolText(call); refused == "pong" {
 		t.Fatal("a call the upstream refused succeeded")
 	}
-	if redial := httpExecToolText(call); !strings.Contains(redial, "mini auth svc") {
-		t.Errorf("call after the refusal = %q, want the redial to report the remedy `mini auth svc`", redial)
+	if redial := httpExecToolText(call); !strings.Contains(redial, "mini login svc") {
+		t.Errorf("call after the refusal = %q, want the redial to report the remedy `mini login svc`", redial)
 	}
 	if !config.IsOAuthDetected(configDir, "svc") {
 		t.Error("the redial did not record that svc now needs a login")
