@@ -83,7 +83,7 @@ func newServer(p serverInitParams) *Server {
 		upstreams:        newUpstreamSet(),
 		startupChanged:   newBroadcast(),
 		stopWaiting:      make(chan struct{}),
-		projections:      &serverProjections{byServer: p.Projections},
+		projections:      newServerProjections(p.Projections),
 		projDefaults:     projection.DefaultsFrom(p.Config),
 		logins:           newLogins(),
 		logger:           p.Logger,

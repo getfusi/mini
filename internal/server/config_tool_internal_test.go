@@ -38,7 +38,7 @@ func TestSetServerProjectionWaitsForPersistLockBeforeMemoryUpdate(t *testing.T) 
 		t.Fatalf("setServerProjection completed while persistMu was held: %v", err)
 	case <-time.After(20 * time.Millisecond):
 	}
-	if p := srv.projectionForTest("svc", "myTool"); p != nil {
+	if p := srv.projections.exactRule("svc", "myTool"); p != nil {
 		t.Fatal("projection was visible in memory before persistence lock was acquired")
 	}
 
@@ -46,11 +46,7 @@ func TestSetServerProjectionWaitsForPersistLockBeforeMemoryUpdate(t *testing.T) 
 	if err := <-done; err != nil {
 		t.Fatalf("setServerProjection failed after releasing persistMu: %v", err)
 	}
-	if p := srv.projectionForTest("svc", "myTool"); p == nil {
+	if p := srv.projections.exactRule("svc", "myTool"); p == nil {
 		t.Fatal("projection was not stored after persistence completed")
 	}
-}
-
-func (s *Server) projectionForTest(serverName, tool string) *config.ProjectionConfig {
-	return s.projections.forServer(serverName)[tool]
 }

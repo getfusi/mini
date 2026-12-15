@@ -151,7 +151,7 @@ func (s *Server) publishTools(u *upstreamServer, defs []transport.ToolDefinition
 		Name:            u.cfg.Name,
 		Defs:            defs,
 		Perm:            u.appliedPermissions,
-		AliasByToolName: config.AliasesFromProjections(s.projections.forServer(u.cfg.Name)),
+		AliasByToolName: config.AliasesFromProjections(s.projections.snapshot(u.cfg.Name)),
 	})
 }
 

@@ -87,8 +87,8 @@ func (s *Server) RunConfigReload(ctx context.Context, afterCheck func()) {
 	s.runConfigReload(ctx, afterCheck)
 }
 
-func (s *Server) ReplaceProjections(p map[string]map[string]*config.ProjectionConfig) {
-	s.projections.replaceAll(p, config.Servers{})
+func (s *Server) ReloadProjectionsFrom(loaded map[string]map[string]*config.ProjectionConfig) {
+	s.projections.reload(loaded, config.Servers{})
 }
 
 // WaitForOpenLoops waits until no server's open loop is running: a first connect or reconnect has
@@ -117,7 +117,7 @@ func (s *Server) WaitForLogins() { s.logins.wait() }
 func (s *Server) ConfigDir() string { return s.configDir }
 
 func (s *Server) LiveProjection(server, tool string) *config.ProjectionConfig {
-	return s.projections.forServer(server)[tool]
+	return s.projections.exactRule(server, tool)
 }
 
 const ConfigPollInterval = configPollInterval

@@ -90,7 +90,7 @@ func (s *Server) swapIn(name string, next *upstreamServer, reason retireReason) 
 	}
 	s.startupChanged.signal()
 	if next != nil {
-		s.projections.setIfNone(next.cfg.Name, next.cfg.Projections)
+		s.projections.seedIfAbsent(next.cfg.Name, next.cfg.Projections)
 	}
 	return true
 }

@@ -17,7 +17,7 @@ type projectionRules struct {
 func (s *Server) rulesFor(server, tool string, session *Session) projectionRules {
 	return projectionRules{
 		Session: session.Projection(toolFullName(server, tool)),
-		Server:  s.projections.forServer(server)[tool],
+		Server:  s.projections.exactRule(server, tool),
 	}
 }
 
@@ -62,7 +62,7 @@ func (s *Server) toolForAlias(server, alias string) (string, bool) {
 }
 
 func (s *Server) configuredAliases(server string) ([]string, map[string]string) {
-	rules := s.projections.forServer(server)
+	rules := s.projections.snapshot(server)
 	return slices.Collect(maps.Keys(rules)), config.AliasesFromProjections(rules)
 }
 

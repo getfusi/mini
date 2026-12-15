@@ -332,13 +332,13 @@ func TestConnectUpstreams_projectionsReloadedDuringRetry_installUsesLiveProjecti
 			r := startupRetry{clock: clock.NewFake()}
 			r.srv = newConnectTestServerLogging(t, discardLogs(), r.clock)
 			defer r.srv.Close()
-			r.srv.ReplaceProjections(aliasPing("old_alias"))
+			r.srv.ReloadProjectionsFrom(aliasPing("old_alias"))
 			r.srv.ConnectUpstreams([]config.ServerConfig{
 				{Name: "svc", Transport: "http", URL: ts.URL, Projections: aliasPing("old_alias")["svc"]},
 			})
 
 			r.waitForBackoffTimer(t)
-			r.srv.ReplaceProjections(tc.reloaded)
+			r.srv.ReloadProjectionsFrom(tc.reloaded)
 			r.clock.Advance(time.Second)
 			r.srv.WaitForOpenLoops()
 

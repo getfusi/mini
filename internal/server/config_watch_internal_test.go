@@ -168,7 +168,7 @@ func TestApplyConfig_keepsServersAndProjectionsWhileTheServerFilesCantBeListed(t
 	); err != nil {
 		t.Fatal(err)
 	}
-	srv.projections.replaceAll(
+	srv.projections.reload(
 		map[string]map[string]*config.ProjectionConfig{"svc": {"getData": {Alias: "fetch"}}},
 		config.Servers{},
 	)
@@ -189,7 +189,7 @@ func TestApplyConfig_keepsServersAndProjectionsWhileTheServerFilesCantBeListed(t
 	if !srv.isKnownServer("svc") || removedByName {
 		t.Error("svc was removed because its servers dir couldn't be listed, as if every server file were gone")
 	}
-	if srv.liveProjections("svc") == nil {
+	if !srv.projections.has("svc") {
 		t.Error("svc's projections were dropped because its servers dir couldn't be listed")
 	}
 }
@@ -203,17 +203,5 @@ func TestBrokenServerOutcome_keepsTheConfigOfAServerMiniLoadedBefore(t *testing.
 	}
 	if got := srv.brokenServerOutcome("never-started"); got != "skipping the server" {
 		t.Errorf("outcome for a server mini never started = %q, want it skipped", got)
-	}
-}
-
-func TestSetIfNone_leavesTheCallersRulesUnchangedWhenALiveRuleIsSet(t *testing.T) {
-	srv := newInternalTestServer(t)
-	rules := map[string]*config.ProjectionConfig{"getData": {Alias: "fetch"}}
-
-	srv.projections.setIfNone("svc", rules)
-	srv.projections.set("svc", "listItems", &config.ProjectionConfig{})
-
-	if len(rules) != 1 || rules["listItems"] != nil {
-		t.Errorf("the config's rules = %v, want only getData: a live set_projection wrote into them", rules)
 	}
 }

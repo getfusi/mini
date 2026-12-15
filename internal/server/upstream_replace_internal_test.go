@@ -63,7 +63,7 @@ func TestReplaceConnected_afterClose_refusesAndClosesTheConn(t *testing.T) {
 
 func TestAddConnection_readsLiveAliasesWhileSetProjectionWritesThem(t *testing.T) {
 	srv := newInternalTestServer(t)
-	srv.projections.replaceAll(
+	srv.projections.reload(
 		map[string]map[string]*config.ProjectionConfig{"svc": {"getData": {Alias: "fetch"}}},
 		config.Servers{},
 	)
@@ -109,7 +109,7 @@ func TestAddConnection_namesToolsByTheLiveProjections(t *testing.T) {
 	})
 	t.Run("a reinstall whose config's projections failed to load keeps the live ones", func(t *testing.T) {
 		srv := newInternalTestServer(t)
-		srv.projections.replaceAll(map[string]map[string]*config.ProjectionConfig{"svc": aliased}, config.Servers{})
+		srv.projections.reload(map[string]map[string]*config.ProjectionConfig{"svc": aliased}, config.Servers{})
 		reloaded := config.ServerConfig{
 			Name:           "svc",
 			ProjectionsErr: &config.SourceError{ServerName: "svc", Err: errors.New("parse failed")},

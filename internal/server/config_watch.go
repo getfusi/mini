@@ -165,7 +165,7 @@ func (s *Server) applyReload() (config.Servers, map[string]int, error) {
 	s.logReloadProblems(servers)
 	projections := loadedProjections(servers.Loaded)
 	fresh := projectionCounts(projections)
-	s.projections.replaceAll(projections, servers)
+	s.projections.reload(projections, servers)
 	s.republishAllTools()
 	return servers, fresh, nil
 }
@@ -231,7 +231,7 @@ func (s *Server) brokenServerOutcome(name string) string {
 }
 
 func (s *Server) brokenProjectionsOutcome(name string) string {
-	if s.projections.forServer(name) != nil {
+	if s.projections.has(name) {
 		return "keeping the server's previous projections"
 	}
 	return "the server has no projections until the file loads"
@@ -245,11 +245,6 @@ func loadedProjections(servers []config.ServerConfig) map[string]map[string]*con
 		}
 	}
 	return projections
-}
-
-func keepsLiveProjections(servers config.Servers, name string) bool {
-	sc, loaded := servers.Find(name)
-	return servers.IsBroken(name) || (loaded && sc.ProjectionsErr != nil)
 }
 
 func projectionCounts(projections map[string]map[string]*config.ProjectionConfig) map[string]int {
