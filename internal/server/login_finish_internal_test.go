@@ -11,6 +11,7 @@ import (
 	"github.com/getfusi/mini/internal/auth"
 	"github.com/getfusi/mini/internal/auth/authtest"
 	"github.com/getfusi/mini/internal/config"
+	"github.com/getfusi/mini/internal/config/configtest"
 	"github.com/getfusi/mini/internal/testutil"
 )
 
@@ -91,5 +92,19 @@ func TestAwaitAuthAndReplace_tellsAgentsWhenTheReplaceRemovesListedTools(t *test
 
 	if got := receiveCount(stream); got != 1 {
 		t.Errorf("a login that replaced svc, whose new connect failed, sent %d tools/list_changed, want 1", got)
+	}
+}
+
+func TestReplaceAfterLogin_appliesAnAliasEditedInTheFile(t *testing.T) {
+	srv := newInternalTestServer(t)
+	installAliasedPing(t, srv, "old")
+	configtest.WriteServer(t, srv.configDir, svcWithPingAlias("run", "new"))
+	unlock := srv.serverLocks.lock("svc")
+
+	srv.replaceAfterLogin("svc")
+	unlock()
+
+	if rule := srv.projections.exactRule("svc", "ping"); rule == nil || rule.Alias != "new" {
+		t.Errorf("live ping rule after the login's replace = %+v, want the file's alias new", rule)
 	}
 }

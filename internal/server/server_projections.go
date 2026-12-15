@@ -67,6 +67,10 @@ func (p *serverProjections) set(server, tool string, rule *config.ProjectionConf
 	defer p.mu.Unlock()
 	if rule == nil {
 		delete(p.byServer[server], tool)
+		// An empty map would differ from a file with no projections, so the next poll would see a change.
+		if len(p.byServer[server]) == 0 {
+			delete(p.byServer, server)
+		}
 		return
 	}
 	if p.byServer[server] == nil {
@@ -92,7 +96,7 @@ func (p *serverProjections) forget(server string) {
 	delete(p.byServer, server)
 }
 
-func (p *serverProjections) setAll(server string, rules map[string]*config.ProjectionConfig) (changed bool) {
+func (p *serverProjections) setServer(server string, rules map[string]*config.ProjectionConfig) (changed bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if reflect.DeepEqual(p.byServer[server], rules) {

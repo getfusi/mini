@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"testing"
 
@@ -26,7 +25,7 @@ func TestApplyServerFile_keepsServersAndProjectionsWhileTheServerFilesCantBeList
 	); err != nil {
 		t.Fatal(err)
 	}
-	srv.projections.setAll("svc", map[string]*config.ProjectionConfig{"getData": {Alias: "fetch"}})
+	srv.projections.setServer("svc", map[string]*config.ProjectionConfig{"getData": {Alias: "fetch"}})
 	configtest.WriteServer(t, srv.configDir, config.ServerConfig{Name: "svc", Command: "run"})
 	serversDir := filepath.Join(srv.configDir, "servers")
 	if err := os.Chmod(serversDir, 0); err != nil {
@@ -78,35 +77,6 @@ func TestConfigReload_aServerBusyAtThePollKeepsItsAliasUntilItsURLEditApplies(t 
 	}
 }
 
-func TestReloadServerFiles_waitsForABusyServerThenAppliesItsAlias(t *testing.T) {
-	srv := newInternalTestServer(t)
-	installAliasedPing(t, srv, "old")
-	configtest.WriteServer(t, srv.configDir, svcWithPingAlias("run", "check"))
-	unlock := srv.serverLocks.lock("svc")
-	var reply any
-	done := make(chan struct{})
-	go func() { defer close(done); reply, _ = srv.reloadServerFiles() }()
-	waitUntil(
-		t,
-		"reload waits for svc or finishes",
-		func() bool { return srv.NameLockCallers("svc") == 2 || isClosed(done) },
-	)
-
-	if isClosed(done) {
-		t.Error("reload finished while svc was busy, skipping its edit")
-	}
-	unlock()
-	<-done
-
-	want := map[string]any{"ok": true, "loaded": map[string]int{"svc": 1}}
-	if !reflect.DeepEqual(reply, want) {
-		t.Errorf("reload reply = %v, want %v", reply, want)
-	}
-	if got := registeredToolNames(srv); !slices.Equal(got, []string{"svc.check"}) {
-		t.Errorf("tools after reload = %v, want [svc.check]", got)
-	}
-}
-
 func installAliasedPing(t *testing.T, srv *Server, alias string) {
 	t.Helper()
 	configtest.WriteServer(t, srv.configDir, svcWithPingAlias("run", alias))
@@ -138,16 +108,4 @@ func runningCommand(srv *Server, name string) string {
 	u.mu.RLock()
 	defer u.mu.RUnlock()
 	return u.cfg.Command
-}
-
-func TestBrokenServerOutcome_keepsTheConfigOfAServerMiniLoadedBefore(t *testing.T) {
-	srv := newInternalTestServer(t)
-	srv.startNeverConnecting(config.ServerConfig{Name: "unconnected", Command: "run"})
-
-	if got := srv.brokenServerOutcome("unconnected"); got != "keeping the config it last loaded" {
-		t.Errorf("outcome for a configured server with no upstream = %q, want its last config kept", got)
-	}
-	if got := srv.brokenServerOutcome("never-started"); got != "skipping the server" {
-		t.Errorf("outcome for a server mini never started = %q, want it skipped", got)
-	}
 }

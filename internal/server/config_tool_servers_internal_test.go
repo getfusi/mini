@@ -78,7 +78,7 @@ func TestRemoveServerFromAgent_aSetProjectionOfTheNameWaitsUntilTheRemoveFinishe
 	configtest.WriteServer(t, srv.configDir, config.ServerConfig{Name: "svc", Command: "run"})
 	resume := pauseDetaching(t, srv)
 	removed := make(chan struct{})
-	go func() { defer close(removed); _, _ = srv.removeServerFromAgent("svc") }() // the outcome checked is set_projection's
+	go func() { defer close(removed); _, _ = srv.removeServerFromAgent("svc") }()
 	waitUntil(t, "the remove holds svc", func() bool { return srv.NameLockHeld("svc") })
 
 	set := make(chan error, 1)

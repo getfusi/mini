@@ -30,8 +30,7 @@ type Server struct {
 	clock            clock.Clock
 	daemonAuthToken  string
 	providerRegistry *provider.Registry
-	// Held across each add_server, remove_server, set_projection and config check of one name, so its saved
-	// and live states agree.
+	// Held across any change to one name's saved file and live server, so the two agree.
 	serverLocks nameLocks
 	// Lock ordering: serverLocks → u.mu → logins.mu; upstreamSet.mu, the projections', loggedProblems' and
 	// registry's locks and the goroutineGroups are leaves.

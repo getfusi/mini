@@ -92,7 +92,7 @@ func (s *Server) RunConfigReload(ctx context.Context, afterCheck func()) {
 }
 
 func (s *Server) SetLiveProjections(server string, rules map[string]*config.ProjectionConfig) {
-	s.projections.setAll(server, rules)
+	s.projections.setServer(server, rules)
 }
 
 // WaitForOpenLoops waits until no server's open loop is running: a first connect or reconnect has
