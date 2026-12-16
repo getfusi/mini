@@ -31,7 +31,7 @@ func (c *StdioConnection) handleMessage(ctx context.Context, line []byte) {
 		return
 	}
 	if message.JsonRPC == "" {
-		c.sawNonMCPLine.Store(true) // still handled below, so a server that leaves out "jsonrpc" keeps working
+		c.sawNonMCPLine.Store(true)
 	} else {
 		c.sawMCPMessage.Store(true)
 	}

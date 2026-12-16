@@ -129,14 +129,20 @@ func TestIntegrationStdioStartupCrashFailsOnceWithTheOriginalExit(t *testing.T) 
 }
 
 func TestIntegrationStdioCommandPrintingTextAndExitingSaysItIsNotMCP(t *testing.T) {
-	for _, mode := range []string{helperPrintsTextThenExits, helperPrintsJSONLogThenExits, helperPrintsTextOnceThenExits} {
+	for _, mode := range []string{
+		helperPrintsTextThenExits, helperPrintsJSONLogThenExits,
+		helperPrintsTextOnFirstStartOnly, helperPrintsTextOnRestartOnly,
+	} {
 		t.Run(mode, func(t *testing.T) {
 			command, _ := countedProtocolHelper(t, mode)
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			_, err := NewStdioConnection(ctx, command)
-			if !errors.Is(err, ErrNotMCPOutput) || !strings.Contains(err.Error(), "exited (exit status 3)") {
-				t.Fatalf("connect = %v, want it to say the command printed text that isn't MCP and exited 3", err)
+			if !errors.Is(err, ErrNotMCPOutput) || !strings.Contains(err.Error(), "exited (exit status 4)") {
+				t.Fatalf(
+					"connect = %v, want it to say the command printed text that isn't MCP and the restart exited 4",
+					err,
+				)
 			}
 			if strings.Contains(err.Error(), "hello") || strings.Contains(err.Error(), "starting") {
 				t.Fatalf("connect error %q repeats the command's output, which can hold its secrets", err)
@@ -217,18 +223,19 @@ func protocolHelperCommand(bin, mode string) StdioCommand {
 }
 
 const (
-	helperModern                   = "modern"
-	helperExitOnProbeOnce          = "exit-on-probe-once"
-	helperReplyThenExitOnProbeOnce = "reply-then-exit-on-probe-once"
-	helperUnresponsiveOnce         = "unresponsive-once"
-	helperUnresponsiveAlways       = "unresponsive-always"
-	helperCrash                    = "crash"
-	helperPrintsTextThenWaits      = "prints-text-then-waits"
-	helperPrintsTextThenExits      = "prints-text-then-exits"
-	helperBannerThenModern         = "banner-then-modern"
-	helperBannerThenRejects        = "banner-then-rejects"
-	helperPrintsJSONLogThenExits   = "prints-json-log-then-exits"
-	helperPrintsTextOnceThenExits  = "prints-text-once-then-exits"
+	helperModern                     = "modern"
+	helperExitOnProbeOnce            = "exit-on-probe-once"
+	helperReplyThenExitOnProbeOnce   = "reply-then-exit-on-probe-once"
+	helperUnresponsiveOnce           = "unresponsive-once"
+	helperUnresponsiveAlways         = "unresponsive-always"
+	helperCrash                      = "crash"
+	helperPrintsTextThenWaits        = "prints-text-then-waits"
+	helperPrintsTextThenExits        = "prints-text-then-exits"
+	helperBannerThenModern           = "banner-then-modern"
+	helperBannerThenRejects          = "banner-then-rejects"
+	helperPrintsJSONLogThenExits     = "prints-json-log-then-exits"
+	helperPrintsTextOnFirstStartOnly = "prints-text-on-first-start-only"
+	helperPrintsTextOnRestartOnly    = "prints-text-on-restart-only"
 )
 
 func TestIntegrationStdioProtocolHelper(t *testing.T) {
@@ -274,21 +281,25 @@ func TestIntegrationStdioProtocolHelper(t *testing.T) {
 }
 
 func printBanner(mode string, firstStart bool) {
+	exitCode := 4 // the restarted process exits differently, so a test can tell whose exit status is reported
+	if firstStart {
+		exitCode = 3
+	}
 	switch mode {
 	case helperPrintsTextThenWaits:
 		fmt.Println("hello")
 		time.Sleep(time.Hour)
 	case helperPrintsTextThenExits:
 		fmt.Println("hello")
-		os.Exit(3)
+		os.Exit(exitCode)
 	case helperPrintsJSONLogThenExits:
 		fmt.Println(`{"level":"info","msg":"starting"}`)
-		os.Exit(3)
-	case helperPrintsTextOnceThenExits:
-		if firstStart {
+		os.Exit(exitCode)
+	case helperPrintsTextOnFirstStartOnly, helperPrintsTextOnRestartOnly:
+		if firstStart == (mode == helperPrintsTextOnFirstStartOnly) {
 			fmt.Println("hello")
 		}
-		os.Exit(3)
+		os.Exit(exitCode)
 	case helperBannerThenModern, helperBannerThenRejects:
 		fmt.Println("server ready")
 	}

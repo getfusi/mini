@@ -83,15 +83,15 @@ func (sc *ServerConfig) resolveTransport(path string) error {
 	return nil
 }
 
-var ErrURLAndCommand = errors.New("has both a url and a command: keep only the one that reaches the server")
+var errURLAndCommand = errors.New("has both a url and a command: keep only the one that reaches the server")
 
-// InferTransport makes a server given only a url an HTTP server, as mini add --url saves it.
+// InferTransport makes a url-only server HTTP, as mini add --url saves it, and refuses a url plus a command.
 func (sc *ServerConfig) InferTransport() error {
 	switch {
 	case sc.Transport != "" || sc.URL == "":
 		return nil
 	case sc.Command != "":
-		return ErrURLAndCommand
+		return errURLAndCommand
 	}
 	sc.Transport = TransportHTTP
 	return nil

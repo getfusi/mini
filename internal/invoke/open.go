@@ -53,6 +53,9 @@ func Open(ctx context.Context, op OpenParams) (transport.Connection, transport.T
 }
 
 func handshakeTimeoutError(timeout time.Duration, err error) error {
+	if errors.Is(err, transport.ErrNotMCPOutput) { // it exited before the deadline, so time didn't cause it
+		return err
+	}
 	timedOut := fmt.Errorf("no reply within handshake_timeout (%s): %w", timeout, context.DeadlineExceeded)
 	if errors.Is(err, transport.ErrPrintedNonMCP) {
 		return fmt.Errorf("%w; %w", timedOut, transport.ErrPrintedNonMCP)
