@@ -15,17 +15,20 @@ import (
 )
 
 type InvokeParams struct {
-	Server   string
-	Tool     string
-	Params   map[string]any
-	Conn     transport.Connection
-	ProjCfg  *config.ProjectionConfig
-	ProjDefs *projection.Defaults
-	Builder  *response.Builder
+	Server    config.ServerConfig
+	ConfigDir string
+	Tool      string
+	Params    map[string]any
+	Conn      transport.Connection
+	ProjCfg   *config.ProjectionConfig
+	ProjDefs  *projection.Defaults
+	Builder   *response.Builder
 }
 
 func Invoke(ctx context.Context, p InvokeParams) (*response.Envelope, error) {
-	raw, err := InvokeRaw(ctx, InvokeRawParams{Conn: p.Conn, Server: p.Server, Tool: p.Tool, Params: p.Params})
+	raw, err := InvokeRaw(ctx, InvokeRawParams{
+		Conn: p.Conn, Server: p.Server, ConfigDir: p.ConfigDir, Tool: p.Tool, Params: p.Params,
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -33,10 +36,11 @@ func Invoke(ctx context.Context, p InvokeParams) (*response.Envelope, error) {
 }
 
 type InvokeRawParams struct {
-	Conn   transport.Connection
-	Server string
-	Tool   string
-	Params map[string]any
+	Conn      transport.Connection
+	Server    config.ServerConfig
+	ConfigDir string
+	Tool      string
+	Params    map[string]any
 }
 
 func InvokeRaw(ctx context.Context, p InvokeRawParams) (json.RawMessage, error) {
@@ -44,12 +48,15 @@ func InvokeRaw(ctx context.Context, p InvokeRawParams) (json.RawMessage, error) 
 	if err != nil {
 		return nil, fmt.Errorf("marshal params: %w", err)
 	}
-	raw, err := p.Conn.Call(ctx, "tools/call", args)
+	call := ToolCall{Server: p.Server, ConfigDir: p.ConfigDir, Tool: p.Tool}
+	raw, err := WithinToolTimeout(ctx, call, func(ctx context.Context) (json.RawMessage, error) {
+		return p.Conn.Call(ctx, "tools/call", args)
+	})
 	if err != nil {
 		return nil, err
 	}
 	extracted, err := ExtractContent(raw)
-	return extracted, ExplainInputRequired(p.Server, err)
+	return extracted, ExplainInputRequired(p.Server.Name, err)
 }
 
 type BuildEnvelopeParams struct {

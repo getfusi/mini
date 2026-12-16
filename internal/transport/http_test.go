@@ -420,15 +420,14 @@ func TestHTTPClientTimeout_firesForHungServer(t *testing.T) {
 	assertFastTimeout(t, start)
 }
 
-func TestHTTPClientTimeout_defaultAllowsLongRunning(t *testing.T) {
-	slow := testutil.Serve(t, func(w http.ResponseWriter, r *http.Request) {
-		time.Sleep(200 * time.Millisecond)
-		w.Write(okRPCResponse(1))
-	})
-	conn := mustLegacyHTTPConn(t, HTTPConnectionConfig{URL: slow.URL})
-	_, err := conn.rpc(t.Context(), "ping", nil)
+// A fixed cap here would cut off a call that tool_timeout allows, since tool_timeout can be any length.
+func TestHTTPClientTimeout_unsetLeavesEachRequestToItsContext(t *testing.T) {
+	conn, err := NewHTTPConnection(HTTPConnectionConfig{URL: "http://127.0.0.1:1/mcp", Clock: clock.System()})
 	if err != nil {
-		t.Fatalf("unexpected error for slow-but-valid server: %v", err)
+		t.Fatal(err)
+	}
+	if conn.client.Timeout != 0 {
+		t.Fatalf("client timeout = %v with no ClientTimeout, want none", conn.client.Timeout)
 	}
 }
 

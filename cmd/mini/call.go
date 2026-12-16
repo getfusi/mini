@@ -161,12 +161,12 @@ func exitIfHidden(sc *config.ServerConfig, toolName string) {
 }
 
 func mustDialCall(ctx context.Context, cc callContext, providers *provider.Registry) transport.Connection {
-	conn, err := invoke.Dial(ctx, invoke.DialParams{
+	conn, err := invoke.DialWithinHandshake(ctx, invoke.DialParams{
 		Logger: textLogger(os.Stderr, slog.LevelError), Config: cc.cfg, Server: *cc.sc, Clock: cc.clock,
 		ConfigDir: cc.configDir, ProviderRegistry: providers,
 	})
 	if err != nil {
-		printNotice(os.Stderr, "mini: connect to %s: %v\n", cc.serverName, err)
+		printNotice(os.Stderr, "mini: %v\n", err)
 		os.Exit(2)
 	}
 	return conn
@@ -175,7 +175,9 @@ func mustDialCall(ctx context.Context, cc callContext, providers *provider.Regis
 func executeRaw(ctx context.Context, conn transport.Connection, cc callContext) {
 	raw, err := invoke.InvokeRaw(
 		ctx,
-		invoke.InvokeRawParams{Conn: conn, Server: cc.serverName, Tool: cc.toolName, Params: cc.params},
+		invoke.InvokeRawParams{
+			Conn: conn, Server: *cc.sc, ConfigDir: cc.configDir, Tool: cc.toolName, Params: cc.params,
+		},
 	)
 	err = cmp.Or(loginRemedy(loginRemedyParams{configDir: cc.configDir, server: *cc.sc}, err), err)
 	if err != nil {
@@ -216,13 +218,14 @@ func openCallStore(cfg *config.Config, configDir string, clock clock.Clock) (*re
 
 func buildInvokeParams(conn transport.Connection, cc callContext, store *response.Store) invoke.InvokeParams {
 	return invoke.InvokeParams{
-		Server:   cc.serverName,
-		Tool:     cc.toolName,
-		Params:   cc.params,
-		Conn:     conn,
-		ProjCfg:  config.ProjectionForTool(cc.sc.Projections, cc.toolName),
-		ProjDefs: projection.DefaultsFrom(cc.cfg),
-		Builder:  response.NewBuilder(store),
+		Server:    *cc.sc,
+		ConfigDir: cc.configDir,
+		Tool:      cc.toolName,
+		Params:    cc.params,
+		Conn:      conn,
+		ProjCfg:   config.ProjectionForTool(cc.sc.Projections, cc.toolName),
+		ProjDefs:  projection.DefaultsFrom(cc.cfg),
+		Builder:   response.NewBuilder(store),
 	}
 }
 

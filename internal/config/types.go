@@ -33,6 +33,19 @@ func ParseTimeoutSpec(spec string, def time.Duration) (TimeoutSpec, error) {
 	return TimeoutSpec{Duration: d, Enabled: true}, nil
 }
 
+// 55s because the AI tools that call mini give up at about 60s, and mini's own work before and after the call (relay,
+// trimming, saving the stored copy) runs on their clock too, so a later limit would let them give up first with a vaguer error.
+const DefaultToolTimeout = 55 * time.Second
+
+// ToolCallLimit is how long one call to this server may take; bounded is false for tool_timeout: 0.
+func (sc ServerConfig) ToolCallLimit() (limit time.Duration, bounded bool) {
+	ts, err := ParseTimeoutSpec(sc.ToolTimeout, DefaultToolTimeout)
+	if err != nil {
+		return DefaultToolTimeout, true // only a config built in code gets here, because loading rejects an invalid tool_timeout
+	}
+	return ts.Duration, ts.Enabled
+}
+
 type ResponseFormat string
 
 const (
@@ -199,13 +212,13 @@ type ServerConfig struct {
 	// Projections maps tool name → projection config.
 	Projections map[string]*ProjectionConfig `yaml:"-"`
 
-	// ToolTimeout is the per-call deadline (e.g. "30s", "5m"). Default "30s", "0" = no timeout.
+	// ToolTimeout is the per-call deadline (e.g. "30s", "5m"). Default DefaultToolTimeout, "0" = no timeout.
 	// Supports long durations for slow tools (e.g. "10m" for AI-powered analysis).
 	ToolTimeout string `yaml:"tool_timeout,omitempty"`
 
-	// HTTPClientTimeout is the hard deadline on the HTTP transport connection, applied
-	// independently of ToolTimeout as a network-level backstop. Default "60s".
-	// Set to "0" to disable (not recommended for production).
+	// HTTPClientTimeout caps every HTTP request to this server, reading its whole reply included, on top of the
+	// deadline each request already has (tool_timeout for calls, handshake_timeout for connecting). Unset or "0" =
+	// no cap. Loading fails when it is shorter than tool_timeout.
 	HTTPClientTimeout string `yaml:"http_client_timeout,omitempty"`
 
 	// HandshakeTimeout is the deadline for each handshake with this upstream, at startup, on

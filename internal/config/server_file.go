@@ -55,11 +55,8 @@ func parseServerConfig(path string, data []byte) (*ServerConfig, error) {
 }
 
 func (sc *ServerConfig) check(path string) error {
-	if _, err := ParseTimeoutSpec(sc.HandshakeTimeout, 0); err != nil {
-		return fmt.Errorf("invalid handshake_timeout in %s: %w", path, err)
-	}
-	if _, err := ParseTimeoutSpec(sc.ToolTimeout, 0); err != nil {
-		return fmt.Errorf("invalid tool_timeout in %s: %w", path, err)
+	if err := sc.checkTimeouts(path); err != nil {
+		return err
 	}
 	if err := sc.Permissions.validate(); err != nil {
 		return fmt.Errorf("invalid permissions in %s: %w", path, err)
@@ -67,7 +64,10 @@ func (sc *ServerConfig) check(path string) error {
 	if err := checkUnexpandedFields(*sc); err != nil {
 		return fmt.Errorf("%s: %w", path, err)
 	}
-	return sc.resolveTransport(path)
+	if err := sc.resolveTransport(path); err != nil {
+		return err
+	}
+	return sc.checkNetworkCap(path)
 }
 
 func (sc *ServerConfig) resolveTransport(path string) error {
@@ -95,6 +95,36 @@ func (sc *ServerConfig) InferTransport() error {
 	}
 	sc.Transport = TransportHTTP
 	return nil
+}
+
+func (sc *ServerConfig) checkTimeouts(path string) error {
+	if _, err := ParseTimeoutSpec(sc.HandshakeTimeout, 0); err != nil {
+		return fmt.Errorf("invalid handshake_timeout in %s: %w", path, err)
+	}
+	if _, err := ParseTimeoutSpec(sc.ToolTimeout, 0); err != nil {
+		return fmt.Errorf("invalid tool_timeout in %s: %w", path, err)
+	}
+	if _, err := ParseTimeoutSpec(sc.HTTPClientTimeout, 0); err != nil {
+		return fmt.Errorf("invalid http_client_timeout in %s: %w", path, err)
+	}
+	return nil
+}
+
+// checkNetworkCap runs after the transport is known, because only a URL server's requests have the cap.
+func (sc *ServerConfig) checkNetworkCap(path string) error {
+	network, _ := ParseTimeoutSpec(sc.HTTPClientTimeout, 0) // unset and "0" both give 0: no cap
+	limit, _ := sc.ToolCallLimit()                          // tool_timeout "0" gives 0, which any cap passes
+	if !sc.IsHTTPTransport() || network.Duration == 0 || network.Duration >= limit {
+		return nil
+	}
+	toolLimit := sc.ToolTimeout
+	if toolLimit == "" {
+		toolLimit = limit.String() + ", the default"
+	}
+	return fmt.Errorf(
+		"invalid http_client_timeout in %s: %s is shorter than tool_timeout (%s), so calls would be cut off early; raise it or delete it",
+		path, sc.HTTPClientTimeout, toolLimit,
+	)
 }
 
 type serverFields ServerConfig

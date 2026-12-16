@@ -12,7 +12,6 @@ import (
 	"sort"
 	"strings"
 	"text/tabwriter"
-	"time"
 
 	"github.com/getfusi/mini/internal/termtext"
 
@@ -95,25 +94,18 @@ func fetchTools(configDir, serverName string) (listedTools, func(), error) {
 	if err != nil {
 		return listedTools{}, nil, err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	conn, err := invoke.Dial(context.Background(), invoke.DialParams{
+	ctx, cancel := context.WithCancel(context.Background())
+	conn, toolList, err := invoke.Open(ctx, invoke.OpenParams{DialParams: invoke.DialParams{
 		Config: cfg, Server: *sc, ConfigDir: configDir, ProviderRegistry: newProviderRegistry(ctx),
 		Logger: textLogger(os.Stderr, slog.LevelError), Clock: clock.System(),
-	})
+	}})
 	if err != nil {
 		cancel()
-		return listedTools{}, nil, fmt.Errorf("connect to %s: %w", serverName, err)
+		return listedTools{}, nil, cmp.Or(loginRemedy(loginRemedyParams{configDir: configDir, server: *sc}, err), err)
 	}
 	cleanup := func() {
 		cancel()
-		conn.Close() //nolint:errcheck // The tools or the listing error are the answer; closing a killed stdio process may report its exit status.
-	}
-	toolList, err := conn.ListTools(ctx)
-	if err != nil {
-		remedyParams := loginRemedyParams{configDir: configDir, server: *sc, commandEndedBy: context.Cause(ctx)}
-		cleanup()
-		explained := loginRemedy(remedyParams, err)
-		return listedTools{}, nil, cmp.Or(explained, fmt.Errorf("list tools: %w", err))
+		conn.Close() //nolint:errcheck // The tools are the answer; closing a killed stdio process may report its exit status.
 	}
 	return visibleTools(toolList.Tools, sc.Permissions), cleanup, nil
 }

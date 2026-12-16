@@ -100,7 +100,7 @@ func TestIntegrationError_malformedRequest(t *testing.T) {
 func TestIntegrationCLI_aCommandThatPrintsTextSaysWhatHappened(t *testing.T) {
 	t.Parallel()
 	notMCP := "connect to svc: its command printed text that isn't MCP and exited (exit status 1)"
-	slow := "connect to svc: no reply within handshake_timeout (2s): context deadline exceeded; " +
+	slow := "connect to svc: no reply within handshake_timeout (2s); raise handshake_timeout in {file} to wait longer; " +
 		"it also printed text that isn't MCP"
 	for _, tc := range []struct {
 		name   string
@@ -119,8 +119,68 @@ func TestIntegrationCLI_aCommandThatPrintsTextSaysWhatHappened(t *testing.T) {
 				Name: "svc", Command: "sh", Args: []string{"-c", tc.script}, HandshakeTimeout: "2s",
 			})
 			stdout, stderr, code := runCLI(t, cfg, tc.args...)
-			if code == 0 || !strings.Contains(stdout+stderr, tc.want) {
-				t.Fatalf("mini %v exited %d\nstdout: %s\nstderr: %s\nwant %q", tc.args, code, stdout, stderr, tc.want)
+			want := strings.ReplaceAll(tc.want, "{file}", config.ServerPath(cfg, "svc"))
+			if code == 0 || !strings.Contains(stdout+stderr, want) {
+				t.Fatalf("mini %v exited %d\nstdout: %s\nstderr: %s\nwant %q", tc.args, code, stdout, stderr, want)
+			}
+		})
+	}
+}
+
+func writeSlowGetItemServer(t *testing.T, toolTimeout string) string {
+	t.Helper()
+	cfg := t.TempDir()
+	writeFaultServer(t, faultServerParams{
+		ConfigDir: cfg, ServerName: "svc", Fixtures: mockFixtureDir(t, map[string]string{"get_item": `{"id":1}`}),
+		FaultJSON:   `{"tool":"get_item","method":"tools/call","type":"delay","delay_ms":1500}`,
+		ToolTimeout: toolTimeout,
+	})
+	return cfg
+}
+
+func TestIntegrationCLICall_toolTimeoutEndsASlowCall(t *testing.T) {
+	t.Parallel()
+	cfg := writeSlowGetItemServer(t, "300ms")
+	_, stderr, code := runCLI(t, cfg, "call", "svc", "get_item")
+	want := "mini: svc's get_item didn't finish within tool_timeout (300ms); raise tool_timeout in " +
+		config.ServerPath(cfg, "svc") + " to allow longer\n"
+	if code != 1 || stderr != want {
+		t.Fatalf(
+			"mini call on a 1.5s tool with tool_timeout 300ms: exit %d, stderr %q; want exit 1, %q",
+			code,
+			stderr,
+			want,
+		)
+	}
+}
+
+func TestIntegrationCLICall_longerToolTimeoutLetsASlowCallFinish(t *testing.T) {
+	t.Parallel()
+	cfg := writeSlowGetItemServer(t, "10s")
+	stdout, stderr, code := runCLI(t, cfg, "call", "svc", "get_item")
+	if code != 0 || !strings.Contains(stdout, `"id": 1`) {
+		t.Fatalf("mini call on a 1.5s tool with tool_timeout 10s: exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+}
+
+func TestIntegrationCLI_commandServerThatNeverAnswersStopsAtHandshakeTimeout(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		args     []string
+		wantCode int
+	}{{args: []string{"call", "svc", "get_item"}, wantCode: 2}, {args: []string{"ls", "svc"}, wantCode: 1}} {
+		t.Run(tc.args[0], func(t *testing.T) {
+			t.Parallel()
+			cfg := t.TempDir()
+			writeFaultServer(t, faultServerParams{
+				ConfigDir: cfg, ServerName: "svc", Fixtures: mockFixtureDir(t, map[string]string{"get_item": `{}`}),
+				FaultJSON: `{"method":"initialize","type":"hang"}`, HandshakeTimeout: "500ms",
+			})
+			_, stderr, code := runCLI(t, cfg, tc.args...)
+			want := "mini: connect to svc: no reply within handshake_timeout (500ms); raise handshake_timeout in " +
+				config.ServerPath(cfg, "svc") + " to wait longer\n"
+			if code != tc.wantCode || stderr != want {
+				t.Fatalf("mini %v: exit %d, stderr %q; want exit %d, %q", tc.args, code, stderr, tc.wantCode, want)
 			}
 		})
 	}
