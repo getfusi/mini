@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/getfusi/mini/internal/auth"
+	"github.com/getfusi/mini/internal/clock"
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/ops"
 	"github.com/getfusi/mini/internal/transport"
@@ -14,6 +15,7 @@ import (
 func recordAuthorizationFailure(configDir string, sc config.ServerConfig, cause error) {
 	challenge, ok := challengeFromError(cause)
 	if ok {
+		challenge.SavedAt = clock.System().Now()
 		auth.RecordAuthorizationChallenge(configDir, sc, challenge)
 	}
 }

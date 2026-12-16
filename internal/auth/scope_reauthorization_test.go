@@ -14,6 +14,7 @@ import (
 
 	"github.com/getfusi/mini/internal/auth"
 	"github.com/getfusi/mini/internal/auth/authtest"
+	"github.com/getfusi/mini/internal/clock"
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/testutil"
 )
@@ -34,6 +35,7 @@ func TestReauthorizationScopeSelection(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			sc := scopeTestServer(t)
 			dir := t.TempDir()
+			clk := clock.NewFake()
 			previous := &auth.Login{
 				ServerURL: sc.URL,
 				Resource:  sc.URL,
@@ -60,12 +62,14 @@ func TestReauthorizationScopeSelection(t *testing.T) {
 						ServerURL:       sc.URL,
 						StatusCode:      tc.status,
 						WWWAuthenticate: `Bearer error="insufficient_scope", scope="write"`,
+						SavedAt:         clk.Now(),
 					},
 				); err != nil {
 					t.Fatal(err)
 				}
 			}
-			if _, err := auth.ResolveEndpoints(context.Background(), sc, resolveParams(dir, sc.Name)); err != nil {
+			params := auth.ResolveEndpointsParams{ConfigDir: dir, ServerName: sc.Name, Clock: clk}
+			if _, err := auth.ResolveEndpoints(context.Background(), sc, params); err != nil {
 				t.Fatal(err)
 			}
 			if !slices.Equal(sc.Auth.Scopes, tc.want) {
@@ -134,9 +138,10 @@ func TestResolveEndpoints_scopeChallengeReacquiresCustomPRM(t *testing.T) {
 		w.WriteHeader(http.StatusUnauthorized)
 	})
 	dir := t.TempDir()
+	clk := clock.NewFake()
 	if err := auth.SaveChallenge(dir, "srv", auth.Challenge{
 		ServerURL: mcpSrv.URL + "/mcp", StatusCode: http.StatusForbidden,
-		WWWAuthenticate: `Bearer error="insufficient_scope", scope="mcp:write"`,
+		WWWAuthenticate: `Bearer error="insufficient_scope", scope="mcp:write"`, SavedAt: clk.Now(),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +149,8 @@ func TestResolveEndpoints_scopeChallengeReacquiresCustomPRM(t *testing.T) {
 		Type: config.AuthTypeOAuth2, ClientID: "client", Issuer: asSrv.URL, Scopes: []string{"mcp:configured"},
 		AuthURL: asSrv.URL + "/authorize", TokenURL: asSrv.URL + "/token",
 	}}
-	if _, err := auth.ResolveEndpoints(context.Background(), sc, resolveParams(dir, "srv")); err != nil {
+	params := auth.ResolveEndpointsParams{ConfigDir: dir, ServerName: "srv", Clock: clk}
+	if _, err := auth.ResolveEndpoints(context.Background(), sc, params); err != nil {
 		t.Fatal(err)
 	}
 	if sc.Auth.Issuer != asSrv.URL || sc.Auth.ResourceURL != sc.URL {

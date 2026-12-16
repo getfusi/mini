@@ -1,3 +1,5 @@
+//go:build test
+
 package auth
 
 import (
@@ -23,14 +25,20 @@ func TestPublicLoginDiscoveryFromSavedChallenge(t *testing.T) {
 			fixture := &publicChallengeTransport{status: tc.status, header: tc.header}
 			flow := &oauthHTTPFlow{client: &http.Client{Transport: fixture}, clock: clock.System()}
 			dir := t.TempDir()
+			clk := clock.NewFake()
 			for range 2 {
 				sc := config.ServerConfig{
 					Name: "srv",
 					URL:  "https://8.8.8.8/mcp",
 					Auth: &config.AuthConfig{Type: config.AuthTypeOAuth2},
 				}
-				recordPublicTokenFailure(t, flow.client, publicTokenFailure{dir: dir, server: sc})
-				_, issuer, err := flow.discoverForLogin(context.Background(), &sc, savedChallenge(dir, sc.Name, sc.URL))
+				failure := publicTokenFailure{dir: dir, server: sc, clock: clk}
+				recordPublicTokenFailure(t, flow.client, failure)
+				_, issuer, err := flow.discoverForLogin(
+					context.Background(),
+					&sc,
+					savedChallenge(failure.login(), sc.URL),
+				)
 				if err != nil || issuer.Issuer != "https://8.8.8.8/custom-as" {
 					t.Fatalf("login discovery issuer = %q, err = %v", issuer.Issuer, err)
 				}
@@ -81,6 +89,11 @@ func publicChallengeCases() []publicChallengeCase {
 type publicTokenFailure struct {
 	dir    string
 	server config.ServerConfig
+	clock  clock.Clock
+}
+
+func (f publicTokenFailure) login() BeginLoginParams {
+	return BeginLoginParams{ConfigDir: f.dir, ServerName: f.server.Name, Clock: f.clock}
 }
 
 func recordPublicTokenFailure(t *testing.T, client *http.Client, failure publicTokenFailure) {
@@ -100,9 +113,13 @@ func recordPublicTokenFailure(t *testing.T, client *http.Client, failure publicT
 	RecordAuthorizationChallenge(
 		failure.dir,
 		failure.server,
-		Challenge{StatusCode: resp.StatusCode, WWWAuthenticate: resp.Header.Get("WWW-Authenticate")},
+		Challenge{
+			StatusCode:      resp.StatusCode,
+			WWWAuthenticate: resp.Header.Get("WWW-Authenticate"),
+			SavedAt:         failure.clock.Now(),
+		},
 	)
-	if savedChallenge(failure.dir, failure.server.Name, failure.server.URL) == nil {
+	if savedChallenge(failure.login(), failure.server.URL) == nil {
 		t.Fatal("token-bearing failure did not persist a challenge")
 	}
 }

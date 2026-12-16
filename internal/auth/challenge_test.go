@@ -1,13 +1,20 @@
+//go:build test
+
 package auth
 
 import (
 	"context"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"golang.org/x/oauth2"
 
+	"github.com/getfusi/mini/internal/clock"
 	"github.com/getfusi/mini/internal/config"
 )
 
@@ -129,4 +136,109 @@ func TestSuccessfulLoginConsumesOnlyItsChallenge(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestLoginAsksForSavedChallengeScopesOnlyWithinADay(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		age        time.Duration
+		wantScopes string
+		wantKept   bool
+	}{
+		{name: "just under a day", age: 24*time.Hour - time.Second, wantScopes: "write", wantKept: true},
+		{name: "just over a day", age: 24*time.Hour + time.Second, wantScopes: "read", wantKept: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			clk := clock.NewFake()
+			login := BeginLoginParams{ConfigDir: t.TempDir(), ServerName: "srv", Clock: clk}
+			if err := saveChallenge(login.ConfigDir, login.ServerName, Challenge{
+				ServerURL: challengeLoginURL, StatusCode: http.StatusUnauthorized,
+				WWWAuthenticate: `Bearer error="invalid_token", scope="write"`, SavedAt: clk.Now(),
+			}); err != nil {
+				t.Fatal(err)
+			}
+			clk.Advance(tc.age)
+
+			if got := loginScopes(t, login); got != tc.wantScopes {
+				t.Fatalf("login scopes = %q, want %q", got, tc.wantScopes)
+			}
+			if kept := challengeFileExists(t, login); kept != tc.wantKept {
+				t.Fatalf("challenge file kept = %t, want %t", kept, tc.wantKept)
+			}
+		})
+	}
+}
+
+func TestLoginIgnoresAndRemovesChallengeWithoutSaveTime(t *testing.T) {
+	login := BeginLoginParams{ConfigDir: t.TempDir(), ServerName: "srv", Clock: clock.NewFake()}
+	path := challengePath(login.ConfigDir, login.ServerName)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	olderBuildNote := `{"server_url":"` + challengeLoginURL +
+		`","www_authenticate":"Bearer error=\"invalid_token\", scope=\"write\"","status_code":401}`
+	if err := os.WriteFile(
+		path,
+		[]byte(olderBuildNote),
+		0o600,
+	); err != nil { //fileiolint:allow a note in an older build's format
+		t.Fatal(err)
+	}
+
+	if got := loginScopes(t, login); got != "read" {
+		t.Fatalf("login scopes = %q, want the server's default %q", got, "read")
+	}
+	if challengeFileExists(t, login) {
+		t.Fatal("challenge without a save time was kept")
+	}
+}
+
+func TestSuccessfulLoginConsumesChallengeSavedInAnotherTimeZone(t *testing.T) {
+	clk := clock.NewFake()
+	login := BeginLoginParams{ConfigDir: t.TempDir(), ServerName: "srv", Clock: clk}
+	if err := saveChallenge(login.ConfigDir, login.ServerName, Challenge{
+		ServerURL: challengeLoginURL, StatusCode: http.StatusUnauthorized,
+		WWWAuthenticate: `Bearer error="invalid_token", scope="write"`,
+		SavedAt:         clk.Now().In(time.FixedZone("elsewhere", 13*60*60+37*60)),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	consumed := savedChallenge(login, challengeLoginURL)
+	if consumed == nil {
+		t.Fatal("login did not use the fresh challenge")
+	}
+
+	if err := SaveLogin(login.ConfigDir, login.ServerName, &Login{
+		ServerURL: challengeLoginURL, Resource: challengeLoginURL, Issuer: "https://as.example.test",
+		TokenURL: "https://as.example.test/token", Client: LoginClient{ID: "client"},
+		Token: &oauth2.Token{AccessToken: "new"}, consumedChallenge: consumed,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if challengeFileExists(t, login) {
+		t.Fatal("the challenge the login consumed was kept")
+	}
+}
+
+const challengeLoginURL = "https://8.8.8.8/mcp"
+
+func loginScopes(t *testing.T, login BeginLoginParams) string {
+	t.Helper()
+	flow := &oauthHTTPFlow{client: &http.Client{Transport: &publicChallengeTransport{}}, clock: login.Clock}
+	sc := config.ServerConfig{Name: login.ServerName, URL: challengeLoginURL, Auth: &config.AuthConfig{
+		Type: config.AuthTypeOAuth2, ClientID: "client",
+	}}
+	if _, err := flow.resolveLogin(context.Background(), &sc, login); err != nil {
+		t.Fatal(err)
+	}
+	return strings.Join(sc.Auth.Scopes, " ")
+}
+
+func challengeFileExists(t *testing.T, login BeginLoginParams) bool {
+	t.Helper()
+	_, err := os.Stat(challengePath(login.ConfigDir, login.ServerName))
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	return err == nil
 }

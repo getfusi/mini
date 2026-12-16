@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/fileio"
@@ -17,10 +18,14 @@ import (
 
 var challengeMu sync.Mutex
 
+// A refusal the user doesn't log in again for soon is no longer the reason for their next login.
+const challengeLifetime = 24 * time.Hour
+
 type Challenge struct {
-	ServerURL       string `json:"server_url"`
-	WWWAuthenticate string `json:"www_authenticate"`
-	StatusCode      int    `json:"status_code"`
+	ServerURL       string    `json:"server_url"`
+	WWWAuthenticate string    `json:"www_authenticate"`
+	StatusCode      int       `json:"status_code"`
+	SavedAt         time.Time `json:"saved_at"`
 }
 
 func saveChallenge(dir, name string, challenge Challenge) error {
@@ -35,6 +40,8 @@ func saveChallenge(dir, name string, challenge Challenge) error {
 	if err := os.MkdirAll(filepath.Dir(challengePath(dir, name)), 0o700); err != nil {
 		return err
 	}
+	// A saved note and the one a login consumed are compared with ==, which a time zone other than UTC can break.
+	challenge.SavedAt = challenge.SavedAt.UTC()
 	data, err := json.Marshal(challenge)
 	if err != nil {
 		return err
@@ -58,6 +65,22 @@ func loadChallenge(dir, name, serverURL string) (*Challenge, error) {
 		return nil, os.ErrNotExist
 	}
 	return &challenge, nil
+}
+
+func savedChallenge(p BeginLoginParams, serverURL string) *Challenge {
+	challengeMu.Lock()
+	defer challengeMu.Unlock()
+	challenge, err := loadChallenge(p.ConfigDir, p.ServerName, serverURL)
+	if err != nil {
+		return nil
+	}
+	if p.Clock.Since(challenge.SavedAt) < challengeLifetime {
+		return challenge
+	}
+	if err := os.Remove(challengePath(p.ConfigDir, p.ServerName)); err != nil && !IsNotFound(err) {
+		slog.Warn("could not remove expired authorization challenge", "server", p.ServerName, "error", err)
+	}
+	return nil
 }
 
 func (c Challenge) valid() bool {
