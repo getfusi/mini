@@ -3,7 +3,6 @@ package agents
 import (
 	"os"
 	"path/filepath"
-	"reflect"
 	"testing"
 
 	"github.com/getfusi/mini/internal/config"
@@ -38,7 +37,7 @@ func TestIsMiniEntry(t *testing.T) {
 	}
 }
 
-func TestConnectionDifferences(t *testing.T) {
+func TestSameServer(t *testing.T) {
 	base := config.ServerConfig{
 		Name: "a", Transport: "http", URL: "https://example.com/mcp",
 		Env: []string{"A=1", "B=2"}, Headers: map[string]string{"Authorization": "Bearer ${A}"},
@@ -46,23 +45,20 @@ func TestConnectionDifferences(t *testing.T) {
 	t.Run("name and order of env don't matter", func(t *testing.T) {
 		other := base
 		other.Name, other.Env = "b", []string{"B=2", "A=1"}
-		if got := ConnectionDifferences(base, other); got != nil {
-			t.Errorf("differences = %v, want none", got)
+		if !SameServer(base, other) {
+			t.Errorf("SameServer(%+v, %+v) = false, want true", base, other)
 		}
 	})
 	t.Run("an empty transport is stdio", func(t *testing.T) {
-		if got := ConnectionDifferences(
-			config.ServerConfig{Command: "run"},
-			config.ServerConfig{Transport: "stdio", Command: "run"},
-		); got != nil {
-			t.Errorf("differences = %v, want none", got)
+		if !SameServer(config.ServerConfig{Command: "run"}, config.ServerConfig{Transport: "stdio", Command: "run"}) {
+			t.Error("SameServer = false, want true")
 		}
 	})
 	t.Run("same url with other credentials is another server", func(t *testing.T) {
 		other := base
 		other.Headers = map[string]string{"Authorization": "Bearer ${B}"}
-		if got := ConnectionDifferences(base, other); !reflect.DeepEqual(got, []string{"headers"}) {
-			t.Errorf("differences = %v, want [headers]", got)
+		if SameServer(base, other) {
+			t.Error("SameServer = true for different headers, want false")
 		}
 	})
 }

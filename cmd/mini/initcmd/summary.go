@@ -80,29 +80,29 @@ func addedWithHosts(r Report) []string {
 func writeImportNotes(b *strings.Builder, r Report) {
 	for _, name := range slices.Sorted(maps.Keys(r.Import.DroppedSettings)) {
 		file := config.ServerPath(r.ConfigDir, name)
-		fmt.Fprintln(b, IgnoredSettingsNote(name, r.Import.DroppedSettings[name], file))
+		fmt.Fprintln(b, ignoredSettingsNote(name, r.Import.DroppedSettings[name], file))
 	}
 	for _, name := range slices.Sorted(maps.Keys(r.Import.OAuthClients)) {
-		fmt.Fprintln(b, OAuthClientNote(name, config.ServerPath(r.ConfigDir, name), r.Import.OAuthClients[name]))
+		fmt.Fprintln(b, oauthClientNote(name, config.ServerPath(r.ConfigDir, name), r.Import.OAuthClients[name]))
 	}
 	for _, l := range r.Import.LoosenedLimits {
-		entry, file := PrintableEntryName(l.Entry.Name), config.ServerPath(r.ConfigDir, l.Server)
+		entry, file := printableEntryName(l.Entry.Name), config.ServerPath(r.ConfigDir, l.Server)
 		fmt.Fprintf(b, "%s in %s hides tools that mini's %s shows to every agent; to hide them, edit %s\n",
 			entry, l.Entry.Agent, l.Server, file)
 	}
 	for _, name := range slices.Sorted(maps.Keys(r.Import.StaticHeaders)) {
-		for _, note := range StaticHeaderNotes(name, r.Import.StaticHeaders[name], config.ServerPath(r.ConfigDir, name)) {
+		for _, note := range staticHeaderNotes(name, r.Import.StaticHeaders[name], config.ServerPath(r.ConfigDir, name)) {
 			fmt.Fprintln(b, note)
 		}
 	}
 }
 
-func IgnoredSettingsNote(name string, settings []string, file string) string {
+func ignoredSettingsNote(name string, settings []string, file string) string {
 	return fmt.Sprintf("%s was imported without its %s, which mini doesn't support yet; if it fails to start, edit %s",
 		name, strings.Join(settings, ", "), file)
 }
 
-func OAuthClientNote(name, file string, ac *config.AuthConfig) string {
+func oauthClientNote(name, file string, ac *config.AuthConfig) string {
 	kept := "kept its OAuth client ID"
 	if ac.CallbackPort != 0 {
 		kept += " and callback port"
@@ -117,7 +117,7 @@ func OAuthClientNote(name, file string, ac *config.AuthConfig) string {
 	)
 }
 
-func StaticHeaderNotes(name string, unused map[string]string, file string) []string {
+func staticHeaderNotes(name string, unused map[string]string, file string) []string {
 	var notes []string
 	for _, header := range slices.Sorted(maps.Keys(unused)) {
 		envVar := unused[header]
@@ -213,7 +213,7 @@ func writeSteps(b *strings.Builder, r Report) {
 }
 
 func skippedLine(s SkippedServer, configDir string) string {
-	entry := PrintableEntryName(s.Name)
+	entry := printableEntryName(s.Name)
 	switch cause := s.Cause.(type) {
 	case EmptyNameSkip:
 		return fmt.Sprintf("%q in %s: its name has no letters or digits mini can use", s.Name, s.Agent)
@@ -236,9 +236,9 @@ func skippedLine(s SkippedServer, configDir string) string {
 	return fmt.Sprintf("%s not imported from %s", entry, s.Agent)
 }
 
-// PrintableEntryName quotes an agent entry's name that holds characters a terminal would act on: the
+// printableEntryName quotes an agent entry's name that holds characters a terminal would act on: the
 // name comes from an agent's config, possibly someone else's --from file.
-func PrintableEntryName(name string) string {
+func printableEntryName(name string) string {
 	if strings.IndexFunc(name, func(r rune) bool { return !unicode.IsPrint(r) }) >= 0 {
 		return strconv.Quote(name)
 	}

@@ -332,33 +332,18 @@ func TestIntegrationCLI_add_Header(t *testing.T) {
 	}
 }
 
-func TestIntegrationCLI_add_FromClaude(t *testing.T) {
-	t.Parallel()
-	cfg := t.TempDir()
-	claudeConfig := writeClaudeConfig(t, map[string]any{
-		"command": "npx",
-		"args":    []string{"-y", "@modelcontextprotocol/server-filesystem", "/tmp"},
-	})
-	_, _, code := runCLI(t, cfg, "add", "--from-claude", claudeConfig)
-	if code != 0 {
-		t.Fatalf("add --from-claude should exit 0, got %d", code)
-	}
-	if _, err := os.Stat(filepath.Join(cfg, "servers", "imported-server.yaml")); err != nil {
-		t.Errorf("expected imported-server.yaml to exist: %v", err)
-	}
-}
-
-func TestIntegrationCLI_add_FromClaudeCodeImportsOnlyUserServers(t *testing.T) {
-	t.Parallel()
+func TestIntegrationCLI_init_fromClaudeCodeImportsOnlyUserServers(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("CODEX_HOME", "")
 	cfg := t.TempDir()
 	server := map[string]any{
 		"command": "npx",
 		"args":    []string{"-y", "@modelcontextprotocol/server-filesystem", "/tmp"},
 	}
 	path := writeClaudeCodeConfig(t, map[string]any{"user-server": server}, map[string]any{"project-server": server})
-	_, _, code := runCLI(t, cfg, "add", "--from-claude", path)
+	_, _, code := runCLI(t, cfg, "init", "--from", path)
 	if code != 0 {
-		t.Fatalf("add --from-claude (Claude Code format) should exit 0, got %d", code)
+		t.Fatalf("init --from (Claude Code format) should exit 0, got %d", code)
 	}
 	if _, err := os.Stat(filepath.Join(cfg, "servers", "user-server.yaml")); err != nil {
 		t.Errorf("expected user-server.yaml to exist: %v", err)
