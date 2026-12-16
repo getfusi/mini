@@ -32,8 +32,8 @@ func (s *stringSlice) Set(v string) error { *s = append(*s, v); return nil }
 func (s *stringSlice) Type() string       { return "string" }
 
 const addLongHelp = `Add a server by its URL with --url, or by the command that starts it after --,
-which passes every argument to the command unchanged. To import the servers another
-app has, run mini init --from PATH.`
+which passes every argument to the command unchanged. To import the servers an AI tool
+has, run mini init --from AGENT|PATH.`
 
 const addExamples = `  mini add api --url https://example.com/mcp
   mini add local -- npx -y server-package`

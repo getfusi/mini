@@ -9,12 +9,11 @@ import (
 	"github.com/getfusi/mini/internal/config"
 )
 
-// Agent entries keep their tokens in headers and env, so the same URL with a different token is a
-// different server.
 func SameServer(a, b config.ServerConfig) bool {
-	return transportOrStdio(a.Transport) == transportOrStdio(b.Transport) &&
-		a.URL == b.URL && a.Command == b.Command && slices.Equal(a.Args, b.Args) &&
-		slices.Equal(slices.Sorted(slices.Values(a.Env)), slices.Sorted(slices.Values(b.Env))) &&
+	sameLaunch := transportOrStdio(a.Transport) == transportOrStdio(b.Transport) &&
+		a.URL == b.URL && a.Command == b.Command && slices.Equal(a.Args, b.Args)
+	// Agents keep tokens in env and headers, so the same URL with another token is another server.
+	return sameLaunch && slices.Equal(slices.Sorted(slices.Values(a.Env)), slices.Sorted(slices.Values(b.Env))) &&
 		maps.Equal(a.Headers, b.Headers)
 }
 

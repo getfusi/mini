@@ -769,19 +769,6 @@ func backdateFile(t *testing.T, path string, age time.Duration) {
 	}
 }
 
-func writeOversizedFile(t *testing.T, limitBytes int) string {
-	t.Helper()
-	path := filepath.Join(t.TempDir(), "oversized.json")
-	f, err := os.Create(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.Write([]byte(`{"mcpServers": {}}`)) //nolint:errcheck
-	f.Write(make([]byte, limitBytes+1))   //nolint:errcheck
-	f.Close()
-	return path
-}
-
 func mustUnmarshal(t *testing.T, data []byte, v any) {
 	t.Helper()
 	if err := json.Unmarshal(data, v); err != nil {

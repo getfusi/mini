@@ -32,8 +32,8 @@ mini add NAME (--url URL | -- CMD [ARGS...]) [flags]
 ```
 
 Add a server by its URL with --url, or by the command that starts it after --,
-which passes every argument to the command unchanged. To import the servers another
-app has, run mini init --from PATH.
+which passes every argument to the command unchanged. To import the servers an AI tool
+has, run mini init --from AGENT|PATH.
 
 Examples:
 

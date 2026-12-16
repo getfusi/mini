@@ -60,6 +60,13 @@ func flagCatalog(f initFlags) ([]catalog.Entry, error) {
 	return publishedCatalogSource().entries()
 }
 
+func missingSourceError(source agents.Agent) error {
+	if givenAsPath := source.Name == source.ConfigPath; givenAsPath {
+		return fmt.Errorf("%s: file not found", source.ConfigPath)
+	}
+	return fmt.Errorf("%s has no MCP settings at %s, so there is nothing to import", source.Name, source.ConfigPath)
+}
+
 func importSources(f initFlags) ([]agents.Agent, error) {
 	switch {
 	case f.importAll:
@@ -73,11 +80,7 @@ func importSources(f initFlags) ([]agents.Agent, error) {
 	}
 	servers, err := source.Read(source.ConfigPath)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, fmt.Errorf(
-			"%s has no MCP settings at %s, so there is nothing to import",
-			source.Name,
-			source.ConfigPath,
-		)
+		return nil, missingSourceError(source)
 	}
 	if err != nil {
 		return nil, err

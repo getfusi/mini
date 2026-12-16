@@ -212,9 +212,11 @@ func TestImportSources(t *testing.T) {
 			}
 		})
 	}
-	t.Run("an unreadable --from source is an error", func(t *testing.T) {
-		if _, err := importSources(initFlags{from: filepath.Join(t.TempDir(), "missing.json")}); err == nil {
-			t.Error("want an error for a source that can't be read")
+	t.Run("a --from file that doesn't exist says so, naming it once", func(t *testing.T) {
+		missing := filepath.Join(t.TempDir(), "missing.json")
+		_, err := importSources(initFlags{from: missing})
+		if want := missing + ": file not found"; err == nil || err.Error() != want {
+			t.Errorf("err = %v, want %q", err, want)
 		}
 	})
 }
