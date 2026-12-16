@@ -5,8 +5,6 @@ package main_test
 import (
 	"encoding/json"
 	"errors"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -516,33 +514,5 @@ func TestIntegrationCLI_daemonRestartReplacesTheRunningMiniAndStopEndsIt(t *test
 	}
 	if out := statusOf(); out != "daemon: not running\n" {
 		t.Errorf("status after stop = %q, want not running", out)
-	}
-}
-
-func TestIntegrationCLI_callOnAServerNeedingSignInNamesTheLoginCommand(t *testing.T) {
-	t.Parallel()
-	bin := miniBin(t)
-	cfg := t.TempDir()
-	refusing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("WWW-Authenticate", `Bearer realm="OAuth"`)
-		w.WriteHeader(http.StatusUnauthorized)
-	}))
-	t.Cleanup(refusing.Close)
-	run(
-		runParams{
-			T:         t,
-			Bin:       bin,
-			ConfigDir: cfg,
-			Args:      []string{"add", "svc", "--url", refusing.URL + "/mcp", "--no-connect"},
-		},
-	)
-
-	_, stderr, code := run(
-		runParams{T: t, Bin: bin, ConfigDir: cfg, Args: []string{"call", "svc", "list_issues", "{}"}},
-	)
-
-	if code != 1 || !strings.Contains(stderr, "svc needs you to log in: run `mini login svc`") ||
-		strings.Contains(stderr, "panic") {
-		t.Errorf("call = (exit %d, %q), want exit 1 naming `mini login svc`", code, stderr)
 	}
 }

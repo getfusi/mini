@@ -95,7 +95,7 @@ func TestCommitAuthorizedToken_duringRefresh_browserTokenWins(t *testing.T) {
 
 	saveLoginFor(t, params, storedToken(time.Time{}))
 	f.endpoint.AccessToken = "refresh-result"
-	rawReceived, rawRelease := gateNextTokenRequest(f.endpoint)
+	rawReceived, rawRelease := f.endpoint.HoldNextRequest()
 	var once sync.Once
 	release := func() { once.Do(rawRelease) }
 	t.Cleanup(release)

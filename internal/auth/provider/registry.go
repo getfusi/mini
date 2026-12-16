@@ -10,10 +10,11 @@ import (
 )
 
 type Registry struct {
-	mu     sync.Mutex
-	m      map[string]*registryEntry
-	ctx    context.Context
-	cancel context.CancelFunc
+	mu                   sync.Mutex
+	m                    map[string]*registryEntry
+	ctx                  context.Context
+	cancel               context.CancelFunc
+	reportPersistFailure func(serverName string, err error)
 }
 
 type registryEntry struct {
@@ -30,8 +31,13 @@ type providerIdentity struct {
 }
 
 func NewRegistry() *Registry {
+	return NewRegistryReportingPersistFailures(nil)
+}
+
+// NewRegistryReportingPersistFailures lets a one-shot command tell its user the next one may need a login.
+func NewRegistryReportingPersistFailures(report func(serverName string, err error)) *Registry {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Registry{m: make(map[string]*registryEntry), ctx: ctx, cancel: cancel}
+	return &Registry{m: make(map[string]*registryEntry), ctx: ctx, cancel: cancel, reportPersistFailure: report}
 }
 
 func (c *Registry) Close() {
@@ -54,6 +60,7 @@ func (c *Registry) GetOrCreate(params Params) (transport.AuthorizationProvider, 
 	}
 	lifetime, cancel := context.WithCancel(c.ctx)
 	params.Lifetime = lifetime
+	params.ReportPersistFailure = c.reportPersistFailure
 	tp, err := buildTokenProvider(params)
 	if err != nil {
 		cancel()

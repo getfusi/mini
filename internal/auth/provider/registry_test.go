@@ -104,7 +104,7 @@ func TestProviderRegistry_close_abortsInFlightRefresh(t *testing.T) {
 	expired := &oauth2.Token{AccessToken: "old", RefreshToken: "r", Expiry: epoch.Add(-time.Second)}
 
 	endpoint := authtest.NewTokenServer(t)
-	received, release := gateNextTokenRequest(endpoint)
+	received, release := endpoint.HoldNextRequest()
 	t.Cleanup(func() { release() })
 
 	params := provider.Params{
@@ -217,7 +217,7 @@ func TestProviderRegistry_forget(t *testing.T) {
 		dir := t.TempDir()
 		epoch := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
 		endpoint := authtest.NewTokenServer(t)
-		received, release := gateNextTokenRequest(endpoint)
+		received, release := endpoint.HoldNextRequest()
 		t.Cleanup(func() { release() })
 		params := oauthParams(dir, testServerURL)
 		params.AuthConfig.TokenURL = endpoint.TokenURL()

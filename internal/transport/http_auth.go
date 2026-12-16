@@ -51,22 +51,22 @@ var ErrReauthRequired = errors.New("login required")
 // ReauthorizationError wraps cause with the remedy users should run.
 func ReauthorizationError(serverName string, cause error) error {
 	msg := fmt.Sprintf("%s needs a new login; run `mini login %s`: %v", serverName, serverName, cause)
-	return &authRemedyError{msg: msg, cause: cause}
+	return &AuthRemedyError{msg: msg, cause: cause}
 }
 
 // NotLoggedInError reports that serverName has no stored token.
 func NotLoggedInError(serverName string) error {
-	return &authRemedyError{msg: fmt.Sprintf("%s is not logged in; run `mini login %s`", serverName, serverName)}
+	return &AuthRemedyError{msg: fmt.Sprintf("%s is not logged in; run `mini login %s`", serverName, serverName)}
 }
 
-type authRemedyError struct {
+type AuthRemedyError struct {
 	msg   string
 	cause error
 }
 
-func (e *authRemedyError) Error() string        { return e.msg }
-func (e *authRemedyError) Unwrap() error        { return e.cause }
-func (e *authRemedyError) Is(target error) bool { return target == ErrReauthRequired }
+func (e *AuthRemedyError) Error() string        { return e.msg }
+func (e *AuthRemedyError) Unwrap() error        { return e.cause }
+func (e *AuthRemedyError) Is(target error) bool { return target == ErrReauthRequired }
 
 func (c *HTTPConnection) applyAuthProvider(ctx context.Context, req *http.Request) (string, error) {
 	if c.authProvider == nil {

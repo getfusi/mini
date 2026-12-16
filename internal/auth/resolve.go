@@ -18,13 +18,6 @@ func ValidateOAuthServer(serverName string, sc config.ServerConfig) error {
 	return nil
 }
 
-func ApplyBearerToken(sc *config.ServerConfig, accessToken string) {
-	if sc.Headers == nil {
-		sc.Headers = make(map[string]string)
-	}
-	sc.Headers[sc.Auth.HeaderName()] = "Bearer " + accessToken
-}
-
 type resolvedLogin struct {
 	Client     LoginClient
 	Issuer     ExpectedIssuer

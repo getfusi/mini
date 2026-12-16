@@ -9,13 +9,14 @@ import (
 )
 
 type Params struct {
-	AgentAdded bool
-	AuthConfig *config.AuthConfig
-	ConfigDir  string
-	ServerName string
-	ServerURL  string
-	Clock      clock.Clock
-	Lifetime   context.Context
+	AgentAdded           bool
+	AuthConfig           *config.AuthConfig
+	ConfigDir            string
+	ServerName           string
+	ServerURL            string
+	Clock                clock.Clock
+	Lifetime             context.Context
+	ReportPersistFailure func(serverName string, err error)
 }
 
 func buildTokenProvider(p Params) (*tokenProvider, error) {
@@ -34,6 +35,8 @@ func buildTokenProvider(p Params) (*tokenProvider, error) {
 		configDir: p.ConfigDir,
 		clock:     p.Clock,
 		lifetime:  lifetime,
+
+		reportPersistFailure: p.ReportPersistFailure,
 	}, nil
 }
 

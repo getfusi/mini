@@ -78,13 +78,3 @@ func saveLoginFor(t *testing.T, params provider.Params, token *oauth2.Token) {
 func storedToken(expiry time.Time) *oauth2.Token {
 	return &oauth2.Token{AccessToken: "stored-access", RefreshToken: "stored-refresh", Expiry: expiry}
 }
-
-func gateNextTokenRequest(m *authtest.TokenServer) (received <-chan struct{}, release func()) {
-	ready := make(chan struct{})
-	gate := make(chan struct{})
-	m.Mu.Lock()
-	m.HoldReady = ready
-	m.HoldGate = gate
-	m.Mu.Unlock()
-	return ready, func() { close(gate) }
-}

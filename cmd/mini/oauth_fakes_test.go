@@ -32,14 +32,14 @@ func newTestTokenEndpoint(t *testing.T) *authtest.TokenServer {
 }
 
 type testMCPUpstream struct {
-	srv             *mcptest.Server
-	rejectWith401   atomic.Value
-	refreshTokenURL atomic.Value
+	srv                *mcptest.Server
+	revokedAccessToken atomic.Value
+	refreshTokenURL    atomic.Value
 }
 
 func (u *testMCPUpstream) authorize(r mcptest.Request) bool {
-	reject, _ := u.rejectWith401.Load().(string)
-	return r.Method != "tools/call" || reject == "" || r.Header.Get("Authorization") != reject
+	revoked, _ := u.revokedAccessToken.Load().(string)
+	return revoked == "" || r.Header.Get("Authorization") != "Bearer "+revoked
 }
 
 func (u *testMCPUpstream) interceptDiscovery(w http.ResponseWriter, r *http.Request) bool {
@@ -84,7 +84,12 @@ func oauthServerConfig(params oauthServerConfigParams) config.ServerConfig {
 }
 
 type oauthTestSetup struct {
-	srv       *server.Server
+	savedLoginServer
+	srv *server.Server
+}
+
+type savedLoginServer struct {
+	server    config.ServerConfig
 	token     *authtest.TokenServer
 	upstream  *testMCPUpstream
 	configDir string
@@ -92,21 +97,28 @@ type oauthTestSetup struct {
 
 func newOAuthTestSetup(t *testing.T, tok *oauth2.Token, clk clock.Clock) *oauthTestSetup {
 	t.Helper()
+	s := writeOAuthServerWithLogin(t, tok)
+	p := BuildServerParams{
+		Cfg: &config.Config{}, ConfigDir: s.configDir,
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Servers: []config.ServerConfig{s.server}, Clock: clk,
+	}
+	srv := startFromConfigDir(t, p)
+	t.Cleanup(srv.Close)
+	awaitConnected(t, srv, "live")
+	return &oauthTestSetup{savedLoginServer: s, srv: srv}
+}
+
+func writeOAuthServerWithLogin(t *testing.T, tok *oauth2.Token) savedLoginServer {
+	t.Helper()
 	configDir, token, upstream := t.TempDir(), newTestTokenEndpoint(t), newTestMCPUpstream(t)
 	sc := oauthServerConfig(
 		oauthServerConfigParams{Name: "live", MCPURL: upstream.srv.URL, TokenURL: token.TokenURL(), Enabled: true},
 	)
 	sc.Auth.Issuer = upstream.srv.URL
 	upstream.refreshTokenURL.Store(token.TokenURL())
+	configtest.WriteServer(t, configDir, sc)
 	authtest.SaveToken(t, authtest.TokenFile{ConfigDir: configDir, ServerName: "live", Server: sc, Token: tok})
-	p := BuildServerParams{
-		Cfg: &config.Config{}, ConfigDir: configDir,
-		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Servers: []config.ServerConfig{sc}, Clock: clk,
-	}
-	srv := startFromConfigDir(t, p)
-	t.Cleanup(srv.Close)
-	awaitConnected(t, srv, "live")
-	return &oauthTestSetup{srv: srv, token: token, upstream: upstream, configDir: configDir}
+	return savedLoginServer{server: sc, token: token, upstream: upstream, configDir: configDir}
 }
 
 func startFromConfigDir(t *testing.T, p BuildServerParams) *server.Server {

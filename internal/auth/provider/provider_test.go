@@ -63,8 +63,9 @@ func TestRefreshAuthorization_tokenEndpoint503_returnsTransientError(t *testing.
 	if strings.Contains(err.Error(), "mini login") {
 		t.Errorf("transient error should not name mini login remedy, got: %v", err)
 	}
-	if !strings.Contains(err.Error(), "(transient)") {
-		t.Errorf("transient error should say (transient), got: %v", err)
+	var endpointErr *oauth2.RetrieveError
+	if !errors.Is(err, provider.ErrTransientRefresh) || !errors.As(err, &endpointErr) {
+		t.Errorf("err = %v, want ErrTransientRefresh wrapping the token endpoint's *oauth2.RetrieveError", err)
 	}
 	if errors.Is(err, transport.ErrReauthRequired) {
 		t.Errorf("503 must not be classified as needing re-auth: %v", err)
@@ -179,7 +180,7 @@ func TestRefreshAuthorization_callerCancelled_stillPersistsRotatedToken(t *testi
 	saveLoginFor(t, params, &oauth2.Token{AccessToken: "old-access", RefreshToken: "old-refresh"})
 	endpoint.AccessToken = "rotated-access"
 	endpoint.RefreshToken = "rotated-refresh"
-	received, release := gateNextTokenRequest(endpoint)
+	received, release := endpoint.HoldNextRequest()
 
 	p, err := provider.New(params)
 	if err != nil {
