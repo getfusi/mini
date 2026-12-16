@@ -7,6 +7,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/getfusi/mini/internal/clock"
@@ -196,6 +198,13 @@ func TestActivateModern(t *testing.T) {
 				session.clientReady.Load(), session.modern.Load())
 		}
 	})
+	t.Run("every concurrent modern request returns with the session initialized", func(t *testing.T) {
+		for range 2000 {
+			if unready := activateConcurrently(s, newSession(clock.NewFake()), 8); unready > 0 {
+				t.Fatalf("%d of 8 concurrent modern requests returned before the session was initialized", unready)
+			}
+		}
+	})
 	t.Run("HTTP session keeps its own lifecycle", func(t *testing.T) {
 		session := newSession(clock.NewFake())
 		session.httpSession.Store(true)
@@ -209,6 +218,29 @@ func TestActivateModern(t *testing.T) {
 			t.Fatal("modern request marked an HTTP session ready for notifications")
 		}
 	})
+}
+
+func activateConcurrently(s *Server, session *Session, callers int) int {
+	start := make(chan struct{})
+	var unready atomic.Int32
+	var wg sync.WaitGroup
+	for range callers {
+		wg.Go(func() {
+			<-start
+			s.activateModern(session)
+			select {
+			case <-session.initDone:
+				if session.clientReady.Load() {
+					return
+				}
+			default:
+			}
+			unready.Add(1)
+		})
+	}
+	close(start)
+	wg.Wait()
+	return int(unready.Load())
 }
 
 func TestModernVersionError(t *testing.T) {

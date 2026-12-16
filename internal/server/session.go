@@ -61,6 +61,8 @@ func newSession(clock clock.Clock) *Session {
 }
 
 func (s *Session) markInitialized() {
+	// This is a Once because requests arrive at the same time: the first marks the session ready and the
+	// rest wait here until it has. Without that wait, a later request can be told "not initialized".
 	s.initOnce.Do(func() {
 		close(s.initDone)
 		slog.Debug("session initialized")
