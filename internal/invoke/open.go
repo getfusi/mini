@@ -34,9 +34,8 @@ func Open(ctx context.Context, op OpenParams) (transport.Connection, transport.T
 	// Names the setting to raise; clock.WithTimeout also expires as Canceled, which would read as
 	// if the caller gave up.
 	explainTimeout := func(err error) error {
-		notMCP := errors.Is(err, transport.ErrNotMCPOutput) // more time can't fix a command that doesn't speak MCP
-		if ctx.Err() == nil && openCtx.Err() != nil && !notMCP {
-			return fmt.Errorf("no reply within handshake_timeout (%s): %w", timeout, context.DeadlineExceeded)
+		if ctx.Err() == nil && openCtx.Err() != nil {
+			return handshakeTimeoutError(timeout, err)
 		}
 		return err
 	}
@@ -51,6 +50,14 @@ func Open(ctx context.Context, op OpenParams) (transport.Connection, transport.T
 		return nil, transport.ToolList{}, p.plain(markOAuthIfRequired(ctx, p, err))
 	}
 	return conn, tools, nil
+}
+
+func handshakeTimeoutError(timeout time.Duration, err error) error {
+	timedOut := fmt.Errorf("no reply within handshake_timeout (%s): %w", timeout, context.DeadlineExceeded)
+	if errors.Is(err, transport.ErrPrintedNonMCP) {
+		return fmt.Errorf("%w; %w", timedOut, transport.ErrPrintedNonMCP)
+	}
+	return timedOut
 }
 
 func (p DialParams) plain(err error) error {

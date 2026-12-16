@@ -97,16 +97,20 @@ func TestIntegrationError_malformedRequest(t *testing.T) {
 	}
 }
 
-func TestIntegrationCLI_aCommandThatPrintsTextSaysItIsNotMCP(t *testing.T) {
+func TestIntegrationCLI_aCommandThatPrintsTextSaysWhatHappened(t *testing.T) {
 	t.Parallel()
+	notMCP := "connect to svc: its command printed text that isn't MCP and exited (exit status 1)"
+	slow := "connect to svc: no reply within handshake_timeout (2s): context deadline exceeded; " +
+		"it also printed text that isn't MCP"
 	for _, tc := range []struct {
 		name   string
 		script string
 		args   []string
+		want   string
 	}{
-		{name: "call, printing then exiting", script: "echo hello", args: []string{"call", "svc", "x"}},
-		{name: "ls, printing then exiting", script: "echo hello", args: []string{"ls", "svc"}},
-		{name: "test, printing then waiting", script: "echo hello; exec sleep 30", args: []string{"test"}},
+		{name: "call, printing then exiting", script: "echo hello; exit 1", args: []string{"call", "svc", "x"}, want: notMCP},
+		{name: "ls, printing then exiting", script: "echo hello; exit 1", args: []string{"ls", "svc"}, want: notMCP},
+		{name: "test, printing then starting slowly", script: "echo starting; exec sleep 30", args: []string{"test"}, want: slow},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -115,10 +119,8 @@ func TestIntegrationCLI_aCommandThatPrintsTextSaysItIsNotMCP(t *testing.T) {
 				Name: "svc", Command: "sh", Args: []string{"-c", tc.script}, HandshakeTimeout: "2s",
 			})
 			stdout, stderr, code := runCLI(t, cfg, tc.args...)
-			if code == 0 ||
-				!strings.Contains(stdout+stderr, "connect to svc: its command printed text that isn't MCP") {
-				t.Fatalf("mini %v exited %d\nstdout: %s\nstderr: %s\nwant it to say the command's output isn't MCP",
-					tc.args, code, stdout, stderr)
+			if code == 0 || !strings.Contains(stdout+stderr, tc.want) {
+				t.Fatalf("mini %v exited %d\nstdout: %s\nstderr: %s\nwant %q", tc.args, code, stdout, stderr, tc.want)
 			}
 		})
 	}

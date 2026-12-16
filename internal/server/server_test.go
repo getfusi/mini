@@ -110,7 +110,7 @@ func newTestServer(t *testing.T, p server.Params) *server.Server {
 func writeTestServerConfig(t *testing.T, srv *server.Server, sc config.ServerConfig) {
 	t.Helper()
 	if sc.Command == "" && sc.URL == "" {
-		sc.Command = "fake-upstream" // a file needs a way to reach its server to load; the fake connection is that way here
+		sc.Command = "fake-upstream" // a file without url or command doesn't load
 	}
 	configtest.WriteServer(t, srv.ConfigDir(), sc)
 }

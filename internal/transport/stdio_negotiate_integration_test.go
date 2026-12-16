@@ -128,27 +128,41 @@ func TestIntegrationStdioStartupCrashFailsOnceWithTheOriginalExit(t *testing.T) 
 	}
 }
 
-func TestIntegrationStdioCommandPrintingTextSaysItIsNotMCP(t *testing.T) {
-	for _, tc := range []struct {
-		mode    string
-		timeout time.Duration
-	}{
-		{mode: helperPrintsTextThenWaits, timeout: time.Second},
-		// Room for both processes to exit, since the race detector holds an exiting process for a second.
-		{mode: helperPrintsTextThenExits, timeout: 5 * time.Second},
-	} {
-		t.Run(tc.mode, func(t *testing.T) {
-			command, _ := countedProtocolHelper(t, tc.mode)
-			ctx, cancel := context.WithTimeout(context.Background(), tc.timeout)
+func TestIntegrationStdioCommandPrintingTextAndExitingSaysItIsNotMCP(t *testing.T) {
+	for _, mode := range []string{helperPrintsTextThenExits, helperPrintsJSONLogThenExits, helperPrintsTextOnceThenExits} {
+		t.Run(mode, func(t *testing.T) {
+			command, _ := countedProtocolHelper(t, mode)
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			_, err := NewStdioConnection(ctx, command)
-			if !errors.Is(err, ErrNotMCPOutput) || !strings.Contains(err.Error(), "printed text that isn't MCP") {
-				t.Fatalf("connect to a command that prints text = %v, want it to say the output isn't MCP", err)
+			if !errors.Is(err, ErrNotMCPOutput) || !strings.Contains(err.Error(), "exited (exit status 3)") {
+				t.Fatalf("connect = %v, want it to say the command printed text that isn't MCP and exited 3", err)
 			}
-			if strings.Contains(err.Error(), "hello") {
+			if strings.Contains(err.Error(), "hello") || strings.Contains(err.Error(), "starting") {
 				t.Fatalf("connect error %q repeats the command's output, which can hold its secrets", err)
 			}
 		})
+	}
+}
+
+func TestIntegrationStdioSlowStartAfterPrintingTextIsATimeout(t *testing.T) {
+	command, _ := countedProtocolHelper(t, helperPrintsTextThenWaits)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	_, err := NewStdioConnection(ctx, command)
+	if !errors.Is(err, context.DeadlineExceeded) || !errors.Is(err, ErrPrintedNonMCP) ||
+		errors.Is(err, ErrNotMCPOutput) {
+		t.Fatalf("connect = %v, want a timeout with a hint that it printed text, not a verdict that it isn't MCP", err)
+	}
+}
+
+func TestIntegrationStdioBannerThenAnMCPRefusalKeepsTheRefusal(t *testing.T) {
+	command, _ := countedProtocolHelper(t, helperBannerThenRejects)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_, err := NewStdioConnection(ctx, command)
+	if errors.Is(err, ErrNotMCPOutput) || !strings.Contains(err.Error(), "modern discovery rejected") {
+		t.Fatalf("connect = %v, want the server's own refusal, since it spoke MCP", err)
 	}
 }
 
@@ -212,6 +226,9 @@ const (
 	helperPrintsTextThenWaits      = "prints-text-then-waits"
 	helperPrintsTextThenExits      = "prints-text-then-exits"
 	helperBannerThenModern         = "banner-then-modern"
+	helperBannerThenRejects        = "banner-then-rejects"
+	helperPrintsJSONLogThenExits   = "prints-json-log-then-exits"
+	helperPrintsTextOnceThenExits  = "prints-text-once-then-exits"
 )
 
 func TestIntegrationStdioProtocolHelper(t *testing.T) {
@@ -226,12 +243,12 @@ func TestIntegrationStdioProtocolHelper(t *testing.T) {
 	if mode == helperCrash {
 		os.Exit(1)
 	}
-	printBanner(mode)
 	firstStart := false
 	if starts != "" {
 		count, err := countHelperStarts(starts)
 		firstStart = err == nil && count == 1
 	}
+	printBanner(mode, firstStart)
 	initialized := false
 	scanner := NewScanner(os.Stdin)
 	for scanner.Scan() {
@@ -256,15 +273,23 @@ func TestIntegrationStdioProtocolHelper(t *testing.T) {
 	os.Exit(0)
 }
 
-func printBanner(mode string) {
+func printBanner(mode string, firstStart bool) {
 	switch mode {
 	case helperPrintsTextThenWaits:
 		fmt.Println("hello")
 		time.Sleep(time.Hour)
 	case helperPrintsTextThenExits:
 		fmt.Println("hello")
-		os.Exit(0)
-	case helperBannerThenModern:
+		os.Exit(3)
+	case helperPrintsJSONLogThenExits:
+		fmt.Println(`{"level":"info","msg":"starting"}`)
+		os.Exit(3)
+	case helperPrintsTextOnceThenExits:
+		if firstStart {
+			fmt.Println("hello")
+		}
+		os.Exit(3)
+	case helperBannerThenModern, helperBannerThenRejects:
 		fmt.Println("server ready")
 	}
 }
@@ -303,6 +328,10 @@ func answerProtocolProbe(mode string, firstStart bool, request Request) {
 	}
 	if firstStart && mode == helperExitOnProbeOnce {
 		os.Exit(0)
+	}
+	if mode == helperBannerThenRejects {
+		writeRPCError(rpcErrorParams{Writer: os.Stdout, ID: request.ID, Code: CodeHeaderMismatch, Message: "rejected"})
+		return
 	}
 	writeRPCError(rpcErrorParams{
 		Writer:  os.Stdout,

@@ -256,6 +256,17 @@ func TestStdioDiscoveryParentCancellationIsTerminal(t *testing.T) {
 	}
 }
 
+func TestStdioSetupCancelledByTheUserIsNotBlamedOnTheCommandsOutput(t *testing.T) {
+	conn := newWriteOnlyConn(discardWriteCloser{Writer: io.Discard})
+	conn.sawNonMCPLine.Store(true)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	err := conn.explainSetupFailure(ctx, context.Canceled, conn)
+	if !errors.Is(err, context.Canceled) || errors.Is(err, ErrNotMCPOutput) || errors.Is(err, ErrPrintedNonMCP) {
+		t.Fatalf("setup cancelled by the user = %v, want only the cancellation", err)
+	}
+}
+
 func scriptStdioUpstream(serverW io.Writer, serverR io.Reader, replies ...func(Request)) <-chan Request {
 	seen := make(chan Request, len(replies))
 	scanner := bufio.NewScanner(serverR)

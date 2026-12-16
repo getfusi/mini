@@ -71,24 +71,30 @@ func (sc *ServerConfig) check(path string) error {
 }
 
 func (sc *ServerConfig) resolveTransport(path string) error {
-	switch {
-	case sc.URL == "" && sc.Command == "":
+	if sc.URL == "" && sc.Command == "" {
 		return fmt.Errorf(
 			"%s has no url or command: add url: for a server on the web, or command: for one mini starts",
 			path,
 		)
-	case sc.Transport == "" && sc.URL != "" && sc.Command != "":
-		return fmt.Errorf("%s has both a url and a command: keep only the one that reaches the server", path)
 	}
-	sc.InferTransport()
+	if err := sc.InferTransport(); err != nil {
+		return fmt.Errorf("%s %w", path, err)
+	}
 	return nil
 }
 
+var ErrURLAndCommand = errors.New("has both a url and a command: keep only the one that reaches the server")
+
 // InferTransport makes a server given only a url an HTTP server, as mini add --url saves it.
-func (sc *ServerConfig) InferTransport() {
-	if sc.Transport == "" && sc.URL != "" && sc.Command == "" {
-		sc.Transport = TransportHTTP
+func (sc *ServerConfig) InferTransport() error {
+	switch {
+	case sc.Transport != "" || sc.URL == "":
+		return nil
+	case sc.Command != "":
+		return ErrURLAndCommand
 	}
+	sc.Transport = TransportHTTP
+	return nil
 }
 
 type serverFields ServerConfig

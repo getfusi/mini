@@ -26,11 +26,15 @@ func (c *StdioConnection) handleMessage(ctx context.Context, line []byte) {
 		Method string `json:"method"`
 	}
 	if err := json.Unmarshal(line, &message); err != nil {
-		c.setupOutput.text.Store(true)
+		c.sawNonMCPLine.Store(true)
 		c.logger.Warn("bad upstream message", "err", err)
 		return
 	}
-	c.setupOutput.message.Store(true)
+	if message.JsonRPC == "" {
+		c.sawNonMCPLine.Store(true) // still handled below, so a server that leaves out "jsonrpc" keeps working
+	} else {
+		c.sawMCPMessage.Store(true)
+	}
 	resp := &message.Response
 	switch {
 	case resp.ID == nil:
