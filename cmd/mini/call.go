@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -113,11 +114,7 @@ func runCallCmd(p runCallParams) {
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
 
-	providers := newCommandProviders()
-	defer providers.Close()
-	// A token refresh runs on the registry's lifetime, not ctx, so closing the registry is what lets Ctrl-C end it.
-	context.AfterFunc(ctx, providers.Close)
-	conn := mustDialCall(ctx, cc, providers)
+	conn := mustDialCall(ctx, cc, newProviderRegistry(ctx))
 	defer conn.Close() //nolint:errcheck // The call result is authoritative; closing a killed stdio process may report its exit status.
 
 	projCfg := config.ProjectionForTool(cc.sc.Projections, cc.toolName)
@@ -182,7 +179,7 @@ func executeRaw(ctx context.Context, conn transport.Connection, cc callContext) 
 			Clock: cc.clock, Conn: conn, Server: cc.serverName, Tool: cc.toolName, Params: cc.params,
 		},
 	)
-	err = signInRemedy(signInRemedyParams{configDir: cc.configDir, server: *cc.sc}, err)
+	err = cmp.Or(loginRemedy(loginRemedyParams{configDir: cc.configDir, server: *cc.sc}, err), err)
 	if err != nil {
 		printNotice(os.Stderr, "mini: %v\n", err)
 		os.Exit(1)
@@ -205,7 +202,7 @@ func executeProjected(p executeProjectedParams) {
 	if toolRefused(err, result) {
 		hintArguments(p.call)
 	}
-	exitOnCallError(signInRemedy(signInRemedyParams{configDir: p.call.configDir, server: *p.call.sc}, err))
+	exitOnCallError(cmp.Or(loginRemedy(loginRemedyParams{configDir: p.call.configDir, server: *p.call.sc}, err), err))
 	exitOnEnvelopeError(result.Envelope)
 	exitOnCallError(printCallOutput(result.Envelope, p.mode))
 }

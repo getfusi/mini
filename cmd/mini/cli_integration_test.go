@@ -541,7 +541,7 @@ func TestIntegrationCLI_callOnAServerNeedingSignInNamesTheLoginCommand(t *testin
 		runParams{T: t, Bin: bin, ConfigDir: cfg, Args: []string{"call", "svc", "list_issues", "{}"}},
 	)
 
-	if code != 1 || !strings.Contains(stderr, "svc needs you to log in: run `mini login svc`") ||
+	if code != 1 || !strings.Contains(stderr, "svc needs a login; run `mini login svc`") ||
 		strings.Contains(stderr, "panic") {
 		t.Errorf("call = (exit %d, %q), want exit 1 naming `mini login svc`", code, stderr)
 	}

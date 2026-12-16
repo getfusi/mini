@@ -254,11 +254,7 @@ func expiredLoginProvider(
 func gatedTokenEndpoint(t *testing.T) (url string, reached <-chan struct{}, finish func()) {
 	t.Helper()
 	endpoint := authtest.NewTokenServer(t)
-	ready, gate := make(chan struct{}), make(chan struct{})
-	endpoint.Mu.Lock()
-	endpoint.HoldReady, endpoint.HoldGate = ready, gate
-	endpoint.Mu.Unlock()
-	finish = sync.OnceFunc(func() { close(gate) })
+	reached, finish = endpoint.HoldNextRequest()
 	t.Cleanup(finish)
-	return endpoint.Srv.URL, ready, finish
+	return endpoint.Srv.URL, reached, finish
 }

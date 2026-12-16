@@ -9,7 +9,7 @@ import (
 	"github.com/getfusi/mini/internal/config/configtest"
 )
 
-func TestIntegrationAuth_bearerTokenSentToUpstream(t *testing.T) {
+func TestIntegrationServerCredentials_bearerTokenSentToUpstream(t *testing.T) {
 	t.Parallel()
 	f := newFakeHTTPMCP(t, nil)
 	cfg := t.TempDir()
@@ -31,7 +31,7 @@ func TestIntegrationAuth_bearerTokenSentToUpstream(t *testing.T) {
 	}
 }
 
-func TestIntegrationAuth_apiKeySentToUpstream(t *testing.T) {
+func TestIntegrationServerCredentials_apiKeySentToUpstream(t *testing.T) {
 	t.Parallel()
 	f := newFakeHTTPMCP(t, nil)
 	cfg := t.TempDir()
@@ -54,7 +54,7 @@ func TestIntegrationAuth_apiKeySentToUpstream(t *testing.T) {
 	}
 }
 
-func TestIntegrationAuth_staticHeaderForwarded(t *testing.T) {
+func TestIntegrationServerCredentials_staticHeaderForwarded(t *testing.T) {
 	t.Parallel()
 	f := newFakeHTTPMCP(t, nil)
 	cfg := t.TempDir()
@@ -73,7 +73,7 @@ func TestIntegrationAuth_staticHeaderForwarded(t *testing.T) {
 	}
 }
 
-func TestIntegrationAuth_noTokenNoAuthHeader(t *testing.T) {
+func TestIntegrationServerCredentials_noTokenNoAuthHeader(t *testing.T) {
 	t.Parallel()
 	f := newFakeHTTPMCP(t, nil)
 	cfg := t.TempDir()

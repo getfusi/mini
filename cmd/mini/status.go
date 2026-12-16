@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"io"
@@ -103,10 +104,8 @@ func printStatus(configDir string, rc runConfig, out io.Writer) (bool, error) {
 	warnSettings(os.Stderr, rc.SettingsErr)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	providers := newCommandProviders()
-	defer providers.Close()
 	anyFailed, err := printStatusTable(statusTableParams{
-		Context: ctx, Probe: probeWith(rc.Cfg, configDir, providers), Out: out, Servers: rc.Servers,
+		Context: ctx, Probe: probeWith(rc.Cfg, configDir, newProviderRegistry(ctx)), Out: out, Servers: rc.Servers,
 	})
 	if err == nil {
 		_, err = fmt.Fprintln(out, terminalNoteFor(fetchErr))
@@ -121,7 +120,7 @@ func probeWith(cfg *config.Config, configDir string, providers *provider.Registr
 		tools, err := invoke.Probe(ctx, invoke.ProbeParams{
 			Config: cfg, ConfigDir: configDir, Server: sc, ProviderRegistry: providers,
 		})
-		return tools, loginProblem(sc.Name, err)
+		return tools, cmp.Or(loginRemedy(loginRemedyParams{configDir: configDir, server: sc}, err), err)
 	}
 }
 

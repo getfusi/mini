@@ -124,6 +124,15 @@ func (m *TokenServer) captureRequestFields(r *http.Request) {
 	}
 }
 
+// HoldNextRequest holds the next token request until release is called; arrived closes when it arrives.
+func (m *TokenServer) HoldNextRequest() (arrived <-chan struct{}, release func()) {
+	ready, gate := make(chan struct{}), make(chan struct{})
+	m.Mu.Lock()
+	m.HoldReady, m.HoldGate = ready, gate
+	m.Mu.Unlock()
+	return ready, sync.OnceFunc(func() { close(gate) })
+}
+
 func (m *TokenServer) TokenURL() string { return m.Srv.URL + "/token" }
 
 func (m *TokenServer) AuthConfig() *config.AuthConfig {

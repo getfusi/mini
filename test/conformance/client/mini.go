@@ -133,8 +133,8 @@ func parseToolTable(output string) []string {
 	return names
 }
 
-// needsLogin reports a refused request, or mini telling the user to log in, which it does once its own
-// refresh of the saved login couldn't help.
+// needsLogin also matches mini's own remedy, which it prints instead of the 401 when there is no login
+// or no refresh token.
 func needsLogin(err error) bool {
 	text := err.Error()
 	return strings.Contains(text, "unauthorized (") ||

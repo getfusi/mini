@@ -13,10 +13,9 @@ import (
 )
 
 type OAuthMCPServerParams struct {
-	AuthServerURL   string
-	BlockConnecting bool
-	FailConnecting  bool
-	// RevokedAccessToken is turned away like a request without a token.
+	AuthServerURL      string
+	BlockConnecting    bool
+	FailConnecting     bool
 	RevokedAccessToken string
 }
 

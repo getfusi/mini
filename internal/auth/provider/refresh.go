@@ -20,7 +20,8 @@ const refreshTimeout = 10 * time.Second
 
 const proactiveRefreshBackoff = 30 * time.Second
 
-// ErrTransientRefresh marks a refresh that failed for a reason a later try may not meet.
+// ErrTransientRefresh marks a refresh that failed without the server refusing the login (endpoint down,
+// network error), so trying again may work.
 var ErrTransientRefresh = errors.New("token refresh failed")
 
 func (p *tokenProvider) shouldRefreshLocked() bool {
@@ -105,6 +106,9 @@ func withoutAccessToken(t *oauth2.Token) *oauth2.Token {
 }
 
 func (p *tokenProvider) refreshFailureLocked(err error) error {
+	if refreshNeedsReauth(err) && p.adoptLoginRenewedElsewhereLocked() {
+		return nil
+	}
 	if refreshNeedsReauth(err) {
 		p.deadRefreshToken = p.login.Token.RefreshToken
 		p.deadRefreshErr = p.remedyError(fmt.Errorf("refresh token: %w", err))
@@ -112,6 +116,17 @@ func (p *tokenProvider) refreshFailureLocked(err error) error {
 		return p.deadRefreshErr
 	}
 	return fmt.Errorf("%s: %w (transient): %w", p.server.Name, ErrTransientRefresh, err)
+}
+
+// adoptLoginRenewedElsewhereLocked takes up a login another process saved with a new refresh token: a
+// server that rotates refresh tokens refuses the old one once that process has renewed with it.
+func (p *tokenProvider) adoptLoginRenewedElsewhereLocked() bool {
+	saved, err := p.loadSavedLogin()
+	if err != nil || saved.Token.RefreshToken == p.login.Token.RefreshToken {
+		return false
+	}
+	p.adoptLoginLocked(saved)
+	return true
 }
 
 func (p *tokenProvider) loginRevoked() bool {
@@ -127,8 +142,8 @@ func (p *tokenProvider) persistRefreshedLogin() {
 			"err",
 			err,
 		)
-		if p.reportSaveFailure != nil {
-			p.reportSaveFailure(p.server.Name, err)
+		if p.reportPersistFailure != nil {
+			p.reportPersistFailure(p.server.Name, err)
 		}
 		return
 	}

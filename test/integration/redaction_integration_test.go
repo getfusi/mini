@@ -395,7 +395,7 @@ func TestIntegrationRedaction_successfulLogin_sendsAndShowsNoCredentials(t *test
 	cfg, tokens := oauthRedactionConfig(t, "")
 	out := &minisOutputs{t: t, cfg: cfg}
 
-	run, err := runMiniAuth(t, cfg)
+	run, err := runMiniLogin(t, cfg)
 	if err != nil {
 		t.Fatalf("mini login: %v (output %q)", err, run.after)
 	}

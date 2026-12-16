@@ -179,7 +179,7 @@ func TestRefreshAuthorization_callerCancelled_stillPersistsRotatedToken(t *testi
 	saveLoginFor(t, params, &oauth2.Token{AccessToken: "old-access", RefreshToken: "old-refresh"})
 	endpoint.AccessToken = "rotated-access"
 	endpoint.RefreshToken = "rotated-refresh"
-	received, release := gateNextTokenRequest(endpoint)
+	received, release := endpoint.HoldNextRequest()
 
 	p, err := provider.New(params)
 	if err != nil {

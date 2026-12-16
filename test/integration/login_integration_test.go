@@ -15,6 +15,8 @@ import (
 	"syscall"
 	"testing"
 
+	"golang.org/x/oauth2"
+
 	"github.com/getfusi/mini/internal/auth/authtest"
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/config/configtest"
@@ -58,12 +60,12 @@ func portFreeOnBothLoopbacks(port int) bool {
 	return true
 }
 
-func TestIntegrationAuth_miniAuthLogsInThroughTheRunningDaemon(t *testing.T) {
+func TestIntegrationLogin_miniLoginLogsInThroughTheRunningDaemon(t *testing.T) {
 	t.Parallel()
 	cfg := oauthServerConfig(t)
 	startHealthyDaemon(t, cfg)
 
-	run, err := runMiniAuth(t, cfg)
+	run, err := runMiniLogin(t, cfg)
 
 	if err != nil || !strings.HasPrefix(run.authorized, "logged in to svc (expires ") {
 		t.Fatalf("mini login = %v, printed %q; want it authorized", err, run.authorized)
@@ -73,12 +75,12 @@ func TestIntegrationAuth_miniAuthLogsInThroughTheRunningDaemon(t *testing.T) {
 	}
 }
 
-func TestIntegrationAuth_aLoginThroughTheDaemonOpensTheConfigPageOnTheServersTools(t *testing.T) {
+func TestIntegrationLogin_aLoginThroughTheDaemonOpensTheConfigPageOnTheServersTools(t *testing.T) {
 	t.Parallel()
 	cfg := oauthServerConfig(t)
 	startHealthyDaemon(t, cfg)
 
-	run, err := runMiniAuth(t, cfg)
+	run, err := runMiniLogin(t, cfg)
 	if err != nil || run.nextPage == "" {
 		t.Fatalf("mini login = %v, sent the browser to %q; want the config page", err, run.nextPage)
 	}
@@ -90,12 +92,12 @@ func TestIntegrationAuth_aLoginThroughTheDaemonOpensTheConfigPageOnTheServersToo
 	}
 }
 
-func TestIntegrationAuth_theConfigPageLinkSaysASignInOpenedIt(t *testing.T) {
+func TestIntegrationLogin_theConfigPageLinkSaysALoginOpenedIt(t *testing.T) {
 	t.Parallel()
 	cfg := oauthServerConfig(t)
 	startHealthyDaemon(t, cfg)
 
-	run, err := runMiniAuth(t, cfg)
+	run, err := runMiniLogin(t, cfg)
 
 	if got := loginFlag(t, run.nextPage); err != nil || got != "1" {
 		t.Errorf("mini login = %v, sent the browser to a page with login=%q; want login=1", err, got)
@@ -115,11 +117,11 @@ func loginFlag(t *testing.T, link string) string {
 	return fragment.Get("login")
 }
 
-func TestIntegrationAuth_miniAuthWithoutADaemonStartsOneAndOpensTheServersTools(t *testing.T) {
+func TestIntegrationLogin_miniLoginWithoutADaemonStartsOneAndOpensTheServersTools(t *testing.T) {
 	t.Parallel()
 	cfg := oauthServerConfig(t)
 
-	run, err := runMiniAuth(t, cfg)
+	run, err := runMiniLogin(t, cfg)
 
 	if err != nil || !strings.HasPrefix(run.authorized, "logged in to svc (expires ") {
 		t.Fatalf("mini login = %v, printed %q; want it authorized", err, run.authorized)
@@ -138,12 +140,12 @@ func TestIntegrationAuth_miniAuthWithoutADaemonStartsOneAndOpensTheServersTools(
 	}
 }
 
-func TestIntegrationAuth_miniAuthToAServerThatCantConnectYet_saysMiniKeepsRetrying(t *testing.T) {
+func TestIntegrationLogin_miniLoginToAServerThatCantConnectYet_saysMiniKeepsRetrying(t *testing.T) {
 	t.Parallel()
 	cfg := oauthServerConfigFor(t, authtest.OAuthMCPServerParams{FailConnecting: true})
 	startHealthyDaemon(t, cfg)
 
-	run, err := runMiniAuth(t, cfg)
+	run, err := runMiniLogin(t, cfg)
 
 	want := "mini couldn't connect to svc yet"
 	if err != nil || len(run.after) < 1 || !strings.HasPrefix(run.after[0], want) ||
@@ -153,11 +155,11 @@ func TestIntegrationAuth_miniAuthToAServerThatCantConnectYet_saysMiniKeepsRetryi
 	}
 }
 
-func TestIntegrationAuth_aLoginTheProviderRevoked_showsInMiniStatusAsNeedingMiniAuth(t *testing.T) {
+func TestIntegrationLogin_aLoginTheProviderRevoked_showsInMiniStatusAsNeedingMiniLogin(t *testing.T) {
 	t.Parallel()
 	setup := newOAuthSetup(t, authtest.OAuthMCPServerParams{})
 	startHealthyDaemon(t, setup.cfg)
-	if _, err := runMiniAuth(t, setup.cfg); err != nil {
+	if _, err := runMiniLogin(t, setup.cfg); err != nil {
 		t.Fatalf("mini login: %v", err)
 	}
 	agent := connect(t, setup.cfg)
@@ -182,11 +184,11 @@ func TestIntegrationAuth_aLoginTheProviderRevoked_showsInMiniStatusAsNeedingMini
 	}
 }
 
-func TestIntegrationAuth_aLoginTheProviderRevoked_showsOnTheConfigPageBesideTheTools(t *testing.T) {
+func TestIntegrationLogin_aLoginTheProviderRevoked_showsOnTheConfigPageBesideTheTools(t *testing.T) {
 	t.Parallel()
 	setup := newOAuthSetup(t, authtest.OAuthMCPServerParams{})
 	startHealthyDaemon(t, setup.cfg)
-	if _, err := runMiniAuth(t, setup.cfg); err != nil {
+	if _, err := runMiniLogin(t, setup.cfg); err != nil {
 		t.Fatalf("mini login: %v", err)
 	}
 	setup.upstream.Revoke()
@@ -249,7 +251,26 @@ func newOAuthSetup(t *testing.T, upstream authtest.OAuthMCPServerParams) oauthSe
 	return oauthSetup{cfg: cfg, tokens: tokenServer, upstream: server}
 }
 
-type miniAuthRun struct {
+func (s oauthSetup) saveLogin(t *testing.T, token *oauth2.Token) {
+	t.Helper()
+	sc, err := config.LoadServer(s.cfg, "svc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	authtest.SaveToken(t, authtest.TokenFile{ConfigDir: s.cfg, ServerName: "svc", Server: sc, Token: token})
+}
+
+func (s oauthSetup) sendOwnToken(t *testing.T, token string) {
+	t.Helper()
+	sc, err := config.LoadServer(s.cfg, "svc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sc.Headers = map[string]string{"Authorization": "Bearer " + token}
+	configtest.WriteServer(t, s.cfg, sc)
+}
+
+type miniLoginRun struct {
 	authURL        string
 	authorized     string
 	after          []string
@@ -257,10 +278,10 @@ type miniAuthRun struct {
 	nextPage       string
 }
 
-func runMiniAuth(t *testing.T, cfg string) (miniAuthRun, error) {
+func runMiniLogin(t *testing.T, cfg string) (miniLoginRun, error) {
 	t.Helper()
 	mini := startMini(t, cfg, "login", "svc")
-	var run miniAuthRun
+	var run miniLoginRun
 	run.authURL = mini.waitForLine(t, "http")
 	if resp := authtest.Authorize(t, run.authURL, "test-auth-code"); resp != nil {
 		resp.Body.Close()

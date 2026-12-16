@@ -16,27 +16,12 @@ import (
 	"github.com/getfusi/mini/internal/auth"
 	"github.com/getfusi/mini/internal/auth/authtest"
 	"github.com/getfusi/mini/internal/config"
-	"github.com/getfusi/mini/internal/config/configtest"
 )
 
-func (s oauthSetup) saveLogin(t *testing.T, token *oauth2.Token) {
-	t.Helper()
-	sc, err := config.LoadServer(s.cfg, "svc")
-	if err != nil {
-		t.Fatal(err)
-	}
-	authtest.SaveToken(t, authtest.TokenFile{ConfigDir: s.cfg, ServerName: "svc", Server: sc, Token: token})
-}
-
-func TestIntegrationAuth_callSendsTheServersOwnHeaderOverASavedLogin(t *testing.T) {
+func TestIntegrationSavedLogin_callSendsTheServersOwnHeaderOverASavedLogin(t *testing.T) {
 	t.Parallel()
 	setup := newOAuthSetup(t, authtest.OAuthMCPServerParams{RevokedAccessToken: "stored-access"})
-	sc, err := config.LoadServer(setup.cfg, "svc")
-	if err != nil {
-		t.Fatal(err)
-	}
-	sc.Headers = map[string]string{"Authorization": "Bearer pat-123"}
-	configtest.WriteServer(t, setup.cfg, sc)
+	setup.sendOwnToken(t, "pat-123")
 	setup.saveLogin(
 		t,
 		&oauth2.Token{AccessToken: "stored-access", RefreshToken: "r1", Expiry: time.Now().Add(time.Hour)},
@@ -52,7 +37,7 @@ func TestIntegrationAuth_callSendsTheServersOwnHeaderOverASavedLogin(t *testing.
 	}
 }
 
-func TestIntegrationAuth_callRefreshesALoginOnce(t *testing.T) {
+func TestIntegrationSavedLogin_callRefreshesALoginOnce(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name    string
@@ -85,14 +70,15 @@ func TestIntegrationAuth_callRefreshesALoginOnce(t *testing.T) {
 	}
 }
 
-func TestIntegrationAuth_aLoginMiniCantUse_isOneLineNamingTheFix(t *testing.T) {
+func TestIntegrationSavedLogin_aLoginMiniCantUse_isOneLineNamingTheFix(t *testing.T) {
 	t.Parallel()
 	expired := time.Now().Add(-time.Hour)
 	for _, tc := range []struct {
-		name  string
-		token *oauth2.Token
-		fail  func(*authtest.TokenServer)
-		want  string
+		name     string
+		token    *oauth2.Token
+		fail     func(*authtest.TokenServer)
+		ownToken bool
+		want     string
 	}{
 		{name: "no saved login", want: "mini: svc is not logged in; run `mini login svc`\n"},
 		{
@@ -106,13 +92,18 @@ func TestIntegrationAuth_aLoginMiniCantUse_isOneLineNamingTheFix(t *testing.T) {
 			fail: func(tokens *authtest.TokenServer) {
 				tokens.RespondWith(http.StatusBadRequest, `{"error":"invalid_grant"}`)
 			},
-			want: "mini: svc needs a new login; run `mini login svc`: refresh token: oauth2: \"invalid_grant\"\n",
+			want: "mini: svc needs a new login (the provider refused to renew it); run `mini login svc`\n",
 		},
 		{
 			name:  "refresh failed for now",
 			token: &oauth2.Token{AccessToken: "old", RefreshToken: "r1", Expiry: expired},
 			fail:  func(tokens *authtest.TokenServer) { tokens.Status.Store(http.StatusServiceUnavailable) },
 			want:  "mini: couldn't renew the login for svc, try again: 503 Service Unavailable\n",
+		},
+		{
+			name:     "a token of its own turned away",
+			ownToken: true,
+			want:     "mini: svc turned mini away (401): check the token in SERVER_FILE\n",
 		},
 	} {
 		for _, args := range [][]string{{"call", "svc", "getData", "{}"}, {"ls", "svc"}} {
@@ -125,16 +116,20 @@ func TestIntegrationAuth_aLoginMiniCantUse_isOneLineNamingTheFix(t *testing.T) {
 				if tc.fail != nil {
 					tc.fail(setup.tokens)
 				}
+				if tc.ownToken {
+					setup.sendOwnToken(t, "old")
+				}
 
 				_, stderr, code := runCLI(t, setup.cfg, args...)
 
-				if code != 1 || stderr != tc.want {
+				want := strings.ReplaceAll(tc.want, "SERVER_FILE", config.ServerPath(setup.cfg, "svc"))
+				if code != 1 || stderr != want {
 					t.Errorf(
 						"mini %s exited %d with stderr:\n%s\nwant exit 1 with:\n%s",
 						args[0],
 						code,
 						stderr,
-						tc.want,
+						want,
 					)
 				}
 			})
@@ -142,7 +137,7 @@ func TestIntegrationAuth_aLoginMiniCantUse_isOneLineNamingTheFix(t *testing.T) {
 	}
 }
 
-func TestIntegrationAuth_callWithAnExpiringLoginItCantRenewYet_succeedsQuietly(t *testing.T) {
+func TestIntegrationSavedLogin_callWithAnExpiringLoginItCantRenewYet_succeedsQuietly(t *testing.T) {
 	t.Parallel()
 	setup := newOAuthSetup(t, authtest.OAuthMCPServerParams{})
 	setup.saveLogin(t, &oauth2.Token{AccessToken: "expiring", RefreshToken: "r1", Expiry: time.Now().Add(time.Minute)})
@@ -156,7 +151,7 @@ func TestIntegrationAuth_callWithAnExpiringLoginItCantRenewYet_succeedsQuietly(t
 	}
 }
 
-func TestIntegrationAuth_aRenewedLoginMiniCantSave_saysTheNextCommandMayNeedALogin(t *testing.T) {
+func TestIntegrationSavedLogin_aRenewedLoginMiniCantSave_saysTheNextCommandMayNeedALogin(t *testing.T) {
 	t.Parallel()
 	setup := newOAuthSetup(t, authtest.OAuthMCPServerParams{})
 	setup.saveLogin(t, &oauth2.Token{AccessToken: "old", RefreshToken: "r1", Expiry: time.Now().Add(-time.Hour)})
@@ -164,9 +159,9 @@ func TestIntegrationAuth_aRenewedLoginMiniCantSave_saysTheNextCommandMayNeedALog
 	if err := os.Chmod(internal, 0o500); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(
-		func() { os.Chmod(internal, 0o700) },
-	) //nolint:errcheck // lets the temp dir's removal see an error instead
+	t.Cleanup(func() {
+		os.Chmod(internal, 0o700) //nolint:errcheck // lets the temp dir's removal see an error instead
+	})
 
 	_, stderr, code := runCLI(t, setup.cfg, "call", "svc", "getData", "{}")
 
@@ -181,50 +176,50 @@ func TestIntegrationAuth_aRenewedLoginMiniCantSave_saysTheNextCommandMayNeedALog
 	}
 }
 
-func TestIntegrationAuth_interruptEndsACommandWaitingOnATokenRefresh(t *testing.T) {
+func TestIntegrationSavedLogin_interruptEndsACallWaitingOnATokenRefresh(t *testing.T) {
 	t.Parallel()
-	for _, args := range [][]string{{"call", "svc", "getData", "{}"}, {"ls", "svc"}, {"status"}, {"test"}} {
+	interruptDuringATokenRefresh(t, "call", "svc", "getData", "{}")
+}
+
+// These pass without mini's help, since Go's default Ctrl-C handling ends a command that catches no signal; they
+// guard against one that starts catching it.
+func TestIntegrationSavedLogin_interruptStillEndsOtherCommandsWaitingOnATokenRefresh(t *testing.T) {
+	t.Parallel()
+	for _, args := range [][]string{{"ls", "svc"}, {"status"}, {"test"}} {
 		t.Run(args[0], func(t *testing.T) {
 			t.Parallel()
-			setup := newOAuthSetup(t, authtest.OAuthMCPServerParams{})
-			setup.saveLogin(
-				t,
-				&oauth2.Token{AccessToken: "old", RefreshToken: "r1", Expiry: time.Now().Add(-time.Hour)},
-			)
-			refreshing := holdTokenRequests(setup.tokens)
-			mini := exec.Command(miniBin, cliArgs(setup.cfg, args)...)
-			var stderr strings.Builder
-			mini.Stderr = &stderr
-			if err := mini.Start(); err != nil {
-				t.Fatal(err)
-			}
-			exited := make(chan error, 1)
-			go func() { exited <- mini.Wait() }()
-			t.Cleanup(func() { mini.Process.Kill() }) //nolint:errcheck // it has exited unless the test failed first
-
-			<-refreshing
-			if err := mini.Process.Signal(os.Interrupt); err != nil {
-				t.Fatal(err)
-			}
-
-			select {
-			case <-exited:
-			case <-time.After(3 * time.Second):
-				t.Fatalf("mini %s still running 3s after Ctrl-C during a token refresh", args[0])
-			}
-			if strings.Contains(stderr.String(), "login") {
-				t.Errorf("mini %s, interrupted, printed a login problem:\n%s", args[0], stderr.String())
-			}
+			interruptDuringATokenRefresh(t, args...)
 		})
 	}
 }
 
-// holdTokenRequests holds the next token request until its client goes away, returning a channel closed
-// when that request arrives.
-func holdTokenRequests(tokens *authtest.TokenServer) <-chan struct{} {
-	arrived := make(chan struct{})
-	tokens.Mu.Lock()
-	tokens.HoldReady, tokens.HoldGate, tokens.HoldCanceled = arrived, make(chan struct{}), make(chan struct{})
-	tokens.Mu.Unlock()
-	return arrived
+func interruptDuringATokenRefresh(t *testing.T, args ...string) {
+	t.Helper()
+	setup := newOAuthSetup(t, authtest.OAuthMCPServerParams{})
+	setup.saveLogin(t, &oauth2.Token{AccessToken: "old", RefreshToken: "r1", Expiry: time.Now().Add(-time.Hour)})
+	refreshing, release := setup.tokens.HoldNextRequest()
+	t.Cleanup(release)
+	mini := exec.Command(miniBin, cliArgs(setup.cfg, args)...)
+	var stderr strings.Builder
+	mini.Stderr = &stderr
+	if err := mini.Start(); err != nil {
+		t.Fatal(err)
+	}
+	exited := make(chan error, 1)
+	go func() { exited <- mini.Wait() }()
+	t.Cleanup(func() { mini.Process.Kill() }) //nolint:errcheck // it has exited unless the test failed first
+
+	<-refreshing
+	if err := mini.Process.Signal(os.Interrupt); err != nil {
+		t.Fatal(err)
+	}
+
+	select {
+	case <-exited:
+	case <-time.After(3 * time.Second):
+		t.Fatalf("mini %s still running 3s after Ctrl-C during a token refresh", args[0])
+	}
+	if strings.Contains(stderr.String(), "login") {
+		t.Errorf("mini %s, interrupted, printed a login problem:\n%s", args[0], stderr.String())
+	}
 }

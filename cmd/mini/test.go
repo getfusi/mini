@@ -36,7 +36,8 @@ func newTestCmd(opts *rootOptions) *cobra.Command {
 }
 
 func runTest(configDir string, timeout time.Duration, out io.Writer) error {
-	ctx := context.Background()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	cfg, servers, err := loadConfig(configDir)
 	if err != nil {
 		return err
@@ -45,15 +46,16 @@ func runTest(configDir string, timeout time.Duration, out io.Writer) error {
 		_, err := fmt.Fprintln(out, emptyTestMessage(servers.Loaded))
 		return err
 	}
-	providers := newCommandProviders()
-	defer providers.Close()
 	results := brokenServerResults(servers.Broken)
 	return printTestResults(
 		out,
 		append(
 			results,
 			checkServers(checkServersParams{
-				Context: ctx, Probe: probeWith(cfg, configDir, providers), Servers: servers.Loaded, Timeout: timeout,
+				Context: ctx,
+				Probe:   probeWith(cfg, configDir, newProviderRegistry(ctx)),
+				Servers: servers.Loaded,
+				Timeout: timeout,
 			})...),
 	)
 }

@@ -5,14 +5,19 @@ package main
 import (
 	"bytes"
 	"errors"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/spf13/cobra"
+	"golang.org/x/oauth2"
 
+	"github.com/getfusi/mini/internal/auth"
+	"github.com/getfusi/mini/internal/config/configtest"
 	"github.com/getfusi/mini/internal/testutil"
 )
 
@@ -116,5 +121,72 @@ func TestAuthIsNotACommand(t *testing.T) {
 	testutil.ErrorContains(t, err, `unknown command "auth"`)
 	if got := exitCodeFor(err); got != 2 {
 		t.Errorf("exit code = %d, want 2 (usage)", got)
+	}
+}
+
+type toolListingCommand struct {
+	name string
+	run  func(configDir string) error
+}
+
+func toolListingCommands() []toolListingCommand {
+	return []toolListingCommand{
+		{"ls SERVER", func(dir string) error { return runList(dir, []string{"live"}, io.Discard) }},
+		{"status without a daemon", func(dir string) error { return runStatus(dir, io.Discard) }},
+		{"test", func(dir string) error { return runTest(dir, 5*time.Second, io.Discard) }},
+	}
+}
+
+func TestToolListingCommands_sendTheServersOwnHeaderOverASavedLogin(t *testing.T) {
+	for _, cmd := range toolListingCommands() {
+		t.Run(cmd.name, func(t *testing.T) {
+			expired := &oauth2.Token{
+				AccessToken:  "stored-access",
+				RefreshToken: "r1",
+				Expiry:       time.Now().Add(-time.Hour),
+			}
+			s := writeOAuthServerWithLogin(t, expired)
+			s.server.Headers = map[string]string{"Authorization": "Bearer pat-123"}
+			configtest.WriteServer(t, s.configDir, s.server)
+
+			if err := cmd.run(s.configDir); err != nil {
+				t.Fatalf("%s: %v", cmd.name, err)
+			}
+
+			if got := s.upstream.srv.Last("tools/list").Header.Get("Authorization"); got != "Bearer pat-123" {
+				t.Errorf("tools/list Authorization = %q, want the hand-set Bearer pat-123", got)
+			}
+			if hits := s.token.Hits.Load(); hits != 0 {
+				t.Errorf("token endpoint hits = %d, want 0: the saved login isn't used", hits)
+			}
+		})
+	}
+}
+
+func TestToolListingCommands_renewALoginTheServerTurnsAway(t *testing.T) {
+	for _, cmd := range toolListingCommands() {
+		t.Run(cmd.name, func(t *testing.T) {
+			valid := &oauth2.Token{AccessToken: "stored-access", RefreshToken: "r1", Expiry: time.Now().Add(time.Hour)}
+			s := writeOAuthServerWithLogin(t, valid)
+			s.upstream.revokedAccessToken.Store("stored-access")
+
+			if err := cmd.run(s.configDir); err != nil {
+				t.Fatalf("%s: %v", cmd.name, err)
+			}
+
+			if hits := s.token.Hits.Load(); hits != 1 {
+				t.Errorf("token endpoint hits = %d, want 1", hits)
+			}
+			if got := s.upstream.srv.Last("tools/list").Header.Get("Authorization"); got != "Bearer refreshed" {
+				t.Errorf("tools/list Authorization = %q, want Bearer refreshed", got)
+			}
+			login, err := auth.LoadLogin(s.configDir, "live")
+			if err != nil {
+				t.Fatalf("LoadLogin: %v", err)
+			}
+			if login.Token.AccessToken != "refreshed" {
+				t.Errorf("saved access token = %q, want refreshed", login.Token.AccessToken)
+			}
+		})
 	}
 }

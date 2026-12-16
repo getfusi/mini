@@ -10,11 +10,11 @@ import (
 )
 
 type Registry struct {
-	mu                sync.Mutex
-	m                 map[string]*registryEntry
-	ctx               context.Context
-	cancel            context.CancelFunc
-	reportSaveFailure func(serverName string, err error)
+	mu                   sync.Mutex
+	m                    map[string]*registryEntry
+	ctx                  context.Context
+	cancel               context.CancelFunc
+	reportPersistFailure func(serverName string, err error)
 }
 
 type registryEntry struct {
@@ -31,20 +31,18 @@ type providerIdentity struct {
 }
 
 func NewRegistry() *Registry {
+	return NewRegistryReportingPersistFailures(nil)
+}
+
+// NewRegistryReportingPersistFailures is NewRegistry whose providers also call report when they renew a
+// login but can't persist it, so a one-shot command can tell its user the next one may need a login.
+func NewRegistryReportingPersistFailures(report func(serverName string, err error)) *Registry {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Registry{m: make(map[string]*registryEntry), ctx: ctx, cancel: cancel}
+	return &Registry{m: make(map[string]*registryEntry), ctx: ctx, cancel: cancel, reportPersistFailure: report}
 }
 
 func (c *Registry) Close() {
 	c.cancel()
-}
-
-// ReportSaveFailures has providers created after it call report when they renew a login but can't
-// save it, besides logging it, so a one-shot command can tell its user the next one may need a login.
-func (c *Registry) ReportSaveFailures(report func(serverName string, err error)) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.reportSaveFailure = report
 }
 
 // GetOrCreate returns the provider registered for params.ServerName, creating it on first use.
@@ -63,12 +61,12 @@ func (c *Registry) GetOrCreate(params Params) (transport.AuthorizationProvider, 
 	}
 	lifetime, cancel := context.WithCancel(c.ctx)
 	params.Lifetime = lifetime
+	params.ReportPersistFailure = c.reportPersistFailure
 	tp, err := buildTokenProvider(params)
 	if err != nil {
 		cancel()
 		return nil, err
 	}
-	tp.reportSaveFailure = c.reportSaveFailure
 	c.m[params.ServerName] = &registryEntry{provider: tp, identity: identityFrom(params), cancel: cancel}
 	return tp, nil
 }
