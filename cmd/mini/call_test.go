@@ -3,13 +3,10 @@
 package main
 
 import (
-	"errors"
-	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/getfusi/mini/internal/config"
-	"github.com/getfusi/mini/internal/invoke"
 	"github.com/getfusi/mini/internal/response"
 	"github.com/getfusi/mini/internal/testutil"
 )
@@ -106,18 +103,5 @@ func TestParseParams_sendsAnEmptyObjectWhenNoParamsAreGiven(t *testing.T) {
 			params,
 			ok,
 		)
-	}
-}
-
-func TestToolRefused_handlesTheNilResultOfAFailedCall(t *testing.T) {
-	if toolRefused(errors.New("http 401"), nil) {
-		t.Error("a failed connection isn't the tool refusing its arguments")
-	}
-	if !toolRefused(fmt.Errorf("%w: bad input", invoke.ErrToolReturnedError), nil) {
-		t.Error("a tool error should count as the tool refusing the call")
-	}
-	refused := &invoke.InvokeResult{Envelope: &response.Envelope{Error: "tool_error"}}
-	if !toolRefused(nil, refused) {
-		t.Error("an error envelope should count as the tool refusing the call")
 	}
 }

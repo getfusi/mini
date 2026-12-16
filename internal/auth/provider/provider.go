@@ -34,10 +34,6 @@ type tokenProvider struct {
 	reportPersistFailure func(serverName string, err error)
 }
 
-func New(p Params) (transport.AuthorizationProvider, error) {
-	return buildTokenProvider(p)
-}
-
 func (p *tokenProvider) Authorization(ctx context.Context) (string, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()

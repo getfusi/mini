@@ -21,10 +21,7 @@ type (
 	NeedsTokenState   struct{}
 	TokenRefusedState struct{}
 	NeedsOwnAppState  struct{}
-	NeedsEnvState     struct {
-		Names []string
-		Field string
-	}
+	NeedsEnvState     struct{ Names []string }
 )
 
 func (ReadyState) readiness()        {}
@@ -140,7 +137,7 @@ func sendsOwnCredential(sc config.ServerConfig) bool {
 func envReadiness(err error) NeedsEnvState {
 	var unset *config.UnsetEnvError
 	if errors.As(err, &unset) && unset != nil {
-		return NeedsEnvState{Names: unset.Names, Field: unset.Field}
+		return NeedsEnvState{Names: unset.Names}
 	}
 	return NeedsEnvState{}
 }

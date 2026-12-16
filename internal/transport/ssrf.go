@@ -83,12 +83,6 @@ func (p SSRFPolicy) validateIP(host string, ip net.IP) error {
 	return nil
 }
 
-// SSRFSafeDialer checks resolved addresses at connect time: a hostname that passed ValidateURL when
-// the server was added can later resolve to a private IP.
-func SSRFSafeDialer() func(context.Context, string, string) (net.Conn, error) {
-	return (SSRFPolicy{}).DialContext()
-}
-
 // DialContext validates every resolved address and dials an exact validated IP.
 func (p SSRFPolicy) DialContext() func(context.Context, string, string) (net.Conn, error) {
 	d := &net.Dialer{}

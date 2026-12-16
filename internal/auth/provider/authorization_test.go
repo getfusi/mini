@@ -298,7 +298,7 @@ func TestAuthorization_newerStoredTokenInWindow_usedWithoutRefreshing(t *testing
 		Clock:      clk,
 	}
 	saveLoginFor(t, params, t1)
-	p, err := provider.New(params)
+	p, err := newProvider(t, params)
 	if err != nil {
 		t.Fatal(err)
 	}

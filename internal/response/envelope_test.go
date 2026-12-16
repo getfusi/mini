@@ -42,7 +42,7 @@ func TestInlineSmallResponse(t *testing.T) {
 	raw := json.RawMessage(`{"status":"ok","id":"abc"}`)
 	data := map[string]any{"status": "ok", "id": "abc"}
 
-	env, err := builder.Build(response.BuildParams{Server: "ci", Tool: "getStatus", Raw: raw, Summary: data})
+	env, err := builder.Build(response.BuildParams{Raw: raw, Summary: data})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +60,7 @@ func TestFileWrittenWhenProjectionApplied(t *testing.T) {
 	data := map[string]any{"status": "ok"}
 
 	env, err := builder.Build(
-		response.BuildParams{Server: "ci", Tool: "getPage", Raw: raw, Summary: data, Excluded: []string{"body"}},
+		response.BuildParams{Raw: raw, Summary: data, Excluded: []string{"body"}},
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -86,7 +86,7 @@ func TestExcludedKeys(t *testing.T) {
 	excluded := []string{"b", "c"}
 
 	env, err := builder.Build(
-		response.BuildParams{Server: "s", Tool: "t", Raw: raw, Summary: data, Excluded: excluded},
+		response.BuildParams{Raw: raw, Summary: data, Excluded: excluded},
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -106,7 +106,7 @@ func TestOmittedFields(t *testing.T) {
 	truncated := []projection.Truncation{{JQPath: ".body", Chars: 450}}
 
 	env, err := builder.Build(response.BuildParams{
-		Server: "ci", Tool: "getPage", Raw: raw, Summary: data, Truncated: truncated,
+		Raw: raw, Summary: data, Truncated: truncated,
 	})
 	if err != nil {
 		t.Fatal(err)

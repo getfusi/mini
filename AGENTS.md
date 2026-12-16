@@ -139,9 +139,17 @@ The direct CLI uses `internal/invoke` and `response.Builder.Build()` for its `{d
 | `internal/projection` | `Apply(value, cfg, defaults)` → `Result{Summary, ExcludedKeys, Truncated}`; HTML/MD stripping |
 | `internal/response` | `Builder`/`Store`; always-inline projected data; TTL-based raw file lifecycle |
 | `internal/toolresult` | `Shape` (proxy-mode result trimming + recovery notice), TOON re-encoding, outputSchema adaptation |
-| `internal/auth` | API key + OAuth2 PKCE token storage |
+| `internal/auth` | OAuth discovery, client registration, browser PKCE login, saved logins and 401 challenges |
+| `internal/auth/provider` | Per-server token providers that attach a login to requests and refresh it; `Registry` shares one per server |
 | `internal/daemon` | Background daemon rendezvous; Unix socket, bearer token, spawn lock, and health checks |
 | `internal/proxy` | stdio→HTTP bridge; connects agent stdio to daemon HTTP |
+| `internal/invoke` | Dial or probe one server outside the daemon; `mini call`'s tool call and `{data, …}` envelope |
+| `internal/ops` | Server-file operations shared by CLI and daemon: add, remove, OAuth detection, response cleanup |
+| `internal/configui` | The browser config page `mini config` opens; served by the daemon on its own loopback port |
+| `internal/toon` | TOON encoder for `response_format: toon` |
+| `internal/agents` | Finds agents (Claude Code, Codex, …) and reads or edits their MCP config files |
+| `internal/catalog` | The server catalog `mini init` offers |
+| `cmd/mini/initcmd` | `mini init`: import agents' servers, add catalog ones, check logins, connect agents (TUI in `tui/`) |
 
 ### Response shapes
 
@@ -153,7 +161,7 @@ The direct CLI uses `internal/invoke` and `response.Builder.Build()` for its `{d
   "truncated": [{"path": ".content[0].text | fromjson | .body", "chars": 420}]
 }
 ```
-Its paths are `read` filters against the stored upstream result. An unchanged result, an `isError` result and a raw call are returned exactly as the upstream sent them. With `response_format: toon`, JSON text blocks are re-encoded as TOON.
+Its paths are `read` filters against the stored upstream result. An unchanged result, an `isError` result and a raw call are returned exactly as the upstream sent them. When mini itself can't complete a call (a server still starting or needing a login, a failed connection), it returns an `isError` result whose text is `{error, message, retryable, action}`. With `response_format: toon`, JSON text blocks are re-encoded as TOON.
 
 **`mini call`** returns an envelope with the recovery fields alongside `data`:
 ```json
@@ -164,7 +172,7 @@ Its paths are `read` filters against the stored upstream result. An unchanged re
   "file": "1750830563123"
 }
 ```
-Errors replace it with `{error, message, retryable, action}` and no `data`.
+When the call fails, it prints nothing on stdout and `mini: …` lines on stderr, and exits 1 if the call or the tool failed, 2 for bad input, an unknown server, or a server it couldn't connect to.
 
 In both shapes:
 - `excluded`: jq-style paths of fields removed entirely by projection
@@ -179,6 +187,8 @@ In both shapes:
   config.yaml                # global Config
   servers/<name>.yaml        # one ServerConfig per upstream
   internal/                  # machine-managed runtime state
+    <name>.token.json        # a server's saved login; .dcr.json, .meta.json, .challenge.json hold its client registration, detected OAuth, last 401
+    cli.log, init.log        # logs of CLI commands and of mini init
     daemon/                  # daemon runtime files (sock, token, lock, log)
     responses/               # raw recovery files for projected responses
 ```
@@ -211,8 +221,11 @@ text := toolResultText(t, resp)
 
 ### CLI subcommands
 
-`mini [--config DIR] <command>`: `connect`, `daemon`, `ls`, `add`, `rm`, `status`, `cleanup`, `login`, `test`, `init`
+`mini [--config DIR] <command>`: `connect`, `daemon`, `ls`, `add`, `rm`, `status`, `cleanup`, `login`, `config`, `test`, `init`, `call`, `version`
 
 - `connect [--standalone]` — connect an agent via stdio with native upstream tools
 - `daemon` — run as shared Unix socket daemon (background)
 - `daemon status` — show whether the daemon is running
+- `daemon stop` / `daemon restart` — stop the daemon (agents start it again), or restart it with this binary and environment
+- `call SERVER TOOL [PARAMS]` — call a tool from the terminal and print its projected envelope (`--toon`, `--raw` for other formats)
+- `config SERVER` — open the server's config page in the browser

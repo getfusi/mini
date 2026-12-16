@@ -283,9 +283,9 @@ func TestExtractContent_StructuredContentPreferredOverMultiBlockContent(t *testi
 
 func TestInvokeRaw_BasicCall(t *testing.T) {
 	conn := fakeConn("tools/call", toolResponse(`{"id":42}`, false))
-	raw, _, err := invoke.InvokeRaw(
+	raw, err := invoke.InvokeRaw(
 		context.Background(),
-		invoke.InvokeRawParams{Clock: clock.NewFake(), Conn: conn, Tool: "my_tool", Params: map[string]any{"x": 1}},
+		invoke.InvokeRawParams{Conn: conn, Tool: "my_tool", Params: map[string]any{"x": 1}},
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -297,9 +297,9 @@ func TestInvokeRaw_BasicCall(t *testing.T) {
 
 func TestInvokeRaw_ToolError(t *testing.T) {
 	conn := fakeConn("tools/call", toolResponse("something failed", true))
-	_, _, err := invoke.InvokeRaw(
+	_, err := invoke.InvokeRaw(
 		context.Background(),
-		invoke.InvokeRawParams{Clock: clock.NewFake(), Conn: conn, Tool: "my_tool"},
+		invoke.InvokeRawParams{Conn: conn, Tool: "my_tool"},
 	)
 	if err == nil {
 		t.Error("expected error")
@@ -309,7 +309,7 @@ func TestInvokeRaw_ToolError(t *testing.T) {
 func TestInvoke_InputRequiredNamesServer(t *testing.T) {
 	conn := fakeConn("tools/call", `{"resultType":"input_required","requestState":"s"}`)
 	_, err := invoke.Invoke(context.Background(), invoke.InvokeParams{
-		Server: "svc", Tool: "confirm", Conn: conn, Clock: clock.NewFake(),
+		Server: "svc", Tool: "confirm", Conn: conn,
 	})
 	want := "svc asked for user input, which mini can only pass to an agent using MCP 2026-07-28 in proxy mode"
 	if !errors.Is(err, invoke.ErrInputRequired) || err.Error() != want {
@@ -319,9 +319,9 @@ func TestInvoke_InputRequiredNamesServer(t *testing.T) {
 
 func TestInvokeRaw_ConnError(t *testing.T) {
 	conn := &transport.FakeConnection{Err: errors.New("network down")}
-	_, _, err := invoke.InvokeRaw(
+	_, err := invoke.InvokeRaw(
 		context.Background(),
-		invoke.InvokeRawParams{Clock: clock.NewFake(), Conn: conn, Tool: "my_tool"},
+		invoke.InvokeRawParams{Conn: conn, Tool: "my_tool"},
 	)
 	if err == nil || !contains(err.Error(), "network down") {
 		t.Errorf("expected conn error, got %v", err)
@@ -330,9 +330,9 @@ func TestInvokeRaw_ConnError(t *testing.T) {
 
 func TestInvokeRaw_NilParams(t *testing.T) {
 	conn := fakeConn("tools/call", toolResponse(`"ok"`, false))
-	raw, _, err := invoke.InvokeRaw(
+	raw, err := invoke.InvokeRaw(
 		context.Background(),
-		invoke.InvokeRawParams{Clock: clock.NewFake(), Conn: conn, Tool: "my_tool"},
+		invoke.InvokeRawParams{Conn: conn, Tool: "my_tool"},
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -347,8 +347,6 @@ func TestInvokeRaw_NilParams(t *testing.T) {
 func TestBuildEnvelope_NoProjection(t *testing.T) {
 	raw := json.RawMessage(`{"items":[1,2,3]}`)
 	env, err := invoke.BuildEnvelope(invoke.BuildEnvelopeParams{
-		Server:   "svc",
-		Tool:     "list",
 		Raw:      raw,
 		ProjCfg:  nil,
 		ProjDefs: noopDefaults(),
@@ -369,8 +367,6 @@ func TestBuildEnvelope_WithProjection(t *testing.T) {
 	raw := json.RawMessage(`{"id":1,"secret":"hidden","name":"Alice"}`)
 	projCfg := &config.ProjectionConfig{Exclude: []string{"secret"}}
 	env, err := invoke.BuildEnvelope(invoke.BuildEnvelopeParams{
-		Server:   "svc",
-		Tool:     "get",
 		Raw:      raw,
 		ProjCfg:  projCfg,
 		ProjDefs: noopDefaults(),
@@ -396,8 +392,6 @@ func TestBuildEnvelope_TruncationRecorded(t *testing.T) {
 	raw := json.RawMessage(`{"id":1,"body":"` + longBody + `"}`)
 	projCfg := &config.ProjectionConfig{StringLimits: map[string]int{"body": 50}}
 	env, err := invoke.BuildEnvelope(invoke.BuildEnvelopeParams{
-		Server:   "svc",
-		Tool:     "get",
 		Raw:      raw,
 		ProjCfg:  projCfg,
 		ProjDefs: noopDefaults(),
@@ -436,7 +430,7 @@ func TestBuildEnvelope_WholeTextAnswer(t *testing.T) {
 				t.Fatal(err)
 			}
 			env, err := invoke.BuildEnvelope(invoke.BuildEnvelopeParams{
-				Server: "svc", Tool: "get", Raw: extracted,
+				Raw:      extracted,
 				ProjDefs: &projection.Defaults{StringLimit: 2000}, Builder: noopBuilder(t),
 			})
 			if err != nil {
@@ -467,7 +461,7 @@ func longestRun(s string, c rune) int {
 
 func TestInvoke_HappyPath(t *testing.T) {
 	conn := fakeConn("tools/call", toolResponse(`{"result":"ok"}`, false))
-	result, err := invoke.Invoke(context.Background(), invoke.InvokeParams{
+	env, err := invoke.Invoke(context.Background(), invoke.InvokeParams{
 		Server:   "svc",
 		Tool:     "do_thing",
 		Params:   map[string]any{"input": "x"},
@@ -475,13 +469,12 @@ func TestInvoke_HappyPath(t *testing.T) {
 		ProjCfg:  nil,
 		ProjDefs: noopDefaults(),
 		Builder:  noopBuilder(t),
-		Clock:    clock.NewFake(),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Envelope.Error != "" {
-		t.Errorf("expected success, got error: %s", result.Envelope.Error)
+	if env.Error != "" {
+		t.Errorf("expected success, got error: %s", env.Error)
 	}
 }
 
@@ -492,7 +485,6 @@ func TestInvoke_ToolError(t *testing.T) {
 		Tool:     "do_thing",
 		ProjDefs: noopDefaults(),
 		Builder:  noopBuilder(t),
-		Clock:    clock.NewFake(),
 	})
 	if err == nil || !contains(err.Error(), "bad input") {
 		t.Errorf("expected tool error, got %v", err)

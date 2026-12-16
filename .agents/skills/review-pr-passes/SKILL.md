@@ -122,7 +122,7 @@ Check suite output from Step 0 already covers race tests, vet, and staticcheck. 
 - User-controlled strings in `filepath.Join`, `os.Open`, `os.Create`, or similar. `filepath.Join` normalizes `..` but does not restrict to a base directory — check if the result is validated against the intended root.
 
 **SSRF**
-- User-controlled URLs passed to any HTTP client. Does the client use `SSRFSafeDialer` or equivalent?
+- User-controlled URLs passed to any HTTP client. Does the client use `transport.SSRFPolicy.DialContext` or equivalent?
 - Does the HTTP client follow redirects? A redirect from a trusted host to an internal host bypasses allowlists.
 
 **Auth/authz bypass**

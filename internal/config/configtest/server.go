@@ -1,6 +1,8 @@
 package configtest
 
 import (
+	"errors"
+	"io/fs"
 	"testing"
 
 	"gopkg.in/yaml.v3"
@@ -32,9 +34,12 @@ func writeYAML(t testing.TB, value any) []byte {
 
 func ServerSaved(t testing.TB, dir, name string) bool {
 	t.Helper()
-	exists, err := config.ServerFileExists(dir, name)
+	_, err := config.FindServerFile(dir, name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false
+	}
 	if err != nil {
 		t.Fatalf("look for server %s: %v", name, err)
 	}
-	return exists
+	return true
 }

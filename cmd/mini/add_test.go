@@ -150,7 +150,7 @@ func TestRunAdd(t *testing.T) {
 				!strings.Contains(err.Error(), "isn't a web address: a server's URL starts with https:// or http://") {
 				t.Errorf("runAdd(%q) error = %v, want it to say the URL isn't a web address", bad, err)
 			}
-			if exists, _ := config.ServerFileExists(dir, "gh"); exists {
+			if configtest.ServerSaved(t, dir, "gh") {
 				t.Errorf("runAdd(%q) saved the server; a bad URL must not be written", bad)
 			}
 		}

@@ -46,13 +46,20 @@ func newProviderFixture(t *testing.T, s providerSetup) *providerFixture {
 	if s.Token != nil {
 		saveLoginFor(t, params, s.Token)
 	}
-	p, err := provider.New(params)
+	p, err := newProvider(t, params)
 	if err != nil {
 		t.Fatal(err)
 	}
 	f.provider = p
 	f.params = params
 	return f
+}
+
+func newProvider(t *testing.T, params provider.Params) (transport.AuthorizationProvider, error) {
+	t.Helper()
+	registry := provider.NewRegistry()
+	t.Cleanup(registry.Close)
+	return registry.GetOrCreate(params)
 }
 
 func loginFor(t *testing.T, params provider.Params, token *oauth2.Token) *auth.Login {

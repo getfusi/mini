@@ -62,15 +62,13 @@ func TestPrivateRefreshBindingMismatchRequiresReauthorizationWithoutRetry(t *tes
 			if err := auth.SaveLogin(dir, "srv", login); err != nil {
 				t.Fatal(err)
 			}
-			p, err := provider.New(
-				provider.Params{
-					ConfigDir:  dir,
-					ServerName: "srv",
-					ServerURL:  source.URL + "/mcp",
-					AuthConfig: &config.AuthConfig{Type: config.AuthTypeOAuth2, ClientID: "cid"},
-					Clock:      clk,
-				},
-			)
+			p, err := newProvider(t, provider.Params{
+				ConfigDir:  dir,
+				ServerName: "srv",
+				ServerURL:  source.URL + "/mcp",
+				AuthConfig: &config.AuthConfig{Type: config.AuthTypeOAuth2, ClientID: "cid"},
+				Clock:      clk,
+			})
 			if err != nil {
 				t.Fatal(err)
 			}
