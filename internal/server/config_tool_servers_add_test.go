@@ -457,25 +457,38 @@ func TestConfigureAddServer_noConfig(t *testing.T) {
 }
 
 func TestConfigureAddServer_viaHTTP(t *testing.T) {
-	mcp := mcptest.NewHTTP(t, mcptest.Upstream{Tools: pingTools})
-	srv := newServerAllowPrivate(t)
+	for name, transport := range map[string]string{"transport http": "http", "a url without transport": ""} {
+		t.Run(name, func(t *testing.T) {
+			mcp := mcptest.NewHTTP(t, mcptest.Upstream{Tools: pingTools})
+			srv := newServerAllowPrivate(t)
 
-	resp := serve(t, srv, callTool("config", map[string]any{
-		"action": "add_server",
-		"config": map[string]any{"name": "dynamic", "transport": "http", "url": mcp.URL},
-	}))
-	var result map[string]any
-	json.Unmarshal([]byte(toolResultText(t, resp)), &result)
-	if result["error"] != nil || result["server"] != "dynamic" {
-		t.Errorf("expected ok add_server, got: %v", result)
-	}
+			resp := serve(t, srv, callTool("config", map[string]any{
+				"action": "add_server",
+				"config": map[string]any{"name": "dynamic", "transport": transport, "url": mcp.URL},
+			}))
+			var result map[string]any
+			json.Unmarshal([]byte(toolResultText(t, resp)), &result)
+			if result["error"] != nil || result["server"] != "dynamic" {
+				t.Errorf("expected ok add_server, got: %v", result)
+			}
 
-	listText := toolListJSON(t, serve(t, srv, rpc("tools/list", nil)))
-	var tools []any
-	json.Unmarshal([]byte(listText), &tools)
-	if len(tools) != 3 {
-		t.Errorf("expected native tool and two builtins after add_server, got %d: %s", len(tools), listText)
+			listText := toolListJSON(t, serve(t, srv, rpc("tools/list", nil)))
+			var tools []any
+			json.Unmarshal([]byte(listText), &tools)
+			if len(tools) != 3 {
+				t.Errorf("expected native tool and two builtins after add_server, got %d: %s", len(tools), listText)
+			}
+		})
 	}
+}
+
+func TestConfigAddServer_aURLAndACommandWithoutTransport_isRefusedForHavingBoth(t *testing.T) {
+	e := newConfigToolEnv(t)
+	text, failed := e.addServer(map[string]any{"name": "both", "url": "https://example.com/mcp", "command": "npx"})
+	if !failed || !strings.Contains(text, "has both a url and a command: keep only the one that reaches the server") {
+		t.Fatalf("add_server = %s (failed %v), want it refused for sending both", text, failed)
+	}
+	e.assertNotSaved("both")
 }
 
 func newServerAllowPrivate(t *testing.T) *server.Server {

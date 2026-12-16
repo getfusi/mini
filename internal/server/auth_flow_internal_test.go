@@ -124,7 +124,13 @@ func TestRunAuthFlow_loginCompletingAfterRemoveServerDoesNotReinstall(t *testing
 			t.Cleanup(srv.Close)
 			ac := authtest.NewTokenServer(t).AuthConfig()
 			ac.ResourceURL = "https://mcp.example.com/mcp"
-			sc := config.ServerConfig{Name: "svc", Command: echomcp, URL: "https://mcp.example.com/mcp", Auth: ac}
+			sc := config.ServerConfig{
+				Name:      "svc",
+				Transport: config.TransportStdio,
+				Command:   echomcp,
+				URL:       "https://mcp.example.com/mcp",
+				Auth:      ac,
+			}
 			configtest.WriteServer(t, srv.configDir, sc)
 			login := authtest.StartLogin(t, ac)
 			flow := storeLogin(srv, login, sc.Name)

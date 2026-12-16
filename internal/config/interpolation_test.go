@@ -73,10 +73,12 @@ func TestLoadServerConfig_unsetVariable_leavesOnlyThatServerAsWrittenAndSaysWhy(
 	t.Setenv("MINI_TEST_DEFINED_HEADER", "set")
 	configtest.WriteServer(t, dir, config.ServerConfig{
 		Name:    "svc",
+		URL:     "https://example.com/mcp",
 		Headers: map[string]string{"X-Key": "${MINI_TEST_UNDEFINED_HEADER}", "X-Other": "${MINI_TEST_DEFINED_HEADER}"},
 	})
 	configtest.WriteServer(t, dir, config.ServerConfig{
 		Name:    "other",
+		URL:     "https://example.com/mcp",
 		Headers: map[string]string{"X-Key": "${MINI_TEST_DEFINED_HEADER}"},
 	})
 
@@ -122,6 +124,7 @@ func TestLoadServerConfig_authExpansionPreservesDollar(t *testing.T) {
 	t.Setenv("MINI_TEST_DOLLAR_TOKEN", "a$b")
 	configtest.WriteServer(t, dir, config.ServerConfig{
 		Name:    "svc",
+		URL:     "https://example.com/mcp",
 		Headers: map[string]string{"Authorization": "Bearer ${MINI_TEST_DOLLAR_TOKEN}"},
 	})
 	sc := mustLoadOneServer(t, dir)
@@ -160,7 +163,12 @@ func TestLoadMainConfig_undefinedResponseDir_isError(t *testing.T) {
 
 func TestValidateServerFile_allowsUndefinedSecretsAndRejectsInvalidConfig(t *testing.T) {
 	cases := []struct{ name, path, data, want string }{
-		{name: "undefined secret", path: "servers/svc.yaml", data: "headers:\n  X-Key: ${MISSING}\n", want: ""},
+		{
+			name: "undefined secret",
+			path: "servers/svc.yaml",
+			data: "url: https://example.com/mcp\nheaders:\n  X-Key: ${MISSING}\n",
+			want: "",
+		},
 		{name: "unexpanded url", path: "servers/svc.yaml", data: "url: https://example.com/${X}\n", want: "url"},
 		{
 			name: "bad handshake timeout",
@@ -189,13 +197,13 @@ func TestValidateServerFile_allowsUndefinedSecretsAndRejectsInvalidConfig(t *tes
 		{
 			name: "invalid projection format",
 			path: "servers/svc.yaml",
-			data: "projections:\n  t:\n    format: xml\n",
+			data: "command: mcp\nprojections:\n  t:\n    format: xml\n",
 			want: "projection t: format",
 		},
 		{
 			name: "inline projection of the wrong type",
 			path: "servers/svc.yaml",
-			data: "projections:\n  t:\n    include_only: 5\n",
+			data: "command: mcp\nprojections:\n  t:\n    include_only: 5\n",
 			want: "cannot unmarshal",
 		},
 	}

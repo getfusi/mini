@@ -189,8 +189,9 @@ func TestAlias_serverSetProjectionTakesEffect(t *testing.T) {
 		},
 	}
 	proj := map[string]*config.ProjectionConfig{"get_pr_real": {Alias: "get_pr"}}
-	configtest.WriteServer(t, dir, config.ServerConfig{Name: "gh", Projections: proj})
-	srv.AddConnection(context.Background(), config.ServerConfig{Name: "gh", Projections: proj}, fake)
+	sc := config.ServerConfig{Name: "gh", Command: "fake-upstream", Projections: proj}
+	configtest.WriteServer(t, dir, sc)
+	srv.AddConnection(context.Background(), sc, fake)
 
 	configResp := serve(t, srv, callTool("config", map[string]any{
 		"action": "set_projection", "server": "gh", "tool": "get_pr",
@@ -305,8 +306,9 @@ func TestAlias_setProjectionPreservesAliasOnReload(t *testing.T) {
 
 	fake := fakeConn("get_pr")
 	proj := map[string]*config.ProjectionConfig{"get_pr": {Alias: "pr"}}
-	configtest.WriteServer(t, dir, config.ServerConfig{Name: "gh", Projections: proj})
-	srv.AddConnection(context.Background(), config.ServerConfig{Name: "gh", Projections: proj}, fake)
+	sc := config.ServerConfig{Name: "gh", Command: "fake-upstream", Projections: proj}
+	configtest.WriteServer(t, dir, sc)
+	srv.AddConnection(context.Background(), sc, fake)
 
 	resp := serve(t, srv, callTool("config", map[string]any{
 		"action": "set_projection", "server": "gh", "tool": "pr",

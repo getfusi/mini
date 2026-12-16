@@ -47,20 +47,54 @@ func parseServerConfig(path string, data []byte) (*ServerConfig, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := ParseTimeoutSpec(s.HandshakeTimeout, 0); err != nil {
-		return nil, fmt.Errorf("invalid handshake_timeout in %s: %w", path, err)
-	}
-	if _, err := ParseTimeoutSpec(s.ToolTimeout, 0); err != nil {
-		return nil, fmt.Errorf("invalid tool_timeout in %s: %w", path, err)
-	}
-	if err := s.Permissions.validate(); err != nil {
-		return nil, fmt.Errorf("invalid permissions in %s: %w", path, err)
-	}
-	if err := checkUnexpandedFields(*s); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+	if err := s.check(path); err != nil {
+		return nil, err
 	}
 	expandServerEnv(s, path)
 	return s, nil
+}
+
+func (sc *ServerConfig) check(path string) error {
+	if _, err := ParseTimeoutSpec(sc.HandshakeTimeout, 0); err != nil {
+		return fmt.Errorf("invalid handshake_timeout in %s: %w", path, err)
+	}
+	if _, err := ParseTimeoutSpec(sc.ToolTimeout, 0); err != nil {
+		return fmt.Errorf("invalid tool_timeout in %s: %w", path, err)
+	}
+	if err := sc.Permissions.validate(); err != nil {
+		return fmt.Errorf("invalid permissions in %s: %w", path, err)
+	}
+	if err := checkUnexpandedFields(*sc); err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	return sc.resolveTransport(path)
+}
+
+func (sc *ServerConfig) resolveTransport(path string) error {
+	if sc.URL == "" && sc.Command == "" {
+		return fmt.Errorf(
+			"%s has no url or command: add url: for a server on the web, or command: for one mini starts",
+			path,
+		)
+	}
+	if err := sc.InferTransport(); err != nil {
+		return fmt.Errorf("%s %w", path, err)
+	}
+	return nil
+}
+
+var errURLAndCommand = errors.New("has both a url and a command: keep only the one that reaches the server")
+
+// InferTransport makes a url-only server HTTP, as mini add --url saves it, and refuses a url plus a command.
+func (sc *ServerConfig) InferTransport() error {
+	switch {
+	case sc.Transport != "" || sc.URL == "":
+		return nil
+	case sc.Command != "":
+		return errURLAndCommand
+	}
+	sc.Transport = TransportHTTP
+	return nil
 }
 
 type serverFields ServerConfig

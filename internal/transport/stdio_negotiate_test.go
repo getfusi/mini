@@ -256,6 +256,39 @@ func TestStdioDiscoveryParentCancellationIsTerminal(t *testing.T) {
 	}
 }
 
+func TestStdioSetupCancelledByTheUserIsNotBlamedOnTheCommandsOutput(t *testing.T) {
+	conn := newWriteOnlyConn(discardWriteCloser{Writer: io.Discard})
+	conn.sawNonMCPLine.Store(true)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	err := conn.explainSetupFailure(ctx, context.Canceled, conn)
+	if !errors.Is(err, context.Canceled) || errors.Is(err, ErrNotMCPOutput) || errors.Is(err, ErrPrintedNonMCP) {
+		t.Fatalf("setup cancelled by the user = %v, want only the cancellation", err)
+	}
+}
+
+func TestStdioServerLeavingOutJSONRPCStillConnectsAndAnswers(t *testing.T) {
+	conn, serverW, serverR := makePipeConn(t)
+	reply := func(body string) func(Request) {
+		return func(req Request) { fmt.Fprintf(serverW, `{"id":%v,%s}`+"\n", req.ID, body) }
+	}
+	initialized := fmt.Sprintf(`"result":{"protocolVersion":%q}`, LatestLegacyVersion)
+	scriptStdioUpstream(serverW, serverR,
+		reply(`"error":{"code":-32601,"message":"unknown method"}`),
+		reply(initialized),
+		noReply,
+		reply(`"result":{"tools":[{"name":"t","inputSchema":{"type":"object"}}]}`),
+	)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, err := conn.negotiate(ctx); err != nil {
+		t.Fatalf("negotiate with a server that leaves out jsonrpc: %v", err)
+	}
+	if tools, err := conn.ListTools(ctx); err != nil || len(tools.Tools) != 1 {
+		t.Fatalf("tools/list = %+v, %v; want the server's one tool", tools.Tools, err)
+	}
+}
+
 func scriptStdioUpstream(serverW io.Writer, serverR io.Reader, replies ...func(Request)) <-chan Request {
 	seen := make(chan Request, len(replies))
 	scanner := bufio.NewScanner(serverR)

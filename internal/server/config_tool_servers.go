@@ -156,7 +156,7 @@ func (s *Server) agentServerConfig(req agentServerRequest) (config.ServerConfig,
 		Args:       raw.Args,
 		AgentAdded: true,
 	}
-	if err := s.checkAgentTransport(sc); err != nil {
+	if err := s.resolveAgentTransport(&sc); err != nil {
 		return config.ServerConfig{}, err
 	}
 	return sc, nil
@@ -170,7 +170,10 @@ func agentServerName(server, configName string) (string, error) {
 	return name, validateServerName(name)
 }
 
-func (s *Server) checkAgentTransport(sc config.ServerConfig) error {
+func (s *Server) resolveAgentTransport(sc *config.ServerConfig) error {
+	if err := sc.InferTransport(); err != nil {
+		return fmt.Errorf("config %w", err)
+	}
 	if !sc.IsHTTPTransport() {
 		if !s.cfg.DangerousAllowRuntimeStdio {
 			return errors.New(

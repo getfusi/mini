@@ -4,6 +4,7 @@ package invoke
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -83,5 +84,20 @@ func TestMarkOAuthIfRequired_secondCallSkipsRewrite(t *testing.T) {
 			"second call: err = %v, want the oauth-required error (a rewrite attempt would have failed and returned the bare connErr instead)",
 			err,
 		)
+	}
+}
+
+func TestHandshakeTimeoutError_aNotMCPVerdictReachedBeforeTheDeadlineIsKept(t *testing.T) {
+	verdict := fmt.Errorf(
+		"its command printed text that isn't MCP and exited (exit status 1): %w",
+		transport.ErrNotMCPOutput,
+	)
+	if got := handshakeTimeoutError(2*time.Second, verdict); got.Error() != verdict.Error() {
+		t.Fatalf("error after the deadline = %v, want the not-MCP verdict unchanged", got)
+	}
+	slow := fmt.Errorf("setup: %w; %w", context.DeadlineExceeded, transport.ErrPrintedNonMCP)
+	got := handshakeTimeoutError(2*time.Second, slow)
+	if !strings.Contains(got.Error(), "handshake_timeout (2s)") || !errors.Is(got, transport.ErrPrintedNonMCP) {
+		t.Fatalf("error after the deadline = %v, want the timeout named with the printed-text hint", got)
 	}
 }

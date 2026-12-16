@@ -4,6 +4,7 @@ package integration_test
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/getfusi/mini/internal/config"
@@ -93,5 +94,34 @@ func TestIntegrationError_malformedRequest(t *testing.T) {
 	e := client.execResult("svc", "get_item", nil)
 	if e.IsError {
 		t.Error("server should continue serving after a malformed request")
+	}
+}
+
+func TestIntegrationCLI_aCommandThatPrintsTextSaysWhatHappened(t *testing.T) {
+	t.Parallel()
+	notMCP := "connect to svc: its command printed text that isn't MCP and exited (exit status 1)"
+	slow := "connect to svc: no reply within handshake_timeout (2s): context deadline exceeded; " +
+		"it also printed text that isn't MCP"
+	for _, tc := range []struct {
+		name   string
+		script string
+		args   []string
+		want   string
+	}{
+		{name: "call, printing then exiting", script: "echo hello; exit 1", args: []string{"call", "svc", "x"}, want: notMCP},
+		{name: "ls, printing then exiting", script: "echo hello; exit 1", args: []string{"ls", "svc"}, want: notMCP},
+		{name: "test, printing then starting slowly", script: "echo starting; exec sleep 30", args: []string{"test"}, want: slow},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			cfg := t.TempDir()
+			configtest.WriteServer(t, cfg, config.ServerConfig{
+				Name: "svc", Command: "sh", Args: []string{"-c", tc.script}, HandshakeTimeout: "2s",
+			})
+			stdout, stderr, code := runCLI(t, cfg, tc.args...)
+			if code == 0 || !strings.Contains(stdout+stderr, tc.want) {
+				t.Fatalf("mini %v exited %d\nstdout: %s\nstderr: %s\nwant %q", tc.args, code, stdout, stderr, tc.want)
+			}
+		})
 	}
 }
