@@ -3,8 +3,6 @@
 package integration_test
 
 import (
-	"encoding/json"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -80,30 +78,6 @@ func TestIntegrationConcurrency_parallelHTTPUpstream(t *testing.T) {
 	}
 }
 
-func TestIntegrationConcurrency_parallel(t *testing.T) {
-	t.Parallel()
-	dir := mockFixtureDir(t, map[string]string{"get_item": `{"id":1}`})
-	cfg := t.TempDir()
-	writeFakeServer(t, cfg, fakeServerParams{ServerName: "svc", Fixtures: dir})
-
-	const n = 5
-	clients := make([]*mcpClient, n)
-	for i := range clients {
-		clients[i] = startServer(t, cfg)
-	}
-
-	results := make(chan bool, n)
-	for _, c := range clients {
-		c := c
-		go func() { results <- !c.execResult("svc", "get_item", nil).IsError }()
-	}
-	for range clients {
-		if !<-results {
-			t.Error("parallel client call returned ok=false")
-		}
-	}
-}
-
 func runNParallelExecs(client *mcpClient, n int) []bool {
 	results := make(chan bool, n)
 	for range n {
@@ -171,37 +145,4 @@ func TestIntegrationConcurrency_pipelinedRequests(t *testing.T) {
 	if !upstream.allArrivedTogether() {
 		t.Errorf("the upstream never had all %d calls in flight at once; mini sent them one at a time", n)
 	}
-}
-
-func assertSessionIsolation(t *testing.T, cfg string, existing *mcpClient) {
-	t.Helper()
-	b2, _ := json.Marshal(existing.execResult("svc", "get_item", nil).Data)
-	if !strings.Contains(string(b2), "secret") {
-		t.Error("existing session should not be affected by persisted projection")
-	}
-	c3 := startServer(t, cfg)
-	b3, _ := json.Marshal(c3.execResult("svc", "get_item", nil).Data)
-	if strings.Contains(string(b3), "secret") {
-		t.Error("new session should apply persisted projection")
-	}
-}
-
-func TestIntegrationConcurrency_twoClientsSessionIsolation(t *testing.T) {
-	t.Parallel()
-	dir := mockFixtureDir(t, map[string]string{"get_item": `{"id":1,"secret":"hidden"}`})
-	cfg := t.TempDir()
-	writeFakeServer(t, cfg, fakeServerParams{ServerName: "svc", Fixtures: dir})
-	c1 := startServer(t, cfg)
-	c2 := startServer(t, cfg)
-	b2, _ := json.Marshal(c2.execResult("svc", "get_item", nil).Data)
-	if !strings.Contains(string(b2), "secret") {
-		t.Fatal("c2 should see secret before any projection")
-	}
-	c1.setProjection(setProjectionParams{
-		Server:      "svc",
-		Tool:        "get_item",
-		Projection:  map[string]any{"exclude": []string{"secret"}},
-		SessionOnly: false,
-	})
-	assertSessionIsolation(t, cfg, c2)
 }

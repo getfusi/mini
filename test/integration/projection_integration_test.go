@@ -367,6 +367,19 @@ func TestIntegrationProjection_persistMergesWithExistingYAML(t *testing.T) {
 	})
 }
 
+func assertSessionIsolation(t *testing.T, cfg string, existing *mcpClient) {
+	t.Helper()
+	b2, _ := json.Marshal(existing.execResult("svc", "get_item", nil).Data)
+	if !strings.Contains(string(b2), "secret") {
+		t.Error("existing session should not be affected by persisted projection")
+	}
+	c3 := startServer(t, cfg)
+	b3, _ := json.Marshal(c3.execResult("svc", "get_item", nil).Data)
+	if strings.Contains(string(b3), "secret") {
+		t.Error("new session should apply persisted projection")
+	}
+}
+
 func TestIntegrationProjection_persistDoesNotAffectRunningSession(t *testing.T) {
 	t.Parallel()
 	dir := mockFixtureDir(t, map[string]string{"get_item": `{"id":1,"secret":"hidden"}`})

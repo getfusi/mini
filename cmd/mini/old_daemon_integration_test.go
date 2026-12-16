@@ -3,6 +3,7 @@
 package main_test
 
 import (
+	"fmt"
 	"net"
 	"net/http"
 	"os"
@@ -22,6 +23,10 @@ func TestMain(m *testing.M) {
 	if socket := os.Getenv(oldDaemonEnv); socket != "" {
 		serveLikeAnOldDaemon(socket)
 		return
+	}
+	if err := testutil.DisableRaceExitSleep(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
 	}
 	os.Exit(m.Run())
 }

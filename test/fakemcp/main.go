@@ -16,7 +16,6 @@
 // Control API:
 //
 //	PUT    /fault   {"tool":"*","method":"*","type":"delay","delay_ms":500}
-//	DELETE /fault   clear all faults
 //	GET    /faults  list current faults
 //	PUT    /tools   {"name":"mytool","description":"...","content":"{}"}
 //	DELETE /tools?name=mytool

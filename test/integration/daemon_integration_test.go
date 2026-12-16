@@ -482,7 +482,7 @@ type listing struct {
 func waitUntilListed(t *testing.T, client *mcpClient, want listing) {
 	t.Helper()
 	deadline := time.Now().Add(15 * time.Second)
-	for containsString(proxyToolNames(t, client), want.tool) != want.listed {
+	for containsString(listedToolNames(t, client), want.tool) != want.listed {
 		client.waitForNotification("notifications/tools/list_changed", time.Until(deadline))
 	}
 }
