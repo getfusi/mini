@@ -38,7 +38,9 @@ func listAllServers(configDir string, out io.Writer) error {
 func checkServerList(configDir string, cfg *config.Config, servers config.Servers) []serverListRow {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	return probeServerList(ctx, probeWith(cfg, configDir), servers)
+	providers := newCommandProviders()
+	defer providers.Close()
+	return probeServerList(ctx, probeWith(cfg, configDir, providers), servers)
 }
 
 func probeServerList(ctx context.Context, probe probeFunc, servers config.Servers) []serverListRow {

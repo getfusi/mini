@@ -11,6 +11,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/getfusi/mini/internal/auth/provider"
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/invoke"
 	"github.com/getfusi/mini/internal/transport"
@@ -102,9 +103,10 @@ func printStatus(configDir string, rc runConfig, out io.Writer) (bool, error) {
 	warnSettings(os.Stderr, rc.SettingsErr)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	injectOAuthTokens(ctx, configDir, rc.Servers.Loaded)
+	providers := newCommandProviders()
+	defer providers.Close()
 	anyFailed, err := printStatusTable(statusTableParams{
-		Context: ctx, Probe: probeWith(rc.Cfg, configDir), Out: out, Servers: rc.Servers,
+		Context: ctx, Probe: probeWith(rc.Cfg, configDir, providers), Out: out, Servers: rc.Servers,
 	})
 	if err == nil {
 		_, err = fmt.Fprintln(out, terminalNoteFor(fetchErr))
@@ -114,9 +116,12 @@ func printStatus(configDir string, rc runConfig, out io.Writer) (bool, error) {
 
 type probeFunc func(context.Context, config.ServerConfig) (int, error)
 
-func probeWith(cfg *config.Config, configDir string) probeFunc {
+func probeWith(cfg *config.Config, configDir string, providers *provider.Registry) probeFunc {
 	return func(ctx context.Context, sc config.ServerConfig) (int, error) {
-		return invoke.Probe(ctx, invoke.ProbeParams{Config: cfg, ConfigDir: configDir, Server: sc})
+		tools, err := invoke.Probe(ctx, invoke.ProbeParams{
+			Config: cfg, ConfigDir: configDir, Server: sc, ProviderRegistry: providers,
+		})
+		return tools, loginProblem(sc.Name, err)
 	}
 }
 

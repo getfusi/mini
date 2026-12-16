@@ -119,13 +119,18 @@ type ProbeParams struct {
 	Config    *config.Config
 	ConfigDir string
 	Server    config.ServerConfig
+	// Nil gives the probe a registry of its own.
+	ProviderRegistry *provider.Registry
 }
 
 // Probe opens the server as the daemon would, then closes it. It returns the number of tools an
 // agent would see, so hidden and duplicate tools don't count.
 func Probe(ctx context.Context, p ProbeParams) (int, error) {
-	providers := provider.NewRegistry()
-	defer providers.Close()
+	providers := p.ProviderRegistry
+	if providers == nil {
+		providers = provider.NewRegistry()
+		defer providers.Close()
+	}
 	conn, tools, err := Open(ctx, OpenParams{DialParams: DialParams{
 		Config: p.Config, Server: p.Server, ConfigDir: p.ConfigDir, ProviderRegistry: providers,
 	}})

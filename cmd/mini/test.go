@@ -41,18 +41,19 @@ func runTest(configDir string, timeout time.Duration, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	injectOAuthTokens(ctx, configDir, servers.Loaded)
 	if !slices.ContainsFunc(servers.Loaded, config.ServerConfig.IsEnabled) && !servers.HasProblems() {
 		_, err := fmt.Fprintln(out, emptyTestMessage(servers.Loaded))
 		return err
 	}
+	providers := newCommandProviders()
+	defer providers.Close()
 	results := brokenServerResults(servers.Broken)
 	return printTestResults(
 		out,
 		append(
 			results,
 			checkServers(checkServersParams{
-				Context: ctx, Probe: probeWith(cfg, configDir), Servers: servers.Loaded, Timeout: timeout,
+				Context: ctx, Probe: probeWith(cfg, configDir, providers), Servers: servers.Loaded, Timeout: timeout,
 			})...),
 	)
 }

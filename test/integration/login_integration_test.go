@@ -3,109 +3,22 @@
 package integration_test
 
 import (
-	"bufio"
-	"encoding/json"
 	"errors"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"syscall"
 	"testing"
-	"time"
 
 	"github.com/getfusi/mini/internal/auth/authtest"
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/config/configtest"
 )
-
-func TestIntegrationAuth_bearerTokenSentToUpstream(t *testing.T) {
-	t.Parallel()
-	f := newFakeHTTPMCP(t, nil)
-	cfg := t.TempDir()
-	configtest.WriteServer(t, cfg, config.ServerConfig{
-		Name:      "svc",
-		Transport: "sse",
-		URL:       f.srv.URL,
-		Auth: &config.AuthConfig{
-			Type:  "bearer",
-			Token: "my-secret-token",
-		},
-	})
-
-	client := startServer(t, cfg)
-	client.execTool("svc", "get_item", nil)
-
-	if got := f.srv.Last("tools/call").Header.Get("Authorization"); got != "Bearer my-secret-token" {
-		t.Errorf("expected Bearer my-secret-token, got %q", got)
-	}
-}
-
-func TestIntegrationAuth_apiKeySentToUpstream(t *testing.T) {
-	t.Parallel()
-	f := newFakeHTTPMCP(t, nil)
-	cfg := t.TempDir()
-	configtest.WriteServer(t, cfg, config.ServerConfig{
-		Name:      "svc",
-		Transport: "sse",
-		URL:       f.srv.URL,
-		Auth: &config.AuthConfig{
-			Type:   "apikey",
-			Token:  "my-api-key",
-			Header: "X-Api-Key",
-		},
-	})
-
-	client := startServer(t, cfg)
-	client.execTool("svc", "get_item", nil)
-
-	if got := f.srv.Last("tools/call").Header.Get("X-Api-Key"); got != "my-api-key" {
-		t.Errorf("expected my-api-key, got %q", got)
-	}
-}
-
-func TestIntegrationAuth_staticHeaderForwarded(t *testing.T) {
-	t.Parallel()
-	f := newFakeHTTPMCP(t, nil)
-	cfg := t.TempDir()
-	configtest.WriteServer(t, cfg, config.ServerConfig{
-		Name:      "svc",
-		Transport: "sse",
-		URL:       f.srv.URL,
-		Headers:   map[string]string{"X-Custom-Key": "custom-value"},
-	})
-
-	client := startServer(t, cfg)
-	client.execTool("svc", "get_item", nil)
-
-	if got := f.srv.Last("tools/call").Header.Get("X-Custom-Key"); got != "custom-value" {
-		t.Errorf("expected custom-value, got %q", got)
-	}
-}
-
-func TestIntegrationAuth_noTokenNoAuthHeader(t *testing.T) {
-	t.Parallel()
-	f := newFakeHTTPMCP(t, nil)
-	cfg := t.TempDir()
-	configtest.WriteServer(t, cfg, config.ServerConfig{Name: "svc", Transport: "sse", URL: f.srv.URL})
-
-	client := startServer(t, cfg)
-	client.execTool("svc", "get_item", nil)
-
-	call := f.srv.Last("tools/call")
-	if call.Method == "" {
-		t.Fatal("the upstream never received tools/call")
-	}
-	if got := call.Header.Get("Authorization"); got != "" {
-		t.Errorf("expected no Authorization header without auth config, got %q", got)
-	}
-}
 
 const (
 	firstTestPort = 20000
@@ -359,143 +272,4 @@ func runMiniAuth(t *testing.T, cfg string) (miniAuthRun, error) {
 		run.after = append(run.after, line)
 	}
 	return run, mini.exited()
-}
-
-type runningMini struct {
-	lines  <-chan string
-	stderr *syncBuffer
-	exited func() error
-}
-
-func startMini(t *testing.T, cfg string, args ...string) runningMini {
-	t.Helper()
-	stopDaemonsAtCleanup(t, cfg)
-	cmd := exec.Command(miniBin, append([]string{"--config", cfg}, args...)...)
-	stderr := &syncBuffer{}
-	cmd.Stderr = stderr
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	exited := sync.OnceValue(cmd.Wait)
-	t.Cleanup(func() {
-		cmd.Process.Kill() //nolint:errcheck // it has exited unless the test failed first
-		exited()           //nolint:errcheck
-	})
-	lines := make(chan string, 16)
-	go func() {
-		defer close(lines)
-		for scanner := bufio.NewScanner(stdout); scanner.Scan(); {
-			lines <- scanner.Text()
-		}
-	}()
-	return runningMini{lines: lines, stderr: stderr, exited: exited}
-}
-
-func (m runningMini) waitForLine(t *testing.T, prefix string) string {
-	t.Helper()
-	timeout := time.After(30 * time.Second)
-	for {
-		select {
-		case line, open := <-m.lines:
-			if !open {
-				t.Fatalf("mini's output ended before a line starting %q: it exited with %s and stderr:\n%s",
-					prefix, m.exitStatus(), m.stderr.String())
-			}
-			if strings.HasPrefix(line, prefix) {
-				return line
-			}
-		case <-timeout:
-			t.Fatalf("no output line starting %q within 30s; mini's stderr so far:\n%s", prefix, m.stderr.String())
-		}
-	}
-}
-
-func (m runningMini) exitStatus() string {
-	if err := m.exited(); err != nil {
-		return err.Error()
-	}
-	return "exit status 0"
-}
-
-type configPage struct {
-	t      *testing.T
-	origin string
-	entry  string
-	bearer string
-}
-
-func openConfigPage(t *testing.T, link string) *configPage {
-	t.Helper()
-	parsed, err := url.Parse(link)
-	if err != nil {
-		t.Fatalf("config page link %q: %v", link, err)
-	}
-	fragment, err := url.ParseQuery(parsed.Fragment)
-	if err != nil {
-		t.Fatalf("config page link %q: fragment: %v", link, err)
-	}
-	return &configPage{t: t, origin: "http://" + parsed.Host, entry: fragment.Get("t")}
-}
-
-func (p *configPage) startSession() {
-	p.t.Helper()
-	var session struct{ Bearer string }
-	body := `{"entry":"` + p.entry + `"}` // the entry token is base64url, so it needs no escaping
-	if status := p.do(
-		pageRequest{method: http.MethodPost, path: "/api/session", body: body},
-		&session,
-	); status != http.StatusOK {
-		p.t.Fatalf("POST /api/session = %d, want a session", status)
-	}
-	p.bearer = session.Bearer
-}
-
-// waitForTools polls, as the page does, since the server reconnects after the login.
-func (p *configPage) waitForTools() []string {
-	p.t.Helper()
-	deadline := time.Now().Add(30 * time.Second)
-	for {
-		var view struct {
-			State string
-			Tools []struct{ Name string }
-		}
-		status := p.do(pageRequest{method: http.MethodGet, path: "/api/server"}, &view)
-		if status == http.StatusOK && view.State == "ready" {
-			names := make([]string, 0, len(view.Tools))
-			for _, tool := range view.Tools {
-				names = append(names, tool.Name)
-			}
-			return names
-		}
-		if time.Now().After(deadline) {
-			p.t.Fatalf("GET /api/server = %d %s after 30s, want ready", status, view.State)
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-}
-
-type pageRequest struct{ method, path, body string }
-
-func (p *configPage) do(r pageRequest, into any) int {
-	p.t.Helper()
-	req, err := http.NewRequest(r.method, p.origin+r.path, strings.NewReader(r.body))
-	if err != nil {
-		p.t.Fatal(err)
-	}
-	req.Header.Set("Origin", p.origin)
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+p.bearer)
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		p.t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	if err := json.NewDecoder(resp.Body).Decode(into); err != nil {
-		p.t.Fatalf("%s %s: decode: %v", r.method, r.path, err)
-	}
-	return resp.StatusCode
 }

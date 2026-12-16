@@ -13,6 +13,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/getfusi/mini/internal/auth/provider"
 	"github.com/getfusi/mini/internal/clock"
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/invoke"
@@ -112,7 +113,11 @@ func runCallCmd(p runCallParams) {
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
 
-	conn := mustDialCall(ctx, p.configDir, cc)
+	providers := newCommandProviders()
+	defer providers.Close()
+	// A token refresh runs on the registry's lifetime, not ctx, so closing the registry is what lets Ctrl-C end it.
+	context.AfterFunc(ctx, providers.Close)
+	conn := mustDialCall(ctx, cc, providers)
 	defer conn.Close() //nolint:errcheck // The call result is authoritative; closing a killed stdio process may report its exit status.
 
 	projCfg := config.ProjectionForTool(cc.sc.Projections, cc.toolName)
@@ -158,10 +163,11 @@ func exitIfHidden(sc *config.ServerConfig, toolName string) {
 	}
 }
 
-func mustDialCall(ctx context.Context, configDir string, cc callContext) transport.Connection {
-	logger := textLogger(os.Stderr, slog.LevelError)
-	server := withLoginToken(ctx, configDir, *cc.sc)
-	conn, err := invoke.Dial(ctx, invoke.DialParams{Logger: logger, Config: cc.cfg, Server: server, Clock: cc.clock})
+func mustDialCall(ctx context.Context, cc callContext, providers *provider.Registry) transport.Connection {
+	conn, err := invoke.Dial(ctx, invoke.DialParams{
+		Logger: textLogger(os.Stderr, slog.LevelError), Config: cc.cfg, Server: *cc.sc, Clock: cc.clock,
+		ConfigDir: cc.configDir, ProviderRegistry: providers,
+	})
 	if err != nil {
 		printNotice(os.Stderr, "mini: connect to %s: %v\n", cc.serverName, err)
 		os.Exit(2)
@@ -176,7 +182,6 @@ func executeRaw(ctx context.Context, conn transport.Connection, cc callContext) 
 			Clock: cc.clock, Conn: conn, Server: cc.serverName, Tool: cc.toolName, Params: cc.params,
 		},
 	)
-	recordAuthorizationFailure(cc.configDir, *cc.sc, err)
 	err = signInRemedy(signInRemedyParams{configDir: cc.configDir, server: *cc.sc}, err)
 	if err != nil {
 		printNotice(os.Stderr, "mini: %v\n", err)
@@ -197,7 +202,6 @@ func executeProjected(p executeProjectedParams) {
 	defer store.Close()
 
 	result, err := invoke.Invoke(p.ctx, buildInvokeParams(p.conn, p.call, store))
-	recordAuthorizationFailure(p.call.configDir, *p.call.sc, err)
 	if toolRefused(err, result) {
 		hintArguments(p.call)
 	}

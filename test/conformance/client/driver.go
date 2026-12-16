@@ -81,7 +81,7 @@ func (d cliDriver) callTool(call toolCall) (toolResult, error) {
 // does after a scope challenge; mini doesn't retry a failed call itself.
 func (d cliDriver) withReauthorization(attempt func() error) error {
 	err := attempt()
-	if err == nil || !d.reauthorize || !isUnauthorized(err) {
+	if err == nil || !d.reauthorize || !needsLogin(err) {
 		return err
 	}
 	if authErr := d.mini.login().failure("mini login retry"); authErr != nil {

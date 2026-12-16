@@ -2,6 +2,7 @@ package provider
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -18,6 +19,9 @@ const refreshBeforeExpiry = 5 * time.Minute
 const refreshTimeout = 10 * time.Second
 
 const proactiveRefreshBackoff = 30 * time.Second
+
+// ErrTransientRefresh marks a refresh that failed for a reason a later try may not meet.
+var ErrTransientRefresh = errors.New("token refresh failed")
 
 func (p *tokenProvider) shouldRefreshLocked() bool {
 	if p.login.Token.Expiry.IsZero() || p.login.Token.RefreshToken == "" {
@@ -107,7 +111,7 @@ func (p *tokenProvider) refreshFailureLocked(err error) error {
 		p.revoked.Store(true)
 		return p.deadRefreshErr
 	}
-	return fmt.Errorf("%s: token refresh failed (transient): %w", p.server.Name, err)
+	return fmt.Errorf("%s: %w (transient): %w", p.server.Name, ErrTransientRefresh, err)
 }
 
 func (p *tokenProvider) loginRevoked() bool {
@@ -123,6 +127,9 @@ func (p *tokenProvider) persistRefreshedLogin() {
 			"err",
 			err,
 		)
+		if p.reportSaveFailure != nil {
+			p.reportSaveFailure(p.server.Name, err)
+		}
 		return
 	}
 	p.persistedLogin = cloneLogin(p.login)

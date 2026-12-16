@@ -159,6 +159,7 @@ func TestIntegrationRedaction_toolsListFailure_showsNoCredentials(t *testing.T) 
 	waitFor(t, "the second tools/list page to be dropped", dropped.Load)
 	out.cli("status")
 	out.cli("ls", "svc")
+	out.cli("call", "svc", "getData", "{}")
 	out.assertNoCredentials()
 }
 
@@ -272,6 +273,7 @@ func TestIntegrationRedaction_tokenRefreshFailure_showsNoCredentials(t *testing.
 	waitFor(t, "mini to try refreshing the saved login", refreshed.Load)
 	out.cli("status")
 	out.cli("ls", "svc")
+	out.cli("call", "svc", "getData", "{}")
 	out.assertNoCredentials()
 }
 

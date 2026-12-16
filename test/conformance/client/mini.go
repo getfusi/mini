@@ -133,8 +133,11 @@ func parseToolTable(output string) []string {
 	return names
 }
 
-func isUnauthorized(err error) bool {
+// needsLogin reports a refused request, or mini telling the user to log in, which it does once its own
+// refresh of the saved login couldn't help.
+func needsLogin(err error) bool {
 	text := err.Error()
 	return strings.Contains(text, "unauthorized (") ||
-		strings.Contains(text, "status 401") || strings.Contains(text, "status 403")
+		strings.Contains(text, "status 401") || strings.Contains(text, "status 403") ||
+		strings.Contains(text, "run `mini login ")
 }

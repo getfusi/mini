@@ -10,10 +10,11 @@ import (
 )
 
 type Registry struct {
-	mu     sync.Mutex
-	m      map[string]*registryEntry
-	ctx    context.Context
-	cancel context.CancelFunc
+	mu                sync.Mutex
+	m                 map[string]*registryEntry
+	ctx               context.Context
+	cancel            context.CancelFunc
+	reportSaveFailure func(serverName string, err error)
 }
 
 type registryEntry struct {
@@ -38,6 +39,14 @@ func (c *Registry) Close() {
 	c.cancel()
 }
 
+// ReportSaveFailures has providers created after it call report when they renew a login but can't
+// save it, besides logging it, so a one-shot command can tell its user the next one may need a login.
+func (c *Registry) ReportSaveFailures(report func(serverName string, err error)) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.reportSaveFailure = report
+}
+
 // GetOrCreate returns the provider registered for params.ServerName, creating it on first use.
 // It errors if the server identity or provenance changed; AuthConfig drift is ignored because the provider owns it.
 func (c *Registry) GetOrCreate(params Params) (transport.AuthorizationProvider, error) {
@@ -59,6 +68,7 @@ func (c *Registry) GetOrCreate(params Params) (transport.AuthorizationProvider, 
 		cancel()
 		return nil, err
 	}
+	tp.reportSaveFailure = c.reportSaveFailure
 	c.m[params.ServerName] = &registryEntry{provider: tp, identity: identityFrom(params), cancel: cancel}
 	return tp, nil
 }

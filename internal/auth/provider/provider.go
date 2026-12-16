@@ -30,7 +30,8 @@ type tokenProvider struct {
 	deadRefreshErr   error
 	retired          bool
 	// revoked mirrors deadRefreshToken outside mu, which a refresh holds across its network call.
-	revoked atomic.Bool
+	revoked           atomic.Bool
+	reportSaveFailure func(serverName string, err error)
 }
 
 func New(p Params) (transport.AuthorizationProvider, error) {

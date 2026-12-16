@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/getfusi/mini/internal/auth/provider"
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/config/configtest"
 	"github.com/getfusi/mini/internal/mcptest"
@@ -59,7 +60,7 @@ func TestProbeServerListDoesNotSerializeConnections(t *testing.T) {
 	defer cancel()
 	rows := probeServerList(
 		ctx,
-		probeWith(config.DefaultConfig(), t.TempDir()),
+		probeWith(config.DefaultConfig(), t.TempDir(), provider.NewRegistry()),
 		config.Servers{Loaded: slowServerWaitingOnHealthyServer(t)},
 	)
 	if rows[0].State != "failed" || rows[1].State != "ready" {
@@ -73,7 +74,7 @@ func TestPrintStatusTableDoesNotSerializeConnections(t *testing.T) {
 	var out bytes.Buffer
 	failed, err := printStatusTable(statusTableParams{
 		Context: ctx,
-		Probe:   probeWith(config.DefaultConfig(), t.TempDir()),
+		Probe:   probeWith(config.DefaultConfig(), t.TempDir(), provider.NewRegistry()),
 		Out:     &out,
 		Servers: config.Servers{Loaded: slowServerWaitingOnHealthyServer(t)},
 	})

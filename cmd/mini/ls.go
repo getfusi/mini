@@ -94,23 +94,26 @@ func fetchTools(configDir, serverName string) (listedTools, func(), error) {
 	if err != nil {
 		return listedTools{}, nil, err
 	}
-	conn, err := dialConfiguredServer(configDir, cfg, sc)
+	providers := newCommandProviders()
+	conn, err := dialConfiguredServer(invoke.DialParams{
+		Config: cfg, Server: *sc, ConfigDir: configDir, ProviderRegistry: providers,
+	})
 	if err != nil {
+		providers.Close()
 		return listedTools{}, nil, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	toolList, err := conn.ListTools(ctx)
-	recordAuthorizationFailure(configDir, *sc, err)
-	if err != nil {
+	cleanup := func() {
 		cancel()
-		conn.Close() //nolint:errcheck // Preserve the ListTools error; closing a killed stdio process may report its exit status.
-		return listedTools{}, nil, fmt.Errorf("list tools: %w", err)
+		conn.Close() //nolint:errcheck // The tools or the listing error are the answer; closing a killed stdio process may report its exit status.
+		providers.Close()
 	}
-	return visibleTools(toolList.Tools, sc.Permissions), func() {
-		cancel()
-		//nolint:errcheck // Tools are already read; closing a killed stdio process may report its exit status.
-		conn.Close()
-	}, nil
+	toolList, err := conn.ListTools(ctx)
+	if err != nil {
+		cleanup()
+		return listedTools{}, nil, listToolsError(serverName, err)
+	}
+	return visibleTools(toolList.Tools, sc.Permissions), cleanup, nil
 }
 
 func visibleTools(tools []transport.ToolDefinition, perms *config.PermissionsConfig) listedTools {
@@ -119,15 +122,18 @@ func visibleTools(tools []transport.ToolDefinition, perms *config.PermissionsCon
 	return listedTools{visible: visible, hidden: all - len(visible), newTools: perms.NewToolsMode()}
 }
 
-func dialConfiguredServer(configDir string, cfg *config.Config, sc *config.ServerConfig) (transport.Connection, error) {
-	ctx := context.Background()
-	if sc.Auth != nil && sc.Auth.Type == config.AuthTypeOAuth2 {
-		injectToken(ctx, configDir, sc)
+func listToolsError(serverName string, err error) error {
+	if isLoginProblem(err) {
+		return loginProblem(serverName, err)
 	}
-	logger := textLogger(os.Stderr, slog.LevelError)
-	conn, err := invoke.Dial(ctx, invoke.DialParams{Logger: logger, Config: cfg, Server: *sc, Clock: clock.System()})
+	return fmt.Errorf("list tools: %w", err)
+}
+
+func dialConfiguredServer(p invoke.DialParams) (transport.Connection, error) {
+	p.Logger, p.Clock = textLogger(os.Stderr, slog.LevelError), clock.System()
+	conn, err := invoke.Dial(context.Background(), p)
 	if err != nil {
-		return nil, fmt.Errorf("connect to %s: %w", sc.Name, err)
+		return nil, fmt.Errorf("connect to %s: %w", p.Server.Name, err)
 	}
 	return conn, nil
 }
