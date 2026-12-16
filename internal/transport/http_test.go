@@ -420,7 +420,6 @@ func TestHTTPClientTimeout_firesForHungServer(t *testing.T) {
 	assertFastTimeout(t, start)
 }
 
-// A fixed cap here would cut off a call that tool_timeout allows, since tool_timeout can be any length.
 func TestHTTPClientTimeout_unsetLeavesEachRequestToItsContext(t *testing.T) {
 	conn, err := NewHTTPConnection(HTTPConnectionConfig{URL: "http://127.0.0.1:1/mcp", Clock: clock.System()})
 	if err != nil {

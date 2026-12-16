@@ -11,6 +11,12 @@ import (
 	"net/http"
 )
 
+// Connect makes the first exchange with the server, which every other request otherwise makes on its own.
+func (c *HTTPConnection) Connect(ctx context.Context) error {
+	_, err := c.ensureReady(ctx)
+	return err
+}
+
 func (c *HTTPConnection) ensureReady(ctx context.Context) (modernVersion string, err error) {
 	modernVersion, err = c.probeOnce(ctx)
 	if err != nil || modernVersion != "" {

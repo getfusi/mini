@@ -1,6 +1,7 @@
 package invoke
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,7 +11,7 @@ import (
 	"github.com/getfusi/mini/internal/config"
 )
 
-// ToolCall names one tool call for the tool_timeout rule, which the daemon and mini call share.
+// ToolCall names one tool call for the tool_timeout rule.
 type ToolCall struct {
 	Server    config.ServerConfig
 	ConfigDir string
@@ -43,9 +44,10 @@ type toolTimeoutError struct {
 
 func (e *toolTimeoutError) Error() string {
 	name := e.call.Server.Name
+	limit := cmp.Or(e.call.Server.ToolTimeout, e.limit.String())
 	return fmt.Sprintf(
 		"%s's %s didn't finish within tool_timeout (%s); raise tool_timeout in %s to allow longer",
-		name, e.call.Tool, e.limit, config.ServerPath(e.call.ConfigDir, name),
+		name, e.call.Tool, limit, config.ServerPath(e.call.ConfigDir, name),
 	)
 }
 

@@ -33,8 +33,7 @@ func ParseTimeoutSpec(spec string, def time.Duration) (TimeoutSpec, error) {
 	return TimeoutSpec{Duration: d, Enabled: true}, nil
 }
 
-// 55s because the AI tools that call mini give up at about 60s, and mini's own work before and after the call (relay,
-// trimming, saving the stored copy) runs on their clock too, so a later limit would let them give up first with a vaguer error.
+// 55s because AI tools give up at about 60s: stopping first means the user sees mini's clear error, not theirs.
 const DefaultToolTimeout = 55 * time.Second
 
 // ToolCallLimit is how long one call to this server may take; bounded is false for tool_timeout: 0.
@@ -216,9 +215,7 @@ type ServerConfig struct {
 	// Supports long durations for slow tools (e.g. "10m" for AI-powered analysis).
 	ToolTimeout string `yaml:"tool_timeout,omitempty"`
 
-	// HTTPClientTimeout caps every HTTP request to this server, reading its whole reply included, on top of the
-	// deadline each request already has (tool_timeout for calls, handshake_timeout for connecting). Unset or "0" =
-	// no cap. Loading fails when it is shorter than tool_timeout.
+	// HTTPClientTimeout caps each HTTP request to this server, reading its whole reply included. Unset or "0" = no cap.
 	HTTPClientTimeout string `yaml:"http_client_timeout,omitempty"`
 
 	// HandshakeTimeout is the deadline for each handshake with this upstream, at startup, on

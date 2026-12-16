@@ -391,14 +391,10 @@ func TestIntegrationCLICall_ToonFormat_ZeroValuesPreserved(t *testing.T) {
 func TestIntegrationCLICall_UnreachableServer_ExitsNonZero(t *testing.T) {
 	t.Parallel()
 	cfg := t.TempDir()
-	// HTTP transport is lazy — dial succeeds, error surfaces on first call (exit 1).
 	writeHTTPServer(t, cfg, httpServerParams{ServerName: "dead", URL: "http://127.0.0.1:19998"})
 	_, stderr, code := runCLI(t, cfg, "call", "dead", "some_tool")
-	if code == 0 {
-		t.Errorf("unreachable server should exit non-zero, got 0\nstderr: %s", stderr)
-	}
-	if !strings.Contains(stderr, "connect") && !strings.Contains(stderr, "refused") &&
-		!strings.Contains(stderr, "dead") {
-		t.Errorf("expected connection error in stderr, got: %s", stderr)
+	want := "mini: Nothing is answering at http://127.0.0.1:19998. Check the URL, or start the server.\n"
+	if code != 1 || stderr != want {
+		t.Errorf("mini call on an unreachable URL server: exit %d, stderr %q; want exit 1, %q", code, stderr, want)
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -79,5 +80,16 @@ func TestInvokeRaw_callerCancellingIsNotATimeout(t *testing.T) {
 	})
 	if !errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("InvokeRaw error = %v, want the caller's cancellation", err)
+	}
+}
+
+func TestInvokeRaw_callerDeadlineIsNotATimeoutOfTheTool(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer cancel()
+	_, err := invoke.InvokeRaw(ctx, invoke.InvokeRawParams{
+		Conn: &unansweredConn{}, Server: config.ServerConfig{Name: "svc", ToolTimeout: "1m"}, Tool: "op",
+	})
+	if !errors.Is(err, context.DeadlineExceeded) || strings.Contains(err.Error(), "tool_timeout") {
+		t.Fatalf("InvokeRaw error = %v, want the caller's deadline, not a tool_timeout of 1m", err)
 	}
 }

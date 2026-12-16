@@ -74,11 +74,11 @@ func TestServerFile_httpClientTimeoutMustNotCutCallsShort(t *testing.T) {
 	}{
 		"shorter than tool_timeout": {
 			file:    "url: https://x.test\ntool_timeout: 5m\nhttp_client_timeout: 60s\n",
-			wantErr: path + ": http_client_timeout (60s) is shorter than tool_timeout (5m)",
+			wantErr: "invalid http_client_timeout in " + path + ": 60s is shorter than tool_timeout (5m), so calls would be cut off early",
 		},
 		"shorter than the default tool_timeout": {
 			file:    "url: https://x.test\nhttp_client_timeout: 30s\n",
-			wantErr: path + ": http_client_timeout (30s) is shorter than tool_timeout (55s, the default)",
+			wantErr: "invalid http_client_timeout in " + path + ": 30s is shorter than tool_timeout (55s, the default)",
 		},
 		"unparseable": {
 			file:    "url: https://x.test\nhttp_client_timeout: soon\n",
@@ -89,7 +89,8 @@ func TestServerFile_httpClientTimeoutMustNotCutCallsShort(t *testing.T) {
 		"set with no tool limit": {
 			file: "url: https://x.test\ntool_timeout: \"0\"\nhttp_client_timeout: 10s\n",
 		},
-		"unset with a long tool_timeout": {file: "url: https://x.test\ntool_timeout: 5m\n"},
+		"unset with a long tool_timeout":        {file: "url: https://x.test\ntool_timeout: 5m\n"},
+		"a command server, which sends no HTTP": {file: "command: srv\nhttp_client_timeout: 10s\n"},
 	}
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {

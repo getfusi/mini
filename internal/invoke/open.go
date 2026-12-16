@@ -45,13 +45,34 @@ func Open(ctx context.Context, op OpenParams) (transport.Connection, transport.T
 	return conn, tools, nil
 }
 
-// DialWithinHandshake is Dial bounded by the server's handshake_timeout. A URL server answers nothing until its first
-// request, so only a command server's handshake is bounded here.
+// DialWithinHandshake is Dial bounded by the server's handshake_timeout. Dial sends nothing to a URL server, so only a
+// command server's handshake is bounded here; Ready bounds a URL server's.
 func DialWithinHandshake(ctx context.Context, p DialParams) (transport.Connection, error) {
 	p = p.withDefaults()
 	dialCtx, cancel, timeout := withHandshakeTimeout(ctx, nil, p.Server.HandshakeTimeout)
 	defer cancel()
 	return handshake{parent: ctx, timeout: timeout}.dial(dialCtx, p)
+}
+
+type connector interface {
+	Connect(ctx context.Context) error
+}
+
+// Ready makes a URL server's first exchange within handshake_timeout, because inside the first call it would run on
+// tool_timeout and a server that never answers would read as a slow tool. A dialed command server is already ready.
+func Ready(ctx context.Context, conn transport.Connection, p DialParams) error {
+	c, ok := conn.(connector)
+	if !ok {
+		return nil
+	}
+	p = p.withDefaults()
+	readyCtx, cancel, timeout := withHandshakeTimeout(ctx, nil, p.Server.HandshakeTimeout)
+	defer cancel()
+	if err := c.Connect(readyCtx); err != nil {
+		explained := handshake{parent: ctx, timeout: timeout}.explain(readyCtx, p, err)
+		return p.plain(fmt.Errorf("connect to %s: %w", p.Server.Name, explained))
+	}
+	return nil
 }
 
 type handshake struct {
@@ -90,7 +111,11 @@ type handshakeTimeoutErr struct {
 }
 
 func (e *handshakeTimeoutErr) Error() string {
-	msg := fmt.Sprintf("no reply within handshake_timeout (%s); raise handshake_timeout in %s to wait longer", e.timeout, e.file)
+	msg := fmt.Sprintf(
+		"no reply within handshake_timeout (%s); raise handshake_timeout in %s to wait longer",
+		e.timeout,
+		e.file,
+	)
 	if e.printedNonMCP {
 		msg += "; " + transport.ErrPrintedNonMCP.Error()
 	}

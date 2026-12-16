@@ -96,12 +96,12 @@ func TestPrintCallOutputToonReturnsEncodingError(t *testing.T) {
 }
 
 func TestParseParams_sendsAnEmptyObjectWhenNoParamsAreGiven(t *testing.T) {
-	params, ok := parseParams([]string{"everything", "echo"})
-	if !ok || params == nil || len(params) != 0 {
+	params, err := parseParams([]string{"everything", "echo"})
+	if err != nil || params == nil || len(params) != 0 {
 		t.Errorf(
 			"parseParams without PARAMS = (%#v, %v), want an empty object, since MCP requires arguments to be one",
 			params,
-			ok,
+			err,
 		)
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -55,7 +56,8 @@ func parseServerConfig(path string, data []byte) (*ServerConfig, error) {
 }
 
 func (sc *ServerConfig) check(path string) error {
-	if err := sc.checkTimeouts(path); err != nil {
+	network, err := sc.checkTimeouts(path)
+	if err != nil {
 		return err
 	}
 	if err := sc.Permissions.validate(); err != nil {
@@ -67,7 +69,7 @@ func (sc *ServerConfig) check(path string) error {
 	if err := sc.resolveTransport(path); err != nil {
 		return err
 	}
-	return sc.checkNetworkCap(path)
+	return sc.checkNetworkCap(path, network)
 }
 
 func (sc *ServerConfig) resolveTransport(path string) error {
@@ -97,24 +99,25 @@ func (sc *ServerConfig) InferTransport() error {
 	return nil
 }
 
-func (sc *ServerConfig) checkTimeouts(path string) error {
+// checkTimeouts returns http_client_timeout, 0 when unset or "0".
+func (sc *ServerConfig) checkTimeouts(path string) (time.Duration, error) {
 	if _, err := ParseTimeoutSpec(sc.HandshakeTimeout, 0); err != nil {
-		return fmt.Errorf("invalid handshake_timeout in %s: %w", path, err)
+		return 0, fmt.Errorf("invalid handshake_timeout in %s: %w", path, err)
 	}
 	if _, err := ParseTimeoutSpec(sc.ToolTimeout, 0); err != nil {
-		return fmt.Errorf("invalid tool_timeout in %s: %w", path, err)
+		return 0, fmt.Errorf("invalid tool_timeout in %s: %w", path, err)
 	}
-	if _, err := ParseTimeoutSpec(sc.HTTPClientTimeout, 0); err != nil {
-		return fmt.Errorf("invalid http_client_timeout in %s: %w", path, err)
+	network, err := ParseTimeoutSpec(sc.HTTPClientTimeout, 0)
+	if err != nil {
+		return 0, fmt.Errorf("invalid http_client_timeout in %s: %w", path, err)
 	}
-	return nil
+	return network.Duration, nil
 }
 
 // checkNetworkCap runs after the transport is known, because only a URL server's requests have the cap.
-func (sc *ServerConfig) checkNetworkCap(path string) error {
-	network, _ := ParseTimeoutSpec(sc.HTTPClientTimeout, 0) // unset and "0" both give 0: no cap
-	limit, _ := sc.ToolCallLimit()                          // tool_timeout "0" gives 0, which any cap passes
-	if !sc.IsHTTPTransport() || network.Duration == 0 || network.Duration >= limit {
+func (sc *ServerConfig) checkNetworkCap(path string, network time.Duration) error {
+	limit, _ := sc.ToolCallLimit() // tool_timeout "0" gives 0, which any cap passes
+	if !sc.IsHTTPTransport() || network == 0 || network >= limit {
 		return nil
 	}
 	toolLimit := sc.ToolTimeout
@@ -123,7 +126,9 @@ func (sc *ServerConfig) checkNetworkCap(path string) error {
 	}
 	return fmt.Errorf(
 		"invalid http_client_timeout in %s: %s is shorter than tool_timeout (%s), so calls would be cut off early; raise it or delete it",
-		path, sc.HTTPClientTimeout, toolLimit,
+		path,
+		sc.HTTPClientTimeout,
+		toolLimit,
 	)
 }
 

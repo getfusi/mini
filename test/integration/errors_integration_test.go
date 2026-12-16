@@ -4,6 +4,10 @@ package integration_test
 
 import (
 	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -183,5 +187,51 @@ func TestIntegrationCLI_commandServerThatNeverAnswersStopsAtHandshakeTimeout(t *
 				t.Fatalf("mini %v: exit %d, stderr %q; want exit %d, %q", tc.args, code, stderr, tc.wantCode, want)
 			}
 		})
+	}
+}
+
+func TestIntegrationCLICall_aTimedOutCallStopsTheServerProcess(t *testing.T) {
+	t.Parallel()
+	cfg := t.TempDir()
+	control := filepath.Join(t.TempDir(), "control")
+	writeFaultServer(t, faultServerParams{
+		ConfigDir: cfg, ServerName: "svc", Fixtures: mockFixtureDir(t, map[string]string{"get_item": `{}`}),
+		FaultJSON: `{"tool":"get_item","method":"tools/call","type":"hang"}`, ToolTimeout: "1s", ControlFile: control,
+	})
+	_, stderr, code := runCLI(t, cfg, "call", "svc", "get_item")
+	if code != 1 || !strings.Contains(stderr, "didn't finish within tool_timeout (1s)") {
+		t.Fatalf(
+			"mini call on a tool that never answers: exit %d, stderr %q; want exit 1 naming tool_timeout",
+			code,
+			stderr,
+		)
+	}
+	waitUntilFakeExited(t, waitForControlFile(t, control))
+}
+
+func TestIntegrationCLICall_aURLServerThatNeverAnswersStopsAtHandshakeTimeout(t *testing.T) {
+	t.Parallel()
+	silent := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		io.Copy(
+			io.Discard,
+			r.Body,
+		) //nolint:errcheck // unread, the server never sees mini hang up and Close waits forever
+		<-r.Context().Done()
+	}))
+	t.Cleanup(silent.Close)
+	cfg := t.TempDir()
+	configtest.WriteServer(t, cfg, config.ServerConfig{
+		Name: "svc", Transport: config.TransportHTTP, URL: silent.URL + "/mcp", HandshakeTimeout: "500ms",
+	})
+	_, stderr, code := runCLI(t, cfg, "call", "svc", "get_item")
+	want := "mini: connect to svc: no reply within handshake_timeout (500ms); raise handshake_timeout in " +
+		config.ServerPath(cfg, "svc") + " to wait longer\n"
+	if code != 1 || stderr != want {
+		t.Fatalf(
+			"mini call on a URL server that never answers: exit %d, stderr %q; want exit 1, %q",
+			code,
+			stderr,
+			want,
+		)
 	}
 }
