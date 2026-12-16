@@ -9,8 +9,8 @@ import (
 	"time"
 )
 
-// RemoveExpired deletes the expired responses in cfg.Dir without opening a Store, for mini cleanup. It
-// leaves every file the store did not name, since response_dir may be a folder shared with other files.
+// RemoveExpired works without a Store, which would create and chmod cfg.Dir and start a sweep. response_dir may
+// be a folder shared with other files, so it touches only files the store named.
 func RemoveExpired(cfg StoreConfig, now time.Time) (removed int, freed int64, err error) {
 	entries, err := os.ReadDir(cfg.Dir)
 	if os.IsNotExist(err) {
@@ -19,6 +19,10 @@ func RemoveExpired(cfg StoreConfig, now time.Time) (removed int, freed int64, er
 	if err != nil {
 		return 0, 0, err
 	}
+	return removeExpiredEntries(cfg, entries, now)
+}
+
+func removeExpiredEntries(cfg StoreConfig, entries []os.DirEntry, now time.Time) (removed int, freed int64, err error) {
 	var errs []error
 	for _, e := range entries {
 		expires, ok := responseExpiry(e, cfg.TTL)
@@ -41,20 +45,24 @@ func removeResponseFile(dir string, e os.DirEntry) (size int64, removed bool, er
 		return 0, false, nil
 	}
 	if err != nil {
-		return 0, false, fmt.Errorf("read response %q: %w", e.Name(), err)
+		return 0, false, fmt.Errorf("read response %q: %w", e.Name(), withoutPath(err))
 	}
 	err = os.Remove(filepath.Join(dir, e.Name()))
 	if os.IsNotExist(err) {
 		return 0, false, nil
 	}
 	if err != nil {
-		var pathErr *os.PathError
-		if errors.As(err, &pathErr) {
-			err = pathErr.Err
-		}
-		return 0, false, fmt.Errorf("remove response %q: %w", e.Name(), err)
+		return 0, false, fmt.Errorf("remove response %q: %w", e.Name(), withoutPath(err))
 	}
 	return info.Size(), true, nil
+}
+
+func withoutPath(err error) error {
+	var pathErr *os.PathError
+	if errors.As(err, &pathErr) {
+		return pathErr.Err
+	}
+	return err
 }
 
 func (s *Store) cleanupLoop(interval time.Duration, afterEvict func()) {

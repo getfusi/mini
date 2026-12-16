@@ -741,7 +741,6 @@ func mockFixtureDir(t *testing.T, fixtures map[string]string) string {
 	return dir
 }
 
-// backdateResponse renames rather than touching the file because the store reads a response's age from its name.
 func backdateResponse(t *testing.T, path string, age time.Duration) string {
 	t.Helper()
 	backdated := filepath.Join(filepath.Dir(path), responseFileName(time.Now().Add(-age)))

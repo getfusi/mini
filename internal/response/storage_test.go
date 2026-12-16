@@ -199,15 +199,22 @@ func TestLoadExisting_evictsExpiredFromPreviousSession(t *testing.T) {
 	}
 }
 
-func TestLoadExisting_ignoresNonTimestampFiles(t *testing.T) {
+func TestLoadExisting_ignoresFilesTheStoreDidNotName(t *testing.T) {
 	dir := t.TempDir()
-	testutil.WriteFile(t, filepath.Join(dir, "not-a-timestamp.json"), `{}`)
+	names := []string{"not-a-timestamp.json", "1700000000.json", "20240101_backup.json", "+42.json"}
+	for _, name := range names {
+		testutil.WriteFile(t, filepath.Join(dir, name), `{}`)
+	}
 	s, _ := NewStore(StoreConfig{Dir: dir, TTL: time.Hour, BudgetMB: 100, CleanupInterval: time.Hour})
 	defer s.Close()
 
-	count, _ := s.Stats()
-	if count != 0 {
-		t.Errorf("expected non-timestamp files to be ignored, got %d", count)
+	if count, _ := s.Stats(); count != 0 {
+		t.Errorf("loaded %d files, want files the store did not name ignored", count)
+	}
+	for _, name := range names {
+		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
+			t.Errorf("%s was removed: %v", name, err)
+		}
 	}
 }
 

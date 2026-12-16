@@ -91,14 +91,12 @@ func (s *Store) loadEntry(e os.DirEntry, now time.Time) {
 	s.usedBytes += info.Size()
 }
 
-// responseExpiry takes a response's age from its name, which the store wrote, so a copied or touched file
-// keeps its age; ok is false for any file the store did not name.
+// responseExpiry takes a response's age from its name, so a copied or touched file keeps its age.
 func responseExpiry(e os.DirEntry, ttl time.Duration) (expires time.Time, ok bool) {
-	name := e.Name()
-	if e.IsDir() || filepath.Ext(name) != ".json" || strings.Contains(name, ".raw.") {
+	if e.IsDir() {
 		return time.Time{}, false
 	}
-	created, ok := parseTimestamp(name)
+	created, ok := parseTimestamp(e.Name())
 	if !ok {
 		return time.Time{}, false
 	}
@@ -110,13 +108,13 @@ func isExpired(expires, now time.Time) bool {
 }
 
 func parseTimestamp(name string) (time.Time, bool) {
-	base := strings.TrimSuffix(name, filepath.Ext(name))
-	part := base
-	if idx := strings.IndexByte(base, '_'); idx > 0 {
-		part = base[:idx]
+	key, isJSON := strings.CutSuffix(name, ".json")
+	if !isJSON || !keyPattern.MatchString(key) {
+		return time.Time{}, false
 	}
-	n, err := strconv.ParseInt(part, 10, 64)
-	if err != nil || n <= 0 {
+	millis, _, _ := strings.Cut(key, "_")
+	n, err := strconv.ParseInt(millis, 10, 64)
+	if err != nil {
 		return time.Time{}, false
 	}
 	return time.UnixMilli(n), true
