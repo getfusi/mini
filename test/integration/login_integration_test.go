@@ -140,7 +140,7 @@ func TestIntegrationLogin_aLoginTheProviderRevokedShowsInMiniStatusAndOnTheConfi
 	if _, err := runMiniLogin(t, setup.cfg); err != nil {
 		t.Fatalf("mini login: %v", err)
 	}
-	revokeLoginSeenByAnAgent(t, setup)
+	revokeLoginAndCheckTheAgentIsToldToRunMiniLogin(t, setup)
 
 	stdout, _, code := runCLI(t, setup.cfg, "status")
 	if code == 0 || !strings.Contains(statusLine(stdout, "svc"), "needs a login; run `mini login svc`") {
@@ -150,14 +150,14 @@ func TestIntegrationLogin_aLoginTheProviderRevokedShowsInMiniStatusAndOnTheConfi
 			stdout,
 		)
 	}
-	status, view := configPageServerView(t, setup.cfg)
+	status, view := configPageServerView(t, setup.cfg, "svc")
 	if status != http.StatusOK || view.State != "ready" || !view.LoginRevoked || len(view.Tools) == 0 {
 		t.Errorf("the config page's view of svc = %d %+v; want it ready with its tools, marked login_revoked",
 			status, view)
 	}
 }
 
-func revokeLoginSeenByAnAgent(t *testing.T, setup oauthSetup) {
+func revokeLoginAndCheckTheAgentIsToldToRunMiniLogin(t *testing.T, setup oauthSetup) {
 	t.Helper()
 	agent := connect(t, setup.cfg)
 	if result := agent.execResult("svc", "getData", nil); result.IsError {
@@ -177,9 +177,9 @@ type configPageServer struct {
 	Tools        []struct{ Name string }
 }
 
-func configPageServerView(t *testing.T, cfg string) (int, configPageServer) {
+func configPageServerView(t *testing.T, cfg, server string) (int, configPageServer) {
 	t.Helper()
-	out, _, _ := runCLI(t, cfg, "config", "svc")
+	out, _, _ := runCLI(t, cfg, "config", server)
 	page := openConfigPage(t, pageURL.FindString(out))
 	page.startSession()
 	var view configPageServer

@@ -73,7 +73,7 @@ func TestIntegrationConfigPage_aToolDisabledFromThePageLeavesTheAgentsToolList(t
 		body:   `{"new_tools":"visible","listed":["create_pull_request"]}`,
 	}, &view)
 
-	names := proxyToolNames(t, agent)
+	names := listedToolNames(t, agent)
 	if status != http.StatusOK || containsString(names, "svc__create_pull_request") ||
 		!containsString(names, "svc__list_issues") {
 		t.Errorf("after the page disabled create_pull_request (apply = %d, saved %v), the agent lists %v; "+

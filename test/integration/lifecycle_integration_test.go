@@ -136,7 +136,7 @@ func TestIntegrationDaemon_anEditWhileTheFirstConnectIsStuck_isServedAndOutlives
 	waitUntilListed(t, client, listing{tool: "svc__get_new", listed: true})
 
 	waitUntilFakeExited(t, stuck)
-	if tools := proxyToolNames(
+	if tools := listedToolNames(
 		t,
 		client,
 	); containsString(tools, "svc__get_old") ||

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -41,32 +42,15 @@ func TestIntegrationServer_toolsListHasMinisOwnToolsAndEveryToolOfTheServer(t *t
 	t.Parallel()
 	cfg := t.TempDir()
 	writeFakeServer(t, cfg, fakeServerParams{ServerName: "github", Fixtures: filepath.Join(fixturesDir, "github")})
-	names := toolNames(t, startServer(t, cfg).mustCall("tools/list", nil))
+	names := listedToolNames(t, startServer(t, cfg))
 	for _, want := range []string{
 		"config", "read", "github__list_pull_requests", "github__list_issues",
 		"github__get_file_contents", "github__search_code",
 	} {
-		if !names[want] {
+		if !slices.Contains(names, want) {
 			t.Errorf("expected tool %q in tools/list, got: %v", want, names)
 		}
 	}
-}
-
-func toolNames(t *testing.T, toolsList json.RawMessage) map[string]bool {
-	t.Helper()
-	var result struct {
-		Tools []struct {
-			Name string `json:"name"`
-		} `json:"tools"`
-	}
-	if err := json.Unmarshal(toolsList, &result); err != nil {
-		t.Fatal(err)
-	}
-	names := make(map[string]bool)
-	for _, tool := range result.Tools {
-		names[tool.Name] = true
-	}
-	return names
 }
 
 func TestIntegrationServer_execReturnsResponse(t *testing.T) {
@@ -146,21 +130,9 @@ func TestIntegrationProxy_initialize(t *testing.T) {
 	t.Parallel()
 	cfg := t.TempDir()
 	writeFakeServer(t, cfg, fakeServerParams{ServerName: "github", Fixtures: filepath.Join(fixturesDir, "github")})
-	raw := startProxyServer(t, cfg).mustCall("tools/list", nil)
-	var result struct {
-		Tools []struct {
-			Name string `json:"name"`
-		} `json:"tools"`
-	}
-	if err := json.Unmarshal(raw, &result); err != nil {
-		t.Fatal(err)
-	}
-	names := make(map[string]bool)
-	for _, tool := range result.Tools {
-		names[tool.Name] = true
-	}
+	names := listedToolNames(t, startProxyServer(t, cfg))
 	for _, want := range []string{"config", "read", "github__list_pull_requests"} {
-		if !names[want] {
+		if !slices.Contains(names, want) {
 			t.Errorf("proxy tools/list missing %q, got: %v", want, names)
 		}
 	}
@@ -225,73 +197,28 @@ func TestIntegrationProxy_toolsListAnnotationsPassthrough(t *testing.T) {
 	t.Error("svc__do_thing not found in proxy tools/list")
 }
 
-// It calls a tool rather than listing them: tools/list waits out the refusing server's 10 s startup hold, and
-// TestIntegrationStartup_aHungUpstreamTimesOutWhileTheOthersServe covers the list after that hold.
 func TestIntegrationServe_aServerRefusingConnectionsAtStartupLeavesTheOthersServing(t *testing.T) {
 	t.Parallel()
 	cfg := t.TempDir()
 	writeFakeServer(t, cfg, fakeServerParams{ServerName: "github", Fixtures: filepath.Join(fixturesDir, "github")})
 	configtest.WriteServer(t, cfg, config.ServerConfig{Name: "dead", Transport: "http", URL: "http://127.0.0.1:19998"})
 	client := startServerWithUnreachable(t, cfg, []string{"dead"})
+	// Not tools/list: it would wait out the refused server's 10 s startup hold.
 	if text := client.execTool("github", "list_pull_requests", nil); !strings.Contains(text, `"number"`) {
 		t.Errorf("github's tool while dead refuses connections = %q, want its pull requests", text)
 	}
 }
 
-// TestIntegrationProxy_unreachableUpstreamDoesNotExit is the proxy-mode equivalent.
-func TestIntegrationProxy_unreachableUpstreamDoesNotExit(t *testing.T) {
-	t.Parallel() // the list waits out the unreachable server's startup hold
+func TestIntegrationProxy_aServerRefusingConnectionsAtStartupLeavesTheOthersServing(t *testing.T) {
+	t.Parallel()
 	cfg := t.TempDir()
 	writeFakeServer(t, cfg, fakeServerParams{ServerName: "github", Fixtures: filepath.Join(fixturesDir, "github")})
 	configtest.WriteServer(t, cfg, config.ServerConfig{Name: "dead", Transport: "http", URL: "http://127.0.0.1:19998"})
 	client := startProxyServerWithUnreachable(t, cfg, []string{"dead"})
-	raw := client.mustCall("tools/list", nil)
-	var result struct {
-		Tools []struct {
-			Name string `json:"name"`
-		} `json:"tools"`
+	// Not tools/list: it would wait out the refused server's 10 s startup hold.
+	if text := client.execTool("github", "list_pull_requests", nil); !strings.Contains(text, `"number"`) {
+		t.Errorf("github's tool through the daemon while dead refuses connections = %q, want its pull requests", text)
 	}
-	if err := json.Unmarshal(raw, &result); err != nil {
-		t.Fatal(err)
-	}
-	found := false
-	for _, tool := range result.Tools {
-		if tool.Name == "github__list_pull_requests" {
-			found = true
-			break
-		}
-	}
-	if !found {
-		t.Error("expected github tools in proxy mode after partial startup failure")
-	}
-}
-
-func writeGitHubServer(t *testing.T, cfg string, permissions *config.PermissionsConfig) {
-	t.Helper()
-	writeFakeServer(t, cfg, fakeServerParams{
-		ServerName:  "github",
-		Fixtures:    filepath.Join(fixturesDir, "github"),
-		Permissions: permissions,
-	})
-}
-
-type githubToolErrorParams struct {
-	Client   *mcpClient
-	ExecName string
-	Tool     string
-}
-
-func execGitHubToolIsError(t *testing.T, p githubToolErrorParams) bool {
-	t.Helper()
-	raw := p.Client.mustCall("tools/call", map[string]any{
-		"name":      p.ExecName,
-		"arguments": map[string]any{"server": "github", "tool": p.Tool, "args": map[string]any{}},
-	})
-	var r struct {
-		IsError bool `json:"isError"`
-	}
-	json.Unmarshal(raw, &r) //nolint:errcheck
-	return r.IsError
 }
 
 func TestIntegrationServer_hiddenToolNotListed(t *testing.T) {
@@ -346,9 +273,9 @@ func TestIntegrationServer_twoServersWithTheSameToolNameEachListItUnderTheirOwnN
 			Fixtures:   mockFixtureDir(t, map[string]string{"do_thing": `{"ok":true}`}),
 		})
 	}
-	names := toolNames(t, startServer(t, cfg).mustCall("tools/list", nil))
+	names := listedToolNames(t, startServer(t, cfg))
 	for _, want := range []string{"alpha__do_thing", "beta__do_thing"} {
-		if !names[want] {
+		if !slices.Contains(names, want) {
 			t.Errorf("tools/list is missing %q, got: %v", want, names)
 		}
 	}

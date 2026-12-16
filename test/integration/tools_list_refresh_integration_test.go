@@ -34,7 +34,7 @@ func TestIntegrationDaemonProxyRelaysToolsListChangedAfterUpstreamMutation(t *te
 
 	client := connectProxy(t, cfg)
 	client.sendNotification("notifications/initialized", nil)
-	initial := proxyToolNames(t, client)
+	initial := listedToolNames(t, client)
 	if !containsString(initial, "svc__get_item") {
 		t.Fatalf("initial tools/list missing svc__get_item: %v", initial)
 	}
@@ -47,7 +47,7 @@ func TestIntegrationDaemonProxyRelaysToolsListChangedAfterUpstreamMutation(t *te
 	})
 
 	client.waitForNotification("notifications/tools/list_changed", 5*time.Second)
-	refreshed := proxyToolNames(t, client)
+	refreshed := listedToolNames(t, client)
 	if !containsString(refreshed, "svc__dynamic_tool") {
 		t.Fatalf("refreshed tools/list missing svc__dynamic_tool: %v", refreshed)
 	}
@@ -210,24 +210,6 @@ func TestIntegrationToolListTTLRefreshesWithoutNotification(t *testing.T) {
 			}
 		})
 	}
-}
-
-func proxyToolNames(t *testing.T, client *mcpClient) []string {
-	t.Helper()
-	raw := client.mustCall("tools/list", nil)
-	var result struct {
-		Tools []struct {
-			Name string `json:"name"`
-		} `json:"tools"`
-	}
-	if err := json.Unmarshal(raw, &result); err != nil {
-		t.Fatalf("parse tools/list: %v\nraw: %s", err, raw)
-	}
-	names := make([]string, len(result.Tools))
-	for i, tool := range result.Tools {
-		names[i] = tool.Name
-	}
-	return names
 }
 
 func containsString(values []string, want string) bool {
