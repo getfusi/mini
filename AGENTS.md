@@ -1,6 +1,6 @@
 # AGENTS.md
 
-This file provides guidance to coding agents and contributors working in this repository.
+Guidance every coding agent and contributor needs on nearly every task in this repository. Keep it to rules and pointers: behaviour detail belongs in code, tests and `docs/internal`, where it is checked and doesn't drift.
 
 ## Commands
 
@@ -23,20 +23,16 @@ go build -o mini ./cmd/mini
 # Run all checks (build + lint + race tests) — same as CI
 ./check.sh
 
-# Build mini.getfusi.com into a directory. It deploys when a stable release is published, or when
-# pages.yml is run by hand from main; pushes to main don't deploy it
+# Build mini.getfusi.com into a directory (deploys on a stable release, not on pushes to main)
 site/build.sh OUT_DIR
 
-# Config page in web/ (Node 24): format, typecheck, lint, tests, build, and a check that the committed bundle
-# is current; needs npm ci --prefix web once (check.sh installs it when the lockfile changes)
+# Config page in web/ (Node 24): format, typecheck, lint, tests, build, bundle check; needs npm ci --prefix web once
 npm run --prefix web check
 
-# MCP conformance suite, every set or the ones named (agent, cli, legacy, auth), in a throwaway HOME; needs
-# npm ci --prefix test/conformance once
+# MCP conformance suite (all sets, or agent, cli, legacy, auth); needs npm ci --prefix test/conformance once
 scripts/conformance.sh
 
-# Config page smoke tests in a browser (web/e2e): build mini and open its page as `mini config` would, in a throwaway
-# HOME; needs npm ci --prefix web once, and downloads Playwright's headless Chromium the first time
+# Config page smoke tests in a headless browser (web/e2e); needs npm ci --prefix web once
 scripts/e2e.sh
 ```
 
@@ -110,9 +106,7 @@ Treat review findings as input, not instructions. For each one, decide whether i
 
 ## Architecture
 
-mini is a context-optimizing MCP proxy. Agents talk to it via stdio; it routes calls to one or more upstream MCP servers (stdio or HTTP/SSE).
-
-mini re-exposes each upstream tool directly (`github__list_pull_requests`, etc.), alongside `read` for response recovery and `config` for runtime administration.
+mini is a context-optimizing MCP proxy. Agents talk to it via stdio; it routes calls to one or more upstream MCP servers (stdio or HTTP/SSE). It re-exposes each upstream tool directly (`github__list_pull_requests`), alongside `read` for response recovery and `config` for runtime administration.
 
 **Request flow:**
 
@@ -126,78 +120,34 @@ mini re-exposes each upstream tool directly (`github__list_pull_requests`, etc.)
                                    toolresult.Shape()  — trims the upstream result in place (projection.Apply), stores the raw one
 ```
 
-The direct CLI uses `internal/invoke` and `response.Builder.Build()` for its `{data, …}` envelope. Both interfaces write the raw response to the store when projection cuts something.
+Proxy mode returns the upstream's own result, trimmed in place, with a `__mini` notice (a `file` and the paths cut, for `read`) when something was cut; `internal/toolresult` owns this. `mini call` instead prints a `{data, excluded, truncated, file}` envelope built in `internal/response`; its exit codes are decided in `cmd/mini/call.go`. Either way the raw response is stored under `~/.mini/internal/responses/` only when something was cut.
+
+Config lives in `~/.mini/`: `config.yaml`, one `servers/<name>.yaml` per upstream (projections and permissions go there), and machine-managed state under `internal/`. [docs/configuration.md](docs/configuration.md) covers the format.
 
 ### Key packages
 
 | Package | Role |
 |---|---|
-| `internal/transport` | `Connection` interface; `StdioConnection` (subprocess), `HTTPConnection` (SSE/streamable), `FakeConnection` (tests); `pendingMap` (in-flight request tracking) |
-| `internal/config` | `Config`, `ServerConfig`, `ProjectionConfig` types + YAML loader; `ValidServerName` regex |
-| `internal/registry` | Tool index keyed by `"server.tool"`; permission resolution |
-| `internal/server` | `Server` struct + `Serve()` loop + handlers; `Session` (per-connection projection overrides) |
-| `internal/projection` | `Apply(value, cfg, defaults)` → `Result{Summary, ExcludedKeys, Truncated}`; HTML/MD stripping |
-| `internal/response` | `Builder`/`Store`; always-inline projected data; TTL-based raw file lifecycle |
-| `internal/toolresult` | `Shape` (proxy-mode result trimming + recovery notice), TOON re-encoding, outputSchema adaptation |
-| `internal/auth` | OAuth discovery, client registration, browser PKCE login, saved logins, and the last 401 or 403 `insufficient_scope` challenge |
-| `internal/auth/provider` | Per-server token providers that attach a login to requests and refresh it; `Registry` shares one per server |
-| `internal/daemon` | Background daemon rendezvous; Unix socket, bearer token, spawn lock, and health checks |
-| `internal/proxy` | stdio→HTTP bridge; connects agent stdio to daemon HTTP |
-| `internal/invoke` | Dials, opens and probes one upstream, for the daemon and the CLI alike; `mini call`'s tool call and `{data, …}` envelope |
-| `internal/ops` | Operations shared by mini's entry points (CLI, `config` tool, config page) so each doesn't repeat the wiring; the rules live in the package that owns the data |
-| `internal/configui` | The browser config page `mini config` opens; served by the daemon on its own loopback port |
+| `internal/transport` | Upstream connections: stdio, HTTP, and a fake for tests |
+| `internal/config` | Config types, YAML loading, server name validation |
+| `internal/registry` | Tool index and permission resolution |
+| `internal/server` | The MCP server loop, handlers and per-session state |
+| `internal/projection` | Trimming rules applied to a response |
+| `internal/response` | `mini call` envelope and the raw response store |
+| `internal/toolresult` | Proxy-mode result trimming, recovery notice, outputSchema |
+| `internal/auth` | OAuth discovery, registration, browser login, saved logins |
+| `internal/auth/provider` | Per-server tokens attached to requests, with refresh |
+| `internal/daemon` | Background daemon: socket, token, spawn lock, health checks |
+| `internal/proxy` | Bridges an agent's stdio to the daemon |
+| `internal/invoke` | Connects to one upstream; `mini call`'s tool call |
+| `internal/ops` | Operations shared by the CLI, `config` tool and config page |
+| `internal/configui` | The browser config page `mini config` opens |
 | `internal/toon` | TOON encoder for `response_format: toon` |
-| `internal/agents` | Finds agents (Claude Code, Codex, …) and reads or edits their MCP config files |
+| `internal/agents` | Finds agents and edits their MCP config files |
 | `internal/catalog` | The server catalog `mini init` offers |
-| `cmd/mini/initcmd` | `mini init`: import agents' servers, add catalog ones, check logins, connect agents (TUI in `tui/`) |
+| `cmd/mini/initcmd` | `mini init` flow and its TUI |
 
-### Response shapes
-
-**Proxy mode** returns the upstream's own `CallToolResult`. `structuredContent`, JSON and prose text blocks, and embedded text resources are projected in place; images, other blocks and `_meta` pass through. Tools take the upstream's arguments flat; `__mini` is the only reserved argument (`{"projection": "raw"}`). When projection cuts something, the result carries a notice, as a `__mini` key on the result object, as the last element of a result list, or as a final text block:
-```json
-"__mini": {
-  "msg": "Response filtered, some fields were excluded or truncated, use read(<file>, <jq filter>) to fetch full values.",
-  "file": "1750830563123",
-  "truncated": [{"path": ".content[0].text | fromjson | .body", "chars": 420}]
-}
-```
-Its paths are `read` filters against the stored upstream result. An unchanged result, an `isError` result and a raw call are returned exactly as the upstream sent them. When mini itself can't complete a call (a server still starting or needing a login, a failed connection), it returns an `isError` result whose text is `{error, message, retryable, action}`. With `response_format: toon`, JSON text blocks are re-encoded as TOON.
-
-**`mini call`** returns an envelope with the recovery fields alongside `data`:
-```json
-{
-  "data": { ... },
-  "excluded": [".secret", ".internal"],
-  "truncated": [{"path": ".body", "chars": 420}, {"path": ".items", "items": 73}],
-  "file": "1750830563123"
-}
-```
-When the call fails, it prints nothing on stdout and `mini: …` lines on stderr. It exits 2 if it can't set up the call: bad input, an unknown or unreadable server, an unset variable, or a command server that doesn't connect (it won't start, exits, fails the handshake, or was added by an agent and isn't trusted). It exits 1 for any later failure: a URL server it can't reach, a login problem, a hidden or unknown tool, or a tool that returns an error. A command server connects during setup and a URL server on its first request, so the same outage exits 2 for one and 1 for the other.
-
-In both shapes:
-- `excluded`: jq-style paths of fields removed entirely by projection
-- `truncated[].chars`: characters (runes) removed from a string field
-- `truncated[].items`: items removed from an array field by array limit
-- The raw upstream response is written to `~/.mini/internal/responses/<unix_ms>.json` only when something was cut; agents get only the bare key (e.g. `1750830563123`) as `file`
-
-### Config directory layout
-
-```
-~/.mini/
-  config.yaml                # global Config
-  servers/<name>.yaml        # one ServerConfig per upstream
-  internal/                  # machine-managed runtime state
-    <name>.token.json        # a server's saved login; .dcr.json, .meta.json, .challenge.json hold its client registration, detected OAuth, last 401/403 challenge
-    cli.log, init.log        # logs of CLI commands and of mini init
-    daemon/                  # daemon runtime files (sock, token, lock, log)
-    responses/               # raw recovery files for projected responses
-```
-
-Projections live in the server's YAML under `projections:`. A `"*"` key is a wildcard applying to all tools on that server.
-
-### Tool visibility
-
-`permissions.hidden` removes tools from discovery, and calls to them fail as not found, over MCP and in the CLI. Under `permissions.new_tools: hidden`, every tool not in `permissions.visible` is removed the same way. mini does no approval of its own: the MCP client decides which calls need it, using the `readOnlyHint` and `destructiveHint` annotations mini passes through.
+[docs/reference/cli.md](docs/reference/cli.md) lists the CLI commands.
 
 ### Security defaults
 
@@ -205,27 +155,4 @@ Projections live in the server's YAML under `projections:`. A `"*"` key is a wil
 - Runtime `add_server` via MCP only allows HTTP transports; stdio opt-in via `dangerous_allow_runtime_stdio: true`
 - HTTP upstreams block redirects (session token exfiltration prevention)
 - Response bodies capped at 64MB; error bodies at 4KB
-
-### Unit testing pattern
-
-```go
-fake := fakeConn("toolA", "toolB")
-fake.Responses["tools/call"] = json.RawMessage(`{"content":[{"type":"text","text":"ok"}]}`)
-srv.AddConnection(context.Background(), config.ServerConfig{Name: "myserver"}, fake)
-
-resp := serve(t, srv, callTool("myserver__toolA", map[string]any{}))
-text := toolResultText(t, resp)
-```
-
-`serve()` in `server_test.go` automatically prepends the `initialize` handshake. For transport-level tests, `makePipeConn()` in `stdio_test.go` creates a pipe-backed `StdioConnection` without spawning a subprocess.
-
-### CLI subcommands
-
-`mini [--config DIR] <command>`: `connect`, `daemon`, `ls`, `add`, `rm`, `status`, `cleanup`, `login`, `config`, `test`, `init`, `call`, `version`
-
-- `connect [--standalone]` — connect an agent via stdio with native upstream tools
-- `daemon` — run as shared Unix socket daemon (background)
-- `daemon status` — show whether the daemon is running
-- `daemon stop` / `daemon restart` — stop the daemon (agents start it again), or restart it with this binary and environment
-- `call SERVER TOOL [PARAMS]` — call a tool from the terminal and print its projected envelope (`--toon`, `--raw` for other formats)
-- `config SERVER` — open the server's config page in the browser
+- Hidden tools (`permissions.hidden`, or not visible under `new_tools: hidden`) are removed from discovery and fail as not found, over MCP and in the CLI. mini does no approval of its own: it passes `readOnlyHint` and `destructiveHint` through for the client to decide.
