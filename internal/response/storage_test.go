@@ -171,13 +171,14 @@ func TestLoadExisting_picksUpFilesFromPreviousSession(t *testing.T) {
 	s1.WriteRaw([]byte(`{"session":1}`)) //nolint:errcheck
 	s1.WriteRaw([]byte(`{"session":2}`)) //nolint:errcheck
 	s1.Close()
+	testutil.WriteFile(t, filepath.Join(dir, epochBase(time.Now().Add(-time.Minute))+"_beef.json"), `{"collided":true}`)
 
 	s2, _ := NewStore(StoreConfig{Dir: dir, TTL: time.Hour, BudgetMB: 100, CleanupInterval: time.Hour})
 	defer s2.Close()
 
 	count, _ := s2.Stats()
-	if count != 2 {
-		t.Errorf("expected 2 files loaded from previous session, got %d", count)
+	if count != 3 {
+		t.Errorf("expected 3 files loaded from previous session, got %d", count)
 	}
 }
 
@@ -201,7 +202,13 @@ func TestLoadExisting_evictsExpiredFromPreviousSession(t *testing.T) {
 
 func TestLoadExisting_ignoresFilesTheStoreDidNotName(t *testing.T) {
 	dir := t.TempDir()
-	names := []string{"not-a-timestamp.json", "1700000000.json", "20240101_backup.json", "+42.json"}
+	names := []string{
+		"not-a-timestamp.json",
+		"1700000000.json",
+		"20240101_backup.json",
+		"+42.json",
+		"0001700000000.json",
+	}
 	for _, name := range names {
 		testutil.WriteFile(t, filepath.Join(dir, name), `{}`)
 	}

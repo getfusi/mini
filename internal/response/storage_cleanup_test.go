@@ -24,9 +24,14 @@ func TestRemoveExpired_removesOnlyExpiredResponsesByTheirName(t *testing.T) {
 	unnamed := []string{
 		"notes.json", "old.txt", epochBase(now.Add(-2*time.Hour)) + ".raw.json",
 		"1700000000.json", "20240101_backup.json", "+42.json",
+		"0001700000000.json", epochBase(now.Add(-2*time.Hour)) + ".txt",
 	}
 	for _, name := range unnamed {
 		testutil.WriteFile(t, filepath.Join(dir, name), "not a response")
+	}
+	emptyDir := epochBase(now.Add(-2*time.Hour)) + ".json"
+	if err := os.Mkdir(filepath.Join(dir, emptyDir), 0o700); err != nil {
+		t.Fatal(err)
 	}
 
 	removed, freed, err := RemoveExpired(StoreConfig{Dir: dir, TTL: time.Hour}, now)
@@ -36,7 +41,7 @@ func TestRemoveExpired_removesOnlyExpiredResponsesByTheirName(t *testing.T) {
 	if _, err := os.Stat(expired); !os.IsNotExist(err) {
 		t.Errorf("expired response stat error = %v, want not-exist", err)
 	}
-	for _, name := range append(unnamed, filepath.Base(fresh)) {
+	for _, name := range append(unnamed, filepath.Base(fresh), emptyDir) {
 		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
 			t.Errorf("%s was removed: %v", name, err)
 		}

@@ -9,8 +9,8 @@ import (
 	"time"
 )
 
-// RemoveExpired works without a Store, which would create and chmod cfg.Dir and start a sweep. response_dir may
-// be a folder shared with other files, so it touches only files the store named.
+// RemoveExpired reads cfg.Dir without opening a Store, because NewStore would create and chmod the directory and
+// start a background sweep just so mini cleanup could delete a few files.
 func RemoveExpired(cfg StoreConfig, now time.Time) (removed int, freed int64, err error) {
 	entries, err := os.ReadDir(cfg.Dir)
 	if os.IsNotExist(err) {
