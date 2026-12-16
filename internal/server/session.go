@@ -60,6 +60,8 @@ func newSession(clock clock.Clock) *Session {
 	}
 }
 
+// Call markInitialized for every request, even when another request already has. Requests run at the same
+// time, so one that skips the call can carry on before the session is ready and be answered "not initialized".
 func (s *Session) markInitialized() {
 	s.initOnce.Do(func() {
 		close(s.initDone)
