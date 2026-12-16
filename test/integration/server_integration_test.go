@@ -203,7 +203,7 @@ func TestIntegrationServe_aServerRefusingConnectionsAtStartupLeavesTheOthersServ
 	writeFakeServer(t, cfg, fakeServerParams{ServerName: "github", Fixtures: filepath.Join(fixturesDir, "github")})
 	configtest.WriteServer(t, cfg, config.ServerConfig{Name: "dead", Transport: "http", URL: "http://127.0.0.1:19998"})
 	client := startServerWithUnreachable(t, cfg, []string{"dead"})
-	// Not tools/list: it would wait out the refused server's 10 s startup hold.
+	// Not tools/list: it would wait out the refused server's startup hold.
 	if text := client.execTool("github", "list_pull_requests", nil); !strings.Contains(text, `"number"`) {
 		t.Errorf("github's tool while dead refuses connections = %q, want its pull requests", text)
 	}
@@ -215,7 +215,7 @@ func TestIntegrationProxy_aServerRefusingConnectionsAtStartupLeavesTheOthersServ
 	writeFakeServer(t, cfg, fakeServerParams{ServerName: "github", Fixtures: filepath.Join(fixturesDir, "github")})
 	configtest.WriteServer(t, cfg, config.ServerConfig{Name: "dead", Transport: "http", URL: "http://127.0.0.1:19998"})
 	client := startProxyServerWithUnreachable(t, cfg, []string{"dead"})
-	// Not tools/list: it would wait out the refused server's 10 s startup hold.
+	// Not tools/list: it would wait out the refused server's startup hold.
 	if text := client.execTool("github", "list_pull_requests", nil); !strings.Contains(text, `"number"`) {
 		t.Errorf("github's tool through the daemon while dead refuses connections = %q, want its pull requests", text)
 	}

@@ -90,8 +90,7 @@ var unusableLoginCases = []unusableLoginCase{
 		want:         "mini: couldn't renew the login for svc, try again: 503 Service Unavailable\n",
 	},
 	{
-		// The upstream turns away only "old", so this failure shows mini sent the server's own header and
-		// not the saved login, which the upstream would accept.
+		// The upstream turns away only the server's own token, so this failure shows mini sent that one.
 		name: "a token of its own turned away, over a saved login",
 		prepare: func(t *testing.T, s oauthSetup) {
 			s.saveLogin(
@@ -177,6 +176,8 @@ func TestIntegrationSavedLogin_aRenewedLoginMiniCantSave_saysTheNextCommandMayNe
 
 func TestIntegrationSavedLogin_ctrlCWhileALoginIsBeingRenewed_endsTheCommandAtOnce(t *testing.T) {
 	t.Parallel()
+	// Only call catches Ctrl-C; Go's default handling ends ls, status and test, so their rows guard against a
+	// change that starts catching it there.
 	for _, args := range [][]string{{"call", "svc", "getData", "{}"}, {"ls", "svc"}, {"status"}, {"test"}} {
 		t.Run(args[0], func(t *testing.T) {
 			t.Parallel()

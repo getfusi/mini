@@ -49,9 +49,6 @@ func (s *controlServer) handleFault(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
-	case http.MethodDelete:
-		s.faults.Clear()
-		w.WriteHeader(http.StatusNoContent)
 	default:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 	}

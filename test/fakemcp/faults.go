@@ -51,12 +51,6 @@ func (r *FaultRegistry) Set(f Fault) error {
 	return nil
 }
 
-func (r *FaultRegistry) Clear() {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.faults = nil
-}
-
 func (r *FaultRegistry) All() []Fault {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
