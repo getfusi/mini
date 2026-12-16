@@ -152,7 +152,7 @@ func TestLoginAsksForSavedChallengeScopesOnlyWithinADay(t *testing.T) {
 			clk := clock.NewFake()
 			login := BeginLoginParams{ConfigDir: t.TempDir(), ServerName: "srv", Clock: clk}
 			if err := saveChallenge(login.ConfigDir, login.ServerName, Challenge{
-				ServerURL: challengeLoginURL, StatusCode: http.StatusUnauthorized,
+				ServerURL: challengeMCPServerURL, StatusCode: http.StatusUnauthorized,
 				WWWAuthenticate: `Bearer error="invalid_token", scope="write"`, SavedAt: clk.Now(),
 			}); err != nil {
 				t.Fatal(err)
@@ -175,13 +175,13 @@ func TestLoginIgnoresAndRemovesChallengeWithoutSaveTime(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	olderBuildNote := `{"server_url":"` + challengeLoginURL +
+	challengeWithoutSaveTime := `{"server_url":"` + challengeMCPServerURL +
 		`","www_authenticate":"Bearer error=\"invalid_token\", scope=\"write\"","status_code":401}`
 	if err := os.WriteFile(
 		path,
-		[]byte(olderBuildNote),
+		[]byte(challengeWithoutSaveTime),
 		0o600,
-	); err != nil { //fileiolint:allow a note in an older build's format
+	); err != nil { //fileiolint:allow a challenge with no saved_at
 		t.Fatal(err)
 	}
 
@@ -197,19 +197,19 @@ func TestSuccessfulLoginConsumesChallengeSavedInAnotherTimeZone(t *testing.T) {
 	clk := clock.NewFake()
 	login := BeginLoginParams{ConfigDir: t.TempDir(), ServerName: "srv", Clock: clk}
 	if err := saveChallenge(login.ConfigDir, login.ServerName, Challenge{
-		ServerURL: challengeLoginURL, StatusCode: http.StatusUnauthorized,
+		ServerURL: challengeMCPServerURL, StatusCode: http.StatusUnauthorized,
 		WWWAuthenticate: `Bearer error="invalid_token", scope="write"`,
 		SavedAt:         clk.Now().In(time.FixedZone("elsewhere", 13*60*60+37*60)),
 	}); err != nil {
 		t.Fatal(err)
 	}
-	consumed := savedChallenge(login, challengeLoginURL)
+	consumed := loadOrClearExpiredChallenge(login, challengeMCPServerURL)
 	if consumed == nil {
 		t.Fatal("login did not use the fresh challenge")
 	}
 
 	if err := SaveLogin(login.ConfigDir, login.ServerName, &Login{
-		ServerURL: challengeLoginURL, Resource: challengeLoginURL, Issuer: "https://as.example.test",
+		ServerURL: challengeMCPServerURL, Resource: challengeMCPServerURL, Issuer: "https://as.example.test",
 		TokenURL: "https://as.example.test/token", Client: LoginClient{ID: "client"},
 		Token: &oauth2.Token{AccessToken: "new"}, consumedChallenge: consumed,
 	}); err != nil {
@@ -220,12 +220,12 @@ func TestSuccessfulLoginConsumesChallengeSavedInAnotherTimeZone(t *testing.T) {
 	}
 }
 
-const challengeLoginURL = "https://8.8.8.8/mcp"
+const challengeMCPServerURL = "https://8.8.8.8/mcp"
 
 func loginScopes(t *testing.T, login BeginLoginParams) string {
 	t.Helper()
 	flow := &oauthHTTPFlow{client: &http.Client{Transport: &publicChallengeTransport{}}, clock: login.Clock}
-	sc := config.ServerConfig{Name: login.ServerName, URL: challengeLoginURL, Auth: &config.AuthConfig{
+	sc := config.ServerConfig{Name: login.ServerName, URL: challengeMCPServerURL, Auth: &config.AuthConfig{
 		Type: config.AuthTypeOAuth2, ClientID: "client",
 	}}
 	if _, err := flow.resolveLogin(context.Background(), &sc, login); err != nil {

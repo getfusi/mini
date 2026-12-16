@@ -37,7 +37,7 @@ func TestPublicLoginDiscoveryFromSavedChallenge(t *testing.T) {
 				_, issuer, err := flow.discoverForLogin(
 					context.Background(),
 					&sc,
-					savedChallenge(failure.login(), sc.URL),
+					loadOrClearExpiredChallenge(failure.beginLoginParams(), sc.URL),
 				)
 				if err != nil || issuer.Issuer != "https://8.8.8.8/custom-as" {
 					t.Fatalf("login discovery issuer = %q, err = %v", issuer.Issuer, err)
@@ -92,7 +92,7 @@ type publicTokenFailure struct {
 	clock  clock.Clock
 }
 
-func (f publicTokenFailure) login() BeginLoginParams {
+func (f publicTokenFailure) beginLoginParams() BeginLoginParams {
 	return BeginLoginParams{ConfigDir: f.dir, ServerName: f.server.Name, Clock: f.clock}
 }
 
@@ -119,7 +119,7 @@ func recordPublicTokenFailure(t *testing.T, client *http.Client, failure publicT
 			SavedAt:         failure.clock.Now(),
 		},
 	)
-	if savedChallenge(failure.login(), failure.server.URL) == nil {
+	if loadOrClearExpiredChallenge(failure.beginLoginParams(), failure.server.URL) == nil {
 		t.Fatal("token-bearing failure did not persist a challenge")
 	}
 }

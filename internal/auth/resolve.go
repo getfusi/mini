@@ -60,7 +60,7 @@ func (f *oauthHTTPFlow) resolveLogin(
 	a := sc.Auth
 	resolved := resolvedLogin{ServerName: p.ServerName, ServerURL: serverURL, flow: f}
 	clearSecretWithoutClientID(a)
-	challenge := savedChallenge(p, sc.URL)
+	challenge := loadOrClearExpiredChallenge(p, sc.URL)
 	meta, issuer, err := f.discoverForLogin(ctx, sc, challenge)
 	if err != nil {
 		return resolvedLogin{}, err

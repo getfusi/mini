@@ -18,7 +18,7 @@ import (
 
 var challengeMu sync.Mutex
 
-// A refusal the user doesn't log in again for soon is no longer the reason for their next login.
+// After a day a challenge no longer reflects why the user is logging in.
 const challengeLifetime = 24 * time.Hour
 
 type Challenge struct {
@@ -40,8 +40,6 @@ func saveChallenge(dir, name string, challenge Challenge) error {
 	if err := os.MkdirAll(filepath.Dir(challengePath(dir, name)), 0o700); err != nil {
 		return err
 	}
-	// A saved note and the one a login consumed are compared with ==, which a time zone other than UTC can break.
-	challenge.SavedAt = challenge.SavedAt.UTC()
 	data, err := json.Marshal(challenge)
 	if err != nil {
 		return err
@@ -67,7 +65,7 @@ func loadChallenge(dir, name, serverURL string) (*Challenge, error) {
 	return &challenge, nil
 }
 
-func savedChallenge(p BeginLoginParams, serverURL string) *Challenge {
+func loadOrClearExpiredChallenge(p BeginLoginParams, serverURL string) *Challenge {
 	challengeMu.Lock()
 	defer challengeMu.Unlock()
 	challenge, err := loadChallenge(p.ConfigDir, p.ServerName, serverURL)
@@ -81,6 +79,11 @@ func savedChallenge(p BeginLoginParams, serverURL string) *Challenge {
 		slog.Warn("could not remove expired authorization challenge", "server", p.ServerName, "error", err)
 	}
 	return nil
+}
+
+func (c Challenge) equal(other Challenge) bool {
+	return c.ServerURL == other.ServerURL && c.WWWAuthenticate == other.WWWAuthenticate &&
+		c.StatusCode == other.StatusCode && c.SavedAt.Equal(other.SavedAt)
 }
 
 func (c Challenge) valid() bool {
@@ -119,7 +122,7 @@ func clearConsumedChallenge(dir, name string, consumed *Challenge) {
 	challengeMu.Lock()
 	defer challengeMu.Unlock()
 	current, err := loadChallenge(dir, name, consumed.ServerURL)
-	if err != nil || *current != *consumed {
+	if err != nil || !current.equal(*consumed) {
 		return
 	}
 	if err := os.Remove(challengePath(dir, name)); err != nil && !IsNotFound(err) {
