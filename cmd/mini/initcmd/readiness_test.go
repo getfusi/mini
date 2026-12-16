@@ -71,7 +71,7 @@ func TestServerStatuses(t *testing.T) {
 		{
 			Name:      "unset",
 			URL:       "https://unset.example.com/mcp",
-			Readiness: NeedsEnvState{Names: []string{"MINI_TEST_UNSET"}, Field: "headers.Authorization"},
+			Readiness: NeedsEnvState{Names: []string{"MINI_TEST_UNSET"}},
 		},
 		{Name: "wrongkey", URL: "https://wrongkey.example.com/mcp", Readiness: TokenRefusedState{}},
 	}

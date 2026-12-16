@@ -40,7 +40,7 @@ func TestHTTP403PersistsScopeChallengeThroughProvider(t *testing.T) {
 		ConfigDir: dir, ServerName: sc.Name, Server: sc,
 		Token: &oauth2.Token{AccessToken: "access", TokenType: "Bearer"},
 	})
-	p, err := provider.New(provider.Params{
+	p, err := newProvider(t, provider.Params{
 		AuthConfig: sc.Auth, ConfigDir: dir, ServerName: sc.Name, ServerURL: sc.URL, Clock: clk,
 	})
 	if err != nil {

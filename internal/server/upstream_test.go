@@ -201,13 +201,6 @@ func newSlowServer(t *testing.T, delay time.Duration, timeout string) *server.Se
 	return srv
 }
 
-func toolJSON(s string) json.RawMessage {
-	result, _ := json.Marshal(map[string]any{
-		"content": []any{map[string]any{"type": "text", "text": s}},
-	})
-	return result
-}
-
 type slowConnection struct {
 	tools []transport.ToolDefinition
 	delay time.Duration

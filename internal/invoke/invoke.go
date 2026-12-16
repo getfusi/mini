@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/getfusi/mini/internal/clock"
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/projection"
 	"github.com/getfusi/mini/internal/response"
@@ -23,66 +22,37 @@ type InvokeParams struct {
 	ProjCfg  *config.ProjectionConfig
 	ProjDefs *projection.Defaults
 	Builder  *response.Builder
-	Clock    clock.Clock
 }
 
-type InvokeResult struct {
-	Envelope  *response.Envelope
-	LatencyMs int64 // internal only — not in envelope
-}
-
-func Invoke(ctx context.Context, p InvokeParams) (*InvokeResult, error) {
-	raw, latencyMs, err := InvokeRaw(
-		ctx,
-		InvokeRawParams{Clock: p.Clock, Conn: p.Conn, Server: p.Server, Tool: p.Tool, Params: p.Params},
-	)
+func Invoke(ctx context.Context, p InvokeParams) (*response.Envelope, error) {
+	raw, err := InvokeRaw(ctx, InvokeRawParams{Conn: p.Conn, Server: p.Server, Tool: p.Tool, Params: p.Params})
 	if err != nil {
 		return nil, err
 	}
-	env, err := buildEnvelopeFromParams(raw, p)
-	if err != nil {
-		return nil, err
-	}
-	return &InvokeResult{Envelope: env, LatencyMs: latencyMs}, nil
-}
-
-func buildEnvelopeFromParams(raw json.RawMessage, p InvokeParams) (*response.Envelope, error) {
-	return BuildEnvelope(BuildEnvelopeParams{
-		Server:   p.Server,
-		Tool:     p.Tool,
-		Raw:      raw,
-		ProjCfg:  p.ProjCfg,
-		ProjDefs: p.ProjDefs,
-		Builder:  p.Builder,
-	})
+	return BuildEnvelope(BuildEnvelopeParams{Raw: raw, ProjCfg: p.ProjCfg, ProjDefs: p.ProjDefs, Builder: p.Builder})
 }
 
 type InvokeRawParams struct {
-	Clock  clock.Clock
 	Conn   transport.Connection
 	Server string
 	Tool   string
 	Params map[string]any
 }
 
-func InvokeRaw(ctx context.Context, p InvokeRawParams) (json.RawMessage, int64, error) {
+func InvokeRaw(ctx context.Context, p InvokeRawParams) (json.RawMessage, error) {
 	args, err := json.Marshal(transport.ToolCallParams{Name: p.Tool, Arguments: p.Params})
 	if err != nil {
-		return nil, 0, fmt.Errorf("marshal params: %w", err)
+		return nil, fmt.Errorf("marshal params: %w", err)
 	}
-	start := p.Clock.Now()
 	raw, err := p.Conn.Call(ctx, "tools/call", args)
-	latency := p.Clock.Since(start).Milliseconds()
 	if err != nil {
-		return nil, latency, err
+		return nil, err
 	}
 	extracted, err := ExtractContent(raw)
-	return extracted, latency, ExplainInputRequired(p.Server, err)
+	return extracted, ExplainInputRequired(p.Server, err)
 }
 
 type BuildEnvelopeParams struct {
-	Server   string
-	Tool     string
 	Raw      json.RawMessage
 	ProjCfg  *config.ProjectionConfig
 	ProjDefs *projection.Defaults
@@ -98,18 +68,12 @@ func BuildEnvelope(p BuildEnvelopeParams) (*response.Envelope, error) {
 	}
 	// A one-block answer is a bare string; several blocks stay an array, where one long block still counts as the answer.
 	result := projection.ApplyWholeText(value, p.ProjCfg, p.ProjDefs)
-	return p.Builder.Build(buildResponseParams(p, result))
-}
-
-func buildResponseParams(p BuildEnvelopeParams, result projection.Result) response.BuildParams {
-	return response.BuildParams{
-		Server:    p.Server,
-		Tool:      p.Tool,
+	return p.Builder.Build(response.BuildParams{
 		Raw:       p.Raw,
 		Summary:   result.Summary,
 		Excluded:  result.ExcludedKeys,
 		Truncated: result.Truncated,
-	}
+	})
 }
 
 // ErrToolReturnedError marks a result with isError set, so callers can tell an upstream tool failure from a malformed result.

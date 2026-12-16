@@ -17,8 +17,6 @@ func NewBuilder(store *Store) *Builder {
 
 // BuildParams holds inputs for Builder.Build.
 type BuildParams struct {
-	Server    string
-	Tool      string
 	Raw       json.RawMessage
 	Summary   any
 	Excluded  []string

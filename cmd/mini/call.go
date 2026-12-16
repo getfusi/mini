@@ -173,11 +173,9 @@ func mustDialCall(ctx context.Context, cc callContext, providers *provider.Regis
 }
 
 func executeRaw(ctx context.Context, conn transport.Connection, cc callContext) {
-	raw, _, err := invoke.InvokeRaw(
+	raw, err := invoke.InvokeRaw(
 		ctx,
-		invoke.InvokeRawParams{
-			Clock: cc.clock, Conn: conn, Server: cc.serverName, Tool: cc.toolName, Params: cc.params,
-		},
+		invoke.InvokeRawParams{Conn: conn, Server: cc.serverName, Tool: cc.toolName, Params: cc.params},
 	)
 	err = cmp.Or(loginRemedy(loginRemedyParams{configDir: cc.configDir, server: *cc.sc}, err), err)
 	if err != nil {
@@ -198,13 +196,12 @@ func executeProjected(p executeProjectedParams) {
 	}
 	defer store.Close()
 
-	result, err := invoke.Invoke(p.ctx, buildInvokeParams(p.conn, p.call, store))
-	if toolRefused(err, result) {
+	env, err := invoke.Invoke(p.ctx, buildInvokeParams(p.conn, p.call, store))
+	if errors.Is(err, invoke.ErrToolReturnedError) {
 		hintArguments(p.call)
 	}
 	exitOnCallError(cmp.Or(loginRemedy(loginRemedyParams{configDir: p.call.configDir, server: *p.call.sc}, err), err))
-	exitOnEnvelopeError(result.Envelope)
-	exitOnCallError(printCallOutput(result.Envelope, p.mode))
+	exitOnCallError(printCallOutput(env, p.mode))
 }
 
 func openCallStore(cfg *config.Config, configDir string, clock clock.Clock) (*response.Store, error) {
@@ -226,7 +223,6 @@ func buildInvokeParams(conn transport.Connection, cc callContext, store *respons
 		ProjCfg:  config.ProjectionForTool(cc.sc.Projections, cc.toolName),
 		ProjDefs: projection.DefaultsFrom(cc.cfg),
 		Builder:  response.NewBuilder(store),
-		Clock:    cc.clock,
 	}
 }
 
@@ -236,13 +232,6 @@ func exitOnCallError(err error) {
 	}
 	printNotice(os.Stderr, "mini: %v\n", err)
 	os.Exit(1)
-}
-
-func toolRefused(err error, result *invoke.InvokeResult) bool {
-	if err != nil {
-		return errors.Is(err, invoke.ErrToolReturnedError)
-	}
-	return result != nil && result.Envelope != nil && result.Envelope.Error != ""
 }
 
 func hintArguments(cc callContext) {
@@ -255,14 +244,6 @@ func hintArguments(cc callContext) {
 			cc.toolName,
 		)
 	}
-}
-
-func exitOnEnvelopeError(env *response.Envelope) {
-	if env.Error == "" {
-		return
-	}
-	printNotice(os.Stderr, "mini: tool error: %s\n", env.Message)
-	os.Exit(1)
 }
 
 func parseParams(pos []string) (map[string]any, bool) {

@@ -124,7 +124,7 @@ func TestRefreshAuthorization_newerStoredToken_usedWithoutRefreshing(t *testing.
 	endpoint := authtest.NewTokenServer(t)
 	params := directParams(dir, endpoint)
 	saveLoginFor(t, params, oldToken)
-	prov, err := provider.New(params)
+	prov, err := newProvider(t, params)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,7 +182,7 @@ func TestRefreshAuthorization_callerCancelled_stillPersistsRotatedToken(t *testi
 	endpoint.RefreshToken = "rotated-refresh"
 	received, release := endpoint.HoldNextRequest()
 
-	p, err := provider.New(params)
+	p, err := newProvider(t, params)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -237,7 +237,7 @@ func TestRefreshAuthorization_resourceFallback_canonicalizesServerURL(t *testing
 			params := directParams(t.TempDir(), endpoint)
 			params.ServerURL = tc.serverURL
 			saveLoginFor(t, params, storedToken(time.Time{}))
-			p, err := provider.New(params)
+			p, err := newProvider(t, params)
 			if err != nil {
 				t.Fatalf("NewProvider: %v", err)
 			}
@@ -260,7 +260,7 @@ func TestRefreshAuthorization_saveFailsAfterEarlierSave_keepsNewestTokenOnReload
 	endpoint.AccessToken, endpoint.RefreshToken = "t2-access", "t2-refresh"
 	params := directParams(dir, endpoint)
 	saveLoginFor(t, params, storedToken(time.Time{}))
-	p, err := provider.New(params)
+	p, err := newProvider(t, params)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -369,7 +369,7 @@ func TestRefreshAuthorization_unboundLoginNeverReachesEndpoint(t *testing.T) {
 		t.Fatal(err)
 	}
 	testutil.WriteFile(t, filepath.Join(params.ConfigDir, "internal", "srv.token.json"), string(raw))
-	p, err := provider.New(params)
+	p, err := newProvider(t, params)
 	if err != nil {
 		t.Fatal(err)
 	}

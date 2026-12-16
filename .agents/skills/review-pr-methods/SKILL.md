@@ -111,7 +111,7 @@ What `docs/internal/go-guidelines.md` and `docs/internal/testing.md` don't alrea
 
 **Security**
 - User-controlled strings reaching `exec.Command`, a shell, or file paths without a root check.
-- User-controlled URLs: `SSRFSafeDialer` or equivalent, and no redirect following.
+- User-controlled URLs: `transport.SSRFPolicy.DialContext` or equivalent, and no redirect following.
 - New routes to protected operations that skip the permission check; trace from the entry point, not the guard.
 - Tokens or secrets in logs, errors, or agent-facing results. `crypto/rand` for state, nonces, and verifiers.
 

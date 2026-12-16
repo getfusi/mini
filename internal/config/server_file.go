@@ -176,14 +176,6 @@ func FindServerFile(configDir, name string) (ServerFile, error) {
 	return ServerFile{SavedName: serverNameFromPath(paths[found]), Path: paths[found]}, nil
 }
 
-func ServerFileExists(configDir, name string) (bool, error) {
-	_, err := FindServerFile(configDir, name)
-	if errors.Is(err, fs.ErrNotExist) {
-		return false, nil
-	}
-	return err == nil, err
-}
-
 func serverNameFromPath(path string) string {
 	return strings.TrimSuffix(filepath.Base(path), ".yaml")
 }

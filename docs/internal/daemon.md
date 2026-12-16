@@ -34,7 +34,7 @@ flowchart LR
     C[chat C] -->|stdio| PC[mini connect]
     PA --> D
     PB --> D
-    PC -->|"HTTP over<br/>Unix socket<br/>POST /mcp"| D["mini daemon<br/>~/.mini/daemon.sock"]
+    PC -->|"HTTP over<br/>Unix socket<br/>POST /mcp"| D["mini daemon<br/>~/.mini/internal/daemon/daemon.sock"]
     D -->|stdio / HTTP| U[upstream MCP servers]
 ```
 
@@ -43,18 +43,19 @@ flowchart LR
   the socket — the request URL host is a placeholder the dialer ignores).
 - The code lives in `internal/proxy` (the proxy side), `internal/server` (the HTTP daemon),
   `internal/daemon` (rendezvous and spawn lock), and `cmd/mini/daemon.go` (lifecycle).
-- **Only the chat path uses the daemon today.** Direct CLI commands like `mini call` and `mini ls`
-  currently connect to upstreams themselves and don't go through the daemon — they could be routed
-  through it later to share its warm connections, but aren't yet.
+- **Some CLI commands use the daemon too.** `mini config` and `mini login` start it if needed and ask
+  it over `/config-page` and `/login`; `mini status` asks a running one over `/status`. Commands that
+  call tools, like `mini call` and `mini ls`, still connect to upstreams themselves — they could be
+  routed through the daemon later to share its warm connections, but aren't yet.
 
 ## How a chat connects
 
 When `mini connect` starts, it finds or starts the daemon, then forwards requests to it:
 
-1. **Find it.** The socket path is fixed — `<configDir>/daemon.sock` — so there is no rendezvous
-   file to read. Liveness comes from probing `GET /healthz` over the socket and seeing a `200`,
-   never from the socket file existing or from a stored PID. `/healthz` reports
-   `{"ok":true,"sessions":N}`.
+1. **Find it.** The socket path is fixed — `<configDir>/internal/daemon/daemon.sock` — so there is
+   no rendezvous file to read. Liveness comes from probing `GET /healthz` over the socket and seeing
+   a `200`, never from the socket file existing or from a stored PID. `/healthz` reports
+   `{"ok":true,"sessions":N,"version":"…"}`.
 2. **Or start it.** No healthy daemon → spawn one, under a lock so that a crowd of chats
    reconnecting at the same instant produces a single daemon rather than a pile-up.
 3. **Authenticate.** Read the bearer token from disk and send it with every forwarded request.
@@ -90,20 +91,22 @@ and making outbound fetches:
 ## Security posture
 
 - **Unix socket → browser rebinding + other local users (primary).** The daemon listens on
-  `<configDir>/daemon.sock`, not a loopback TCP port. `configDir`'s filesystem permissions are the
-  access boundary: no browser can reach an `AF_UNIX` socket, and no other local user can connect to
-  or squat one in a private directory. This is what closes the two in-scope local threats.
+  `<configDir>/internal/daemon/daemon.sock`, not a loopback TCP port. `configDir`'s filesystem
+  permissions are the access boundary: no browser can reach an `AF_UNIX` socket, and no other local
+  user can connect to or squat one in a private directory. This is what closes the two in-scope
+  local threats.
 - **Bearer token (defense-in-depth).** `mini daemon` mints a 32-byte `crypto/rand` token and writes
-  it `0600` to `daemon.token` via an atomic temp-file rename. `/mcp` requires
-  `Authorization: Bearer <token>`, compared with `crypto/subtle`. The socket already gates access;
-  the token is a second layer. `/healthz` stays open (it holds no secret and is polled for liveness).
+  it `0600` to `<configDir>/internal/daemon/daemon.token` via an atomic temp-file rename. Every route
+  but `/healthz` requires `Authorization: Bearer <token>`, compared with `crypto/subtle`. The socket
+  already gates access; the token is a second layer. `/healthz` stays open (it holds no secret and
+  is polled for liveness).
 - **Stable token across restarts → availability.** A respawned daemon reuses the persisted token
   instead of rotating it, so chats already connected survive a daemon respawn rather than breaking
   with `401`. It's reused only if the file is still `0600`; a looser file is treated as
   compromised and re-minted.
-- **Loopback-`Host` check (defense-in-depth).** `/mcp` rejects any request whose `Host` isn't a
-  loopback identity (`127.0.0.1`, `::1`, `localhost`); proxies send `localhost`. Redundant with the
-  socket; retained as defense-in-depth.
+- **Loopback-`Host` check (defense-in-depth).** Every route but `/healthz` rejects any request whose
+  `Host` isn't a loopback identity (`127.0.0.1`, `::1`, `localhost`); proxies send `localhost`.
+  Redundant with the socket; retained as defense-in-depth.
 - **SSRF-safe dialer → SSRF.** Outbound URLs pass `ValidateURL`, then a dialer that re-validates
   the *resolved* IP at connect time (rejecting private / loopback / link-local / NAT64 / etc.) so
   DNS can't rebind a validated hostname to an internal address. The client also refuses redirects,
@@ -145,7 +148,7 @@ removes it, and rebinds. This is exactly why liveness is a health probe and not 
 file-existence check.
 
 **Path length.** A Unix socket path is capped by the kernel (104 bytes on macOS, 108 on Linux), so
-`<configDir>/daemon.sock` must stay short. The default `~/.mini` is well within bounds; an unusually
+`<configDir>/internal/daemon/daemon.sock` must stay short. The default `~/.mini` is well within bounds; an unusually
 deep `--config` directory is rejected up front with a clear error rather than a cryptic bind
 failure (`daemon.CheckSocketPath`).
 
