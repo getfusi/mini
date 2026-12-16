@@ -144,7 +144,7 @@ The direct CLI uses `internal/invoke` and `response.Builder.Build()` for its `{d
 | `internal/daemon` | Background daemon rendezvous; Unix socket, bearer token, spawn lock, and health checks |
 | `internal/proxy` | stdio→HTTP bridge; connects agent stdio to daemon HTTP |
 | `internal/invoke` | Dials, opens and probes one upstream, for the daemon and the CLI alike; `mini call`'s tool call and `{data, …}` envelope |
-| `internal/ops` | Server-file operations shared by CLI and daemon: add, remove, OAuth detection, response cleanup |
+| `internal/ops` | Operations shared by mini's entry points (CLI, `config` tool, config page) so each doesn't repeat the wiring; the rules live in the package that owns the data |
 | `internal/configui` | The browser config page `mini config` opens; served by the daemon on its own loopback port |
 | `internal/toon` | TOON encoder for `response_format: toon` |
 | `internal/agents` | Finds agents (Claude Code, Codex, …) and reads or edits their MCP config files |

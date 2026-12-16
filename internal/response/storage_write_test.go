@@ -129,6 +129,10 @@ func TestParseTimestamp_invalidNames(t *testing.T) {
 		"nohash_.json",
 		"abc_deadbeef.json",
 		"1750466675123.raw.json",
+		"1700000000.json.bak",
+		"1700000000.json",
+		"20240101_backup.json",
+		"+42.json",
 	}
 	for _, name := range cases {
 		if _, ok := parseTimestamp(name); ok {

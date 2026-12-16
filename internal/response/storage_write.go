@@ -43,8 +43,9 @@ func (s *Store) newFileBase() string {
 	return fmt.Sprintf("%d", s.clock.Now().UnixMilli())
 }
 
-// keyPattern matches the names createUniqueFile makes.
-var keyPattern = regexp.MustCompile(`^[0-9]+(_[0-9a-f]{4})?$`)
+// keyPattern matches the names createUniqueFile makes. Unix milliseconds have 13 digits from 2001 to 2286, so a
+// shorter or zero-led number in a shared response_dir is someone else's file.
+var keyPattern = regexp.MustCompile(`^[1-9][0-9]{12}(_[0-9a-f]{4})?$`)
 
 func (s *Store) createUniqueFile(base string, b []byte) (string, error) {
 	const maxAttempts = 5

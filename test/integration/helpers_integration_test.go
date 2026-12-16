@@ -741,12 +741,17 @@ func mockFixtureDir(t *testing.T, fixtures map[string]string) string {
 	return dir
 }
 
-func backdateFile(t *testing.T, path string, age time.Duration) {
+func backdateResponse(t *testing.T, path string, age time.Duration) string {
 	t.Helper()
-	ts := time.Now().Add(-age)
-	if err := os.Chtimes(path, ts, ts); err != nil {
+	backdated := filepath.Join(filepath.Dir(path), responseFileName(time.Now().Add(-age)))
+	if err := os.Rename(path, backdated); err != nil {
 		t.Fatalf("backdate %s: %v", path, err)
 	}
+	return backdated
+}
+
+func responseFileName(written time.Time) string {
+	return fmt.Sprintf("%d.json", written.UnixMilli())
 }
 
 func mustUnmarshal(t *testing.T, data []byte, v any) {

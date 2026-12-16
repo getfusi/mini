@@ -1,10 +1,69 @@
 package response
 
 import (
+	"errors"
+	"fmt"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"time"
 )
+
+// RemoveExpired reads cfg.Dir without opening a Store, because NewStore would create and chmod the directory and
+// start a background sweep just so mini cleanup could delete a few files.
+func RemoveExpired(cfg StoreConfig, now time.Time) (removed int, freed int64, err error) {
+	entries, err := os.ReadDir(cfg.Dir)
+	if os.IsNotExist(err) {
+		return 0, 0, nil
+	}
+	if err != nil {
+		return 0, 0, err
+	}
+	return removeExpiredEntries(cfg, entries, now)
+}
+
+func removeExpiredEntries(cfg StoreConfig, entries []os.DirEntry, now time.Time) (removed int, freed int64, err error) {
+	var errs []error
+	for _, e := range entries {
+		expires, ok := responseExpiry(e, cfg.TTL)
+		if !ok || !isExpired(expires, now) {
+			continue
+		}
+		size, gone, err := removeResponseFile(cfg.Dir, e)
+		errs = append(errs, err)
+		if gone {
+			removed++
+			freed += size
+		}
+	}
+	return removed, freed, errors.Join(errs...)
+}
+
+func removeResponseFile(dir string, e os.DirEntry) (size int64, removed bool, err error) {
+	info, err := e.Info()
+	if os.IsNotExist(err) {
+		return 0, false, nil
+	}
+	if err != nil {
+		return 0, false, fmt.Errorf("read response %q: %w", e.Name(), withoutPath(err))
+	}
+	err = os.Remove(filepath.Join(dir, e.Name()))
+	if os.IsNotExist(err) {
+		return 0, false, nil
+	}
+	if err != nil {
+		return 0, false, fmt.Errorf("remove response %q: %w", e.Name(), withoutPath(err))
+	}
+	return info.Size(), true, nil
+}
+
+func withoutPath(err error) error {
+	var pathErr *os.PathError
+	if errors.As(err, &pathErr) {
+		return pathErr.Err
+	}
+	return err
+}
 
 func (s *Store) cleanupLoop(interval time.Duration, afterEvict func()) {
 	for {
@@ -36,10 +95,10 @@ func (s *Store) evictExpired() {
 func partitionByExpiry(files []storedFile, now time.Time) (kept, expired []storedFile) {
 	kept = files[:0]
 	for _, f := range files {
-		if f.expires.After(now) {
-			kept = append(kept, f)
-		} else {
+		if isExpired(f.expires, now) {
 			expired = append(expired, f)
+		} else {
+			kept = append(kept, f)
 		}
 	}
 	return
