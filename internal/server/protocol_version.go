@@ -24,6 +24,8 @@ func (s *Server) activateModern(session *Session) {
 	if session.httpSession.Load() {
 		return
 	}
+	// Requests run concurrently: each must wait in markInitialized's Once for the first to finish, or it could
+	// return before the session is ready and be answered "not initialized" if stdin closes.
 	session.markInitialized()
 	session.clientReady.Store(true)
 }
