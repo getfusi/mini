@@ -50,7 +50,7 @@ func TestRunCleanup(t *testing.T) {
 		respDir := filepath.Join(dir, "shared")
 		testutil.WriteFile(t, filepath.Join(dir, "config.yaml"), "response_dir: "+respDir+"\nresponse_ttl: 1h\n")
 		fakeClock := clock.NewFake()
-		past := fakeClock.Now().Add(-30 * 24 * time.Hour)
+		past := fakeClock.Now().Add(-2 * time.Hour) // past response_ttl but within the 24h default
 		expired := writeResponseFile(t, respDir, past)
 		fresh := writeResponseFile(t, respDir, fakeClock.Now())
 		unrelated := filepath.Join(respDir, "notes.txt")
