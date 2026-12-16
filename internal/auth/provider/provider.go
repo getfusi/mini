@@ -75,7 +75,7 @@ func (p *tokenProvider) ObserveAuthorizationChallenge(challenge transport.Author
 		return
 	}
 	auth.RecordAuthorizationChallenge(p.configDir, p.server, auth.Challenge{
-		StatusCode: challenge.StatusCode, WWWAuthenticate: challenge.WWWAuthenticate,
+		StatusCode: challenge.StatusCode, WWWAuthenticate: challenge.WWWAuthenticate, SavedAt: p.clock.Now(),
 	})
 }
 

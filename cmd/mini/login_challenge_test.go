@@ -38,6 +38,9 @@ func TestCLIRecordsScopeFailureForExplicitReauthorization(t *testing.T) {
 		got.WWWAuthenticate != `Basic realm="private", Bearer error="insufficient_scope", scope="write"` {
 		t.Fatalf("saved challenge = %#v", got)
 	}
+	if got.SavedAt.IsZero() {
+		t.Fatal("saved challenge has no save time, so the next login would ignore it")
+	}
 }
 
 func scopeFailureFromHTTP(t *testing.T) error {

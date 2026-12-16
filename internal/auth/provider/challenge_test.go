@@ -62,7 +62,7 @@ func TestHTTP403PersistsScopeChallengeThroughProvider(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantHeader := `Basic realm="ignored", Bearer error="insufficient_scope", scope="mcp:write"`
-	if got.StatusCode != http.StatusForbidden || got.WWWAuthenticate != wantHeader {
-		t.Fatalf("stored challenge = %#v", got)
+	if got.StatusCode != http.StatusForbidden || got.WWWAuthenticate != wantHeader || !got.SavedAt.Equal(clk.Now()) {
+		t.Fatalf("stored challenge = %#v, want it saved at %v", got, clk.Now())
 	}
 }

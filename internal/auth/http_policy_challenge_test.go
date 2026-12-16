@@ -15,6 +15,7 @@ func TestPrivateLoginReacquiresRoutingBeforeUsingSavedChallenge(t *testing.T) {
 	installRebindingNetwork(t, f)
 	dir := t.TempDir()
 	sc := config.ServerConfig{URL: f.origin + "/mcp", Auth: &config.AuthConfig{Type: config.AuthTypeOAuth2}}
+	clk := clock.NewFake()
 	if err := saveChallenge(
 		dir,
 		"srv",
@@ -22,11 +23,11 @@ func TestPrivateLoginReacquiresRoutingBeforeUsingSavedChallenge(t *testing.T) {
 			ServerURL:       sc.URL,
 			StatusCode:      401,
 			WWWAuthenticate: `Bearer resource_metadata="http://127.0.0.1:1/obsolete", scope="write"`,
+			SavedAt:         clk.Now(),
 		},
 	); err != nil {
 		t.Fatal(err)
 	}
-	clk := clock.NewFake()
 	resolved, err := ResolveEndpoints(
 		context.Background(),
 		&sc,
