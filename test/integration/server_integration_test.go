@@ -37,40 +37,36 @@ func TestIntegrationServer_initialize(t *testing.T) {
 	}
 }
 
-func TestIntegrationServer_toolsList(t *testing.T) {
+func TestIntegrationServer_toolsListHasMinisOwnToolsAndEveryToolOfTheServer(t *testing.T) {
 	t.Parallel()
 	cfg := t.TempDir()
 	writeFakeServer(t, cfg, fakeServerParams{ServerName: "github", Fixtures: filepath.Join(fixturesDir, "github")})
-	raw := startServer(t, cfg).mustCall("tools/list", nil)
-	var result struct {
-		Tools []struct {
-			Name string `json:"name"`
-		} `json:"tools"`
-	}
-	if err := json.Unmarshal(raw, &result); err != nil {
-		t.Fatal(err)
-	}
-	names := make(map[string]bool)
-	for _, tool := range result.Tools {
-		names[tool.Name] = true
-	}
-	for _, want := range []string{"config", "read", "github__list_pull_requests"} {
+	names := toolNames(t, startServer(t, cfg).mustCall("tools/list", nil))
+	for _, want := range []string{
+		"config", "read", "github__list_pull_requests", "github__list_issues",
+		"github__get_file_contents", "github__search_code",
+	} {
 		if !names[want] {
 			t.Errorf("expected tool %q in tools/list, got: %v", want, names)
 		}
 	}
 }
 
-func TestIntegrationServer_listUpstreamTools(t *testing.T) {
-	t.Parallel()
-	cfg := t.TempDir()
-	writeFakeServer(t, cfg, fakeServerParams{ServerName: "github", Fixtures: filepath.Join(fixturesDir, "github")})
-	text := startServer(t, cfg).listTools()
-	for _, want := range []string{"list_pull_requests", "list_issues", "get_file_contents", "search_code"} {
-		if !strings.Contains(text, want) {
-			t.Errorf("expected %q in list output, got: %q", want, text)
-		}
+func toolNames(t *testing.T, toolsList json.RawMessage) map[string]bool {
+	t.Helper()
+	var result struct {
+		Tools []struct {
+			Name string `json:"name"`
+		} `json:"tools"`
 	}
+	if err := json.Unmarshal(toolsList, &result); err != nil {
+		t.Fatal(err)
+	}
+	names := make(map[string]bool)
+	for _, tool := range result.Tools {
+		names[tool.Name] = true
+	}
+	return names
 }
 
 func TestIntegrationServer_execReturnsResponse(t *testing.T) {
@@ -229,20 +225,16 @@ func TestIntegrationProxy_toolsListAnnotationsPassthrough(t *testing.T) {
 	t.Error("svc__do_thing not found in proxy tools/list")
 }
 
-// TestIntegrationServe_unreachableUpstreamDoesNotExit verifies that mini connect continues
-// running when an upstream fails to connect at startup. Previously os.Exit(1)
-// was called, which prevented startup when any server was unavailable.
-func TestIntegrationServe_unreachableUpstreamDoesNotExit(t *testing.T) {
-	t.Parallel() // the list waits out the unreachable server's startup hold
+// It calls a tool rather than listing them: tools/list waits out the refusing server's 10 s startup hold, and
+// TestIntegrationStartup_aHungUpstreamTimesOutWhileTheOthersServe covers the list after that hold.
+func TestIntegrationServe_aServerRefusingConnectionsAtStartupLeavesTheOthersServing(t *testing.T) {
+	t.Parallel()
 	cfg := t.TempDir()
-	// Valid upstream (will connect) + unreachable HTTP upstream
 	writeFakeServer(t, cfg, fakeServerParams{ServerName: "github", Fixtures: filepath.Join(fixturesDir, "github")})
 	configtest.WriteServer(t, cfg, config.ServerConfig{Name: "dead", Transport: "http", URL: "http://127.0.0.1:19998"})
 	client := startServerWithUnreachable(t, cfg, []string{"dead"})
-	// Should still serve list/call for the working upstream
-	text := client.listTools()
-	if !strings.Contains(text, "list_pull_requests") {
-		t.Errorf("expected github tools after partial startup failure, got: %q", text)
+	if text := client.execTool("github", "list_pull_requests", nil); !strings.Contains(text, `"number"`) {
+		t.Errorf("github's tool while dead refuses connections = %q, want its pull requests", text)
 	}
 }
 
@@ -345,24 +337,7 @@ func TestIntegrationServer_configureProjectionOverride(t *testing.T) {
 	}
 }
 
-func TestIntegrationServer_listAllTools(t *testing.T) {
-	t.Parallel()
-	cfg := t.TempDir()
-	for _, srv := range []string{"alpha", "beta"} {
-		writeFakeServer(t, cfg, fakeServerParams{
-			ServerName: srv,
-			Fixtures:   mockFixtureDir(t, map[string]string{"do_" + srv: `{"ok":true}`}),
-		})
-	}
-	text := startServer(t, cfg).listTools()
-	for _, want := range []string{"do_alpha", "do_beta"} {
-		if !strings.Contains(text, want) {
-			t.Errorf("list() with no server arg should include %q, got: %q", want, text)
-		}
-	}
-}
-
-func TestIntegrationServer_multipleUpstreams(t *testing.T) {
+func TestIntegrationServer_twoServersWithTheSameToolNameEachListItUnderTheirOwnName(t *testing.T) {
 	t.Parallel()
 	cfg := t.TempDir()
 	for _, srv := range []string{"alpha", "beta"} {
@@ -371,10 +346,10 @@ func TestIntegrationServer_multipleUpstreams(t *testing.T) {
 			Fixtures:   mockFixtureDir(t, map[string]string{"do_thing": `{"ok":true}`}),
 		})
 	}
-	client := startServer(t, cfg)
-	for _, srv := range []string{"alpha", "beta"} {
-		if !strings.Contains(client.listTools(), "do_thing") {
-			t.Errorf("%s: expected do_thing in list", srv)
+	names := toolNames(t, startServer(t, cfg).mustCall("tools/list", nil))
+	for _, want := range []string{"alpha__do_thing", "beta__do_thing"} {
+		if !names[want] {
+			t.Errorf("tools/list is missing %q, got: %v", want, names)
 		}
 	}
 }

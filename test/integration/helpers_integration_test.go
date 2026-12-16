@@ -50,11 +50,20 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+	skipRaceExitSleep()
 	code := m.Run()
 	if killLeakedDaemons() && code == 0 {
 		code = 1
 	}
 	os.Exit(code)
+}
+
+// A race-built mini sleeps a second before every successful exit, which adds up over the suite's many runs;
+// test/conformance/runner/command.go turns it off the same way.
+func skipRaceExitSleep() {
+	if _, set := os.LookupEnv("GORACE"); !set {
+		os.Setenv("GORACE", "atexit_sleep_ms=0") //nolint:errcheck // a failure only costs time
+	}
 }
 
 func moduleRoot() string {

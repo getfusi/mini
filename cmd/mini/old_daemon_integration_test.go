@@ -23,6 +23,10 @@ func TestMain(m *testing.M) {
 		serveLikeAnOldDaemon(socket)
 		return
 	}
+	// A race-built mini sleeps a second before every successful exit, as conformance's runner/command.go also avoids.
+	if _, set := os.LookupEnv("GORACE"); !set {
+		os.Setenv("GORACE", "atexit_sleep_ms=0") //nolint:errcheck // a failure only costs time
+	}
 	os.Exit(m.Run())
 }
 

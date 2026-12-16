@@ -58,7 +58,7 @@ func portFreeOnBothLoopbacks(port int) bool {
 	return true
 }
 
-func TestIntegrationLogin_miniLoginLogsInThroughTheRunningDaemon(t *testing.T) {
+func TestIntegrationLogin_aLoginThroughTheRunningDaemonServesTheToolsAndOpensTheConfigPageOnThem(t *testing.T) {
 	t.Parallel()
 	cfg := oauthServerConfig(t)
 	startHealthyDaemon(t, cfg)
@@ -68,37 +68,17 @@ func TestIntegrationLogin_miniLoginLogsInThroughTheRunningDaemon(t *testing.T) {
 	if err != nil || !strings.HasPrefix(run.authorized, "logged in to svc (expires ") {
 		t.Fatalf("mini login = %v, printed %q; want it authorized", err, run.authorized)
 	}
-	if tools := connect(t, cfg).listTools(); !strings.Contains(tools, "svc__getData") {
-		t.Errorf("tools/list right after mini login = %s, want svc's getData", tools)
+	if got := loginFlag(t, run.nextPage); got != "1" {
+		t.Errorf("the browser was sent to %q with login=%q; want the config page link to say a login opened it",
+			run.nextPage, got)
 	}
-}
-
-func TestIntegrationLogin_aLoginThroughTheDaemonOpensTheConfigPageOnTheServersTools(t *testing.T) {
-	t.Parallel()
-	cfg := oauthServerConfig(t)
-	startHealthyDaemon(t, cfg)
-
-	run, err := runMiniLogin(t, cfg)
-	if err != nil || run.nextPage == "" {
-		t.Fatalf("mini login = %v, sent the browser to %q; want the config page", err, run.nextPage)
+	if tools := connect(t, cfg).listTools(); !strings.Contains(tools, "svc__getData") {
+		t.Errorf("an agent's tools/list right after mini login = %s, want svc's getData", tools)
 	}
 	page := openConfigPage(t, run.nextPage)
 	page.startSession()
-
 	if tools := page.waitForTools(); !slices.Contains(tools, "getData") {
-		t.Errorf("the config page lists svc's tools as %v, want getData among them", tools)
-	}
-}
-
-func TestIntegrationLogin_theConfigPageLinkSaysALoginOpenedIt(t *testing.T) {
-	t.Parallel()
-	cfg := oauthServerConfig(t)
-	startHealthyDaemon(t, cfg)
-
-	run, err := runMiniLogin(t, cfg)
-
-	if got := loginFlag(t, run.nextPage); err != nil || got != "1" {
-		t.Errorf("mini login = %v, sent the browser to a page with login=%q; want login=1", err, got)
+		t.Errorf("the config page the login opened lists svc's tools as %v, want getData among them", tools)
 	}
 }
 
@@ -153,26 +133,16 @@ func TestIntegrationLogin_miniLoginToAServerThatCantConnectYet_saysMiniKeepsRetr
 	}
 }
 
-func TestIntegrationLogin_aLoginTheProviderRevoked_showsInMiniStatusAsNeedingMiniLogin(t *testing.T) {
+func TestIntegrationLogin_aLoginTheProviderRevokedShowsInMiniStatusAndOnTheConfigPage(t *testing.T) {
 	t.Parallel()
 	setup := newOAuthSetup(t, authtest.OAuthMCPServerParams{})
 	startHealthyDaemon(t, setup.cfg)
 	if _, err := runMiniLogin(t, setup.cfg); err != nil {
 		t.Fatalf("mini login: %v", err)
 	}
-	agent := connect(t, setup.cfg)
-	if result := agent.execResult("svc", "getData", nil); result.IsError {
-		t.Fatalf("svc__getData before the revocation failed: %s", result.Text)
-	}
+	revokeLoginSeenByAnAgent(t, setup)
 
-	setup.upstream.Revoke()
-	setup.tokens.RespondWith(http.StatusBadRequest, `{"error":"invalid_grant"}`)
-	if result := agent.execResult("svc", "getData", nil); !result.IsError ||
-		!strings.Contains(result.Text, "mini login svc") {
-		t.Fatalf("svc__getData after the revocation = %+v, want an error naming mini login svc", result)
-	}
 	stdout, _, code := runCLI(t, setup.cfg, "status")
-
 	if code == 0 || !strings.Contains(statusLine(stdout, "svc"), "needs a login; run `mini login svc`") {
 		t.Errorf(
 			"mini status exited %d with:\n%s\nwant svc's row to say needs a login; run `mini login svc`",
@@ -180,33 +150,41 @@ func TestIntegrationLogin_aLoginTheProviderRevoked_showsInMiniStatusAsNeedingMin
 			stdout,
 		)
 	}
+	status, view := configPageServerView(t, setup.cfg)
+	if status != http.StatusOK || view.State != "ready" || !view.LoginRevoked || len(view.Tools) == 0 {
+		t.Errorf("the config page's view of svc = %d %+v; want it ready with its tools, marked login_revoked",
+			status, view)
+	}
 }
 
-func TestIntegrationLogin_aLoginTheProviderRevoked_showsOnTheConfigPageBesideTheTools(t *testing.T) {
-	t.Parallel()
-	setup := newOAuthSetup(t, authtest.OAuthMCPServerParams{})
-	startHealthyDaemon(t, setup.cfg)
-	if _, err := runMiniLogin(t, setup.cfg); err != nil {
-		t.Fatalf("mini login: %v", err)
+func revokeLoginSeenByAnAgent(t *testing.T, setup oauthSetup) {
+	t.Helper()
+	agent := connect(t, setup.cfg)
+	if result := agent.execResult("svc", "getData", nil); result.IsError {
+		t.Fatalf("svc__getData before the revocation failed: %s", result.Text)
 	}
 	setup.upstream.Revoke()
 	setup.tokens.RespondWith(http.StatusBadRequest, `{"error":"invalid_grant"}`)
-	if result := connect(t, setup.cfg).execResult("svc", "getData", nil); !result.IsError {
-		t.Fatalf("svc__getData after the revocation = %+v, want an error", result)
+	if result := agent.execResult("svc", "getData", nil); !result.IsError ||
+		!strings.Contains(result.Text, "mini login svc") {
+		t.Fatalf("svc__getData after the revocation = %+v, want an error naming mini login svc", result)
 	}
-	out, _, _ := runCLI(t, setup.cfg, "config", "svc")
+}
+
+type configPageServer struct {
+	State        string
+	LoginRevoked bool `json:"login_revoked"`
+	Tools        []struct{ Name string }
+}
+
+func configPageServerView(t *testing.T, cfg string) (int, configPageServer) {
+	t.Helper()
+	out, _, _ := runCLI(t, cfg, "config", "svc")
 	page := openConfigPage(t, pageURL.FindString(out))
 	page.startSession()
-
-	var view struct {
-		State        string
-		LoginRevoked bool `json:"login_revoked"`
-		Tools        []struct{ Name string }
-	}
+	var view configPageServer
 	status := page.do(pageRequest{method: http.MethodGet, path: "/api/server"}, &view)
-	if status != http.StatusOK || view.State != "ready" || !view.LoginRevoked || len(view.Tools) == 0 {
-		t.Errorf("the page's view of svc = %d %+v; want it ready with its tools, marked login_revoked", status, view)
-	}
+	return status, view
 }
 
 func statusLine(table, server string) string {

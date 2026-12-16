@@ -263,8 +263,8 @@ func TestIntegrationCLI_add_ThenLs(t *testing.T) {
 	cfg := t.TempDir()
 	runCLI(t, cfg, "add", "myserver", "--url", "http://example.com/mcp", "--no-connect")
 	stdout, _, code := runCLI(t, cfg, "ls")
-	if code != 0 || !strings.Contains(stdout, "myserver") {
-		t.Errorf("ls after add: code=%d, output=%q", code, stdout)
+	if code != 0 || !strings.Contains(stdout, "myserver") || !strings.Contains(stdout, "http") {
+		t.Errorf("ls after add: code=%d, output=%q; want myserver listed with its http transport", code, stdout)
 	}
 }
 
@@ -297,8 +297,11 @@ func TestIntegrationCLI_add_CommandCreatesFile(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("add with command should exit 0, got %d", code)
 	}
-	if _, err := os.Stat(filepath.Join(cfg, "servers", "myserver.yaml")); err != nil {
-		t.Errorf("expected servers/myserver.yaml to exist: %v", err)
+	if data := testutil.ReadFile(t, filepath.Join(cfg, "servers", "myserver.yaml")); !strings.Contains(
+		string(data),
+		"command",
+	) {
+		t.Errorf("server YAML should contain the command field, got: %s", data)
 	}
 }
 
@@ -453,9 +456,12 @@ func TestIntegrationCLI_status_Unreachable(t *testing.T) {
 	t.Parallel()
 	cfg := t.TempDir()
 	configtest.WriteServer(t, cfg, config.ServerConfig{Name: "bad", Command: "/nonexistent_binary_xyz"})
-	_, _, code := runCLI(t, cfg, "status")
-	if code == 0 {
-		t.Error("status with unreachable server should exit non-zero")
+	stdout, stderr, code := runCLI(t, cfg, "status")
+	if code != 1 {
+		t.Fatalf("status with unreachable server exited %d, want 1: stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	if !strings.Contains(stdout, "error:") || !strings.Contains(stderr, "one or more servers are unhealthy") {
+		t.Errorf("status output missing the server's error row or the summary: stdout=%q stderr=%q", stdout, stderr)
 	}
 }
 
@@ -571,7 +577,7 @@ func TestIntegrationCLI_init_CreatesDirectories(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("CODEX_HOME", "")
 	cfg := t.TempDir()
-	_, _, code := runCLI(t, cfg, "init", "--import")
+	stdout, _, code := runCLI(t, cfg, "init", "--import")
 	if code != 0 {
 		t.Fatalf("init should exit 0, got %d", code)
 	}
@@ -579,6 +585,11 @@ func TestIntegrationCLI_init_CreatesDirectories(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(cfg, sub)); err != nil {
 			t.Errorf("expected %s dir to exist after init: %v", sub, err)
 		}
+	}
+	// Agents may start with a minimal PATH, so the command they are given names the binary by its full path.
+	if want := "with the command: " + miniBin + " --config "; !strings.Contains(stdout, want) ||
+		!strings.Contains(stdout, " connect\n") {
+		t.Errorf("init output = %q, want the connect command starting %q", stdout, want)
 	}
 }
 

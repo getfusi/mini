@@ -3,12 +3,10 @@
 package main_test
 
 import (
-	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 
@@ -42,37 +40,6 @@ func run(params runParams) (stdout, stderr string, code int) {
 	return
 }
 
-func TestIntegrationCLI_ls_empty(t *testing.T) {
-	t.Parallel()
-	bin := miniBin(t)
-	cfg := t.TempDir()
-	stdout, _, code := run(runParams{T: t, Bin: bin, ConfigDir: cfg, Args: []string{"ls"}})
-	if code != 0 {
-		t.Errorf("ls with empty config should exit 0, got %d", code)
-	}
-	if !strings.Contains(stdout, "no servers") {
-		t.Errorf("expected 'no servers' in output, got: %q", stdout)
-	}
-}
-
-func TestIntegrationCLI_add_and_ls(t *testing.T) {
-	t.Parallel()
-	bin := miniBin(t)
-	cfg := t.TempDir()
-
-	_, _, code := run(
-		runParams{T: t, Bin: bin, ConfigDir: cfg, Args: []string{"add", "myserver", "--url", "http://localhost:9999"}},
-	)
-	if code != 0 {
-		t.Fatalf("add should exit 0, got %d", code)
-	}
-	serverFile := filepath.Join(cfg, "servers", "myserver.yaml")
-	if _, err := os.Stat(serverFile); err != nil {
-		t.Errorf("expected servers/myserver.yaml to exist: %v", err)
-	}
-	checkLsContains(checkLsContainsParams{T: t, Bin: bin, Cfg: cfg, Want: []string{"myserver", "http"}})
-}
-
 func TestIntegrationCLI_add_preservesChildFlags(t *testing.T) {
 	t.Parallel()
 	bin := miniBin(t)
@@ -97,18 +64,6 @@ func TestIntegrationCLI_add_preservesChildFlags(t *testing.T) {
 	}
 }
 
-func TestIntegrationCLI_configAfterSubcommandIsAccepted(t *testing.T) {
-	t.Parallel()
-	bin := miniBin(t)
-	cfg := t.TempDir()
-	stdout, stderr, code := run(
-		runParams{T: t, Bin: bin, ConfigDir: t.TempDir(), Args: []string{"ls", "--config", cfg}},
-	)
-	if code != 0 || !strings.Contains(stdout, "no servers") {
-		t.Fatalf("ls exited %d: stdout=%q stderr=%q", code, stdout, stderr)
-	}
-}
-
 func TestIntegrationCLI_addRequiresDashBeforeStdioCommand(t *testing.T) {
 	t.Parallel()
 	bin := miniBin(t)
@@ -117,102 +72,6 @@ func TestIntegrationCLI_addRequiresDashBeforeStdioCommand(t *testing.T) {
 	)
 	if code != 2 || !strings.Contains(stderr, "the command that starts it after --") {
 		t.Fatalf("add exited %d: %s", code, stderr)
-	}
-}
-
-func checkLsContains(params checkLsContainsParams) {
-	params.T.Helper()
-	stdout, _, code := run(runParams{T: params.T, Bin: params.Bin, ConfigDir: params.Cfg, Args: []string{"ls"}})
-	if code != 0 {
-		params.T.Errorf("ls should exit 0, got %d", code)
-	}
-	for _, s := range params.Want {
-		if !strings.Contains(stdout, s) {
-			params.T.Errorf("expected %q in ls output, got: %q", s, stdout)
-		}
-	}
-}
-
-func TestIntegrationCLI_rm(t *testing.T) {
-	t.Parallel()
-	bin := miniBin(t)
-	cfg := t.TempDir()
-
-	run(runParams{T: t, Bin: bin, ConfigDir: cfg, Args: []string{"add", "myserver", "--url", "http://localhost:9999"}})
-
-	_, _, code := run(runParams{T: t, Bin: bin, ConfigDir: cfg, Args: []string{"rm", "myserver"}})
-	if code != 0 {
-		t.Errorf("rm should exit 0, got %d", code)
-	}
-
-	stdout, _, _ := run(runParams{T: t, Bin: bin, ConfigDir: cfg, Args: []string{"ls"}})
-	if strings.Contains(stdout, "myserver") {
-		t.Errorf("myserver should not appear in ls after rm, got: %q", stdout)
-	}
-}
-
-func TestIntegrationCLI_rm_nonexistent(t *testing.T) {
-	t.Parallel()
-	bin := miniBin(t)
-	cfg := t.TempDir()
-	_, _, code := run(runParams{T: t, Bin: bin, ConfigDir: cfg, Args: []string{"rm", "ghost"}})
-	if code == 0 {
-		t.Error("rm of nonexistent server should exit non-zero")
-	}
-}
-
-func TestIntegrationCLI_add_invalidName(t *testing.T) {
-	t.Parallel()
-	bin := miniBin(t)
-	cfg := t.TempDir()
-	_, stderr, code := run(
-		runParams{T: t, Bin: bin, ConfigDir: cfg, Args: []string{"add", "bad/name", "--url", "http://localhost:9999"}},
-	)
-	if code == 0 {
-		t.Error("add with invalid name should exit non-zero")
-	}
-	if !strings.Contains(stderr, "invalid server name") {
-		t.Errorf("expected 'invalid server name' in stderr, got: %q", stderr)
-	}
-}
-
-func TestIntegrationCLI_unknownCommand(t *testing.T) {
-	t.Parallel()
-	bin := miniBin(t)
-	cfg := t.TempDir()
-	_, _, code := run(runParams{T: t, Bin: bin, ConfigDir: cfg, Args: []string{"boguscommand"}})
-	if code != 2 {
-		t.Errorf("unknown command should exit 2, got %d", code)
-	}
-}
-
-func TestIntegrationCLI_rm_missingName_exitsTwo(t *testing.T) {
-	t.Parallel()
-	bin := miniBin(t)
-	cfg := t.TempDir()
-	_, _, code := run(runParams{T: t, Bin: bin, ConfigDir: cfg, Args: []string{"rm"}})
-	if code != 2 {
-		t.Errorf("rm with no NAME should exit 2, got %d", code)
-	}
-}
-
-func TestIntegrationCLI_login_missingName_exitsTwo(t *testing.T) {
-	t.Parallel()
-	bin := miniBin(t)
-	cfg := t.TempDir()
-	_, _, code := run(runParams{T: t, Bin: bin, ConfigDir: cfg, Args: []string{"login"}})
-	if code != 2 {
-		t.Errorf("login with no server name should exit 2, got %d", code)
-	}
-}
-
-func TestIntegrationCLI_ls_tooManyArgs_exitsTwo(t *testing.T) {
-	t.Parallel()
-	bin := miniBin(t)
-	cfg := t.TempDir()
-	_, _, code := run(runParams{T: t, Bin: bin, ConfigDir: cfg, Args: []string{"ls", "a", "b", "c"}})
-	if code != 2 {
-		t.Errorf("ls with 3 args should exit 2, got %d", code)
 	}
 }
 
@@ -239,77 +98,6 @@ func TestIntegrationCLI_test_unreachableServer(t *testing.T) {
 	}
 	if !strings.Contains(stdout, "FAIL") {
 		t.Errorf("expected FAIL in output, got: %q", stdout)
-	}
-}
-
-func TestIntegrationCLI_status_unreachableServer(t *testing.T) {
-	t.Parallel()
-	bin := miniBin(t)
-	cfg := t.TempDir()
-	run(runParams{T: t, Bin: bin, ConfigDir: cfg, Args: []string{"add", "dead", "--url", "http://127.0.0.1:19999"}})
-
-	stdout, stderr, code := run(runParams{T: t, Bin: bin, ConfigDir: cfg, Args: []string{"status"}})
-	if code != 1 {
-		t.Fatalf("status with unreachable server exited %d, want 1: stdout=%q stderr=%q", code, stdout, stderr)
-	}
-	if !strings.Contains(stdout, "error:") || !strings.Contains(stderr, "one or more servers are unhealthy") {
-		t.Fatalf("status output missing health row or summary: stdout=%q stderr=%q", stdout, stderr)
-	}
-}
-
-func TestIntegrationCLI_init_createsStructure(t *testing.T) {
-	bin := miniBin(t)
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("CODEX_HOME", "")
-	cfg := t.TempDir()
-
-	stdout, _, code := run(runParams{T: t, Bin: bin, ConfigDir: cfg, Args: []string{"init", "--import"}})
-	if code != 0 {
-		t.Errorf("init should exit 0, got %d", code)
-	}
-
-	for _, sub := range []string{"servers", "internal", "internal/responses"} {
-		d := filepath.Join(cfg, sub)
-		if _, err := os.Stat(d); err != nil {
-			t.Errorf("expected %s dir to exist after init: %v", sub, err)
-		}
-	}
-
-	// Agents may start with a minimal PATH, so the command they are given names the binary by its full path.
-	if want := "with the command: " + bin + " --config "; !strings.Contains(stdout, want) ||
-		!strings.Contains(stdout, " connect\n") {
-		t.Errorf("init output = %q, want the connect command starting %q", stdout, want)
-	}
-}
-
-func writeClaudeConfigFile(t *testing.T) string {
-	t.Helper()
-	claudeConfig := filepath.Join(t.TempDir(), "claude.json")
-	claudeData, _ := json.Marshal(map[string]any{
-		"mcpServers": map[string]any{
-			"imported-server": map[string]any{
-				"command": "npx",
-				"args":    []string{"-y", "@modelcontextprotocol/server-filesystem", "/tmp"},
-			},
-		},
-	})
-	testutil.WriteFileBytes(t, claudeConfig, claudeData)
-	return claudeConfig
-}
-
-func TestIntegrationCLI_init_importFromClaude(t *testing.T) {
-	bin := miniBin(t)
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("CODEX_HOME", "")
-	cfg := t.TempDir()
-	claudeConfig := writeClaudeConfigFile(t)
-	_, _, code := run(runParams{T: t, Bin: bin, ConfigDir: cfg, Args: []string{"init", "--from", claudeConfig}})
-	if code != 0 {
-		t.Errorf("init --from should exit 0, got %d", code)
-	}
-	serverFile := filepath.Join(cfg, "servers", "imported-server.yaml")
-	if _, err := os.Stat(serverFile); err != nil {
-		t.Errorf("expected imported-server.yaml to exist: %v", err)
 	}
 }
 
@@ -343,16 +131,6 @@ func TestIntegrationCLI_bareMini_printsHelpAndExitsZero(t *testing.T) {
 	}
 }
 
-func TestIntegrationCLI_cleanup_empty(t *testing.T) {
-	t.Parallel()
-	bin := miniBin(t)
-	cfg := t.TempDir()
-	_, _, code := run(runParams{T: t, Bin: bin, ConfigDir: cfg, Args: []string{"cleanup"}})
-	if code != 0 {
-		t.Errorf("cleanup with no response files should exit 0, got %d", code)
-	}
-}
-
 func TestIntegrationCLI_daemon_status_noDaemon(t *testing.T) {
 	t.Parallel()
 	bin := miniBin(t)
@@ -363,84 +141,6 @@ func TestIntegrationCLI_daemon_status_noDaemon(t *testing.T) {
 	}
 	if !strings.Contains(stdout, "not running") && !strings.Contains(stdout, "no daemon") {
 		t.Errorf("expected 'not running' or similar in output, got: %q", stdout)
-	}
-}
-
-func TestIntegrationCLI_add_withHeader(t *testing.T) {
-	t.Parallel()
-	bin := miniBin(t)
-	cfg := t.TempDir()
-	_, _, code := run(runParams{T: t, Bin: bin, ConfigDir: cfg, Args: []string{
-		"add",
-		"myserver",
-		"--url",
-		"http://example.com/mcp",
-		"--header",
-		"Authorization=Bearer tok123",
-	}},
-	)
-	if code != 0 {
-		t.Fatalf("add --header should exit 0, got %d", code)
-	}
-	data := testutil.ReadFile(t, filepath.Join(cfg, "servers", "myserver.yaml"))
-	if !strings.Contains(string(data), "Authorization") {
-		t.Errorf("server YAML should contain Authorization header, got: %s", data)
-	}
-}
-
-func TestIntegrationCLI_add_stdioCommand(t *testing.T) {
-	t.Parallel()
-	bin := miniBin(t)
-	cfg := t.TempDir()
-	_, _, code := run(runParams{T: t, Bin: bin, ConfigDir: cfg, Args: []string{
-		"add",
-		"localserver",
-		"--no-connect",
-		"--",
-		"npx",
-		"-y",
-		"@modelcontextprotocol/server-filesystem",
-		"/tmp",
-	}},
-	)
-	if code != 0 {
-		t.Fatalf("add stdio command should exit 0, got %d", code)
-	}
-	data := testutil.ReadFile(t, filepath.Join(cfg, "servers", "localserver.yaml"))
-	if !strings.Contains(string(data), "command") {
-		t.Errorf("server YAML should contain command field, got: %s", data)
-	}
-}
-
-var versionPattern = regexp.MustCompile(
-	`^(dev|integration-test|[0-9a-f]{7}(\+dirty)?|v[0-9]+\.[0-9]+\.[0-9]+[^ ]* \([0-9a-f]{7}\))$`,
-)
-
-func TestIntegrationCLI_version(t *testing.T) {
-	t.Parallel()
-	bin := miniBin(t)
-	cfg := t.TempDir()
-	stdout, _, code := run(runParams{T: t, Bin: bin, ConfigDir: cfg, Args: []string{"version"}})
-	if code != 0 {
-		t.Fatalf("version should exit 0, got %d", code)
-	}
-	if !versionPattern.MatchString(strings.TrimSpace(stdout)) {
-		t.Errorf("unexpected version output %q", stdout)
-	}
-}
-
-func TestIntegrationCLI_version_flag(t *testing.T) {
-	t.Parallel()
-	bin := miniBin(t)
-
-	cmd := exec.Command(bin, "--version")
-	var out strings.Builder
-	cmd.Stdout = &out
-	if err := cmd.Run(); err != nil {
-		t.Fatalf("--version should exit 0: %v", err)
-	}
-	if !versionPattern.MatchString(strings.TrimSpace(out.String())) {
-		t.Errorf("unexpected version output %q", out.String())
 	}
 }
 
@@ -473,13 +173,6 @@ type runParams struct {
 	Bin       string
 	ConfigDir string
 	Args      []string
-}
-
-type checkLsContainsParams struct {
-	T    *testing.T
-	Bin  string
-	Cfg  string
-	Want []string
 }
 
 func TestIntegrationCLI_daemonRestartReplacesTheRunningMiniAndStopEndsIt(t *testing.T) {
