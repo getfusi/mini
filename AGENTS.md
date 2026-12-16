@@ -172,7 +172,7 @@ Its paths are `read` filters against the stored upstream result. An unchanged re
   "file": "1750830563123"
 }
 ```
-When the call fails, it prints nothing on stdout and `mini: …` lines on stderr. It exits 2 if it can't set up the call (bad input, an unknown or unloadable server, an unset variable, a command that won't start) and 1 for any later failure, including a URL server it can't reach and a tool that returns an error.
+When the call fails, it prints nothing on stdout and `mini: …` lines on stderr. It exits 2 if it can't set up the call: bad input, an unknown or unreadable server, an unset variable, or a command server that doesn't connect (it won't start, exits, fails the handshake, or was added by an agent and isn't trusted). It exits 1 for any later failure: a URL server it can't reach, a login problem, a hidden or unknown tool, or a tool that returns an error. A command server connects during setup and a URL server on its first request, so the same outage exits 2 for one and 1 for the other.
 
 In both shapes:
 - `excluded`: jq-style paths of fields removed entirely by projection
