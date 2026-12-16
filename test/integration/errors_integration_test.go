@@ -212,10 +212,10 @@ func TestIntegrationCLICall_aTimedOutCallStopsTheServerProcess(t *testing.T) {
 func TestIntegrationCLICall_aURLServerThatNeverAnswersStopsAtHandshakeTimeout(t *testing.T) {
 	t.Parallel()
 	silent := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-		io.Copy(
+		_, _ = io.Copy(
 			io.Discard,
 			r.Body,
-		) //nolint:errcheck // unread, the server never sees mini hang up and Close waits forever
+		) // read it because, unread, mini hanging up goes unseen and Close waits forever
 		<-r.Context().Done()
 	}))
 	t.Cleanup(silent.Close)

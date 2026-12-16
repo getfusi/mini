@@ -56,7 +56,7 @@ func parseServerConfig(path string, data []byte) (*ServerConfig, error) {
 }
 
 func (sc *ServerConfig) check(path string) error {
-	network, err := sc.checkTimeouts(path)
+	network, err := sc.parseTimeouts(path)
 	if err != nil {
 		return err
 	}
@@ -99,8 +99,7 @@ func (sc *ServerConfig) InferTransport() error {
 	return nil
 }
 
-// checkTimeouts returns http_client_timeout, 0 when unset or "0".
-func (sc *ServerConfig) checkTimeouts(path string) (time.Duration, error) {
+func (sc *ServerConfig) parseTimeouts(path string) (networkCap time.Duration, _ error) {
 	if _, err := ParseTimeoutSpec(sc.HandshakeTimeout, 0); err != nil {
 		return 0, fmt.Errorf("invalid handshake_timeout in %s: %w", path, err)
 	}

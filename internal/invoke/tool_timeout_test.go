@@ -62,11 +62,11 @@ func (*unansweredConn) Call(ctx context.Context, _ string, _ json.RawMessage) (j
 func TestInvokeRaw_namesToolTimeoutWhenTheCallRunsOut(t *testing.T) {
 	_, err := invoke.InvokeRaw(t.Context(), invoke.InvokeRawParams{
 		Conn:      &unansweredConn{},
-		Server:    config.ServerConfig{Name: "svc", ToolTimeout: "20ms"},
+		Server:    config.ServerConfig{Name: "svc", ToolTimeout: "0.05s"},
 		ConfigDir: "/cfg",
 		Tool:      "op",
 	})
-	want := "svc's op didn't finish within tool_timeout (20ms); raise tool_timeout in /cfg/servers/svc.yaml to allow longer"
+	want := "svc's op didn't finish within tool_timeout (0.05s); raise tool_timeout in /cfg/servers/svc.yaml to allow longer"
 	if err == nil || err.Error() != want || !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("InvokeRaw error = %v, want %q", err, want)
 	}
