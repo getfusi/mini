@@ -53,8 +53,8 @@ flowchart LR
 When `mini connect` starts, it finds or starts the daemon, then forwards requests to it:
 
 1. **Find it.** The socket path is fixed — `<configDir>/internal/daemon/daemon.sock` — so there is
-   no rendezvous file to read. Liveness comes from probing `GET /healthz` over the socket and seeing a
-   `200`, never from the socket file existing or from a stored PID. `/healthz` reports
+   no rendezvous file to read. Liveness comes from probing `GET /healthz` over the socket and seeing
+   a `200`, never from the socket file existing or from a stored PID. `/healthz` reports
    `{"ok":true,"sessions":N,"version":"…"}`.
 2. **Or start it.** No healthy daemon → spawn one, under a lock so that a crowd of chats
    reconnecting at the same instant produces a single daemon rather than a pile-up.
@@ -91,20 +91,22 @@ and making outbound fetches:
 ## Security posture
 
 - **Unix socket → browser rebinding + other local users (primary).** The daemon listens on
-  `<configDir>/internal/daemon/daemon.sock`, not a loopback TCP port. `configDir`'s filesystem permissions are the
-  access boundary: no browser can reach an `AF_UNIX` socket, and no other local user can connect to
-  or squat one in a private directory. This is what closes the two in-scope local threats.
+  `<configDir>/internal/daemon/daemon.sock`, not a loopback TCP port. `configDir`'s filesystem
+  permissions are the access boundary: no browser can reach an `AF_UNIX` socket, and no other local
+  user can connect to or squat one in a private directory. This is what closes the two in-scope
+  local threats.
 - **Bearer token (defense-in-depth).** `mini daemon` mints a 32-byte `crypto/rand` token and writes
   it `0600` to `<configDir>/internal/daemon/daemon.token` via an atomic temp-file rename. Every route
-  but `/healthz` requires `Authorization: Bearer <token>`, compared with `crypto/subtle`. The socket already gates access;
-  the token is a second layer. `/healthz` stays open (it holds no secret and is polled for liveness).
+  but `/healthz` requires `Authorization: Bearer <token>`, compared with `crypto/subtle`. The socket
+  already gates access; the token is a second layer. `/healthz` stays open (it holds no secret and
+  is polled for liveness).
 - **Stable token across restarts → availability.** A respawned daemon reuses the persisted token
   instead of rotating it, so chats already connected survive a daemon respawn rather than breaking
   with `401`. It's reused only if the file is still `0600`; a looser file is treated as
   compromised and re-minted.
-- **Loopback-`Host` check (defense-in-depth).** Every route but `/healthz` rejects any request whose `Host` isn't a
-  loopback identity (`127.0.0.1`, `::1`, `localhost`); proxies send `localhost`. Redundant with the
-  socket; retained as defense-in-depth.
+- **Loopback-`Host` check (defense-in-depth).** Every route but `/healthz` rejects any request whose
+  `Host` isn't a loopback identity (`127.0.0.1`, `::1`, `localhost`); proxies send `localhost`.
+  Redundant with the socket; retained as defense-in-depth.
 - **SSRF-safe dialer → SSRF.** Outbound URLs pass `ValidateURL`, then a dialer that re-validates
   the *resolved* IP at connect time (rejecting private / loopback / link-local / NAT64 / etc.) so
   DNS can't rebind a validated hostname to an internal address. The client also refuses redirects,

@@ -139,11 +139,11 @@ The direct CLI uses `internal/invoke` and `response.Builder.Build()` for its `{d
 | `internal/projection` | `Apply(value, cfg, defaults)` → `Result{Summary, ExcludedKeys, Truncated}`; HTML/MD stripping |
 | `internal/response` | `Builder`/`Store`; always-inline projected data; TTL-based raw file lifecycle |
 | `internal/toolresult` | `Shape` (proxy-mode result trimming + recovery notice), TOON re-encoding, outputSchema adaptation |
-| `internal/auth` | OAuth discovery, client registration, browser PKCE login, saved logins and 401 challenges |
+| `internal/auth` | OAuth discovery, client registration, browser PKCE login, saved logins, and the last 401 or 403 `insufficient_scope` challenge |
 | `internal/auth/provider` | Per-server token providers that attach a login to requests and refresh it; `Registry` shares one per server |
 | `internal/daemon` | Background daemon rendezvous; Unix socket, bearer token, spawn lock, and health checks |
 | `internal/proxy` | stdio→HTTP bridge; connects agent stdio to daemon HTTP |
-| `internal/invoke` | Dial or probe one server outside the daemon; `mini call`'s tool call and `{data, …}` envelope |
+| `internal/invoke` | Dials, opens and probes one upstream, for the daemon and the CLI alike; `mini call`'s tool call and `{data, …}` envelope |
 | `internal/ops` | Server-file operations shared by CLI and daemon: add, remove, OAuth detection, response cleanup |
 | `internal/configui` | The browser config page `mini config` opens; served by the daemon on its own loopback port |
 | `internal/toon` | TOON encoder for `response_format: toon` |
@@ -172,7 +172,7 @@ Its paths are `read` filters against the stored upstream result. An unchanged re
   "file": "1750830563123"
 }
 ```
-When the call fails, it prints nothing on stdout and `mini: …` lines on stderr, and exits 1 if the call or the tool failed, 2 for bad input, an unknown server, or a server it couldn't connect to.
+When the call fails, it prints nothing on stdout and `mini: …` lines on stderr. It exits 2 if it can't set up the call (bad input, an unknown or unloadable server, an unset variable, a command that won't start) and 1 for any later failure, including a URL server it can't reach and a tool that returns an error.
 
 In both shapes:
 - `excluded`: jq-style paths of fields removed entirely by projection
@@ -187,7 +187,7 @@ In both shapes:
   config.yaml                # global Config
   servers/<name>.yaml        # one ServerConfig per upstream
   internal/                  # machine-managed runtime state
-    <name>.token.json        # a server's saved login; .dcr.json, .meta.json, .challenge.json hold its client registration, detected OAuth, last 401
+    <name>.token.json        # a server's saved login; .dcr.json, .meta.json, .challenge.json hold its client registration, detected OAuth, last 401/403 challenge
     cli.log, init.log        # logs of CLI commands and of mini init
     daemon/                  # daemon runtime files (sock, token, lock, log)
     responses/               # raw recovery files for projected responses

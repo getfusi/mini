@@ -26,15 +26,11 @@ func buildTokenProvider(p Params) (*tokenProvider, error) {
 	if p.Clock == nil {
 		p.Clock = clock.System()
 	}
-	lifetime := p.Lifetime
-	if lifetime == nil {
-		lifetime = context.Background()
-	}
 	return &tokenProvider{
 		server:    configuredServer(p),
 		configDir: p.ConfigDir,
 		clock:     p.Clock,
-		lifetime:  lifetime,
+		lifetime:  p.Lifetime,
 
 		reportPersistFailure: p.ReportPersistFailure,
 	}, nil
