@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/getfusi/mini/cmd/mini/initcmd"
 	"github.com/getfusi/mini/internal/agents"
@@ -60,11 +62,22 @@ func flagCatalog(f initFlags) ([]catalog.Entry, error) {
 	return publishedCatalogSource().entries()
 }
 
-func missingSourceError(source agents.Agent) error {
-	if givenAsPath := source.Name == source.ConfigPath; givenAsPath {
+func missingSourceError(source fromSource) error {
+	switch {
+	case !source.givenAsFile:
+		return fmt.Errorf("%s has no MCP settings at %s, so there is nothing to import", source.Name, source.ConfigPath)
+	case looksLikePath(source.ConfigPath):
 		return fmt.Errorf("%s: file not found", source.ConfigPath)
 	}
-	return fmt.Errorf("%s has no MCP settings at %s, so there is nothing to import", source.Name, source.ConfigPath)
+	return fmt.Errorf(
+		"%s: no such file, and not an AI tool mini imports from (%s)",
+		source.ConfigPath,
+		fromClientNameList(),
+	)
+}
+
+func looksLikePath(from string) bool {
+	return strings.ContainsRune(from, '/') || strings.ContainsRune(from, filepath.Separator) || filepath.Ext(from) != ""
 }
 
 func importSources(f initFlags) ([]agents.Agent, error) {
@@ -86,5 +99,5 @@ func importSources(f initFlags) ([]agents.Agent, error) {
 		return nil, err
 	}
 	source.Read = func(string) (map[string]agents.Server, error) { return servers, nil }
-	return []agents.Agent{source}, nil
+	return []agents.Agent{source.Agent}, nil
 }

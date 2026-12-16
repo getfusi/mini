@@ -61,4 +61,11 @@ func TestSameServer(t *testing.T) {
 			t.Error("SameServer = true for different headers, want false")
 		}
 	})
+	t.Run("same url with other env is another server", func(t *testing.T) {
+		other := base
+		other.Env = []string{"A=1", "B=3"}
+		if SameServer(base, other) {
+			t.Error("SameServer = true for different env, want false")
+		}
+	})
 }
