@@ -32,45 +32,38 @@ func (s *stringSlice) Set(v string) error { *s = append(*s, v); return nil }
 func (s *stringSlice) Type() string       { return "string" }
 
 const addLongHelp = `Add a server by its URL with --url, or by the command that starts it after --,
-which passes every argument to the command unchanged. One --from-* flag imports
-another app's servers instead.`
+which passes every argument to the command unchanged. To import the servers an AI tool
+has, run mini init --from AGENT|PATH.`
 
 const addExamples = `  mini add api --url https://example.com/mcp
   mini add local -- npx -y server-package`
 
 func newAddCmd(opts *rootOptions) *cobra.Command {
 	sf := serverFlags{}
-	imports := importFlags{}
 	cmd := &cobra.Command{
 		Use:     "add NAME (--url URL | -- CMD [ARGS...])",
 		Short:   "Add a server",
 		Long:    addLongHelp,
 		Example: addExamples,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runAddParsed(addParams{
+			return runAddServer(addParams{
 				configDir: opts.configDir,
 				args:      args,
 				dash:      cmd.ArgsLenAtDash(),
 				server:    sf,
-				imports:   imports,
 				out:       cmd.OutOrStdout(),
-				errOut:    cmd.ErrOrStderr(),
 			})
 		},
 	}
-	bindAddFlags(cmd, &sf, &imports)
+	bindAddFlags(cmd, &sf)
 	return cmd
 }
 
-func bindAddFlags(cmd *cobra.Command, sf *serverFlags, imports *importFlags) {
+func bindAddFlags(cmd *cobra.Command, sf *serverFlags) {
 	flags := cmd.Flags()
 	flags.StringVar(&sf.url, "url", "", "HTTP/SSE server URL")
 	flags.Var(&sf.headers, "header", "HTTP header as Key=Value (repeatable)")
 	flags.BoolVar(&sf.noConnect, "no-connect", false, "skip the connection check and the login")
-	flags.StringVar(&imports.claude, "from-claude", "", "import from Claude Desktop / Claude Code config JSON")
-	flags.StringVar(&imports.cursor, "from-cursor", "", "import from Cursor mcp.json config")
-	flags.StringVar(&imports.codex, "from-codex", "", "import from Codex config.toml")
-	flags.StringVar(&imports.openclaw, "from-openclaw", "", "import from OpenClaw (MoltBot) openclaw.json config")
 }
 
 func newRmCmd(opts *rootOptions) *cobra.Command {
@@ -90,26 +83,7 @@ type addParams struct {
 	args      []string
 	dash      int
 	server    serverFlags
-	imports   importFlags
 	out       io.Writer
-	errOut    io.Writer
-}
-
-func runAddParsed(p addParams) error {
-	if handled, err := runAddImport(p); handled {
-		return err
-	}
-	return runAddServer(p)
-}
-
-func runAddImport(p addParams) (bool, error) {
-	if importCount(p.imports) > 0 {
-		if importCount(p.imports) != 1 || len(p.args) != 0 || p.dash >= 0 || p.server.hasServerOptions() {
-			return true, usageErrf("import mode accepts exactly one --from-* flag and no server arguments")
-		}
-		return true, importFromFlag(p)
-	}
-	return false, nil
 }
 
 func runAddServer(p addParams) error {
@@ -140,74 +114,11 @@ func runAddServer(p addParams) error {
 	return addNamedServer(p.configDir, p.server, p.out)
 }
 
-type importFlags struct {
-	claude, cursor, codex, openclaw string
-}
-
-func importCount(f importFlags) int {
-	count := 0
-	for _, path := range []string{f.claude, f.cursor, f.codex, f.openclaw} {
-		if path != "" {
-			count++
-		}
-	}
-	return count
-}
-
 type serverFlags struct {
 	name, url string
 	headers   stringSlice
 	cmdArgs   []string
 	noConnect bool
-}
-
-func (f serverFlags) hasServerOptions() bool {
-	return f.url != "" || len(f.headers) > 0 || f.noConnect
-}
-
-type importSource struct {
-	path string
-	read func(path string) (map[string]agents.Server, error)
-	tip  string
-}
-
-const (
-	headersTip = "tip: replace any literal tokens in headers with ${ENV_VAR} references"
-	envTip     = "tip: replace any literal tokens in env with ${ENV_VAR} references"
-)
-
-func selectedImport(f importFlags) importSource {
-	switch {
-	case f.claude != "":
-		return importSource{path: f.claude, read: agents.ReadClaude, tip: headersTip}
-	case f.cursor != "":
-		return importSource{path: f.cursor, read: agents.ReadClaude, tip: headersTip}
-	case f.codex != "":
-		return importSource{path: f.codex, read: agents.ReadCodex, tip: envTip}
-	default:
-		return importSource{path: f.openclaw, read: agents.ReadOpenClaw, tip: envTip}
-	}
-}
-
-func importFromFlag(p addParams) error {
-	src := selectedImport(p.imports)
-	servers, err := src.read(src.path)
-	if err != nil {
-		return err
-	}
-	if len(servers) == 0 {
-		printNotice(p.out, "no MCP servers found in %s\n", src.path)
-		return nil
-	}
-	imp := serverImport{configDir: p.configDir, source: src.path, out: p.out, errOut: p.errOut}
-	added, failed := imp.addAll(servers)
-	if len(added) > 0 {
-		printNotice(p.out, "%s\n", src.tip)
-	}
-	if failed > 0 {
-		return fmt.Errorf("%d of %d servers in %s could not be added", failed, len(servers), src.path)
-	}
-	return nil
 }
 
 func addNamedServer(configDir string, sf serverFlags, out io.Writer) error {
@@ -230,6 +141,14 @@ func addNamedServer(configDir string, sf serverFlags, out io.Writer) error {
 		connectAndAuthorizeIfNeeded(configDir, sf.name, out)
 	}
 	return nil
+}
+
+func printAdded(w io.Writer, added ops.AddedServer) {
+	if added.DefaultProjections {
+		printNotice(w, "added %s → %s (with default projections)\n", added.Config.Name, added.Path)
+	} else {
+		printNotice(w, "added %s → %s\n", added.Config.Name, added.Path)
+	}
 }
 
 func refuseMiniItself(sc config.ServerConfig) bool {

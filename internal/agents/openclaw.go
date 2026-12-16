@@ -14,12 +14,7 @@ var openClawFormat = entryFormat{
 	ignoredRunSettings: []string{"cwd", "sslVerify", "clientCert", "clientKey", "auth", "oauth"},
 }
 
-// ReadOpenClaw reads an OpenClaw (formerly MoltBot) openclaw.json config.
 // Format: {"mcp": {"servers": {"name": {"command": "...", "args": [...], "env": {...}}}}}
-func ReadOpenClaw(path string) (map[string]Server, error) {
-	return readParsed(path, parseOpenClaw)
-}
-
 func parseOpenClaw(data []byte) (map[string]Server, error) {
 	var cfg struct {
 		MCP struct {

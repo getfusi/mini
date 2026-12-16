@@ -32,8 +32,8 @@ mini add NAME (--url URL | -- CMD [ARGS...]) [flags]
 ```
 
 Add a server by its URL with --url, or by the command that starts it after --,
-which passes every argument to the command unchanged. One --from-* flag imports
-another app's servers instead.
+which passes every argument to the command unchanged. To import the servers an AI tool
+has, run mini init --from AGENT|PATH.
 
 Examples:
 
@@ -44,10 +44,6 @@ mini add local -- npx -y server-package
 
 | Flag | Description |
 |---|---|
-| `--from-claude string` | import from Claude Desktop / Claude Code config JSON |
-| `--from-codex string` | import from Codex config.toml |
-| `--from-cursor string` | import from Cursor mcp.json config |
-| `--from-openclaw string` | import from OpenClaw (MoltBot) openclaw.json config |
 | `--header string` | HTTP header as Key=Value (repeatable) |
 | `--no-connect` | skip the connection check and the login |
 | `--url string` | HTTP/SSE server URL |

@@ -9,31 +9,12 @@ import (
 	"github.com/getfusi/mini/internal/config"
 )
 
-// ConnectionDifferences names the connection fields where two configs differ. Agent entries keep
-// their tokens in headers and env, so the same URL with a different token is a different server.
-func ConnectionDifferences(a, b config.ServerConfig) []string {
-	fields := []struct {
-		name string
-		same bool
-	}{
-		{"transport", transportOrStdio(a.Transport) == transportOrStdio(b.Transport)},
-		{"url", a.URL == b.URL},
-		{"command", a.Command == b.Command},
-		{"args", slices.Equal(a.Args, b.Args)},
-		{"env", slices.Equal(slices.Sorted(slices.Values(a.Env)), slices.Sorted(slices.Values(b.Env)))},
-		{"headers", maps.Equal(a.Headers, b.Headers)},
-	}
-	var differences []string
-	for _, field := range fields {
-		if !field.same {
-			differences = append(differences, field.name)
-		}
-	}
-	return differences
-}
-
 func SameServer(a, b config.ServerConfig) bool {
-	return len(ConnectionDifferences(a, b)) == 0
+	sameLaunch := transportOrStdio(a.Transport) == transportOrStdio(b.Transport) &&
+		a.URL == b.URL && a.Command == b.Command && slices.Equal(a.Args, b.Args)
+	// Agents keep tokens in env and headers, so the same URL with another token is another server.
+	return sameLaunch && slices.Equal(slices.Sorted(slices.Values(a.Env)), slices.Sorted(slices.Values(b.Env))) &&
+		maps.Equal(a.Headers, b.Headers)
 }
 
 func transportOrStdio(transport config.TransportKind) config.TransportKind {

@@ -177,7 +177,7 @@ func TestResolveFromSource_explicitFileWorksWithoutHome(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "agent.json")
 	testutil.WriteFile(t, path, `{"mcpServers":{"example":{"url":"https://example.com/mcp"}}}`)
 	agent, err := resolveFromSource(path)
-	if err != nil || agent.ConfigPath != path || agent.Read == nil {
+	if err != nil || agent.ConfigPath != path || agent.Read == nil || !agent.givenAsFile {
 		t.Fatalf("source = %+v, %v; want an explicit-file reader for %q", agent, err, path)
 	}
 	servers, err := agent.Read(agent.ConfigPath)
@@ -212,9 +212,28 @@ func TestImportSources(t *testing.T) {
 			}
 		})
 	}
-	t.Run("an unreadable --from source is an error", func(t *testing.T) {
-		if _, err := importSources(initFlags{from: filepath.Join(t.TempDir(), "missing.json")}); err == nil {
-			t.Error("want an error for a source that can't be read")
+	t.Run("a --from file that doesn't exist says so, naming it once", func(t *testing.T) {
+		missing := filepath.Join(t.TempDir(), "missing.json")
+		_, err := importSources(initFlags{from: missing})
+		if want := missing + ": file not found"; err == nil || err.Error() != want {
+			t.Errorf("err = %v, want %q", err, want)
+		}
+	})
+	t.Run("a --from value that looks like a file is reported as a missing file", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		for _, from := range []string{"missing.json", "./missing", filepath.Join("dir", "missing")} {
+			_, err := importSources(initFlags{from: from})
+			if want := from + ": file not found"; err == nil || err.Error() != want {
+				t.Errorf("--from %s: err = %v, want %q", from, err, want)
+			}
+		}
+	})
+	t.Run("a --from word that is neither a file nor a known AI tool lists the known ones", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		_, err := importSources(initFlags{from: "vscode"})
+		want := "vscode: no such file, and not an AI tool mini imports from (claude-code, claude-desktop, codex, cursor)"
+		if err == nil || err.Error() != want {
+			t.Errorf("err = %v, want %q", err, want)
 		}
 	})
 }

@@ -39,14 +39,6 @@ func TestIntegrationSecurity_SSRFBlocksIPv6Mapped(t *testing.T) {
 	}
 }
 
-func TestIntegrationSecurity_oversizedClaudeConfig(t *testing.T) {
-	t.Parallel()
-	_, _, code := runCLI(t, t.TempDir(), "add", "--from-claude", writeOversizedFile(t, 64<<20))
-	if code == 0 {
-		t.Error("add --from-claude with oversized file should exit non-zero")
-	}
-}
-
 func TestIntegrationSecurity_timeoutNoReconnect(t *testing.T) {
 	t.Parallel()
 	// A tool_timeout that fires should return an error but NOT trigger a reconnect

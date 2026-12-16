@@ -72,7 +72,7 @@ func runInitCommand(configDir string, f initFlags) error {
 func addInitFlags(cmd *cobra.Command, f *initFlags) {
 	cmd.Flags().BoolVar(&f.importAll, "import", false, "import the servers of every agent found, without asking")
 	cmd.Flags().
-		StringVar(&f.from, "from", "", "import the servers of one agent ("+strings.Join(slices.Sorted(maps.Keys(fromClientNames)), ", ")+") or config file, without asking")
+		StringVar(&f.from, "from", "", "import the servers of one agent ("+fromClientNameList()+") or config file, without asking")
 	cmd.Flags().StringSliceVar(&f.add, "add", nil, "catalog servers to add, without asking (comma-separated names)")
 }
 
@@ -83,15 +83,25 @@ var fromClientNames = map[string]string{
 	"codex":          "Codex",
 }
 
-func resolveFromSource(from string) (agents.Agent, error) {
+func fromClientNameList() string {
+	return strings.Join(slices.Sorted(maps.Keys(fromClientNames)), ", ")
+}
+
+type fromSource struct {
+	agents.Agent
+	givenAsFile bool
+}
+
+func resolveFromSource(from string) (fromSource, error) {
 	if name, ok := fromClientNames[strings.ToLower(from)]; ok {
 		agent, found := findKnownAgent(name)
 		if !found {
-			return agents.Agent{}, fmt.Errorf("could not find config for %q", from)
+			return fromSource{}, fmt.Errorf("could not find config for %q", from)
 		}
-		return agent, nil
+		return fromSource{Agent: agent}, nil
 	}
-	return agents.Agent{Name: from, ConfigPath: from, Read: agents.ReadAnyConfig}, nil
+	file := agents.Agent{Name: from, ConfigPath: from, Read: agents.ReadAnyConfig}
+	return fromSource{Agent: file, givenAsFile: true}, nil
 }
 
 func findKnownAgent(name string) (agents.Agent, bool) {
