@@ -34,7 +34,9 @@ func fillFromRecordingShell(t *testing.T, header string) (ran bool, log string) 
 	t.Helper()
 	ranFile := recordingShell(t)
 	dir := t.TempDir()
-	configtest.WriteServer(t, dir, config.ServerConfig{Name: "svc", Headers: map[string]string{"X-Key": header}})
+	configtest.WriteServer(t, dir, config.ServerConfig{
+		Name: "svc", URL: "https://example.com/mcp", Headers: map[string]string{"X-Key": header},
+	})
 	servers, err := config.LoadServers(dir)
 	if err != nil {
 		t.Fatal(err)

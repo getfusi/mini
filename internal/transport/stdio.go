@@ -28,6 +28,7 @@ type StdioConnection struct {
 	command       StdioCommand
 	clock         clock.Clock
 	modernVersion atomic.Pointer[string]
+	setupOutput   *setupOutput
 	writeGate     chan struct{} // not a mutex, so a cancelled writer can stop waiting
 	listenMu      sync.Mutex
 	listen        *stdioSubscription
@@ -42,16 +43,19 @@ type StdioCommand struct {
 	Env     []string
 	Logger  *slog.Logger
 	Clock   clock.Clock
+	// Shared with the restart during setup, so a setup failure can tell whether the command spoke MCP at all.
+	setupOutput *setupOutput
 }
 
 func NewStdioConnection(ctx context.Context, p StdioCommand) (*StdioConnection, error) {
-	c, err := startSubprocess(context.WithoutCancel(ctx), p)
+	p.setupOutput = new(setupOutput)
+	first, err := startSubprocess(context.WithoutCancel(ctx), p)
 	if err != nil {
 		return nil, err
 	}
-	c, err = c.negotiate(ctx)
+	c, err := first.negotiate(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("MCP connection setup: %w", err)
+		return nil, p.setupOutput.explain(err)
 	}
 	return c, nil
 }
@@ -77,6 +81,9 @@ func startSubprocess(ctx context.Context, p StdioCommand) (*StdioConnection, err
 	}
 	c := newConn(newStdioConnParams{cmd: cmd, stdin: stdin, stdout: stdout, logger: p.Logger})
 	c.command = p
+	if p.setupOutput != nil {
+		c.setupOutput = p.setupOutput
+	}
 	if p.Clock != nil {
 		c.clock = p.Clock
 	}
@@ -107,14 +114,15 @@ func newConn(p newStdioConnParams) *StdioConnection {
 	writeGate := make(chan struct{}, 1)
 	writeGate <- struct{}{}
 	return &StdioConnection{
-		cmd:       p.cmd,
-		stdin:     p.stdin,
-		scanner:   NewScanner(p.stdout),
-		pending:   newPendingMap(),
-		done:      make(chan struct{}),
-		logger:    p.logger,
-		clock:     clock.System(),
-		writeGate: writeGate,
+		cmd:         p.cmd,
+		stdin:       p.stdin,
+		scanner:     NewScanner(p.stdout),
+		pending:     newPendingMap(),
+		done:        make(chan struct{}),
+		logger:      p.logger,
+		clock:       clock.System(),
+		writeGate:   writeGate,
+		setupOutput: new(setupOutput),
 	}
 }
 

@@ -3,6 +3,8 @@ package transport
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"os"
 	"time"
 
 	"github.com/getfusi/mini/internal/clock"
@@ -13,7 +15,7 @@ func (c *StdioConnection) readLoop(ctx context.Context) {
 	for c.scanner.Scan() {
 		c.handleMessage(ctx, c.scanner.Bytes())
 	}
-	if err := c.scanner.Err(); err != nil {
+	if err := c.scanner.Err(); err != nil && !errors.Is(err, os.ErrClosed) { // closed by mini's own shutdown
 		c.logger.Error("upstream read error", "err", err)
 	}
 }
@@ -24,9 +26,11 @@ func (c *StdioConnection) handleMessage(ctx context.Context, line []byte) {
 		Method string `json:"method"`
 	}
 	if err := json.Unmarshal(line, &message); err != nil {
-		c.logger.Error("bad upstream message", "err", err)
+		c.setupOutput.text.Store(true)
+		c.logger.Warn("bad upstream message", "err", err)
 		return
 	}
+	c.setupOutput.message.Store(true)
 	resp := &message.Response
 	switch {
 	case resp.ID == nil:

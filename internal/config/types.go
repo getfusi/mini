@@ -181,7 +181,7 @@ type ServerConfig struct {
 	// Env vars to set for the subprocess.
 	Env []string `yaml:"env,omitempty"`
 
-	// Transport type: "stdio" (default), "sse", "streamable".
+	// Transport type: "stdio", "http", "sse", "streamable". Left out, it is http for a URL and stdio for a command.
 	Transport TransportKind `yaml:"transport,omitempty"`
 
 	// URL for SSE/streamable transport.

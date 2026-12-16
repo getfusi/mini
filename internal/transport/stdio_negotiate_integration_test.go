@@ -128,6 +128,37 @@ func TestIntegrationStdioStartupCrashFailsOnceWithTheOriginalExit(t *testing.T) 
 	}
 }
 
+func TestIntegrationStdioCommandPrintingTextSaysItIsNotMCP(t *testing.T) {
+	for _, tc := range []struct {
+		mode    string
+		timeout time.Duration
+	}{
+		{mode: helperPrintsTextThenWaits, timeout: time.Second},
+		// Room for both processes to exit, since the race detector holds an exiting process for a second.
+		{mode: helperPrintsTextThenExits, timeout: 5 * time.Second},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			command, _ := countedProtocolHelper(t, tc.mode)
+			ctx, cancel := context.WithTimeout(context.Background(), tc.timeout)
+			defer cancel()
+			_, err := NewStdioConnection(ctx, command)
+			if !errors.Is(err, ErrNotMCPOutput) || !strings.Contains(err.Error(), "printed text that isn't MCP") {
+				t.Fatalf("connect to a command that prints text = %v, want it to say the output isn't MCP", err)
+			}
+			if strings.Contains(err.Error(), "hello") {
+				t.Fatalf("connect error %q repeats the command's output, which can hold its secrets", err)
+			}
+		})
+	}
+}
+
+func TestIntegrationStdioBannerBeforeMCPStillConnects(t *testing.T) {
+	conn := connectProtocolHelper(t, helperBannerThenModern)
+	if _, err := conn.ListTools(context.Background()); err != nil {
+		t.Fatalf("tools/list after a stdout banner: %v", err)
+	}
+}
+
 func countedProtocolHelper(t *testing.T, mode string) (command StdioCommand, starts string) {
 	t.Helper()
 	bin, err := os.Executable()
@@ -178,6 +209,9 @@ const (
 	helperUnresponsiveOnce         = "unresponsive-once"
 	helperUnresponsiveAlways       = "unresponsive-always"
 	helperCrash                    = "crash"
+	helperPrintsTextThenWaits      = "prints-text-then-waits"
+	helperPrintsTextThenExits      = "prints-text-then-exits"
+	helperBannerThenModern         = "banner-then-modern"
 )
 
 func TestIntegrationStdioProtocolHelper(t *testing.T) {
@@ -192,6 +226,7 @@ func TestIntegrationStdioProtocolHelper(t *testing.T) {
 	if mode == helperCrash {
 		os.Exit(1)
 	}
+	printBanner(mode)
 	firstStart := false
 	if starts != "" {
 		count, err := countHelperStarts(starts)
@@ -219,6 +254,19 @@ func TestIntegrationStdioProtocolHelper(t *testing.T) {
 		answerProtocolRequest(mode, firstStart, request)
 	}
 	os.Exit(0)
+}
+
+func printBanner(mode string) {
+	switch mode {
+	case helperPrintsTextThenWaits:
+		fmt.Println("hello")
+		time.Sleep(time.Hour)
+	case helperPrintsTextThenExits:
+		fmt.Println("hello")
+		os.Exit(0)
+	case helperBannerThenModern:
+		fmt.Println("server ready")
+	}
 }
 
 func shouldIgnoreRequest(mode string, firstStart bool, request Request) bool {
@@ -249,7 +297,7 @@ func answerProtocolProbe(mode string, firstStart bool, request Request) {
 	if mode == helperUnresponsiveOnce || mode == helperUnresponsiveAlways {
 		return
 	}
-	if mode == helperModern {
+	if mode == helperModern || mode == helperBannerThenModern {
 		sendResponse(os.Stdout, request.ID, DiscoverResult{SupportedVersions: ModernVersions})
 		return
 	}

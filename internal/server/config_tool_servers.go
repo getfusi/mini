@@ -156,6 +156,7 @@ func (s *Server) agentServerConfig(req agentServerRequest) (config.ServerConfig,
 		Args:       raw.Args,
 		AgentAdded: true,
 	}
+	sc.InferTransport()
 	if err := s.checkAgentTransport(sc); err != nil {
 		return config.ServerConfig{}, err
 	}

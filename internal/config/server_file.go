@@ -47,20 +47,48 @@ func parseServerConfig(path string, data []byte) (*ServerConfig, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := ParseTimeoutSpec(s.HandshakeTimeout, 0); err != nil {
-		return nil, fmt.Errorf("invalid handshake_timeout in %s: %w", path, err)
-	}
-	if _, err := ParseTimeoutSpec(s.ToolTimeout, 0); err != nil {
-		return nil, fmt.Errorf("invalid tool_timeout in %s: %w", path, err)
-	}
-	if err := s.Permissions.validate(); err != nil {
-		return nil, fmt.Errorf("invalid permissions in %s: %w", path, err)
-	}
-	if err := checkUnexpandedFields(*s); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+	if err := s.check(path); err != nil {
+		return nil, err
 	}
 	expandServerEnv(s, path)
 	return s, nil
+}
+
+func (sc *ServerConfig) check(path string) error {
+	if _, err := ParseTimeoutSpec(sc.HandshakeTimeout, 0); err != nil {
+		return fmt.Errorf("invalid handshake_timeout in %s: %w", path, err)
+	}
+	if _, err := ParseTimeoutSpec(sc.ToolTimeout, 0); err != nil {
+		return fmt.Errorf("invalid tool_timeout in %s: %w", path, err)
+	}
+	if err := sc.Permissions.validate(); err != nil {
+		return fmt.Errorf("invalid permissions in %s: %w", path, err)
+	}
+	if err := checkUnexpandedFields(*sc); err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	return sc.resolveTransport(path)
+}
+
+func (sc *ServerConfig) resolveTransport(path string) error {
+	switch {
+	case sc.URL == "" && sc.Command == "":
+		return fmt.Errorf(
+			"%s has no url or command: add url: for a server on the web, or command: for one mini starts",
+			path,
+		)
+	case sc.Transport == "" && sc.URL != "" && sc.Command != "":
+		return fmt.Errorf("%s has both a url and a command: keep only the one that reaches the server", path)
+	}
+	sc.InferTransport()
+	return nil
+}
+
+// InferTransport makes a server given only a url an HTTP server, as mini add --url saves it.
+func (sc *ServerConfig) InferTransport() {
+	if sc.Transport == "" && sc.URL != "" && sc.Command == "" {
+		sc.Transport = TransportHTTP
+	}
 }
 
 type serverFields ServerConfig

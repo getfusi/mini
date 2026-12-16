@@ -4,6 +4,7 @@ package integration_test
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/getfusi/mini/internal/config"
@@ -93,5 +94,32 @@ func TestIntegrationError_malformedRequest(t *testing.T) {
 	e := client.execResult("svc", "get_item", nil)
 	if e.IsError {
 		t.Error("server should continue serving after a malformed request")
+	}
+}
+
+func TestIntegrationCLI_aCommandThatPrintsTextSaysItIsNotMCP(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		script string
+		args   []string
+	}{
+		{name: "call, printing then exiting", script: "echo hello", args: []string{"call", "svc", "x"}},
+		{name: "ls, printing then exiting", script: "echo hello", args: []string{"ls", "svc"}},
+		{name: "test, printing then waiting", script: "echo hello; exec sleep 30", args: []string{"test"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			cfg := t.TempDir()
+			configtest.WriteServer(t, cfg, config.ServerConfig{
+				Name: "svc", Command: "sh", Args: []string{"-c", tc.script}, HandshakeTimeout: "2s",
+			})
+			stdout, stderr, code := runCLI(t, cfg, tc.args...)
+			if code == 0 ||
+				!strings.Contains(stdout+stderr, "connect to svc: its command printed text that isn't MCP") {
+				t.Fatalf("mini %v exited %d\nstdout: %s\nstderr: %s\nwant it to say the command's output isn't MCP",
+					tc.args, code, stdout, stderr)
+			}
+		})
 	}
 }

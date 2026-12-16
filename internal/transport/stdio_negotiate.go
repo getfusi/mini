@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sync/atomic"
 	"time"
 
 	"github.com/getfusi/mini/internal/clock"
@@ -13,6 +14,29 @@ import (
 const stdioDiscoveryTimeout = 5 * time.Second
 
 var errProbeUnanswered = errors.New("upstream did not answer the modern probe")
+
+var ErrNotMCPOutput = errors.New(
+	"its command printed text that isn't MCP. Run the command in a terminal to see what it prints, " +
+		"and check its arguments; a server must send its logs to stderr, not stdout",
+)
+
+type setupOutput struct {
+	text    atomic.Bool // a stdout line that isn't a JSON-RPC message
+	message atomic.Bool
+}
+
+// The error leaves out what the command printed, since a server can print secrets from its own config.
+func (o *setupOutput) explain(err error) error {
+	if o.text.Load() && !o.message.Load() && !errors.Is(err, context.Canceled) {
+		return notMCPOutputError{cause: err}
+	}
+	return fmt.Errorf("MCP connection setup: %w", err)
+}
+
+type notMCPOutputError struct{ cause error }
+
+func (e notMCPOutputError) Error() string   { return ErrNotMCPOutput.Error() }
+func (e notMCPOutputError) Unwrap() []error { return []error{ErrNotMCPOutput, e.cause} }
 
 type explicitModernProbeError struct{ err error }
 

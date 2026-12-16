@@ -18,8 +18,10 @@ func useShellEnv(t *testing.T, env config.ShellEnv) {
 func writeTokenServers(t *testing.T, dir, envVar string) {
 	t.Helper()
 	header := map[string]string{"Authorization": "Bearer ${" + envVar + "}"}
-	configtest.WriteServer(t, dir, config.ServerConfig{Name: "mine", Headers: header})
-	configtest.WriteServer(t, dir, config.ServerConfig{Name: "agents", Headers: header, AgentAdded: true})
+	configtest.WriteServer(t, dir, config.ServerConfig{Name: "mine", URL: "https://example.com/mcp", Headers: header})
+	configtest.WriteServer(t, dir, config.ServerConfig{
+		Name: "agents", URL: "https://example.com/mcp", Headers: header, AgentAdded: true,
+	})
 }
 
 func TestLoadServers_ShellEnv_FillsOnlyServersTheUserWrote(t *testing.T) {
@@ -69,14 +71,17 @@ func TestMissingEnvNames_ListsUnsetNamesFromEnabledServersTheUserWrote(t *testin
 	off := false
 	configtest.WriteServer(t, dir, config.ServerConfig{
 		Name:    "mine",
+		URL:     "https://example.com/mcp",
 		Headers: map[string]string{"X-A": "${MINI_TEST_SET}", "X-B": "${MINI_TEST_HEADER_UNSET}"},
 		Env:     []string{"T=${MINI_TEST_ENV_UNSET}", "U=${MINI_TEST_HEADER_UNSET}"},
 	})
 	configtest.WriteServer(t, dir, config.ServerConfig{
-		Name: "agents", Headers: map[string]string{"X": "${MINI_TEST_AGENT_UNSET}"}, AgentAdded: true,
+		Name: "agents", URL: "https://example.com/mcp", Headers: map[string]string{"X": "${MINI_TEST_AGENT_UNSET}"},
+		AgentAdded: true,
 	})
 	configtest.WriteServer(t, dir, config.ServerConfig{
-		Name: "off", Headers: map[string]string{"X": "${MINI_TEST_OFF_UNSET}"}, Enabled: &off,
+		Name: "off", URL: "https://example.com/mcp", Headers: map[string]string{"X": "${MINI_TEST_OFF_UNSET}"},
+		Enabled: &off,
 	})
 
 	got := config.MissingEnvNames(mustLoadServers(t, dir).Loaded)
