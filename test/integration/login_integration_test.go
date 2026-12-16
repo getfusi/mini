@@ -15,8 +15,6 @@ import (
 	"syscall"
 	"testing"
 
-	"golang.org/x/oauth2"
-
 	"github.com/getfusi/mini/internal/auth/authtest"
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/config/configtest"
@@ -249,25 +247,6 @@ func newOAuthSetup(t *testing.T, upstream authtest.OAuthMCPServerParams) oauthSe
 	server := authtest.NewOAuthMCPServer(t, upstream)
 	configtest.WriteServer(t, cfg, config.ServerConfig{Name: "svc", Transport: "http", URL: server.URL, Auth: oauth})
 	return oauthSetup{cfg: cfg, tokens: tokenServer, upstream: server}
-}
-
-func (s oauthSetup) saveLogin(t *testing.T, token *oauth2.Token) {
-	t.Helper()
-	sc, err := config.LoadServer(s.cfg, "svc")
-	if err != nil {
-		t.Fatal(err)
-	}
-	authtest.SaveToken(t, authtest.TokenFile{ConfigDir: s.cfg, ServerName: "svc", Server: sc, Token: token})
-}
-
-func (s oauthSetup) sendOwnToken(t *testing.T, token string) {
-	t.Helper()
-	sc, err := config.LoadServer(s.cfg, "svc")
-	if err != nil {
-		t.Fatal(err)
-	}
-	sc.Headers = map[string]string{"Authorization": "Bearer " + token}
-	configtest.WriteServer(t, s.cfg, sc)
 }
 
 type miniLoginRun struct {
