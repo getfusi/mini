@@ -110,8 +110,9 @@ func fetchTools(configDir, serverName string) (listedTools, func(), error) {
 	}
 	toolList, err := conn.ListTools(ctx)
 	if err != nil {
+		remedyParams := loginRemedyParams{configDir: configDir, server: *sc, commandEndedBy: context.Cause(ctx)}
 		cleanup()
-		explained := loginRemedy(loginRemedyParams{configDir: configDir, server: *sc}, err)
+		explained := loginRemedy(remedyParams, err)
 		return listedTools{}, nil, cmp.Or(explained, fmt.Errorf("list tools: %w", err))
 	}
 	return visibleTools(toolList.Tools, sc.Permissions), cleanup, nil

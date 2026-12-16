@@ -106,6 +106,7 @@ func withoutAccessToken(t *oauth2.Token) *oauth2.Token {
 }
 
 func (p *tokenProvider) refreshFailureLocked(err error) error {
+	// A server that rotates refresh tokens refuses the old one once another process has renewed with it.
 	if refreshNeedsReauth(err) && p.adoptLoginRenewedElsewhereLocked() {
 		return nil
 	}
@@ -118,8 +119,6 @@ func (p *tokenProvider) refreshFailureLocked(err error) error {
 	return fmt.Errorf("%s: %w (transient): %w", p.server.Name, ErrTransientRefresh, err)
 }
 
-// adoptLoginRenewedElsewhereLocked takes up a login another process saved with a new refresh token: a
-// server that rotates refresh tokens refuses the old one once that process has renewed with it.
 func (p *tokenProvider) adoptLoginRenewedElsewhereLocked() bool {
 	saved, err := p.loadSavedLogin()
 	if err != nil || saved.Token.RefreshToken == p.login.Token.RefreshToken {

@@ -16,17 +16,19 @@ import (
 )
 
 type loginRemedyParams struct {
-	configDir string
-	server    config.ServerConfig
+	configDir      string
+	server         config.ServerConfig
+	commandEndedBy error
 }
 
-// loginRemedy says in one line what is wrong with a server's login and what to do about it, or returns nil
-// for an error that isn't about a login.
+// loginRemedy returns nil for an error that isn't about a login.
 func loginRemedy(p loginRemedyParams, err error) error {
 	name := p.server.Name
 	var turnedAway *transport.UnauthorizedError
 	var remedy *transport.AuthRemedyError
 	switch {
+	case refreshRanOutOfTime(err, p.commandEndedBy):
+		return explained(err, "couldn't renew the login for %s in time, try again", name)
 	case refreshInterrupted(err):
 		return context.Canceled
 	case errors.Is(err, provider.ErrTransientRefresh):
@@ -73,7 +75,11 @@ func sendsOwnCredential(sc config.ServerConfig) bool {
 	return !sc.UsesOAuthLogin() && !ops.MayNeedOAuth(sc)
 }
 
-// refreshInterrupted is a refresh cut short by its command's registry closing, as Ctrl-C does.
+func refreshRanOutOfTime(err, commandEndedBy error) bool {
+	return errors.Is(err, provider.ErrTransientRefresh) &&
+		(errors.Is(err, context.DeadlineExceeded) || errors.Is(commandEndedBy, context.DeadlineExceeded))
+}
+
 func refreshInterrupted(err error) bool {
 	return errors.Is(err, provider.ErrTransientRefresh) && errors.Is(err, context.Canceled)
 }

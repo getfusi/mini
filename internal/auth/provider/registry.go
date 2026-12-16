@@ -34,8 +34,7 @@ func NewRegistry() *Registry {
 	return NewRegistryReportingPersistFailures(nil)
 }
 
-// NewRegistryReportingPersistFailures is NewRegistry whose providers also call report when they renew a
-// login but can't persist it, so a one-shot command can tell its user the next one may need a login.
+// NewRegistryReportingPersistFailures lets a one-shot command tell its user the next one may need a login.
 func NewRegistryReportingPersistFailures(report func(serverName string, err error)) *Registry {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Registry{m: make(map[string]*registryEntry), ctx: ctx, cancel: cancel, reportPersistFailure: report}

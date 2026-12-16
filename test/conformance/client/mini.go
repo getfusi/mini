@@ -133,11 +133,9 @@ func parseToolTable(output string) []string {
 	return names
 }
 
-// needsLogin also matches mini's own remedy, which it prints instead of the 401 when there is no login
-// or no refresh token.
 func needsLogin(err error) bool {
 	text := err.Error()
 	return strings.Contains(text, "unauthorized (") ||
 		strings.Contains(text, "status 401") || strings.Contains(text, "status 403") ||
-		strings.Contains(text, "run `mini login ")
+		strings.Contains(text, "run `mini login ") // mini's remedy replaces the 401 when there's no login to renew
 }

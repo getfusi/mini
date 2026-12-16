@@ -120,7 +120,11 @@ func probeWith(cfg *config.Config, configDir string, providers *provider.Registr
 		tools, err := invoke.Probe(ctx, invoke.ProbeParams{
 			Config: cfg, ConfigDir: configDir, Server: sc, ProviderRegistry: providers,
 		})
-		return tools, cmp.Or(loginRemedy(loginRemedyParams{configDir: configDir, server: sc}, err), err)
+		remedy := loginRemedy(
+			loginRemedyParams{configDir: configDir, server: sc, commandEndedBy: context.Cause(ctx)},
+			err,
+		)
+		return tools, cmp.Or(remedy, err)
 	}
 }
 

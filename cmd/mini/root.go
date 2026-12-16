@@ -77,8 +77,6 @@ func logToFileWhileRunning(cmd *cobra.Command, opts *rootOptions) {
 	}
 }
 
-// newProviderRegistry is closed when ctx ends: a token refresh runs on the registry's lifetime, not the
-// caller's ctx, so closing the registry is what stops a cancelled command from waiting on one.
 func newProviderRegistry(ctx context.Context) *provider.Registry {
 	providers := provider.NewRegistryReportingPersistFailures(func(serverName string, err error) {
 		printNotice(
@@ -88,7 +86,7 @@ func newProviderRegistry(ctx context.Context) *provider.Registry {
 			err,
 		)
 	})
-	context.AfterFunc(ctx, providers.Close)
+	context.AfterFunc(ctx, providers.Close) // a token refresh runs on the registry's lifetime, not on ctx
 	return providers
 }
 

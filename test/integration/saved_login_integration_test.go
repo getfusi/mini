@@ -16,6 +16,7 @@ import (
 	"github.com/getfusi/mini/internal/auth"
 	"github.com/getfusi/mini/internal/auth/authtest"
 	"github.com/getfusi/mini/internal/config"
+	"github.com/getfusi/mini/internal/testutil"
 )
 
 func TestIntegrationSavedLogin_callSendsTheServersOwnHeaderOverASavedLogin(t *testing.T) {
@@ -209,7 +210,7 @@ func interruptDuringATokenRefresh(t *testing.T, args ...string) {
 	go func() { exited <- mini.Wait() }()
 	t.Cleanup(func() { mini.Process.Kill() }) //nolint:errcheck // it has exited unless the test failed first
 
-	<-refreshing
+	testutil.WaitForReceive(t, refreshing, "mini "+args[0]+" to start a token refresh")
 	if err := mini.Process.Signal(os.Interrupt); err != nil {
 		t.Fatal(err)
 	}

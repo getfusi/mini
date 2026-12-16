@@ -251,12 +251,12 @@ func TestRefreshAuthorization_aRefreshTokenAnotherProcessRenewedWith_takesUpItsL
 		}()
 	}
 
-	<-endpoint.arrived
-	<-endpoint.arrived
-	close(endpoint.release[0])
-	first := <-renewed
-	close(endpoint.release[1])
-	second := <-renewed
+	testutil.WaitForReceive(t, endpoint.arrived, "the first renewal to reach the token endpoint")
+	testutil.WaitForReceive(t, endpoint.arrived, "the second renewal to reach the token endpoint")
+	endpoint.release[0]()
+	first := testutil.WaitForReceive(t, renewed, "the first renewal to end")
+	endpoint.release[1]()
+	second := testutil.WaitForReceive(t, renewed, "the second renewal to end")
 
 	if first != nil || second != nil {
 		t.Fatalf("renewals = %v, %v; want both to end with the rotated login", first, second)
@@ -266,19 +266,19 @@ func TestRefreshAuthorization_aRefreshTokenAnotherProcessRenewedWith_takesUpItsL
 	}
 }
 
-// rotatingTokenEndpoint issues a new refresh token on each renewal and refuses the one it replaced. It holds
-// the first two requests until each is released.
+// rotatingTokenEndpoint refuses the refresh token it replaced.
 type rotatingTokenEndpoint struct {
 	url     string
 	arrived chan struct{}
-	release [2]chan struct{}
+	release [2]func()
 }
 
 func newRotatingTokenEndpoint(t *testing.T) *rotatingTokenEndpoint {
 	t.Helper()
+	gates := [2]chan struct{}{make(chan struct{}), make(chan struct{})}
 	e := &rotatingTokenEndpoint{
-		arrived: make(chan struct{}, 2),
-		release: [2]chan struct{}{make(chan struct{}), make(chan struct{})},
+		arrived: make(chan struct{}, len(gates)),
+		release: [2]func(){sync.OnceFunc(func() { close(gates[0]) }), sync.OnceFunc(func() { close(gates[1]) })},
 	}
 	var mu sync.Mutex
 	var requests int
@@ -288,8 +288,10 @@ func newRotatingTokenEndpoint(t *testing.T) *rotatingTokenEndpoint {
 		turn := requests
 		requests++
 		mu.Unlock()
-		e.arrived <- struct{}{}
-		<-e.release[turn]
+		if turn < len(gates) {
+			e.arrived <- struct{}{}
+			<-gates[turn]
+		}
 		mu.Lock()
 		defer mu.Unlock()
 		if r.FormValue("refresh_token") != current {
@@ -308,6 +310,7 @@ func newRotatingTokenEndpoint(t *testing.T) *rotatingTokenEndpoint {
 		})
 	}))
 	t.Cleanup(srv.Close)
+	t.Cleanup(func() { e.release[0](); e.release[1]() })
 	e.url = srv.URL + "/token"
 	return e
 }
