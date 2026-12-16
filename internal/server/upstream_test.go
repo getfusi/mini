@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -165,7 +166,7 @@ func TestUpstream_oneFailsOthersWork(t *testing.T) {
 	}
 }
 
-func TestUpstream_contextCancelledDuringCall(t *testing.T) {
+func TestUpstream_toolTimeoutEndsTheCallAndNamesTheSetting(t *testing.T) {
 	srv := newTestServer(t, server.Params{})
 	slow := &slowConnection{
 		tools: []transport.ToolDefinition{{Name: "op", InputSchema: json.RawMessage(`{}`)}},
@@ -178,8 +179,9 @@ func TestUpstream_contextCancelledDuringCall(t *testing.T) {
 		t.Errorf("tool call with 50ms timeout took too long: %v", elapsed)
 	}
 	env := parseEnvelope(t, toolResultText(t, resp))
-	if env["error"] == nil {
-		t.Errorf("expected ok=false after timeout, got: %v", env)
+	want := "svc's op didn't finish within tool_timeout (50ms); raise tool_timeout in "
+	if msg, _ := env["message"].(string); !strings.HasPrefix(msg, want) {
+		t.Errorf("timed-out call answered %v, want a message starting %q", env, want)
 	}
 }
 

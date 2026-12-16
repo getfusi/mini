@@ -43,9 +43,6 @@ type HTTPConnection struct {
 	toolsChanged   toolsChangedNotifier
 }
 
-// Twice the default tool_timeout, so the per-call deadline fires first; slower tools need http_client_timeout.
-const defaultHTTPClientTimeout = 60 * time.Second
-
 // SessionExpiredError is a 404 to a session-bearing request, which MCP Streamable HTTP §Session Management answers
 // with re-initialize. A 400 that doesn't answer the request is treated the same, because some servers answer a session
 // they no longer know with 400.
@@ -92,7 +89,7 @@ type HTTPConnectionConfig struct {
 	Headers map[string]string
 	Clock   clock.Clock
 	Client  *http.Client
-	// ClientTimeout is the hard network-level deadline. Zero means 60 seconds.
+	// ClientTimeout caps each request, reading its reply included. Zero means no cap: each request's context bounds it.
 	ClientTimeout time.Duration
 	// DisableRetryOnRateLimit returns 429 and 503 responses to the caller instead of retrying them.
 	DisableRetryOnRateLimit bool
@@ -113,7 +110,7 @@ func NewHTTPConnection(cfg HTTPConnectionConfig) (*HTTPConnection, error) {
 	client := cfg.Client
 	if client == nil {
 		client = NewNoRedirectClient(NoRedirectClientOptions{
-			Timeout: resolveClientTimeout(cfg.ClientTimeout), BlockPrivateIPs: cfg.BlockPrivateIPs,
+			Timeout: cfg.ClientTimeout, BlockPrivateIPs: cfg.BlockPrivateIPs,
 		})
 	}
 	listenerCtx, listenerCancel := context.WithCancel(context.Background())
@@ -129,13 +126,6 @@ func NewHTTPConnection(cfg HTTPConnectionConfig) (*HTTPConnection, error) {
 		listenerCtx:             listenerCtx,
 		listenerCancel:          listenerCancel,
 	}, nil
-}
-
-func resolveClientTimeout(configured time.Duration) time.Duration {
-	if configured > 0 {
-		return configured
-	}
-	return defaultHTTPClientTimeout
 }
 
 func (c *HTTPConnection) newStreamClient() *http.Client {

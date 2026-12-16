@@ -309,7 +309,7 @@ func TestInvokeRaw_ToolError(t *testing.T) {
 func TestInvoke_InputRequiredNamesServer(t *testing.T) {
 	conn := fakeConn("tools/call", `{"resultType":"input_required","requestState":"s"}`)
 	_, err := invoke.Invoke(context.Background(), invoke.InvokeParams{
-		Server: "svc", Tool: "confirm", Conn: conn,
+		Server: config.ServerConfig{Name: "svc"}, Tool: "confirm", Conn: conn,
 	})
 	want := "svc asked for user input, which mini can only pass to an agent using MCP 2026-07-28 in proxy mode"
 	if !errors.Is(err, invoke.ErrInputRequired) || err.Error() != want {
@@ -462,7 +462,7 @@ func longestRun(s string, c rune) int {
 func TestInvoke_HappyPath(t *testing.T) {
 	conn := fakeConn("tools/call", toolResponse(`{"result":"ok"}`, false))
 	env, err := invoke.Invoke(context.Background(), invoke.InvokeParams{
-		Server:   "svc",
+		Server:   config.ServerConfig{Name: "svc"},
 		Tool:     "do_thing",
 		Params:   map[string]any{"input": "x"},
 		Conn:     conn,

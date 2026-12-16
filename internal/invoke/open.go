@@ -31,36 +31,102 @@ func Open(ctx context.Context, op OpenParams) (transport.Connection, transport.T
 	p := op.withDefaults()
 	openCtx, cancel, timeout := withHandshakeTimeout(ctx, op.HandshakeClock, p.Server.HandshakeTimeout)
 	defer cancel()
-	// Names the setting to raise; clock.WithTimeout also expires as Canceled, which would read as
-	// if the caller gave up.
-	explainTimeout := func(err error) error {
-		if ctx.Err() == nil && openCtx.Err() != nil {
-			return handshakeTimeoutError(timeout, err)
-		}
-		return err
-	}
-	conn, err := Dial(openCtx, p)
+	h := handshake{parent: ctx, timeout: timeout}
+	conn, err := h.dial(openCtx, p)
 	if err != nil {
-		return nil, transport.ToolList{}, p.plain(fmt.Errorf("connect to %s: %w", p.Server.Name, explainTimeout(err)))
+		return nil, transport.ToolList{}, err
 	}
 	tools, err := conn.ListTools(openCtx)
 	if err != nil {
 		conn.Close() //nolint:errcheck // The listing error is what the caller needs.
-		err = fmt.Errorf("list tools from %s: %w", p.Server.Name, explainTimeout(err))
+		err = fmt.Errorf("list tools from %s: %w", p.Server.Name, h.explain(openCtx, p, err))
 		return nil, transport.ToolList{}, p.plain(markOAuthIfRequired(ctx, p, err))
 	}
 	return conn, tools, nil
 }
 
-func handshakeTimeoutError(timeout time.Duration, err error) error {
+// DialWithinHandshake is Dial bounded by the server's handshake_timeout. Dial sends nothing to a URL server, so only a
+// command server's handshake is bounded here; Ready bounds a URL server's.
+func DialWithinHandshake(ctx context.Context, p DialParams) (transport.Connection, error) {
+	p = p.withDefaults()
+	dialCtx, cancel, timeout := withHandshakeTimeout(ctx, nil, p.Server.HandshakeTimeout)
+	defer cancel()
+	return handshake{parent: ctx, timeout: timeout}.dial(dialCtx, p)
+}
+
+type connector interface {
+	Connect(ctx context.Context) error
+}
+
+// Ready makes a URL server's first exchange within handshake_timeout, because inside the first call it would run on
+// tool_timeout and a server that never answers would read as a slow tool. A dialed command server is already ready.
+func Ready(ctx context.Context, conn transport.Connection, p DialParams) error {
+	c, ok := conn.(connector)
+	if !ok {
+		return nil
+	}
+	p = p.withDefaults()
+	readyCtx, cancel, timeout := withHandshakeTimeout(ctx, nil, p.Server.HandshakeTimeout)
+	defer cancel()
+	if err := c.Connect(readyCtx); err != nil {
+		explained := handshake{parent: ctx, timeout: timeout}.explain(readyCtx, p, err)
+		return p.plain(fmt.Errorf("connect to %s: %w", p.Server.Name, explained))
+	}
+	return nil
+}
+
+type handshake struct {
+	parent  context.Context
+	timeout time.Duration
+}
+
+func (h handshake) dial(ctx context.Context, p DialParams) (transport.Connection, error) {
+	conn, err := Dial(ctx, p)
+	if err != nil {
+		return nil, p.plain(fmt.Errorf("connect to %s: %w", p.Server.Name, h.explain(ctx, p, err)))
+	}
+	return conn, nil
+}
+
+// explain names the setting to raise; clock.WithTimeout also expires as Canceled, which would read as if the caller
+// gave up.
+func (h handshake) explain(ctx context.Context, p DialParams, err error) error {
+	if h.parent.Err() == nil && ctx.Err() != nil {
+		return handshakeTimeoutError(h.timeout, config.ServerPath(p.ConfigDir, p.Server.Name), err)
+	}
+	return err
+}
+
+func handshakeTimeoutError(timeout time.Duration, file string, err error) error {
 	if errors.Is(err, transport.ErrNotMCPOutput) { // it exited before the deadline, so time didn't cause it
 		return err
 	}
-	timedOut := fmt.Errorf("no reply within handshake_timeout (%s): %w", timeout, context.DeadlineExceeded)
-	if errors.Is(err, transport.ErrPrintedNonMCP) {
-		return fmt.Errorf("%w; %w", timedOut, transport.ErrPrintedNonMCP)
+	return &handshakeTimeoutErr{timeout: timeout, file: file, printedNonMCP: errors.Is(err, transport.ErrPrintedNonMCP)}
+}
+
+type handshakeTimeoutErr struct {
+	timeout       time.Duration
+	file          string
+	printedNonMCP bool
+}
+
+func (e *handshakeTimeoutErr) Error() string {
+	msg := fmt.Sprintf(
+		"no reply within handshake_timeout (%s); raise handshake_timeout in %s to wait longer",
+		e.timeout,
+		e.file,
+	)
+	if e.printedNonMCP {
+		msg += "; " + transport.ErrPrintedNonMCP.Error()
 	}
-	return timedOut
+	return msg
+}
+
+func (e *handshakeTimeoutErr) Unwrap() []error {
+	if e.printedNonMCP {
+		return []error{context.DeadlineExceeded, transport.ErrPrintedNonMCP}
+	}
+	return []error{context.DeadlineExceeded}
 }
 
 func (p DialParams) plain(err error) error {

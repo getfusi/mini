@@ -92,11 +92,11 @@ func TestHandshakeTimeoutError_aNotMCPVerdictReachedBeforeTheDeadlineIsKept(t *t
 		"its command printed text that isn't MCP and exited (exit status 1): %w",
 		transport.ErrNotMCPOutput,
 	)
-	if got := handshakeTimeoutError(2*time.Second, verdict); got.Error() != verdict.Error() {
+	if got := handshakeTimeoutError(2*time.Second, "svc.yaml", verdict); got.Error() != verdict.Error() {
 		t.Fatalf("error after the deadline = %v, want the not-MCP verdict unchanged", got)
 	}
 	slow := fmt.Errorf("setup: %w; %w", context.DeadlineExceeded, transport.ErrPrintedNonMCP)
-	got := handshakeTimeoutError(2*time.Second, slow)
+	got := handshakeTimeoutError(2*time.Second, "svc.yaml", slow)
 	if !strings.Contains(got.Error(), "handshake_timeout (2s)") || !errors.Is(got, transport.ErrPrintedNonMCP) {
 		t.Fatalf("error after the deadline = %v, want the timeout named with the printed-text hint", got)
 	}
