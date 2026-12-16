@@ -7,7 +7,8 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/getfusi/mini/internal/clock"
-	"github.com/getfusi/mini/internal/ops"
+	"github.com/getfusi/mini/internal/config"
+	"github.com/getfusi/mini/internal/response"
 )
 
 func newCleanupCmd(opts *rootOptions) *cobra.Command {
@@ -21,7 +22,11 @@ func newCleanupCmd(opts *rootOptions) *cobra.Command {
 }
 
 func runCleanup(configDir string, out io.Writer, clock clock.Clock) error {
-	removed, freed, err := ops.PurgeExpiredResponses(configDir, clock.Now())
+	cfg, err := config.LoadMain(configDir)
+	if err != nil {
+		return fmt.Errorf("cleanup: %w", err)
+	}
+	removed, freed, err := response.RemoveExpired(response.StoreConfigFrom(cfg, configDir), clock.Now())
 	if err != nil {
 		return fmt.Errorf("cleanup: %w", err)
 	}

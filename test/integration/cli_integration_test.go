@@ -633,10 +633,8 @@ func TestIntegrationCLI_cleanup_DeletesExpiredFiles(t *testing.T) {
 	fixtureConfig.ResponseTTL = "1h"
 	configtest.WriteConfig(t, cfg, fixtureConfig)
 
-	expiredPath := filepath.Join(respDir, "20200101000000000.json")
+	expiredPath := filepath.Join(respDir, responseFileName(time.Now().Add(-2*time.Hour)))
 	testutil.WriteFile(t, expiredPath, `{}`)
-	testutil.WriteFile(t, filepath.Join(respDir, "20200101000000000.raw.json"), `{}`)
-	backdateFile(t, expiredPath, 2*time.Hour)
 
 	stdout, _, code := runCLI(t, cfg, "cleanup")
 	if code != 0 {
@@ -656,7 +654,7 @@ func TestIntegrationCLI_cleanup_RetainsNonExpiredFiles(t *testing.T) {
 	fixtureConfig.ResponseTTL = "1h"
 	configtest.WriteConfig(t, cfg, fixtureConfig)
 
-	freshPath := filepath.Join(respDir, "20990101000000000.json")
+	freshPath := filepath.Join(respDir, responseFileName(time.Now()))
 	testutil.WriteFile(t, freshPath, `{}`)
 
 	runCLI(t, cfg, "cleanup")

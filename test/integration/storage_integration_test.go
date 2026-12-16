@@ -155,8 +155,7 @@ func TestIntegrationStorage_cleanupDeletesExpired(t *testing.T) {
 	if e.Notice.File == "" {
 		t.Fatal("expected file response")
 	}
-	rawPath := filepath.Join(respDir, e.Notice.File+".json")
-	backdateFile(t, rawPath, 8*24*time.Hour)
+	rawPath := backdateResponse(t, filepath.Join(respDir, e.Notice.File+".json"), 8*24*time.Hour)
 
 	runCLI(t, cfg, "cleanup")
 	if _, err := os.Stat(rawPath); !os.IsNotExist(err) {

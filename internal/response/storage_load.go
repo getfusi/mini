@@ -74,37 +74,39 @@ func (s *Store) loadExisting() {
 }
 
 func (s *Store) loadEntry(e os.DirEntry, now time.Time) {
-	name := e.Name()
-	if e.IsDir() || filepath.Ext(name) != ".json" || strings.Contains(name, ".raw.") {
-		return
-	}
-	created, ok := parseTimestamp(name)
+	expires, ok := responseExpiry(e, s.ttl)
 	if !ok {
 		return
 	}
-	s.storeEntryIfFresh(storeEntryParams{entry: e, name: name, created: created, now: now})
-}
-
-type storeEntryParams struct {
-	entry   os.DirEntry
-	name    string
-	created time.Time
-	now     time.Time
-}
-
-func (s *Store) storeEntryIfFresh(p storeEntryParams) {
-	path := filepath.Join(s.dir, p.name)
-	expires := p.created.Add(s.ttl)
-	if expires.Before(p.now) {
+	path := filepath.Join(s.dir, e.Name())
+	if isExpired(expires, now) {
 		warnRemoveErr(os.Remove(path))
 		return
 	}
-	info, err := p.entry.Info()
+	info, err := e.Info()
 	if err != nil {
 		return
 	}
 	s.files = append(s.files, storedFile{path: path, size: info.Size(), expires: expires})
 	s.usedBytes += info.Size()
+}
+
+// responseExpiry takes a response's age from its name, which the store wrote, so a copied or touched file
+// keeps its age; ok is false for any file the store did not name.
+func responseExpiry(e os.DirEntry, ttl time.Duration) (expires time.Time, ok bool) {
+	name := e.Name()
+	if e.IsDir() || filepath.Ext(name) != ".json" || strings.Contains(name, ".raw.") {
+		return time.Time{}, false
+	}
+	created, ok := parseTimestamp(name)
+	if !ok {
+		return time.Time{}, false
+	}
+	return created.Add(ttl), true
+}
+
+func isExpired(expires, now time.Time) bool {
+	return !expires.After(now)
 }
 
 func parseTimestamp(name string) (time.Time, bool) {
