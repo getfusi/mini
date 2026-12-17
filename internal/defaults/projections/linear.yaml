@@ -7,3 +7,19 @@ get_issue:
 save_issue:
   string_limits:
     description: 25000
+
+get_document:
+  string_limits:
+    content: 25000
+
+save_document:
+  string_limits:
+    content: 25000
+
+get_project:
+  string_limits:
+    description: 25000
+
+save_project:
+  string_limits:
+    description: 25000

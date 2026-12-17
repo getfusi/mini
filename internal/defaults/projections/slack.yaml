@@ -32,3 +32,11 @@ slack_list_user_channels:
 slack_read_user_profile:
   string_limits:
     result: 25000
+
+slack_list_channel_members:
+  string_limits:
+    members: 25000
+
+slack_search_emojis:
+  string_limits:
+    results: 25000
