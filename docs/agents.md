@@ -55,6 +55,10 @@ Then remove or turn off the servers you moved into mini, so the agent doesn't co
 
 Your agent's own approval settings still decide which tools it may run without asking.
 
+## Interactive cards (MCP Apps)
+
+mini doesn't show interactive cards (MCP Apps), like a PDF viewer or a chart: it doesn't serve the page a card loads, and it can trim or remove fields that cards depend on. Through mini, a server with cards works like a normal tool, and your agent gets its text result. Tools that only a card can call aren't listed for your agent, even though `mini ls` and the config page still show them. If you want a server's cards, connect that server to your client directly instead of through mini. Tracking issue: [getfusi/mini#51](https://github.com/getfusi/mini/issues/51).
+
 ## Disconnecting an agent
 
 Delete the `mini` entry from the agent's MCP settings, or restore the `*.minibackup.*` copy if you haven't changed the file since. Turn back on any servers you want the agent to use directly.
