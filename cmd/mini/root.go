@@ -49,6 +49,7 @@ func configureRootCmd(root *cobra.Command, opts *rootOptions) {
 	root.SetVersionTemplate("{{.Version}}\n")
 	root.SilenceUsage = true
 	root.SilenceErrors = true
+	root.CompletionOptions.DisableDefaultCmd = true
 	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error { return usageErrf("%v", err) })
 	root.PersistentFlags().StringVar(&opts.configDir, "config", opts.configDir, "use the config directory `DIR`")
 	root.PersistentPreRunE = func(cmd *cobra.Command, _ []string) error {
