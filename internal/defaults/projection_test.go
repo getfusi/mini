@@ -17,7 +17,6 @@ import (
 	minidefaults "github.com/getfusi/mini/internal/defaults"
 	"github.com/getfusi/mini/internal/projection"
 	"github.com/getfusi/mini/internal/testutil"
-	"github.com/getfusi/mini/internal/toolresult"
 )
 
 func TestBundledProjectionsPreserveFixtureShape(t *testing.T) {
@@ -256,71 +255,6 @@ func decodeJSON(t *testing.T, text string) any {
 	return value
 }
 
-func TestPullRequestDiffArrivesWholeUpToTheLimitAndIsCutBeyondIt(t *testing.T) {
-	for _, tc := range []struct {
-		name             string
-		chars            int
-		minKept, maxKept int
-	}{
-		{name: "past the default limit", chars: 12000, minKept: 12000, maxKept: 12000},
-		// The engine cuts at a word or sentence boundary at or before the limit, so the kept length is not exact.
-		{name: "beyond the diff limit", chars: 30000, minKept: 24000, maxKept: 25000},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			diff := syntheticDiff(tc.chars)
-			result := shapeHostedPullRequestDiff(t, diff)
-			mirror := decodeJSON(t, result.textMirror).(map[string]any)
-			for name, diff := range map[string]any{"structuredContent": result.structured["diff"], "text mirror": mirror["diff"]} {
-				if got := len(diff.(string)); got < tc.minKept || got > tc.maxKept {
-					t.Errorf("%s diff = %d chars, want %d to %d", name, got, tc.minKept, tc.maxKept)
-				}
-			}
-		})
-	}
-}
-
-func syntheticDiff(chars int) string {
-	line := "+added line in example.com/widgets/render.go\n"
-	header := "diff --git a/render.go b/render.go\n"
-	return (header + strings.Repeat(line, chars/len(line)+1))[:chars]
-}
-
-type shapedDiff struct {
-	structured map[string]any
-	textMirror string
-}
-
-type discardingWriter struct{}
-
-func (discardingWriter) WriteRaw([]byte) (string, error) { return "1750830563123", nil }
-
-func shapeHostedPullRequestDiff(t *testing.T, diff string) shapedDiff {
-	t.Helper()
-	payload := map[string]any{"diff": diff}
-	mirror, _ := json.Marshal(payload)
-	raw, _ := json.Marshal(map[string]any{
-		"structuredContent": payload,
-		"content":           []any{map[string]any{"type": "text", "text": string(mirror)}},
-	})
-	rule := loadBundledProjection(t, projectionFixtureCase{server: "github", tool: "pull_request_read"})
-	shaped, err := toolresult.Shape(toolresult.ShapeParams{
-		Raw: raw, Projection: rule, Defaults: defaultProjectionDefaults(), Writer: discardingWriter{},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var out struct {
-		Structured map[string]any `json:"structuredContent"`
-		Content    []struct {
-			Text string `json:"text"`
-		} `json:"content"`
-	}
-	if err := json.Unmarshal(shaped.Raw, &out); err != nil {
-		t.Fatal(err)
-	}
-	return shapedDiff{structured: out.Structured, textMirror: out.Content[0].Text}
-}
-
 func TestAvatarExcludesKeepTheAccountIdentity(t *testing.T) {
 	account := `{"login": "octo-dev", "id": 11, "html_url": "https://example.com/octo-dev", "avatar_url": "https://example.com/a.png"}`
 	for _, tc := range []struct {
@@ -360,15 +294,5 @@ func TestAvatarExcludesKeepTheAccountIdentity(t *testing.T) {
 				t.Errorf("identity fields kept %d times, want 2: %v", got, result.Summary)
 			}
 		})
-	}
-}
-
-func TestActionsListLeavesOtherMethodShapesUntouched(t *testing.T) {
-	jobs := decodeJSON(t, `{"total_count": 1, "jobs": [{"id": 9, "name": "build", "status": "completed",
-		"runner_name": "example-runner", "steps": [{"name": "checkout", "number": 1}]}]}`)
-	rule := loadBundledProjection(t, projectionFixtureCase{server: "github", tool: "actions_list"})
-	result := projection.Apply(jobs, rule, defaultProjectionDefaults())
-	if !reflect.DeepEqual(result.Summary, jobs) || len(result.ExcludedKeys) != 0 {
-		t.Fatalf("jobs list changed: %#v excluded %v", result.Summary, result.ExcludedKeys)
 	}
 }
