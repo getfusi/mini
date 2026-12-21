@@ -26,8 +26,8 @@ func TestSummary_headline(t *testing.T) {
 	t.Run("names what this run added, in commit order", func(t *testing.T) {
 		connected := AgentConnections{MiniServes: []agents.Agent{{Name: "Claude Code"}}}
 		got := plainSummary(Report{Added: []string{"github", "files"}, Interactive: true, Agents: connected})
-		if got != "Added 2 servers to mini: github and files.\n" {
-			t.Errorf("summary = %q, want only the headline", got)
+		if !strings.HasPrefix(got, "Added 2 servers to mini: github and files.\n") || strings.Count(got, "\n") != 2 {
+			t.Errorf("summary = %q, want the headline and the tune hint only", got)
 		}
 	})
 	t.Run("gives each added server's host, so a catalog entry can't hide where it points", func(t *testing.T) {
@@ -96,7 +96,9 @@ func TestSummary_aServerStillNeedingALoginAfterTheScreensIsNamedWithItsCommand(t
 		"These servers need one more step:\n" +
 		"  linear  needs a login, run: mini login linear\n" +
 		"https://mini.getfusi.com/docs/logins/ explains each step.\n" +
-		"Connected mini to Claude Code. Restart it to start using mini.\n"
+		"Connected mini to Claude Code. Restart it to start using mini.\n" +
+		"To fit linear to how you work, run /mini:tune-server linear in Claude Code, " +
+		"or have your agent run `mini prompt tune-server linear`.\n"
 	if got != want {
 		t.Errorf("summary:\n%s\nwant:\n%s", got, want)
 	}
@@ -212,6 +214,31 @@ func TestSummary_styleWrapsWarningAndCommandsOnly(t *testing.T) {
 	if plain := plainSummary(report); strings.ContainsAny(plain, "!`") {
 		t.Errorf("zero style marked text:\n%s", plain)
 	}
+}
+
+func TestSummary_tuneHint(t *testing.T) {
+	custom := AgentConnections{
+		MiniName: "/opt/my mini",
+		Mini:     agents.MiniEntry{Command: "/opt/my mini", Args: []string{"--config", "/srv/cfg", "connect"}},
+	}
+	t.Run("names the one added server, and only the shell half follows the mini command", func(t *testing.T) {
+		got := plainSummary(Report{Added: []string{"linear"}, Agents: custom})
+		requireLines(t, got, "run /mini:tune-server linear in Claude Code, "+
+			"or have your agent run `'/opt/my mini' --config /srv/cfg prompt tune-server linear`.\n")
+	})
+	t.Run("asks for a server name when several were added", func(t *testing.T) {
+		got := plainSummary(Report{Added: []string{"linear", "github"}})
+		requireLines(
+			t,
+			got,
+			"run /mini:tune-server SERVER in Claude Code, or have your agent run `mini prompt tune-server SERVER`.\n",
+		)
+	})
+	t.Run("is left out when nothing was added", func(t *testing.T) {
+		if got := plainSummary(Report{Interactive: true}); strings.Contains(got, "tune-server") {
+			t.Errorf("summary hints at tuning with no server added:\n%s", got)
+		}
+	})
 }
 
 func wrapWith(mark string) func(string) string {

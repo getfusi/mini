@@ -92,7 +92,7 @@ func newProviderRegistry(ctx context.Context) *provider.Registry {
 }
 
 func configFreeCommand(cmd *cobra.Command) bool {
-	return cmd.Name() == "help" || cmd.Name() == "version" || cmd.Flags().Changed("version")
+	return cmd.Name() == "help" || cmd.Name() == "version" || cmd.Name() == "prompt" || cmd.Flags().Changed("version")
 }
 
 func subcommands(opts *rootOptions) []*cobra.Command {
@@ -109,6 +109,7 @@ func subcommands(opts *rootOptions) []*cobra.Command {
 		newTestCmd(opts),
 		newInitCmd(opts),
 		newCallCmd(opts),
+		newPromptCmd(),
 		newVersionCmd(),
 	}
 }

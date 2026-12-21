@@ -105,10 +105,6 @@ func (s *Server) routeRequest(ctx context.Context, req transport.Request, sessio
 		return s.handleDiscover(), nil
 	case "initialize":
 		return s.handleInitialize(req.Params)
-	case "tools/list":
-		return s.handleToolsList(ctx, req.Params)
-	case "tools/call":
-		return s.handleToolsCall(ctx, req.Params, session)
 	case "ping":
 		return map[string]any{}, nil
 	case transport.NotificationInitialized:
@@ -117,6 +113,21 @@ func (s *Server) routeRequest(ctx context.Context, req transport.Request, sessio
 	case transport.NotificationCancelled:
 		handleCancelled(req.Params, session)
 		return nil, nil
+	default:
+		return s.routeFeatureRequest(ctx, req, session)
+	}
+}
+
+func (s *Server) routeFeatureRequest(ctx context.Context, req transport.Request, session *Session) (any, error) {
+	switch req.Method {
+	case "tools/list":
+		return s.handleToolsList(ctx, req.Params)
+	case "tools/call":
+		return s.handleToolsCall(ctx, req.Params, session)
+	case "prompts/list":
+		return handlePromptsList()
+	case "prompts/get":
+		return handlePromptsGet(req.Params)
 	default:
 		return nil, fmt.Errorf("%w: %s", errMethodNotFound, req.Method)
 	}
@@ -150,7 +161,7 @@ func (s *Server) handleInitialize(params json.RawMessage) (any, error) {
 	json.Unmarshal(params, &p)
 	return transport.InitializeResult{
 		ProtocolVersion: negotiatedLegacyVersion(p.ProtocolVersion),
-		Capabilities:    map[string]any{"tools": map[string]any{"listChanged": true}},
+		Capabilities:    map[string]any{"tools": map[string]any{"listChanged": true}, "prompts": map[string]any{}},
 		ServerInfo:      transport.ServerInfo{Name: "mini", Version: version.Version},
 		Instructions:    proxyInitInstructions,
 	}, nil

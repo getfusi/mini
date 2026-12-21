@@ -49,7 +49,38 @@ func Summary(r Report, style SummaryStyle) string {
 	} else {
 		writeConnected(&b, r, style)
 	}
+	writeTuneHint(&b, r, style)
 	return b.String()
+}
+
+func writeTuneHint(b *strings.Builder, r Report, style SummaryStyle) {
+	switch len(r.Added) {
+	case 0:
+	case 1:
+		fmt.Fprintln(b, tuneHint(r.Agents, r.Added[0], style))
+	default:
+		fmt.Fprintln(b, tuneHint(r.Agents, "", style))
+	}
+}
+
+// TuneHint tells a person who just added a server how to have an agent fit it to their work. The slash
+// half is the name of mini's MCP entry, which is not the command that runs mini.
+func TuneHint(configDir, server string) string {
+	return tuneHint(connectionsFor(configDir), server, SummaryStyle{})
+}
+
+// An empty server stands for several: the hint then names a placeholder to replace.
+func tuneHint(c AgentConnections, server string, style SummaryStyle) string {
+	subject, arg := server, server
+	if server == "" {
+		subject, arg = "a server", "SERVER"
+	}
+	return fmt.Sprintf(
+		"To fit %s to how you work, run /mini:tune-server %s in Claude Code, or have your agent run `%s`.",
+		subject,
+		arg,
+		style.code(miniCommand(c, "prompt", "tune-server", arg)),
+	)
 }
 
 func writeHeadline(b *strings.Builder, r Report) {

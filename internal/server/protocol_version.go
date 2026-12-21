@@ -70,7 +70,7 @@ func addModernResultFields(method string, result any) (any, error) {
 		return result, nil // An upstream result that sets its own type reaches the agent byte-identical.
 	}
 	addMissingField(fields, "resultType", json.RawMessage(`"complete"`))
-	if method == "tools/list" {
+	if isListMethod(method) {
 		addMissingField(fields, "ttlMs", json.RawMessage(`0`))
 		addMissingField(fields, "cacheScope", json.RawMessage(`"private"`))
 	}
@@ -78,6 +78,10 @@ func addModernResultFields(method string, result any) (any, error) {
 		return nil, err
 	}
 	return fields, nil
+}
+
+func isListMethod(method string) bool {
+	return method == "tools/list" || method == "prompts/list"
 }
 
 func addMiniServerIdentity(fields map[string]json.RawMessage) error {
@@ -110,8 +114,11 @@ func (s *Server) handleDiscover() transport.DiscoverResult {
 	return transport.DiscoverResult{
 		ResultType:        string(transport.ResultComplete),
 		SupportedVersions: transport.SupportedVersions(),
-		Capabilities:      transport.ServerCapabilities{Tools: &transport.ToolsCapability{ListChanged: true}},
-		Instructions:      proxyInitInstructions,
+		Capabilities: transport.ServerCapabilities{
+			Tools:   &transport.ToolsCapability{ListChanged: true},
+			Prompts: &transport.PromptsCapability{},
+		},
+		Instructions: proxyInitInstructions,
 		Meta: &transport.DiscoverMeta{
 			ServerInfo: transport.ServerInfo{Name: "mini", Version: version.Version},
 		},

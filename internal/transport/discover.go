@@ -17,8 +17,12 @@ type DiscoverResult struct {
 }
 
 type ServerCapabilities struct {
-	Tools *ToolsCapability `json:"tools,omitempty"`
+	Tools   *ToolsCapability   `json:"tools,omitempty"`
+	Prompts *PromptsCapability `json:"prompts,omitempty"`
 }
+
+// PromptsCapability has no list_changed flag: the prompts are fixed for the binary's life.
+type PromptsCapability struct{}
 
 type ToolsCapability struct {
 	ListChanged bool `json:"listChanged"`

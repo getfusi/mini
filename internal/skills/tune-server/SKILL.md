@@ -1,0 +1,58 @@
+---
+name: tune-server
+description: Fit one server in mini to how the user works. Measure its real tool results, try trimming rules that cut tokens without hiding data, and propose hiding tools the user never uses. Use when the user asks to tune, trim or shrink a server's responses in mini, or right after they add a server.
+---
+
+# Tune a server in mini
+
+You are fitting one upstream server to how the user works. You measure, try and propose. The user decides. Nothing is saved or hidden until the user approves it.
+
+## Rules
+
+- Measure only with tools that only read. Pick tools whose `readOnlyHint` is `true`. If a tool has no hint, or you are not sure it only reads, ask the user before calling it. Never call a tool that creates, updates, deletes, sends, posts, merges, runs or deploys anything, whatever its hint says.
+- Use only these `config` actions: `status`, `get_projection`, `set_projection`, `hide_tools`. Never `add_server`, `remove_server`, `reload` or `login`.
+- Show the user one before/after table and one hide list. Save a rule or hide a tool only after the user approves that exact rule or that exact list.
+- Keep the user's data private. Report field paths, character counts and your reasons, never field values. Do not paste response samples into issues, PRs, chats or files.
+- When in doubt, keep the field. Ask if a cut might hide something the user needs.
+
+## Steps
+
+1. Run `config` `{"action":"status"}` and pick the server: the one the user named, or ask. If the server is not under `servers` in the reply, stop and tell the user what `status` says about it.
+2. Ask the user which of the server's tools they use, and which they never use. `mini ls SERVER` lists its tools with their hints.
+3. From the tools they use, pick the 3 to 5 that return the most, preferring list and search tools. Choose only read-only ones.
+4. For each, read its current rule: `config` `{"action":"get_projection","server":S,"tool":T}`. A tool name can be written as your tool list shows it. The reply holds only the tool's own rule, never the server-wide `*` rule. `status` lists the rule names each server has, `*` included. If `*` is listed, read the server's file (`servers/S.yaml` in mini's config directory, `~/.mini/` by default) before saving, because a rule for a tool replaces the `*` rule for that tool instead of adding to it.
+5. Measure with small real arguments the user agrees to, such as a repo, project or channel they use. Keep payloads out of your context with a shell:
+   ```bash
+   mini call -r S T 'ARGS' | wc -c     # untrimmed size
+   mini call S T 'ARGS' | wc -c        # size with the saved rule
+   mini call -r S T 'ARGS' | jq -r '[paths(type=="string") as $p
+     | {p: ($p | map(if type=="number" then "[]" else . end) | join(".") | gsub("\\.\\[\\]"; "[]")),
+        n: (getpath($p) | length)}]
+     | group_by(.p) | map({p: .[0].p, total: (map(.n) | add), max: (map(.n) | max)})
+     | sort_by(-.total) | .[:25][] | "\(.total)\t\(.max)\t\(.p)"'
+   ```
+   The last command lists the fields that take the most characters.
+6. Propose a rule per tool, within these limits:
+   - `exclude` only fields that are almost never useful in normal work: URL templates (with `{placeholder}` parts), node IDs no tool accepts, always-empty internal flags, display-only fields such as colors and avatar URLs. A field's name or one empty sample is not enough reason.
+   - Never exclude content (`body`, `description`, `message`, `text`), identifiers, links, or a field the tool lets the caller ask for by name.
+   - Don't cap or raise a lone long text: mini already keeps one far longer than other fields. Add `string_limits` only for a field that repeats across list items.
+   - No `array_limits` that shrink a page the caller asked for. No `include_only` on get tools. On list tools use it only when you can name every field an agent needs, and match the result's top-level shape.
+   - Paths start at the top of the result. `[]` steps into each list item, as in `issues[].labels`. Quote a path that starts with `[`.
+7. Try each rule on a single call, saving nothing:
+   ```bash
+   mini call S T 'ARGS' --projection '{"exclude":["issues[].url"]}' | wc -c
+   ```
+   The rule replaces the saved one for that call only; it does not add to it. It can't be used with `-r`, and `alias` can't be tried. Bad input exits with code 2.
+8. Propose the tools to hide: only tools the user said they never use, and only this server's own tools (`config` and `read` are mini's). Hiding removes a tool from every agent's list, and it can't be called through `mini call` either.
+9. Show the user one table: tool, size before, size after, what each rule cuts and why, and any `read` calls an agent would need now. Under it, list the tools you propose to hide. Say that hiding is undone only by the user, who unticks the tool in `mini config`. You cannot show a tool again, so the list needs the user's explicit approval.
+10. Save only what the user approves:
+    - A rule: `config` `{"action":"set_projection","server":S,"tool":T,"projection":{...}}`. It replaces the tool's whole rule, so start from the rule `get_projection` returned. Do not pass `session_only`.
+    - The hide list: `config` `{"action":"hide_tools","server":S,"tools":[...]}`. Use names as your tool list shows them. It refuses a name that matches no tool of the server, and refuses when the server is not connected. The reply lists what is now hidden.
+
+## Reading a trimmed result
+
+A result that mini trimmed carries a `__mini` notice. It names a `file` and lists the paths that were cut. To get a cut value, call `read` with that `file` and a listed path as `filter`. If a rule would make an agent call `read` often for a field, keep the field.
+
+## Done when
+
+The user has a measured before and after for each tool, every saved rule and every hidden tool was approved, and no tool that writes was called.
