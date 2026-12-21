@@ -5,13 +5,14 @@
 > happens to a `CallToolResult` once a client receives it. Checked 2026-12-20 against source at
 > these commits: Codex `b294c915a6`, OpenCode `b7df66701c`, Pi `8c9aa787a`, pi-mcp-adapter
 > `1382423`, pi-mcp-extension `4e1b243`, Grok Build `2bdd1d6a` (2026-09-29), OpenClaw
-> `b7448f378e27`. Claude Code was checked against its public docs, not source.
+> `b7448f378e27`. Claude Code was checked against its public docs and, for the field
+> handling and the over-limit behaviour, by running version 2.1.353 on 2026-12-21.
 
 ## Size limits
 
 | Client | Limit | Past the limit |
 |---|---|---|
-| Claude Code | 50,000 chars for a successful result with no image. Separate `MAX_MCP_OUTPUT_TOKENS`, default 25,000 tokens (counting method not documented). | Saves the full result to the session's `tool-results` directory and gives the model the path. A tool can raise its own threshold to 500,000 chars with `_meta["anthropic/maxResultSizeChars"]` in its `tools/list` entry. Transcript viewer warns at 10,000 tokens. Error results are not saved: past ~11,000 chars they keep the first and last 5,000. |
+| Claude Code | 50,000 chars for a successful result with no image. Separate `MAX_MCP_OUTPUT_TOKENS`, default 25,000 tokens (counting method not documented). | Saves the full result to the session's `tool-results` directory and gives the model the file path and a preview of about the first 2,000 chars. A tool can raise its own threshold to 500,000 chars with `_meta["anthropic/maxResultSizeChars"]` in its `tools/list` entry. Transcript viewer warns at 10,000 tokens. Error results are not saved: past ~11,000 chars they keep the first and last 5,000. |
 | Codex | Model `truncation_policy` (10,000 tokens for every bundled model) x 1.2 for MCP results, with tokens counted as bytes/4: ~48,000 UTF-8 bytes. Unknown models get 12,000 bytes. | Keeps head and tail 50/50 with a `…N tokens truncated…` marker. Several text blocks share one budget in order: the block that overflows is middle-cut and later text blocks are dropped. The dropped part is not saved anywhere the model can read. Overrides: `tool_output_token_limit`, and per tool `[mcp_servers.<server>.tools.<tool>] output_token_limit`. |
 | OpenCode | 2,000 lines or 51,200 bytes over all text blocks joined. Global `tool_output: {max_lines, max_bytes}` only. | Keeps head and tail (about half each) with a `[lines X-Y of M cut …; full output saved to <file>]` note. Full text is saved under the data directory's `tool-output/` for 7 days. |
 | Pi (built-in MCP) | Direct or deferred mode: 20,480 bytes over all text blocks. Codemode (the default): script output capped at 40,000 chars. | Direct: head and tail, about 10 KB each, full text saved to a temp file. Codemode: head and tail of the script output. |
@@ -24,7 +25,7 @@
 
 | Client | Fields shown |
 |---|---|
-| Claude Code | The docs do not say how `structuredContent` is shown. |
+| Claude Code | `structuredContent` alone when present. Text blocks are dropped, embedded resource text still shows. Otherwise every content block. On `isError` only `content`. |
 | Codex | When `structuredContent` is present and not null, only that, as compact JSON. Every content block is dropped, including on errors. Otherwise every content block. An opt-in flag (off by default) sends both. `isError` and result `_meta` are never shown. |
 | OpenCode | Direct calls: `content` only, and `structuredContent` only when `content` is empty. `_meta` never shown. |
 | Pi (built-in) | Every content block. `structuredContent` only when `content` is empty. `_meta` dropped. |
@@ -58,7 +59,10 @@ Other facts that touch results:
 - Code mode in Pi and OpenCode passes the result to a script uncut, so mini's trimming is the
   only bound there.
 - Clients that drop the end of an oversized result (Codex with several blocks, Grok Build) lose
-  a notice placed last.
+  a notice placed last. Past 50,000 chars Claude Code shows the model only a preview of the
+  start, so a notice placed last is seen only if the model reads the saved file.
+- Claude Code and Codex both show only `structuredContent` when it is present, so a notice must
+  be inside it.
 - Strings with no rule get the 2K default (~500-700 tokens). A cut only saves tokens when the
   agent usually stops at it, which holds for lists and search but not for single-item gets.
 - `read` returns the stored field unprojected. A jq string slice (`.body[5000:]`) fetches only
