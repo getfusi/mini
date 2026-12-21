@@ -42,8 +42,48 @@ func SaveServerPermissions(p SavePermissionsParams) (PermissionsConfig, error) {
 	if err != nil {
 		return PermissionsConfig{}, err
 	}
-	_, err = fileio.EditFile(fileio.EditParams{Path: path, Edit: func(data []byte) ([]byte, error) {
-		return permissionsEdit{path: path, want: want, loaded: loaded}.apply(data)
+	return editPermissions(path, func(current *PermissionsConfig) (PermissionsConfig, error) {
+		if !sameToolsIgnoringOrderAndCase(current, loaded) {
+			return PermissionsConfig{}, ErrPermissionsChanged
+		}
+		return want, nil
+	})
+}
+
+type HideToolsParams struct {
+	ConfigDir, ServerName string
+	Tools                 []string
+}
+
+// HideToolsInServerFile hides tools and returns the permissions as saved.
+func HideToolsInServerFile(p HideToolsParams) (PermissionsConfig, error) {
+	path, err := existingServerPath(p.ConfigDir, p.ServerName)
+	if err != nil {
+		return PermissionsConfig{}, err
+	}
+	return editPermissions(path, func(current *PermissionsConfig) (PermissionsConfig, error) {
+		return savedPermissions(current.AfterHiding(p.Tools))
+	})
+}
+
+// editPermissions gives change the permissions read inside the edit, because working from an earlier read would
+// overwrite a hand edit saved in between.
+func editPermissions(
+	path string, change func(current *PermissionsConfig) (PermissionsConfig, error),
+) (PermissionsConfig, error) {
+	var want PermissionsConfig
+	_, err := fileio.EditFile(fileio.EditParams{Path: path, Edit: func(data []byte) ([]byte, error) {
+		before, doc, err := parseEditableServerFile(path, data)
+		if err != nil {
+			return nil, err
+		}
+		if want, err = change(before.Permissions); err != nil {
+			return nil, err
+		}
+		if samePermissions(before.Permissions, want) {
+			return data, nil
+		}
+		return permissionsEdit{path: path, want: want}.apply(before, doc)
 	}})
 	if err != nil {
 		return PermissionsConfig{}, err
@@ -63,23 +103,12 @@ func savedPermissions(mode NewTools, listed []string) (PermissionsConfig, error)
 }
 
 type permissionsEdit struct {
-	path   string
-	want   PermissionsConfig
-	loaded PermissionsConfig
+	path string
+	want PermissionsConfig
 }
 
-func (e permissionsEdit) apply(data []byte) ([]byte, error) {
-	before, doc, err := parseEditableServerFile(e.path, data)
-	if err != nil {
-		return nil, err
-	}
-	if !sameToolsIgnoringOrderAndCase(before.Permissions, e.loaded) {
-		return nil, ErrPermissionsChanged
-	}
-	if samePermissions(before.Permissions, e.want) {
-		return data, nil
-	}
-	if err = setPermissionsNode(doc.Content[0], e.want); err != nil {
+func (e permissionsEdit) apply(before *ServerConfig, doc *yaml.Node) ([]byte, error) {
+	if err := setPermissionsNode(doc.Content[0], e.want); err != nil {
 		return nil, err
 	}
 	edited, err := encodeServerYAML(doc)

@@ -16,6 +16,7 @@ type configureParams struct {
 	Projection  *config.ProjectionConfig `json:"projection"`
 	ServerCfg   *config.ServerConfig     `json:"config"`
 	SessionOnly bool                     `json:"session_only"`
+	Tools       []string                 `json:"tools"`
 }
 
 func (s *Server) handleConfigure(ctx context.Context, raw json.RawMessage, session *Session) (any, error) {
@@ -36,6 +37,8 @@ func (s *Server) dispatchConfigureAction(ctx context.Context, p configureParams,
 		return s.getProjection(session, p)
 	case "set_projection":
 		return s.setProjection(session, p)
+	case "hide_tools":
+		return s.hideTools(p)
 	case "reload":
 		return s.reloadServerFiles()
 	case "add_server":

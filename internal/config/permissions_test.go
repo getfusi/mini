@@ -146,3 +146,33 @@ func TestMergeLimits(t *testing.T) {
 		})
 	}
 }
+
+func TestPermissionsAfterHiding(t *testing.T) {
+	allow := func(names ...string) *PermissionsConfig {
+		return &PermissionsConfig{NewTools: NewToolsHidden, Visible: names}
+	}
+	tests := []struct {
+		name     string
+		perm     *PermissionsConfig
+		tools    []string
+		wantMode NewTools
+		want     []string
+	}{
+		{
+			name: "adds to hidden by case without repeats", perm: &PermissionsConfig{Hidden: []string{"a"}},
+			tools: []string{"A", "b"}, wantMode: NewToolsVisible, want: []string{"a", "b"},
+		},
+		{
+			name: "under new_tools hidden, removes from visible by case", perm: allow("a", "b"),
+			tools: []string{"A"}, wantMode: NewToolsHidden, want: []string{"b"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mode, got := tt.perm.AfterHiding(tt.tools)
+			if mode != tt.wantMode || !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("AfterHiding(%v) = %q, %v; want %q, %v", tt.tools, mode, got, tt.wantMode, tt.want)
+			}
+		})
+	}
+}

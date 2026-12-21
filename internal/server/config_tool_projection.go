@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/registry"
@@ -37,17 +38,42 @@ func (s *Server) getProjection(session *Session, p configureParams) (any, error)
 	return map[string]any{"tool": toolFullName(p.ServerName, p.Tool), "rules": rules}, nil
 }
 
-func (s *Server) upstreamToolName(server, visibleTool string) (tool string, listed bool) {
-	if entry, ok := s.reg.LookupWithHidden(toolFullName(server, visibleTool)); ok {
+func (s *Server) upstreamToolName(server, seenTool string) (tool string, listed bool) {
+	cuts := prefixCuts(server, seenTool)
+	// cuts first because a client sends mini's advertised name; trying the name as written first would pick a tool literally named server__x
+	for _, candidate := range append(cuts, seenTool) {
+		if tool, ok := s.listedUpstreamTool(server, candidate); ok {
+			return tool, true
+		}
+	}
+	if len(cuts) > 0 {
+		return cuts[len(cuts)-1], false
+	}
+	return seenTool, false
+}
+
+func (s *Server) listedUpstreamTool(server, candidate string) (string, bool) {
+	if entry, ok := s.reg.LookupWithHidden(toolFullName(server, candidate)); ok {
 		return entry.ToolName.UpstreamName, true
 	}
 	if s.isUpstreamConnected(server) {
-		return visibleTool, false
+		return "", false
 	}
-	if tool, ok := s.toolForAlias(server, visibleTool); ok {
-		return tool, true
+	return s.toolForAlias(server, candidate)
+}
+
+func prefixCuts(server, name string) []string {
+	prefix := strings.ToLower(server) + "__"
+	lower := strings.ToLower(name)
+	var cuts []string
+	for offset := 0; ; {
+		i := strings.Index(lower[offset:], prefix)
+		if i < 0 {
+			return cuts
+		}
+		offset += i + len(prefix)
+		cuts = append(cuts, name[offset:])
 	}
-	return visibleTool, false
 }
 
 func (s *Server) toolForAlias(server, alias string) (string, bool) {

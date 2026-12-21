@@ -466,3 +466,47 @@ func (e configToolEnv) setServerProjection(server, tool string) {
 		e.t.Fatalf("set_projection(%s): %s", server, text)
 	}
 }
+
+func newEnvWithOverlappingToolNames(t *testing.T) configToolEnv {
+	t.Helper()
+	e := newConfigToolEnv(t)
+	configtest.WriteServer(t, e.dir, config.ServerConfig{Name: "svc", Command: "run"})
+	if err := e.srv.AddConnection(
+		context.Background(),
+		config.ServerConfig{Name: "svc"},
+		fakeConn("a", "svc__a"),
+	); err != nil {
+		t.Fatal(err)
+	}
+	return e
+}
+
+func TestConfigureProjection_aNameThatOverlapsTheServerPrefixTargetsTheToolWithThatName(t *testing.T) {
+	cases := map[string]string{
+		"svc__svc__a":            "svc__a",
+		"svc__a":                 "a",
+		"mcp__mini__svc__a":      "a",
+		"mcp__mini__svc__svc__a": "svc__a",
+		"a":                      "a",
+	}
+	for requested, want := range cases {
+		other := map[string]string{"a": "svc__a", "svc__a": "a"}[want]
+		t.Run(requested, func(t *testing.T) {
+			e := newEnvWithOverlappingToolNames(t)
+			e.setServerProjection("svc", requested)
+			if e.srv.LiveProjection("svc", want) == nil || e.srv.LiveProjection("svc", other) != nil {
+				t.Errorf("set_projection(%s) did not save the rule under %s alone", requested, want)
+			}
+		})
+	}
+}
+
+func TestConfigureProjection_aNameNoToolMatchesStillFails(t *testing.T) {
+	e := newEnvWithOverlappingToolNames(t)
+
+	text, failed := e.call(map[string]any{"action": "get_projection", "server": "svc", "tool": "svc__nope"})
+
+	if !failed || !strings.Contains(text, `server "svc" has no tool "svc__nope"`) {
+		t.Errorf("get_projection(svc__nope) = %s, failed %v; want the no-such-tool error", text, failed)
+	}
+}

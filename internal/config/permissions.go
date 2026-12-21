@@ -88,6 +88,14 @@ func (p *PermissionsConfig) Listed() []string {
 	return p.Hidden
 }
 
+// AfterHiding returns the mode and list with tools hidden.
+func (p *PermissionsConfig) AfterHiding(tools []string) (NewTools, []string) {
+	if p.NewToolsMode() == NewToolsHidden {
+		return NewToolsHidden, subtractFold(p.Listed(), tools)
+	}
+	return NewToolsVisible, unionFold(p.Listed(), tools)
+}
+
 func (p *PermissionsConfig) validate() error {
 	if p == nil {
 		return nil
