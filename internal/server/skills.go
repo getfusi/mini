@@ -7,8 +7,7 @@ import (
 	"github.com/getfusi/mini/internal/skills"
 )
 
-// mini serves its own skills through the MCP skills extension (SEP-2640).
-// https://github.com/modelcontextprotocol/ext-skills/blob/main/specification/beta/skills.mdx
+// SEP-2640: https://github.com/modelcontextprotocol/ext-skills/blob/main/specification/beta/skills.mdx
 const skillsExtension = "io.modelcontextprotocol/skills"
 
 type skillFile struct {
@@ -51,7 +50,7 @@ func handleSkillsGet(params json.RawMessage) (any, error) {
 	return map[string]any{"skill": newSkillEntry(skill)}, nil
 }
 
-// mini has no resources besides its skills' files, and the extension lets a server leave them unlisted.
+// Empty because skill files are found through skills/list, and the resources spec lets the list be empty.
 func handleResourcesList() (any, error) {
 	return map[string]any{"resources": []any{}}, nil
 }

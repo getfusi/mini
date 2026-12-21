@@ -89,7 +89,6 @@ func requireTuneServerEntry(t *testing.T, listed []skillEntry) {
 	}
 }
 
-// Claude Code refuses a skill whose bytes don't match the listed digest and size, or whose frontmatter differs.
 func requireContentMatchesManifest(t *testing.T, read skillFileContents, entry skillEntry) {
 	t.Helper()
 	if len(read.Contents) != 1 || read.Contents[0].URI != entry.URI || read.Contents[0].MimeType != "text/markdown" {
