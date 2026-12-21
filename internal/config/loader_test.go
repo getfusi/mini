@@ -159,6 +159,35 @@ func TestLoadMalformedServerConfig(t *testing.T) {
 	expectBrokenServer(t, dir, "bad")
 }
 
+func TestLoadServer_aURLWithoutTransportIsAnHTTPServer(t *testing.T) {
+	dir := t.TempDir()
+	testutil.WriteFile(t, filepath.Join(dir, "servers", "api.yaml"), "url: https://example.com/mcp\n")
+	sc := mustLoadOneServer(t, dir)
+	if !sc.IsHTTPTransport() || sc.Transport != config.TransportHTTP {
+		t.Fatalf("transport = %q, want %q, as mini add --url saves it", sc.Transport, config.TransportHTTP)
+	}
+}
+
+func TestLoadServer_aFileThatCannotSayHowToReachTheServerIsBroken(t *testing.T) {
+	for name, tc := range map[string]struct{ file, want string }{
+		"neither url nor command": {file: "tool_timeout: 10s\n", want: "has no url or command"},
+		"url and command without transport": {
+			file: "url: https://example.com/mcp\ncommand: npx\n", want: "has both a url and a command",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "servers", "svc.yaml")
+			testutil.WriteFile(t, path, tc.file)
+			broken := mustLoadServers(t, dir).Broken
+			if len(broken) != 1 || !strings.Contains(broken[0].Err.Error(), path) ||
+				!strings.Contains(broken[0].Err.Error(), tc.want) {
+				t.Fatalf("broken = %+v, want one error naming %s and saying it %s", broken, path, tc.want)
+			}
+		})
+	}
+}
+
 func TestLoadMissingConfigDir_usesDefaults(t *testing.T) {
 	dir := t.TempDir()
 	cfg, servers := mustLoadConfig(t, dir)

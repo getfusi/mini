@@ -32,8 +32,8 @@ mini add NAME (--url URL | -- CMD [ARGS...]) [flags]
 ```
 
 Add a server by its URL with --url, or by the command that starts it after --,
-which passes every argument to the command unchanged. One --from-* flag imports
-another app's servers instead.
+which passes every argument to the command unchanged. To import the servers an AI tool
+has, run mini init --from AGENT|PATH.
 
 Examples:
 
@@ -44,10 +44,6 @@ mini add local -- npx -y server-package
 
 | Flag | Description |
 |---|---|
-| `--from-claude string` | import from Claude Desktop / Claude Code config JSON |
-| `--from-codex string` | import from Codex config.toml |
-| `--from-cursor string` | import from Cursor mcp.json config |
-| `--from-openclaw string` | import from OpenClaw (MoltBot) openclaw.json config |
 | `--header string` | HTTP header as Key=Value (repeatable) |
 | `--no-connect` | skip the connection check and the login |
 | `--url string` | HTTP/SSE server URL |
@@ -82,130 +78,6 @@ Delete stored results that have expired.
 ```
 mini cleanup
 ```
-
-## mini completion
-
-Generate the autocompletion script for the specified shell.
-
-```
-mini completion
-```
-
-Generate the autocompletion script for mini for the specified shell.
-See each sub-command's help for details on how to use the generated script.
-
-## mini completion bash
-
-Generate the autocompletion script for bash.
-
-```
-mini completion bash
-```
-
-Generate the autocompletion script for the bash shell.
-
-This script depends on the 'bash-completion' package.
-If it is not installed already, you can install it via your OS's package manager.
-
-To load completions in your current shell session:
-
-	source <(mini completion bash)
-
-To load completions for every new session, execute once:
-
-#### Linux:
-
-	mini completion bash > /etc/bash_completion.d/mini
-
-#### macOS:
-
-	mini completion bash > $(brew --prefix)/etc/bash_completion.d/mini
-
-You will need to start a new shell for this setup to take effect.
-
-| Flag | Description |
-|---|---|
-| `--no-descriptions` | disable completion descriptions |
-
-## mini completion fish
-
-Generate the autocompletion script for fish.
-
-```
-mini completion fish [flags]
-```
-
-Generate the autocompletion script for the fish shell.
-
-To load completions in your current shell session:
-
-	mini completion fish | source
-
-To load completions for every new session, execute once:
-
-	mini completion fish > ~/.config/fish/completions/mini.fish
-
-You will need to start a new shell for this setup to take effect.
-
-| Flag | Description |
-|---|---|
-| `--no-descriptions` | disable completion descriptions |
-
-## mini completion powershell
-
-Generate the autocompletion script for powershell.
-
-```
-mini completion powershell [flags]
-```
-
-Generate the autocompletion script for powershell.
-
-To load completions in your current shell session:
-
-	mini completion powershell | Out-String | Invoke-Expression
-
-To load completions for every new session, add the output of the above command
-to your powershell profile.
-
-| Flag | Description |
-|---|---|
-| `--no-descriptions` | disable completion descriptions |
-
-## mini completion zsh
-
-Generate the autocompletion script for zsh.
-
-```
-mini completion zsh [flags]
-```
-
-Generate the autocompletion script for the zsh shell.
-
-If shell completion is not already enabled in your environment you will need
-to enable it.  You can execute the following once:
-
-	echo "autoload -U compinit; compinit" >> ~/.zshrc
-
-To load completions in your current shell session:
-
-	source <(mini completion zsh)
-
-To load completions for every new session, execute once:
-
-#### Linux:
-
-	mini completion zsh > "${fpath[1]}/_mini"
-
-#### macOS:
-
-	mini completion zsh > $(brew --prefix)/share/zsh/site-functions/_mini
-
-You will need to start a new shell for this setup to take effect.
-
-| Flag | Description |
-|---|---|
-| `--no-descriptions` | disable completion descriptions |
 
 ## mini config
 

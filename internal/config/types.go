@@ -33,6 +33,18 @@ func ParseTimeoutSpec(spec string, def time.Duration) (TimeoutSpec, error) {
 	return TimeoutSpec{Duration: d, Enabled: true}, nil
 }
 
+// 55s because AI tools give up at about 60s: stopping first means the user sees mini's clear error, not theirs.
+const DefaultToolTimeout = 55 * time.Second
+
+// ToolCallLimit is how long one call to this server may take; bounded is false for tool_timeout: 0.
+func (sc ServerConfig) ToolCallLimit() (limit time.Duration, bounded bool) {
+	ts, err := ParseTimeoutSpec(sc.ToolTimeout, DefaultToolTimeout)
+	if err != nil {
+		return DefaultToolTimeout, true // only a config built in code gets here, because loading rejects an invalid tool_timeout
+	}
+	return ts.Duration, ts.Enabled
+}
+
 type ResponseFormat string
 
 const (
@@ -181,7 +193,7 @@ type ServerConfig struct {
 	// Env vars to set for the subprocess.
 	Env []string `yaml:"env,omitempty"`
 
-	// Transport type: "stdio" (default), "sse", "streamable".
+	// Transport type: "stdio", "http", "sse", "streamable". Left out, it is http for a URL and stdio for a command.
 	Transport TransportKind `yaml:"transport,omitempty"`
 
 	// URL for SSE/streamable transport.
@@ -199,13 +211,11 @@ type ServerConfig struct {
 	// Projections maps tool name → projection config.
 	Projections map[string]*ProjectionConfig `yaml:"-"`
 
-	// ToolTimeout is the per-call deadline (e.g. "30s", "5m"). Default "30s", "0" = no timeout.
+	// ToolTimeout is the per-call deadline (e.g. "30s", "5m"). Default DefaultToolTimeout, "0" = no timeout.
 	// Supports long durations for slow tools (e.g. "10m" for AI-powered analysis).
 	ToolTimeout string `yaml:"tool_timeout,omitempty"`
 
-	// HTTPClientTimeout is the hard deadline on the HTTP transport connection, applied
-	// independently of ToolTimeout as a network-level backstop. Default "60s".
-	// Set to "0" to disable (not recommended for production).
+	// HTTPClientTimeout caps each HTTP request to this server, reading its whole reply included. Unset or "0" = no cap.
 	HTTPClientTimeout string `yaml:"http_client_timeout,omitempty"`
 
 	// HandshakeTimeout is the deadline for each handshake with this upstream, at startup, on

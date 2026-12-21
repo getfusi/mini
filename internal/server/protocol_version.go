@@ -20,7 +20,8 @@ func modernRequestVersion(line []byte) string {
 }
 
 func (s *Server) activateModern(session *Session) {
-	if session.modern.Swap(true) || session.httpSession.Load() {
+	session.modern.Store(true)
+	if session.httpSession.Load() {
 		return
 	}
 	session.markInitialized()

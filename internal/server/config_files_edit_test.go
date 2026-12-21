@@ -5,6 +5,7 @@ package server_test
 import (
 	"maps"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -104,6 +105,35 @@ func TestServerReload_editsThatChangeNoSettings_keepTheConnection(t *testing.T) 
 			}
 			e.assertConnected("svc")
 		})
+	}
+}
+
+func TestServerReload_aMistypedProjection_keepsTheAliasAndAppliesTheEditedHidden(t *testing.T) {
+	e := newServerReloadEnv(t)
+	e.upstream = mcptest.NewHTTP(t, mcptest.Upstream{Tools: append(slices.Clone(pingTools), otherTools...)})
+	e.writeServer(config.ServerConfig{
+		Name: "svc", Transport: "http", URL: e.upstream.URL,
+		Projections: map[string]*config.ProjectionConfig{"ping": {Alias: "check"}},
+	})
+	e.connectConfigured()
+	e.startPoller()
+	if before := toolsList(t, e.srv); !containsName(before, "svc__pong") || !containsName(before, "svc__check") {
+		t.Fatalf("tools before the edit = %v, want svc__pong and svc__check", toolNames(before))
+	}
+
+	testutil.WriteFile(t, e.serverPath("svc"), "transport: http\nurl: "+e.upstream.URL+
+		"\npermissions:\n  hidden: [pong]\nprojections:\n  ping:\n    include_only: 5\n")
+	e.advanceTick()
+
+	tools := toolsList(t, e.srv)
+	if containsName(tools, "svc__pong") {
+		t.Errorf("tools = %v, want svc__pong hidden by the edit", toolNames(tools))
+	}
+	if !containsName(tools, "svc__check") {
+		t.Errorf("tools = %v, want ping still listed under its alias svc__check", toolNames(tools))
+	}
+	if got := strings.Count(e.logs.String(), "projections fail to load"); got != 1 {
+		t.Errorf("logged %d projection warnings, want 1; logs:\n%s", got, e.logs.String())
 	}
 }
 

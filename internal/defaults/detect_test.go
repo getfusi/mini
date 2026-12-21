@@ -27,6 +27,13 @@ func TestMatchKnownServer_knownVendors(t *testing.T) {
 		{name: "linear url", command: "", args: nil, url: "https://linear.app/mcp", want: "linear"},
 		{name: "sentry legacy url", command: "", args: nil, url: "https://mcp.sentry.io", want: "sentry"},
 		{name: "sentry canonical url", command: "", args: nil, url: "https://mcp.sentry.dev/mcp", want: "sentry"},
+		{name: "dropbox url", url: "https://mcp.dropbox.com/mcp", want: "dropbox"},
+		{name: "notion url", url: "https://mcp.notion.com/mcp", want: "notion"},
+		{name: "canva url", url: "https://mcp.canva.com/mcp", want: "canva"},
+		{name: "dropbox website", url: "https://www.dropbox.com/x", want: ""},
+		{name: "canva website", url: "https://canva.com/x", want: ""},
+		{name: "notion rest api", url: "https://api.notion.com/x", want: ""},
+		{name: "notion command", command: "npx", args: []string{"-y", "notion-mcp"}, want: ""},
 		{name: "exact host", command: "", args: nil, url: "https://slack.com/mcp", want: "slack"},
 		{name: "subdomain host", command: "", args: nil, url: "https://mcp.slack.com/mcp", want: "slack"},
 		{

@@ -206,3 +206,28 @@ func callGetData(id int) map[string]any {
 		},
 	}
 }
+
+func TestSetProjection_keepsServerFileWhenInlineProjectionsFailToLoad(t *testing.T) {
+	cases := map[string]string{
+		"broken projection shape":  "command: echo\nprojections:\n  getData:\n    include_only: 5\n",
+		"broken projection format": "command: echo\nprojections:\n  getData:\n    format: unknown\n",
+		"broken server file":       "command: [unclosed\n",
+	}
+	for name, serverYAML := range cases {
+		t.Run(name, func(t *testing.T) {
+			e := newReloadEnv(t, reloadEnvParams{})
+			path := config.ServerPath(e.dir, "svc")
+			testutil.WriteFile(t, path, serverYAML)
+			resp := serve(t, e.srv, callTool("config", map[string]any{
+				"action": "set_projection", "server": "svc", "tool": "getData",
+				"projection": map[string]any{"include_only": []string{"b"}},
+			}))
+			if text := toolResultText(t, resp); !strings.Contains(text, "session_only") {
+				t.Errorf("set_projection = %s, want it refused with a pointer to session_only", text)
+			}
+			if after := string(testutil.ReadFile(t, path)); after != serverYAML {
+				t.Errorf("server file = %q, want %q kept", after, serverYAML)
+			}
+		})
+	}
+}

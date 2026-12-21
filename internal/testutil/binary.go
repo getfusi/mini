@@ -16,6 +16,15 @@ func Binary(t testing.TB, env string) string {
 	return bin
 }
 
+// DisableRaceExitSleep sets GORACE for the binaries a test starts, unless the caller set it: a race-built mini
+// sleeps a second before each successful exit.
+func DisableRaceExitSleep() error {
+	if _, set := os.LookupEnv("GORACE"); set {
+		return nil
+	}
+	return os.Setenv("GORACE", "atexit_sleep_ms=0")
+}
+
 // BinaryFromEnv is Binary for TestMain, which has no testing.TB.
 func BinaryFromEnv(env string) (string, error) {
 	bin := os.Getenv(env)

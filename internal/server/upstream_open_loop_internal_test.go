@@ -68,7 +68,7 @@ func TestAdoptConn_aStoppedIncarnationLeavesTheRegistryAlone(t *testing.T) {
 			config.ServerConfig{Name: "svc"},
 			&transport.FakeConnection{Tools: oldTools},
 		)
-		reconnecting := srv.snapshotUpstreams()[0]
+		reconnecting := srv.upstreams.snapshot()[0]
 
 		if _, err := srv.removeServerFromAgent("svc"); err != nil {
 			t.Fatal(err)
@@ -87,7 +87,7 @@ func TestAdoptConn_aStoppedIncarnationLeavesTheRegistryAlone(t *testing.T) {
 			config.ServerConfig{Name: "svc"},
 			&transport.FakeConnection{Tools: oldTools},
 		)
-		reconnecting := srv.snapshotUpstreams()[0]
+		reconnecting := srv.upstreams.snapshot()[0]
 
 		srv.AddConnection(
 			context.Background(),
@@ -113,11 +113,9 @@ func TestAdoptConn_aReconnectUsesReloadedAliases(t *testing.T) {
 		&transport.FakeConnection{Tools: tools},
 	)
 
-	srv.projections.reload(map[string]map[string]*config.ProjectionConfig{
-		"gh": {"list_pull_requests": {Alias: "new_alias"}},
-	}, config.Servers{})
+	srv.projections.setServer("gh", map[string]*config.ProjectionConfig{"list_pull_requests": {Alias: "new_alias"}})
 
-	upstreams := srv.snapshotUpstreams()
+	upstreams := srv.upstreams.snapshot()
 	if len(upstreams) != 1 {
 		t.Fatalf("expected 1 upstream, got %d", len(upstreams))
 	}

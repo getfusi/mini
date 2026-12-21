@@ -146,12 +146,18 @@ func TestServerReload_savedServer_connectsAndNotifiesAgents(t *testing.T) {
 			setUp(e)
 			agent := openAgent(t, e.srv)
 
-			e.writeServer(config.ServerConfig{Name: "svc", Transport: "http", URL: e.upstream.URL})
+			e.writeServer(config.ServerConfig{
+				Name: "svc", Transport: "http", URL: e.upstream.URL,
+				Projections: map[string]*config.ProjectionConfig{"ping": {IncludeOnly: []string{"a"}}},
+			})
 			e.advanceTick()
 			e.srv.WaitForOpenLoops()
 
 			e.assertConnected("svc", "kept")
 			agent.waitForLine("notifications/tools/list_changed")
+			if got := reloadCount(e.reloadEnv); got != 0 {
+				t.Errorf("logged projections reloaded %d times for a server being added, want 0", got)
+			}
 		})
 	}
 }

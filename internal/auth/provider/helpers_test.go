@@ -46,13 +46,20 @@ func newProviderFixture(t *testing.T, s providerSetup) *providerFixture {
 	if s.Token != nil {
 		saveLoginFor(t, params, s.Token)
 	}
-	p, err := provider.New(params)
+	p, err := newProvider(t, params)
 	if err != nil {
 		t.Fatal(err)
 	}
 	f.provider = p
 	f.params = params
 	return f
+}
+
+func newProvider(t *testing.T, params provider.Params) (transport.AuthorizationProvider, error) {
+	t.Helper()
+	registry := provider.NewRegistry()
+	t.Cleanup(registry.Close)
+	return registry.GetOrCreate(params)
 }
 
 func loginFor(t *testing.T, params provider.Params, token *oauth2.Token) *auth.Login {
@@ -77,14 +84,4 @@ func saveLoginFor(t *testing.T, params provider.Params, token *oauth2.Token) {
 
 func storedToken(expiry time.Time) *oauth2.Token {
 	return &oauth2.Token{AccessToken: "stored-access", RefreshToken: "stored-refresh", Expiry: expiry}
-}
-
-func gateNextTokenRequest(m *authtest.TokenServer) (received <-chan struct{}, release func()) {
-	ready := make(chan struct{})
-	gate := make(chan struct{})
-	m.Mu.Lock()
-	m.HoldReady = ready
-	m.HoldGate = gate
-	m.Mu.Unlock()
-	return ready, func() { close(gate) }
 }

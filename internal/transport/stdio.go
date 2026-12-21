@@ -28,6 +28,8 @@ type StdioConnection struct {
 	command       StdioCommand
 	clock         clock.Clock
 	modernVersion atomic.Pointer[string]
+	sawNonMCPLine atomic.Bool
+	sawMCPMessage atomic.Bool
 	writeGate     chan struct{} // not a mutex, so a cancelled writer can stop waiting
 	listenMu      sync.Mutex
 	listen        *stdioSubscription
@@ -49,11 +51,7 @@ func NewStdioConnection(ctx context.Context, p StdioCommand) (*StdioConnection, 
 	if err != nil {
 		return nil, err
 	}
-	c, err = c.negotiate(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("MCP connection setup: %w", err)
-	}
-	return c, nil
+	return c.negotiate(ctx)
 }
 
 // Only a child that outlives the server holds stderr open past the kill, and its output no longer matters.

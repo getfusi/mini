@@ -76,15 +76,6 @@ func socketTransport(socket string) *http.Transport {
 	}
 }
 
-func Start(configDir string, timeout time.Duration, clock clock.Clock) error {
-	return withSpawnLock(configDir, func() error {
-		if Running(configDir) {
-			return nil
-		}
-		return spawnAndWait(configDir, timeout, clock)
-	})
-}
-
 // withSpawnLock runs fn holding the spawn lock, so each decision to stop or start a daemon sees
 // what earlier lock holders left running.
 func withSpawnLock(configDir string, fn func() error) error {

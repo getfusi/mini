@@ -107,6 +107,7 @@ pull_request_read:
   string_limits:
     body: 25000
     patch: 5000
+    diff: 25000
   exclude:
     - "user.avatar_url"
     - "[].user.avatar_url"
@@ -115,6 +116,16 @@ list_commits:
   exclude:
     - "[].author.avatar_url"
     - "[].committer.avatar_url"
+
+search_commits:
+  exclude:
+    - "items[].author.avatar_url"
+    - "items[].committer.avatar_url"
+
+actions_list:
+  exclude:
+    - "workflow_runs.workflow_runs[].actor.avatar_url"
+    - "workflow_runs.workflow_runs[].triggering_actor.avatar_url"
 
 get_commit:
   string_limits:

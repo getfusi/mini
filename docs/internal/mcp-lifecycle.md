@@ -162,8 +162,9 @@ so transparent forwarding preserves the upstream result envelope.
 
 ### Connecting upstreams
 
-At startup mini connects each configured upstream
-([`buildAndConnectServer`](../../cmd/mini/main.go)) —
+At startup mini connects each enabled upstream
+([`buildAndStart`](../../cmd/mini/main.go) calls
+[`Server.ConnectUpstreams`](../../internal/server/upstream_replace.go)) —
 a Layer-2 handshake per upstream — and exposes their tools through Layer 1. In daemon mode those
 connections live in the
 [daemon](../../cmd/mini/daemon.go),

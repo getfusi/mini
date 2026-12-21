@@ -13,9 +13,10 @@ import (
 )
 
 type OAuthMCPServerParams struct {
-	AuthServerURL   string
-	BlockConnecting bool
-	FailConnecting  bool
+	AuthServerURL      string
+	BlockConnecting    bool
+	FailConnecting     bool
+	RevokedAccessToken string
 }
 
 // OAuthMCPServer is an MCP server that needs a token from AuthServerURL: a request without one
@@ -62,7 +63,7 @@ func oauthMCPHandler(p oauthMCPHandlerParams) http.Handler {
 			})
 			return
 		}
-		if r.Header.Get("Authorization") == "" || p.revoked.Load() {
+		if !p.accepts(r.Header.Get("Authorization")) {
 			Challenge{ResourceMetadata: "http://" + r.Host + "/.well-known/oauth-protected-resource"}.Write(w)
 			return
 		}
@@ -77,6 +78,11 @@ func oauthMCPHandler(p oauthMCPHandlerParams) http.Handler {
 		}
 		mcp.ServeHTTP(w, r)
 	})
+}
+
+func (p oauthMCPHandlerParams) accepts(authorization string) bool {
+	revoked := p.RevokedAccessToken != "" && authorization == "Bearer "+p.RevokedAccessToken
+	return authorization != "" && !revoked && !p.revoked.Load()
 }
 
 func getDataHandler() *mcptest.Handler {

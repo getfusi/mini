@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/fileio"
@@ -17,10 +18,14 @@ import (
 
 var challengeMu sync.Mutex
 
+// After a day a challenge no longer reflects why the user is logging in.
+const challengeLifetime = 24 * time.Hour
+
 type Challenge struct {
-	ServerURL       string `json:"server_url"`
-	WWWAuthenticate string `json:"www_authenticate"`
-	StatusCode      int    `json:"status_code"`
+	ServerURL       string    `json:"server_url"`
+	WWWAuthenticate string    `json:"www_authenticate"`
+	StatusCode      int       `json:"status_code"`
+	SavedAt         time.Time `json:"saved_at"`
 }
 
 func saveChallenge(dir, name string, challenge Challenge) error {
@@ -60,6 +65,27 @@ func loadChallenge(dir, name, serverURL string) (*Challenge, error) {
 	return &challenge, nil
 }
 
+func loadOrClearExpiredChallenge(p BeginLoginParams, serverURL string) *Challenge {
+	challengeMu.Lock()
+	defer challengeMu.Unlock()
+	challenge, err := loadChallenge(p.ConfigDir, p.ServerName, serverURL)
+	if err != nil {
+		return nil
+	}
+	if p.Clock.Since(challenge.SavedAt) < challengeLifetime {
+		return challenge
+	}
+	if err := os.Remove(challengePath(p.ConfigDir, p.ServerName)); err != nil && !IsNotFound(err) {
+		slog.Warn("could not remove expired authorization challenge", "server", p.ServerName, "error", err)
+	}
+	return nil
+}
+
+func (c Challenge) equal(other Challenge) bool {
+	return c.ServerURL == other.ServerURL && c.WWWAuthenticate == other.WWWAuthenticate &&
+		c.StatusCode == other.StatusCode && c.SavedAt.Equal(other.SavedAt)
+}
+
 func (c Challenge) valid() bool {
 	return c.ServerURL != "" && ValidAuthorizationChallenge(c.StatusCode, c.WWWAuthenticate)
 }
@@ -96,7 +122,7 @@ func clearConsumedChallenge(dir, name string, consumed *Challenge) {
 	challengeMu.Lock()
 	defer challengeMu.Unlock()
 	current, err := loadChallenge(dir, name, consumed.ServerURL)
-	if err != nil || *current != *consumed {
+	if err != nil || !current.equal(*consumed) {
 		return
 	}
 	if err := os.Remove(challengePath(dir, name)); err != nil && !IsNotFound(err) {

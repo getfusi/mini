@@ -1,0 +1,11 @@
+# Philosophy: docs/internal/default-config-philosophy.md
+# Each result holds one whole document.
+
+get_file_content:
+  string_limits:
+    content: 25000
+
+run_file_content_extraction:
+  string_limits:
+    markdown: 25000
+    text: 25000

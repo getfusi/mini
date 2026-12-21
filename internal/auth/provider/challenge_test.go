@@ -40,7 +40,7 @@ func TestHTTP403PersistsScopeChallengeThroughProvider(t *testing.T) {
 		ConfigDir: dir, ServerName: sc.Name, Server: sc,
 		Token: &oauth2.Token{AccessToken: "access", TokenType: "Bearer"},
 	})
-	p, err := provider.New(provider.Params{
+	p, err := newProvider(t, provider.Params{
 		AuthConfig: sc.Auth, ConfigDir: dir, ServerName: sc.Name, ServerURL: sc.URL, Clock: clk,
 	})
 	if err != nil {
@@ -62,7 +62,7 @@ func TestHTTP403PersistsScopeChallengeThroughProvider(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantHeader := `Basic realm="ignored", Bearer error="insufficient_scope", scope="mcp:write"`
-	if got.StatusCode != http.StatusForbidden || got.WWWAuthenticate != wantHeader {
-		t.Fatalf("stored challenge = %#v", got)
+	if got.StatusCode != http.StatusForbidden || got.WWWAuthenticate != wantHeader || !got.SavedAt.Equal(clk.Now()) {
+		t.Fatalf("stored challenge = %#v, want it saved at %v", got, clk.Now())
 	}
 }

@@ -74,32 +74,16 @@ func (s *Store) loadExisting() {
 }
 
 func (s *Store) loadEntry(e os.DirEntry, now time.Time) {
-	name := e.Name()
-	if e.IsDir() || filepath.Ext(name) != ".json" || strings.Contains(name, ".raw.") {
-		return
-	}
-	created, ok := parseTimestamp(name)
+	expires, ok := responseExpiry(e, s.ttl)
 	if !ok {
 		return
 	}
-	s.storeEntryIfFresh(storeEntryParams{entry: e, name: name, created: created, now: now})
-}
-
-type storeEntryParams struct {
-	entry   os.DirEntry
-	name    string
-	created time.Time
-	now     time.Time
-}
-
-func (s *Store) storeEntryIfFresh(p storeEntryParams) {
-	path := filepath.Join(s.dir, p.name)
-	expires := p.created.Add(s.ttl)
-	if expires.Before(p.now) {
+	path := filepath.Join(s.dir, e.Name())
+	if isExpired(expires, now) {
 		warnRemoveErr(os.Remove(path))
 		return
 	}
-	info, err := p.entry.Info()
+	info, err := e.Info()
 	if err != nil {
 		return
 	}
@@ -107,14 +91,30 @@ func (s *Store) storeEntryIfFresh(p storeEntryParams) {
 	s.usedBytes += info.Size()
 }
 
-func parseTimestamp(name string) (time.Time, bool) {
-	base := strings.TrimSuffix(name, filepath.Ext(name))
-	part := base
-	if idx := strings.IndexByte(base, '_'); idx > 0 {
-		part = base[:idx]
+// responseExpiry takes a response's age from its name, so a copied or touched file keeps its age.
+func responseExpiry(e os.DirEntry, ttl time.Duration) (expires time.Time, ok bool) {
+	if e.IsDir() {
+		return time.Time{}, false
 	}
-	n, err := strconv.ParseInt(part, 10, 64)
-	if err != nil || n <= 0 {
+	created, ok := parseTimestamp(e.Name())
+	if !ok {
+		return time.Time{}, false
+	}
+	return created.Add(ttl), true
+}
+
+func isExpired(expires, now time.Time) bool {
+	return !expires.After(now)
+}
+
+func parseTimestamp(name string) (time.Time, bool) {
+	key, isJSON := strings.CutSuffix(name, ".json")
+	if !isJSON || !keyPattern.MatchString(key) {
+		return time.Time{}, false
+	}
+	millis, _, _ := strings.Cut(key, "_")
+	n, err := strconv.ParseInt(millis, 10, 64)
+	if err != nil {
 		return time.Time{}, false
 	}
 	return time.UnixMilli(n), true

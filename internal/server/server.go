@@ -30,14 +30,14 @@ type Server struct {
 	clock            clock.Clock
 	daemonAuthToken  string
 	providerRegistry *provider.Registry
-	// Held across each add_server, remove_server and config check of one name, so its saved and live states agree.
+	// Held across each change that writes one name's saved file or replaces its running server, so the two agree.
 	serverLocks nameLocks
-	// Lock ordering: serverLocks → persistMu → u.mu → logins.mu; upstreamSet.mu, the projections' and
+	// Lock ordering: serverLocks → u.mu → logins.mu; upstreamSet.mu, the projections', loggedProblems' and
 	// registry's locks and the goroutineGroups are leaves.
-	persistMu  sync.Mutex
-	logins     *logins
-	reloadLoop backgroundLoop
-	configPage *configui.Manager
+	logins         *logins
+	loggedProblems loggedProblems
+	reloadLoop     backgroundLoop
+	configPage     *configui.Manager
 }
 
 func (s *Server) ToolCount(serverName string) int {

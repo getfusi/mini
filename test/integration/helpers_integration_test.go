@@ -46,6 +46,9 @@ func TestMain(m *testing.M) {
 	if err == nil {
 		fakemcpBin, err = testutil.BinaryFromEnv("FAKEMCP_BIN")
 	}
+	if err == nil {
+		err = testutil.DisableRaceExitSleep()
+	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
@@ -183,19 +186,6 @@ func startFakeMCPProcess(t *testing.T, fixtures string) io.Reader {
 	return stderrPipe
 }
 
-type startFakeMCPParams struct {
-	ConfigDir  string
-	ServerName string
-	Fixtures   string
-}
-
-func startFakeMCP(t *testing.T, p startFakeMCPParams) *FakeMCPControl {
-	t.Helper()
-	addr := readControlAddr(t, startFakeMCPProcess(t, p.Fixtures))
-	writeFakeServer(t, p.ConfigDir, fakeServerParams{ServerName: p.ServerName, Fixtures: p.Fixtures})
-	return &FakeMCPControl{addr: addr, t: t}
-}
-
 func scanForControlAddr(r io.Reader) (string, error) {
 	scanner := bufio.NewScanner(r)
 	for scanner.Scan() {
@@ -244,16 +234,6 @@ func (c *FakeMCPControl) SetFault(f map[string]any) {
 	if resp.StatusCode != http.StatusNoContent {
 		c.t.Fatalf("SetFault %s: status %d", body, resp.StatusCode)
 	}
-}
-
-func (c *FakeMCPControl) ClearFaults() {
-	c.t.Helper()
-	req, _ := http.NewRequest(http.MethodDelete, "http://"+c.addr+"/fault", nil)
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		c.t.Fatalf("ClearFaults: %v", err)
-	}
-	resp.Body.Close()
 }
 
 type mcpResult struct {
@@ -761,25 +741,17 @@ func mockFixtureDir(t *testing.T, fixtures map[string]string) string {
 	return dir
 }
 
-func backdateFile(t *testing.T, path string, age time.Duration) {
+func backdateResponse(t *testing.T, path string, age time.Duration) string {
 	t.Helper()
-	ts := time.Now().Add(-age)
-	if err := os.Chtimes(path, ts, ts); err != nil {
+	backdated := filepath.Join(filepath.Dir(path), responseFileName(time.Now().Add(-age)))
+	if err := os.Rename(path, backdated); err != nil {
 		t.Fatalf("backdate %s: %v", path, err)
 	}
+	return backdated
 }
 
-func writeOversizedFile(t *testing.T, limitBytes int) string {
-	t.Helper()
-	path := filepath.Join(t.TempDir(), "oversized.json")
-	f, err := os.Create(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.Write([]byte(`{"mcpServers": {}}`)) //nolint:errcheck
-	f.Write(make([]byte, limitBytes+1))   //nolint:errcheck
-	f.Close()
-	return path
+func responseFileName(written time.Time) string {
+	return fmt.Sprintf("%d.json", written.UnixMilli())
 }
 
 func mustUnmarshal(t *testing.T, data []byte, v any) {
@@ -806,6 +778,24 @@ func addServerViaRPC(t *testing.T, p addServerParams) (isErr bool, text string) 
 	})
 	txt, isErr := parseToolCallResult(raw)
 	return isErr, txt
+}
+
+func listedToolNames(t *testing.T, client *mcpClient) []string {
+	t.Helper()
+	raw := client.mustCall("tools/list", nil)
+	var result struct {
+		Tools []struct {
+			Name string `json:"name"`
+		} `json:"tools"`
+	}
+	if err := json.Unmarshal(raw, &result); err != nil {
+		t.Fatalf("parse tools/list: %v\nraw: %s", err, raw)
+	}
+	names := make([]string, len(result.Tools))
+	for i, tool := range result.Tools {
+		names[i] = tool.Name
+	}
+	return names
 }
 
 func (c *mcpClient) listTools() string {

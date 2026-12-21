@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/getfusi/mini/internal/auth/provider"
 	"github.com/getfusi/mini/internal/clock"
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/invoke"
@@ -41,10 +43,7 @@ func newCallCmd(opts *rootOptions) *cobra.Command {
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			runCallCmd(runCallParams{
-				configDir: opts.configDir, args: args, flags: f,
-			})
-			return nil
+			return runCallCmd(runCallParams{configDir: opts.configDir, args: args, flags: f})
 		},
 	}
 	addCallOutputFlags(cmd, &f)
@@ -102,36 +101,50 @@ type callContext struct {
 	toolName   string
 	params     map[string]any
 	clock      clock.Clock
+	flags      callFlags
 }
 
-func runCallCmd(p runCallParams) {
-	cc := parseCallContext(p.configDir, p.args)
-	cc.clock = clock.System()
-	exitIfHidden(cc.sc, cc.toolName)
-
+func runCallCmd(p runCallParams) error {
+	cc, err := parseCallContext(p.configDir, p.args)
+	if err != nil {
+		return &exitError{code: 2, err: err}
+	}
+	cc.clock, cc.flags = clock.System(), p.flags
+	if cc.sc.Permissions.Hides(cc.toolName) {
+		return fmt.Errorf("tool not found: %s", cc.toolName)
+	}
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
-
-	conn := mustDialCall(ctx, p.configDir, cc)
-	defer conn.Close() //nolint:errcheck // The call result is authoritative; closing a killed stdio process may report its exit status.
-
-	projCfg := config.ProjectionForTool(cc.sc.Projections, cc.toolName)
-	projFormat := config.ProjectionFormat(projCfg)
-	mode := resolveCallOutput(p.flags, projFormat, cc.cfg.ResponseFormat)
-	if mode == callOutputRaw {
-		executeRaw(ctx, conn, cc)
-		return
+	conn, err := dialCall(ctx, cc, newProviderRegistry(ctx))
+	if err != nil {
+		return &exitError{code: 2, err: err}
 	}
-	executeProjected(executeProjectedParams{ctx: ctx, conn: conn, call: cc, mode: mode})
+	defer conn.Close() //nolint:errcheck // The call result is authoritative; closing a killed stdio process may report its exit status.
+	return callTool(ctx, conn, cc)
 }
 
-func parseCallContext(configDir string, args []string) callContext {
-	params, ok := parseParams(args)
-	if !ok {
-		os.Exit(2)
+func callTool(ctx context.Context, conn transport.Connection, cc callContext) error {
+	if err := invoke.Ready(ctx, conn, cc.dialParams(nil)); err != nil {
+		return cc.explainLogin(err)
+	}
+	projFormat := config.ProjectionFormat(config.ProjectionForTool(cc.sc.Projections, cc.toolName))
+	mode := resolveCallOutput(cc.flags, projFormat, cc.cfg.ResponseFormat)
+	if mode == callOutputRaw {
+		return executeRaw(ctx, conn, cc)
+	}
+	return executeProjected(executeProjectedParams{ctx: ctx, conn: conn, call: cc, mode: mode})
+}
+
+func parseCallContext(configDir string, args []string) (callContext, error) {
+	params, err := parseParams(args)
+	if err != nil {
+		return callContext{}, err
 	}
 	serverName, toolName := args[0], args[1]
-	cfg, sc := loadCallCtx(configDir, serverName)
+	cfg, sc, err := loadOneServer(configDir, serverName, os.Stderr)
+	if err != nil {
+		return callContext{}, err
+	}
 	return callContext{
 		cfg:        cfg,
 		sc:         sc,
@@ -139,71 +152,53 @@ func parseCallContext(configDir string, args []string) callContext {
 		serverName: serverName,
 		toolName:   toolName,
 		params:     params,
+	}, nil
+}
+
+func (cc callContext) dialParams(providers *provider.Registry) invoke.DialParams {
+	return invoke.DialParams{
+		Logger: textLogger(os.Stderr, slog.LevelError), Config: cc.cfg, Server: *cc.sc, Clock: cc.clock,
+		ConfigDir: cc.configDir, ProviderRegistry: providers,
 	}
 }
 
-func loadCallCtx(configDir, serverName string) (*config.Config, *config.ServerConfig) {
-	cfg, sc, err := loadOneServer(configDir, serverName, os.Stderr)
-	if err != nil {
-		printNotice(os.Stderr, "mini: %v\n", err)
-		os.Exit(2)
-	}
-	return cfg, sc
+func dialCall(ctx context.Context, cc callContext, providers *provider.Registry) (transport.Connection, error) {
+	return invoke.DialWithinHandshake(ctx, cc.dialParams(providers))
 }
 
-func exitIfHidden(sc *config.ServerConfig, toolName string) {
-	if sc.Permissions.Hides(toolName) {
-		fmt.Fprintf(os.Stderr, "mini: tool not found: %s\n", toolName)
-		os.Exit(1)
-	}
+func (cc callContext) explainLogin(err error) error {
+	return cmp.Or(loginRemedy(loginRemedyParams{configDir: cc.configDir, server: *cc.sc}, err), err)
 }
 
-func mustDialCall(ctx context.Context, configDir string, cc callContext) transport.Connection {
-	logger := textLogger(os.Stderr, slog.LevelError)
-	server := withLoginToken(ctx, configDir, *cc.sc)
-	conn, err := invoke.Dial(ctx, invoke.DialParams{Logger: logger, Config: cc.cfg, Server: server, Clock: cc.clock})
-	if err != nil {
-		printNotice(os.Stderr, "mini: connect to %s: %v\n", cc.serverName, err)
-		os.Exit(2)
-	}
-	return conn
-}
-
-func executeRaw(ctx context.Context, conn transport.Connection, cc callContext) {
-	raw, _, err := invoke.InvokeRaw(
+func executeRaw(ctx context.Context, conn transport.Connection, cc callContext) error {
+	raw, err := invoke.InvokeRaw(
 		ctx,
 		invoke.InvokeRawParams{
-			Clock: cc.clock, Conn: conn, Server: cc.serverName, Tool: cc.toolName, Params: cc.params,
+			Conn: conn, Server: *cc.sc, ConfigDir: cc.configDir, Tool: cc.toolName, Params: cc.params,
 		},
 	)
-	recordAuthorizationFailure(cc.configDir, *cc.sc, err)
-	err = signInRemedy(signInRemedyParams{configDir: cc.configDir, server: *cc.sc}, err)
 	if err != nil {
-		printNotice(os.Stderr, "mini: %v\n", err)
-		os.Exit(1)
+		return cc.explainLogin(err)
 	}
 	fmt.Println(string(raw))
+	return nil
 }
 
-func executeProjected(p executeProjectedParams) {
+func executeProjected(p executeProjectedParams) error {
 	store, err := openCallStore(p.call.cfg, p.call.configDir, p.call.clock)
 	if err != nil {
-		if closeErr := p.conn.Close(); closeErr != nil {
-			err = fmt.Errorf("%w (close upstream: %w)", err, closeErr)
-		}
-		exitOnCallError(err)
-		return
+		return err
 	}
 	defer store.Close()
 
-	result, err := invoke.Invoke(p.ctx, buildInvokeParams(p.conn, p.call, store))
-	recordAuthorizationFailure(p.call.configDir, *p.call.sc, err)
-	if toolRefused(err, result) {
+	env, err := invoke.Invoke(p.ctx, buildInvokeParams(p.conn, p.call, store))
+	if errors.Is(err, invoke.ErrToolReturnedError) {
 		hintArguments(p.call)
 	}
-	exitOnCallError(signInRemedy(signInRemedyParams{configDir: p.call.configDir, server: *p.call.sc}, err))
-	exitOnEnvelopeError(result.Envelope)
-	exitOnCallError(printCallOutput(result.Envelope, p.mode))
+	if err != nil {
+		return p.call.explainLogin(err)
+	}
+	return printCallOutput(env, p.mode)
 }
 
 func openCallStore(cfg *config.Config, configDir string, clock clock.Clock) (*response.Store, error) {
@@ -218,30 +213,15 @@ func openCallStore(cfg *config.Config, configDir string, clock clock.Clock) (*re
 
 func buildInvokeParams(conn transport.Connection, cc callContext, store *response.Store) invoke.InvokeParams {
 	return invoke.InvokeParams{
-		Server:   cc.serverName,
-		Tool:     cc.toolName,
-		Params:   cc.params,
-		Conn:     conn,
-		ProjCfg:  config.ProjectionForTool(cc.sc.Projections, cc.toolName),
-		ProjDefs: projection.DefaultsFrom(cc.cfg),
-		Builder:  response.NewBuilder(store),
-		Clock:    cc.clock,
+		Server:    *cc.sc,
+		ConfigDir: cc.configDir,
+		Tool:      cc.toolName,
+		Params:    cc.params,
+		Conn:      conn,
+		ProjCfg:   config.ProjectionForTool(cc.sc.Projections, cc.toolName),
+		ProjDefs:  projection.DefaultsFrom(cc.cfg),
+		Builder:   response.NewBuilder(store),
 	}
-}
-
-func exitOnCallError(err error) {
-	if err == nil {
-		return
-	}
-	printNotice(os.Stderr, "mini: %v\n", err)
-	os.Exit(1)
-}
-
-func toolRefused(err error, result *invoke.InvokeResult) bool {
-	if err != nil {
-		return errors.Is(err, invoke.ErrToolReturnedError)
-	}
-	return result != nil && result.Envelope != nil && result.Envelope.Error != ""
 }
 
 func hintArguments(cc callContext) {
@@ -256,29 +236,19 @@ func hintArguments(cc callContext) {
 	}
 }
 
-func exitOnEnvelopeError(env *response.Envelope) {
-	if env.Error == "" {
-		return
-	}
-	printNotice(os.Stderr, "mini: tool error: %s\n", env.Message)
-	os.Exit(1)
-}
-
-func parseParams(pos []string) (map[string]any, bool) {
+func parseParams(pos []string) (map[string]any, error) {
 	if len(pos) < 3 {
-		return map[string]any{}, true
+		return map[string]any{}, nil
 	}
 	raw, err := readParamBytes(pos[2])
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "mini: read stdin: %v\n", err)
-		return nil, false
+		return nil, fmt.Errorf("read stdin: %w", err)
 	}
 	var params map[string]any
 	if err := json.Unmarshal(raw, &params); err != nil {
-		fmt.Fprintf(os.Stderr, "mini: PARAMS must be a JSON object such as '{\"name\": \"value\"}': %v\n", err)
-		return nil, false
+		return nil, fmt.Errorf("PARAMS must be a JSON object such as '{\"name\": \"value\"}': %w", err)
 	}
-	return params, true
+	return params, nil
 }
 
 func readParamBytes(arg string) ([]byte, error) {

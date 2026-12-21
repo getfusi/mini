@@ -60,10 +60,7 @@ func (s *Server) saveAndConnect(ctx context.Context, sc config.ServerConfig) err
 	}
 	// A token refresh or login for the name's earlier server may still run and save a token the new server picks up.
 	s.remove(sc.Name, retireRemoved)
-	err := s.changeSavedFiles(func() error {
-		_, err := ops.AddServer(s.configDir, sc)
-		return err
-	})
+	_, err := ops.AddServer(s.configDir, sc)
 	var existing *ops.ExistingServerError
 	if errors.As(err, &existing) {
 		return errAlreadyConfigured(existing.SavedName)
@@ -109,14 +106,7 @@ func (s *Server) rollBackAdd(name string) error {
 }
 
 func (s *Server) removeSavedFiles(name string) error {
-	return s.changeSavedFiles(func() error { return ops.RemoveServer(s.configDir, name) })
-}
-
-// changeSavedFiles keeps set_projection out; the caller holds the name's lock and has stopped what ran under it.
-func (s *Server) changeSavedFiles(change func() error) error {
-	s.persistMu.Lock()
-	defer s.persistMu.Unlock()
-	return change()
+	return ops.RemoveServer(s.configDir, name)
 }
 
 func errAlreadyRunning(name string) error {
@@ -166,7 +156,7 @@ func (s *Server) agentServerConfig(req agentServerRequest) (config.ServerConfig,
 		Args:       raw.Args,
 		AgentAdded: true,
 	}
-	if err := s.checkAgentTransport(sc); err != nil {
+	if err := s.resolveAgentTransport(&sc); err != nil {
 		return config.ServerConfig{}, err
 	}
 	return sc, nil
@@ -180,7 +170,10 @@ func agentServerName(server, configName string) (string, error) {
 	return name, validateServerName(name)
 }
 
-func (s *Server) checkAgentTransport(sc config.ServerConfig) error {
+func (s *Server) resolveAgentTransport(sc *config.ServerConfig) error {
+	if err := sc.InferTransport(); err != nil {
+		return fmt.Errorf("config %w", err)
+	}
 	if !sc.IsHTTPTransport() {
 		if !s.cfg.DangerousAllowRuntimeStdio {
 			return errors.New(

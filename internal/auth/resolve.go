@@ -18,13 +18,6 @@ func ValidateOAuthServer(serverName string, sc config.ServerConfig) error {
 	return nil
 }
 
-func ApplyBearerToken(sc *config.ServerConfig, accessToken string) {
-	if sc.Headers == nil {
-		sc.Headers = make(map[string]string)
-	}
-	sc.Headers[sc.Auth.HeaderName()] = "Bearer " + accessToken
-}
-
 type resolvedLogin struct {
 	Client     LoginClient
 	Issuer     ExpectedIssuer
@@ -60,7 +53,7 @@ func (f *oauthHTTPFlow) resolveLogin(
 	a := sc.Auth
 	resolved := resolvedLogin{ServerName: p.ServerName, ServerURL: serverURL, flow: f}
 	clearSecretWithoutClientID(a)
-	challenge := savedChallenge(p.ConfigDir, p.ServerName, sc.URL)
+	challenge := loadOrClearExpiredChallenge(p, sc.URL)
 	meta, issuer, err := f.discoverForLogin(ctx, sc, challenge)
 	if err != nil {
 		return resolvedLogin{}, err
@@ -83,14 +76,6 @@ func clearSecretWithoutClientID(a *config.AuthConfig) {
 		// A configured secret belongs to a configured client; never send it with a registered or CIMD id.
 		a.ClientSecret, a.TokenEndpointAuthMethod = "", ""
 	}
-}
-
-func savedChallenge(configDir, serverName, serverURL string) *Challenge {
-	challenge, err := loadChallenge(configDir, serverName, serverURL)
-	if err != nil {
-		return nil
-	}
-	return challenge
 }
 
 func (f *oauthHTTPFlow) discoverForLogin(

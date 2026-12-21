@@ -1,12 +1,14 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"os"
 
 	"github.com/spf13/cobra"
 
+	"github.com/getfusi/mini/internal/auth/provider"
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/version"
 )
@@ -47,6 +49,7 @@ func configureRootCmd(root *cobra.Command, opts *rootOptions) {
 	root.SetVersionTemplate("{{.Version}}\n")
 	root.SilenceUsage = true
 	root.SilenceErrors = true
+	root.CompletionOptions.DisableDefaultCmd = true
 	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error { return usageErrf("%v", err) })
 	root.PersistentFlags().StringVar(&opts.configDir, "config", opts.configDir, "use the config directory `DIR`")
 	root.PersistentPreRunE = func(cmd *cobra.Command, _ []string) error {
@@ -73,6 +76,19 @@ func logToFileWhileRunning(cmd *cobra.Command, opts *rootOptions) {
 		}
 		return run(c, args)
 	}
+}
+
+func newProviderRegistry(ctx context.Context) *provider.Registry {
+	providers := provider.NewRegistryReportingPersistFailures(func(serverName string, err error) {
+		printNotice(
+			os.Stderr,
+			"mini: renewed the login for %s but couldn't save it: %v. The next command may ask you to log in again.\n",
+			serverName,
+			err,
+		)
+	})
+	context.AfterFunc(ctx, providers.Close) // a token refresh runs on the registry's lifetime, not on ctx
+	return providers
 }
 
 func configFreeCommand(cmd *cobra.Command) bool {

@@ -14,9 +14,8 @@ import (
 	"github.com/getfusi/mini/internal/transport"
 )
 
-// PlainError says a connection failure in one sentence with the server's URL, for mini status, the
-// config page and mini add. Unwrap keeps the whole chain, so errors.Is and the debug log still see
-// what went wrong underneath.
+// PlainError says a failure in one sentence a user can act on. Unwrap keeps the whole chain, so errors.Is
+// and the debug log still see what went wrong underneath.
 type PlainError struct {
 	Msg string
 	Err error

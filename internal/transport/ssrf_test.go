@@ -52,7 +52,7 @@ func TestValidateURL(t *testing.T) {
 	}
 }
 
-func TestSSRFSafeDialer_BlocksPrivateIPs(t *testing.T) {
+func TestSSRFPolicyDialContext_BlocksPrivateIPs(t *testing.T) {
 	cases := []struct {
 		name string
 		addr string
@@ -66,7 +66,7 @@ func TestSSRFSafeDialer_BlocksPrivateIPs(t *testing.T) {
 		{"benchmarking 198.18.x", "198.18.0.1:80"},
 		{"reserved 240.x", "240.0.0.1:80"},
 	}
-	d := SSRFSafeDialer()
+	d := (SSRFPolicy{}).DialContext()
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := d(t.Context(), "tcp", tc.addr)
@@ -75,8 +75,8 @@ func TestSSRFSafeDialer_BlocksPrivateIPs(t *testing.T) {
 	}
 }
 
-func TestSSRFSafeDialer_HostnameResolvingToLoopback_Blocked(t *testing.T) {
-	d := SSRFSafeDialer()
+func TestSSRFPolicyDialContext_HostnameResolvingToLoopback_Blocked(t *testing.T) {
+	d := (SSRFPolicy{}).DialContext()
 	_, err := d(t.Context(), "tcp", "localhost:80")
 	if err == nil {
 		t.Fatal("expected localhost to be blocked after DNS resolution")

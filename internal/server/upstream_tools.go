@@ -152,12 +152,6 @@ func (s *Server) publishTools(u *upstreamServer, defs []transport.ToolDefinition
 	})
 }
 
-func (s *Server) republishAllTools() {
-	for _, u := range s.snapshotUpstreams() {
-		u.republishTools(s)
-	}
-}
-
 func (s *Server) republishServerTools(name string) {
 	if u := s.upstreams.get(name); u != nil {
 		u.republishTools(s)

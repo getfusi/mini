@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -11,7 +12,6 @@ import (
 	"sort"
 	"strings"
 	"text/tabwriter"
-	"time"
 
 	"github.com/getfusi/mini/internal/termtext"
 
@@ -94,42 +94,26 @@ func fetchTools(configDir, serverName string) (listedTools, func(), error) {
 	if err != nil {
 		return listedTools{}, nil, err
 	}
-	conn, err := dialConfiguredServer(configDir, cfg, sc)
-	if err != nil {
-		return listedTools{}, nil, err
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	toolList, err := conn.ListTools(ctx)
-	recordAuthorizationFailure(configDir, *sc, err)
+	ctx, cancel := context.WithCancel(context.Background())
+	conn, toolList, err := invoke.Open(ctx, invoke.OpenParams{DialParams: invoke.DialParams{
+		Config: cfg, Server: *sc, ConfigDir: configDir, ProviderRegistry: newProviderRegistry(ctx),
+		Logger: textLogger(os.Stderr, slog.LevelError), Clock: clock.System(),
+	}})
 	if err != nil {
 		cancel()
-		conn.Close() //nolint:errcheck // Preserve the ListTools error; closing a killed stdio process may report its exit status.
-		return listedTools{}, nil, fmt.Errorf("list tools: %w", err)
+		return listedTools{}, nil, cmp.Or(loginRemedy(loginRemedyParams{configDir: configDir, server: *sc}, err), err)
 	}
-	return visibleTools(toolList.Tools, sc.Permissions), func() {
+	cleanup := func() {
 		cancel()
-		//nolint:errcheck // Tools are already read; closing a killed stdio process may report its exit status.
-		conn.Close()
-	}, nil
+		conn.Close() //nolint:errcheck // The tools are the answer; closing a killed stdio process may report its exit status.
+	}
+	return visibleTools(toolList.Tools, sc.Permissions), cleanup, nil
 }
 
 func visibleTools(tools []transport.ToolDefinition, perms *config.PermissionsConfig) listedTools {
 	all := len(tools)
 	visible := slices.DeleteFunc(tools, func(t transport.ToolDefinition) bool { return perms.Hides(t.Name) })
 	return listedTools{visible: visible, hidden: all - len(visible), newTools: perms.NewToolsMode()}
-}
-
-func dialConfiguredServer(configDir string, cfg *config.Config, sc *config.ServerConfig) (transport.Connection, error) {
-	ctx := context.Background()
-	if sc.Auth != nil && sc.Auth.Type == config.AuthTypeOAuth2 {
-		injectToken(ctx, configDir, sc)
-	}
-	logger := textLogger(os.Stderr, slog.LevelError)
-	conn, err := invoke.Dial(ctx, invoke.DialParams{Logger: logger, Config: cfg, Server: *sc, Clock: clock.System()})
-	if err != nil {
-		return nil, fmt.Errorf("connect to %s: %w", sc.Name, err)
-	}
-	return conn, nil
 }
 
 func printToolTable(out io.Writer, tools []transport.ToolDefinition) error {

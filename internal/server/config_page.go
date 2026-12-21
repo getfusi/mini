@@ -48,8 +48,6 @@ func (b configPageBackend) ApplyVisibility(name string, p configui.Permissions) 
 }
 
 func (s *Server) savePermissions(name string, p configui.Permissions) error {
-	s.persistMu.Lock()
-	defer s.persistMu.Unlock()
 	_, err := config.SaveServerPermissions(config.SavePermissionsParams{
 		ConfigDir: s.configDir, ServerName: name, NewTools: config.NewTools(p.NewTools), Listed: p.Listed,
 	})
@@ -135,7 +133,7 @@ func (u *upstreamServer) describeForConfigPage(view *configui.ServerView, now ti
 }
 
 func (s *Server) describeServerFile(view *configui.ServerView) (hasFile bool) {
-	sc, saved := s.lookupSavedServer(view.Name)
+	sc, saved, _ := s.lookupSavedServer(view.Name) //nolint:errcheck // the page shows only that the file is unreadable
 	switch saved {
 	case savedStartable:
 		view.State = configui.StateConnecting
@@ -156,7 +154,7 @@ func (s *Server) configPageHost(name string) string {
 		defer u.mu.RUnlock()
 		return serverHost(u.cfg.URL)
 	}
-	sc, _ := s.lookupSavedServer(name)
+	sc, _, _ := s.lookupSavedServer(name) //nolint:errcheck // an unreadable file has no host to show
 	return serverHost(sc.URL)
 }
 

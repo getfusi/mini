@@ -14,12 +14,53 @@ const stdioDiscoveryTimeout = 5 * time.Second
 
 var errProbeUnanswered = errors.New("upstream did not answer the modern probe")
 
+var (
+	ErrNotMCPOutput  = errors.New("its command printed text that isn't MCP")
+	ErrPrintedNonMCP = errors.New(
+		"it also printed text that isn't MCP; if a longer timeout doesn't help, " +
+			"run the command in a terminal to see what it prints",
+	)
+)
+
+type notMCPOutputError struct {
+	exit  string
+	cause error
+}
+
+func (e notMCPOutputError) Error() string {
+	return fmt.Sprintf("%s and exited (%s). Run the command in a terminal to see what it prints, "+
+		"and check its arguments; a server must send its logs to stderr, not stdout", ErrNotMCPOutput, e.exit)
+}
+
+func (e notMCPOutputError) Unwrap() []error { return []error{ErrNotMCPOutput, e.cause} }
+
+func (first *StdioConnection) explainSetupFailure(ctx context.Context, err error, last *StdioConnection) error {
+	printed := first.sawNonMCPLine.Load() || last.sawNonMCPLine.Load()
+	spoke := first.sawMCPMessage.Load() || last.sawMCPMessage.Load()
+	switch {
+	case !printed || spoke || errors.Is(ctx.Err(), context.Canceled):
+		return fmt.Errorf("MCP connection setup: %w", err)
+	case ctx.Err() != nil:
+		return fmt.Errorf("MCP connection setup: %w; %w", err, ErrPrintedNonMCP)
+	}
+	return notMCPOutputError{exit: exitStatus(last.Close()), cause: err}
+}
+
 type explicitModernProbeError struct{ err error }
 
 func (e explicitModernProbeError) Error() string { return e.err.Error() }
 func (e explicitModernProbeError) Unwrap() error { return e.err }
 
 func (c *StdioConnection) negotiate(ctx context.Context) (*StdioConnection, error) {
+	last, err := c.negotiateEra(ctx)
+	if err != nil {
+		return nil, c.explainSetupFailure(ctx, err, last)
+	}
+	return last, nil
+}
+
+// negotiateEra returns the connection, or on failure the last process it started, already closed.
+func (c *StdioConnection) negotiateEra(ctx context.Context) (*StdioConnection, error) {
 	err := c.setUpEra(ctx)
 	switch {
 	case err == nil:
@@ -27,19 +68,19 @@ func (c *StdioConnection) negotiate(ctx context.Context) (*StdioConnection, erro
 	case errors.Is(err, errProbeUnanswered):
 		_ = c.Close() //nolint:errcheck // the unanswered probe is the failure to report
 		if ctx.Err() != nil {
-			return nil, ctx.Err()
+			return c, ctx.Err()
 		}
 		return c.restartWithInitialize(ctx, errProbeUnanswered.Error())
 	case c.exitedBeforeSetup(ctx, err):
 		// Some legacy servers exit on an unknown method, before or after answering it.
 		exit := c.Close()
 		if ctx.Err() != nil {
-			return nil, ctx.Err()
+			return c, ctx.Err()
 		}
 		return c.restartWithInitialize(ctx, fmt.Sprintf("upstream exited during setup (%s)", exitStatus(exit)))
 	}
 	_ = c.Close() //nolint:errcheck // cleanup must not mask the setup error
-	return nil, err
+	return c, err
 }
 
 func (c *StdioConnection) setUpEra(ctx context.Context) error {
@@ -197,16 +238,18 @@ func classifyStdioDiscover(result json.RawMessage, requested string) (probeVerdi
 
 func (c *StdioConnection) restartWithInitialize(ctx context.Context, probeFailure string) (*StdioConnection, error) {
 	if ctx.Err() != nil {
-		return nil, ctx.Err()
+		return c, ctx.Err()
 	}
+	last := c
 	replacement, err := startSubprocess(context.WithoutCancel(ctx), c.command)
 	if err == nil {
+		last = replacement
 		if err = replacement.initialize(ctx); err != nil {
 			_ = replacement.Close() //nolint:errcheck // the probe failure is the failure to report
 		}
 	}
 	if err != nil {
-		return nil, fmt.Errorf("%s; restarting it without the modern probe failed too: %w", probeFailure, err)
+		return last, fmt.Errorf("%s; restarting it without the modern probe failed too: %w", probeFailure, err)
 	}
 	return replacement, nil
 }

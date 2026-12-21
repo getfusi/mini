@@ -30,11 +30,8 @@ type tokenProvider struct {
 	deadRefreshErr   error
 	retired          bool
 	// revoked mirrors deadRefreshToken outside mu, which a refresh holds across its network call.
-	revoked atomic.Bool
-}
-
-func New(p Params) (transport.AuthorizationProvider, error) {
-	return buildTokenProvider(p)
+	revoked              atomic.Bool
+	reportPersistFailure func(serverName string, err error)
 }
 
 func (p *tokenProvider) Authorization(ctx context.Context) (string, error) {
@@ -75,7 +72,7 @@ func (p *tokenProvider) ObserveAuthorizationChallenge(challenge transport.Author
 		return
 	}
 	auth.RecordAuthorizationChallenge(p.configDir, p.server, auth.Challenge{
-		StatusCode: challenge.StatusCode, WWWAuthenticate: challenge.WWWAuthenticate,
+		StatusCode: challenge.StatusCode, WWWAuthenticate: challenge.WWWAuthenticate, SavedAt: p.clock.Now(),
 	})
 }
 

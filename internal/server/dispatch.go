@@ -23,10 +23,11 @@ func (p dispatchParams) toolCall() transport.ToolCallParams {
 }
 
 func (s *Server) dispatchRaw(ctx context.Context, p dispatchParams) (json.RawMessage, int64, error) {
-	ctx, cancel := applyToolTimeout(ctx, p.Upstream.cfg.ToolTimeout)
-	defer cancel()
 	start := s.clock.Now()
-	raw, err := s.callBySessionMode(ctx, p)
+	call := invoke.ToolCall{Server: p.Upstream.cfg, ConfigDir: s.configDir, Tool: p.Tool}
+	raw, err := invoke.WithinToolTimeout(ctx, call, func(ctx context.Context) (json.RawMessage, error) {
+		return s.callBySessionMode(ctx, p)
+	})
 	return raw, s.clock.Since(start).Milliseconds(), invoke.ExplainInputRequired(p.Upstream.cfg.Name, err)
 }
 

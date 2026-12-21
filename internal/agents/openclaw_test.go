@@ -30,11 +30,11 @@ func TestOpenClawReader(t *testing.T) {
 			want:   Server{Config: remote("s", "https://example.com/mcp", nil), Disabled: true},
 		},
 	}
-	runReaderCases(t, ReadOpenClaw, tests)
+	runReaderCases(t, ReadAnyConfig, tests)
 }
 
-func TestReadOpenClaw_unparsableConfigIsAnError(t *testing.T) {
-	if _, err := ReadOpenClaw(writeClientConfig(t, "openclaw.json", "{not valid")); err == nil {
+func TestOpenClawReader_serversThatArentAnObjectAreAnError(t *testing.T) {
+	if _, err := ReadAnyConfig(writeClientConfig(t, "openclaw.json", `{"mcp":{"servers":["s"]}}`)); err == nil {
 		t.Fatal("expected a parse error")
 	}
 }

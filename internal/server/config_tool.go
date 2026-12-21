@@ -37,7 +37,7 @@ func (s *Server) dispatchConfigureAction(ctx context.Context, p configureParams,
 	case "set_projection":
 		return s.setProjection(session, p)
 	case "reload":
-		return s.reloadProjections()
+		return s.reloadServerFiles()
 	case "add_server":
 		return s.addServerFromAgent(ctx, agentServerRequest{name: p.ServerName, config: p.ServerCfg})
 	case "remove_server":

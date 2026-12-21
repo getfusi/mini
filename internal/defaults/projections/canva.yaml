@@ -1,0 +1,6 @@
+# Philosophy: docs/internal/default-config-philosophy.md
+# Each result holds one whole document.
+
+read-design:
+  string_limits:
+    design_content: 25000

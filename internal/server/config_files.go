@@ -4,6 +4,7 @@ import (
 	"os"
 	"reflect"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/getfusi/mini/internal/auth"
@@ -20,13 +21,67 @@ func (s *Server) loginSavedAt(name string) time.Time {
 
 // applyServerFiles looks at every name each tick, so a name skipped while busy or broken is picked up once it isn't.
 func (s *Server) applyServerFiles() {
+	s.applyEachServerFile() //nolint:errcheck // a listing error must never remove servers; the next tick tries again
+}
+
+func (s *Server) applyEachServerFile() error {
 	names, err := s.namesToApply()
 	if err != nil {
-		return // a listing error must never remove servers; the next tick tries again
+		return err
 	}
 	for _, name := range names {
 		s.applyServerFile(name)
 	}
+	return nil
+}
+
+func (s *Server) reloadServerFiles() (any, error) {
+	if err := s.applyEachServerFile(); err != nil {
+		return nil, err
+	}
+	servers, err := config.LoadServers(s.configDir)
+	if err != nil {
+		return nil, err
+	}
+	return buildReloadResult(servers, projectionCounts(loadedProjections(servers.Loaded))), nil
+}
+
+func buildReloadResult(servers config.Servers, fresh map[string]int) map[string]any {
+	result := map[string]any{
+		"ok":     !servers.HasProblems(),
+		"loaded": fresh,
+	}
+	if servers.HasProblems() {
+		result["source_errors"] = sourceErrorPaths(servers.Problems())
+	}
+	return result
+}
+
+func sourceErrorPaths(errors []config.SourceError) []string {
+	paths := make([]string, len(errors))
+	for i, se := range errors {
+		paths[i] = se.Path
+	}
+	slices.Sort(paths)
+	return paths
+}
+
+func loadedProjections(servers []config.ServerConfig) map[string]map[string]*config.ProjectionConfig {
+	projections := make(map[string]map[string]*config.ProjectionConfig, len(servers))
+	for _, sc := range servers {
+		if sc.Projections != nil {
+			projections[sc.Name] = sc.Projections
+		}
+	}
+	return projections
+}
+
+func projectionCounts(projections map[string]map[string]*config.ProjectionConfig) map[string]int {
+	counts := make(map[string]int, len(projections))
+	for serverName, tools := range projections {
+		counts[serverName] = len(tools)
+	}
+	return counts
 }
 
 func (s *Server) namesToApply() ([]string, error) {
@@ -53,14 +108,27 @@ func (s *Server) reconcileLocked(name string) {
 }
 
 func (s *Server) applySaved(name string, start func(config.ServerConfig)) {
-	sc, saved := s.lookupSavedServer(name)
+	sc, saved, err := s.lookupSavedServer(name)
 	switch saved {
 	case savedGone:
 		s.removeIfRunning(name)
+		s.projections.forget(name)
+		s.loggedProblems.forget(name)
 	case savedUnreadable:
-		return
+		if err != nil {
+			s.logFileProblem(name, "server config fails to load, "+s.brokenServerOutcome(name), err)
+		}
 	case savedStartable:
-		start(sc)
+		s.startWithSavedRules(sc, start)
+	}
+}
+
+func (s *Server) startWithSavedRules(sc config.ServerConfig, start func(config.ServerConfig)) {
+	// Rules go live before start, so a server it connects publishes its first tool list under them.
+	rulesChanged := s.applySavedProjections(sc)
+	start(sc)
+	if rulesChanged {
+		s.republishServerTools(sc.Name)
 	}
 }
 
@@ -72,17 +140,17 @@ const (
 	savedUnreadable
 )
 
-func (s *Server) lookupSavedServer(name string) (config.ServerConfig, savedState) {
+func (s *Server) lookupSavedServer(name string) (config.ServerConfig, savedState, error) {
 	sc, found, err := config.LookupServer(s.configDir, name)
 	switch {
 	case err != nil:
-		return sc, savedUnreadable
+		return sc, savedUnreadable, err
 	case !found || !sc.IsEnabled():
-		return sc, savedGone
+		return sc, savedGone, nil
 	case sc.Command == "" && sc.URL == "": // an empty or half-written file decodes without error
-		return sc, savedUnreadable
+		return sc, savedUnreadable, nil
 	}
-	return sc, savedStartable
+	return sc, savedStartable, nil
 }
 
 func (s *Server) removeIfRunning(name string) {
@@ -91,6 +159,77 @@ func (s *Server) removeIfRunning(name string) {
 	}
 	s.remove(name, retireRemoved)
 	s.logger.Info("server removed by config change", "server", name)
+}
+
+func (s *Server) applySavedProjections(sc config.ServerConfig) (changed bool) {
+	if sc.ProjectionsErr != nil {
+		s.logFileProblem(
+			sc.Name,
+			"projections fail to load, "+s.brokenProjectionsOutcome(sc.Name),
+			sc.ProjectionsErr.Err,
+		)
+		return false
+	}
+	s.loggedProblems.forget(sc.Name)
+	if !s.projections.setServer(sc.Name, sc.Projections) {
+		return false
+	}
+	if s.isKnownServer(sc.Name) {
+		s.logger.Info("projections reloaded", "server", sc.Name)
+	}
+	return true
+}
+
+type loggedProblems struct {
+	mu       sync.Mutex
+	byServer map[string]string
+}
+
+func (l *loggedProblems) recordIfNew(name, problem string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.byServer[name] == problem {
+		return false
+	}
+	if l.byServer == nil {
+		l.byServer = make(map[string]string)
+	}
+	l.byServer[name] = problem
+	return true
+}
+
+func (l *loggedProblems) forget(name string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	delete(l.byServer, name)
+}
+
+func (s *Server) logFileProblem(name, message string, err error) {
+	if !s.loggedProblems.recordIfNew(name, err.Error()) {
+		return
+	}
+	s.logger.Warn(message, "server", name, "path", s.serverFilePath(name), "err", err)
+}
+
+func (s *Server) serverFilePath(name string) string {
+	if file, err := config.FindServerFile(s.configDir, name); err == nil {
+		return file.Path
+	}
+	return config.ServerPath(s.configDir, name)
+}
+
+func (s *Server) brokenServerOutcome(name string) string {
+	if s.isKnownServer(name) {
+		return "keeping the config it last loaded"
+	}
+	return "skipping the server"
+}
+
+func (s *Server) brokenProjectionsOutcome(name string) string {
+	if s.projections.has(name) {
+		return "keeping the server's previous projections"
+	}
+	return "the server has no projections until the file loads"
 }
 
 func (s *Server) applySavedServer(sc config.ServerConfig) {

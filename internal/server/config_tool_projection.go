@@ -102,8 +102,8 @@ func (s *Server) setSessionProjection(session *Session, p configureParams, visib
 }
 
 func (s *Server) setServerProjection(p configureParams) (any, error) {
-	s.persistMu.Lock()
-	defer s.persistMu.Unlock()
+	unlock := s.serverLocks.lock(p.ServerName)
+	defer unlock()
 
 	projection, err := config.SaveServerProjection(config.ServerProjectionParams{
 		ConfigDir: s.configDir, ServerName: p.ServerName, Tool: p.Tool, Projection: p.Projection,

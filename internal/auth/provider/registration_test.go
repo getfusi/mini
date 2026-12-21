@@ -48,7 +48,7 @@ func TestAuthorization_loginForOtherSettings_isNeverSent(t *testing.T) {
 			edited := params
 			edited.AuthConfig = params.AuthConfig.Clone()
 			tc.edit(&edited)
-			p, err := provider.New(edited)
+			p, err := newProvider(t, edited)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -80,7 +80,7 @@ func TestRefreshAuthorization_registeredClient_refreshesAtItsEndpointWithItsSecr
 	if err := auth.SaveLogin(dir, "srv", login); err != nil {
 		t.Fatal(err)
 	}
-	p, err := provider.New(params)
+	p, err := newProvider(t, params)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +101,7 @@ func TestRefreshAuthorization_configuredClient_secretComesFromConfigAndIsNeverSa
 	params.AuthConfig.ClientSecret = "config-secret"
 	params.AuthConfig.TokenEndpointAuthMethod = "client_secret_basic"
 	saveLoginFor(t, params, storedToken(time.Time{}))
-	p, err := provider.New(params)
+	p, err := newProvider(t, params)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +139,7 @@ func TestNewProvider_concurrentConstruction_leavesSharedConfigUnchanged(t *testi
 	var wg sync.WaitGroup
 	for range 2 {
 		wg.Go(func() {
-			p, err := provider.New(params)
+			p, err := newProvider(t, params)
 			if err != nil {
 				t.Error(err)
 				return
@@ -156,7 +156,7 @@ func TestNewProvider_concurrentConstruction_leavesSharedConfigUnchanged(t *testi
 }
 
 func TestNewProvider_nilAuthConfig_returnsError(t *testing.T) {
-	_, err := provider.New(provider.Params{
+	_, err := newProvider(t, provider.Params{
 		ConfigDir: t.TempDir(), ServerName: "srv", Clock: clock.NewFake(),
 	})
 	if err == nil {
@@ -170,7 +170,7 @@ func TestNewProvider_nilClock_worksWithStoredToken(t *testing.T) {
 		ConfigDir:  t.TempDir(), ServerName: "srv", ServerURL: testServerURL,
 	}
 	saveLoginFor(t, params, &oauth2.Token{AccessToken: "tok", RefreshToken: "ref", Expiry: time.Now().Add(time.Hour)})
-	p, err := provider.New(params)
+	p, err := newProvider(t, params)
 	if err != nil {
 		t.Fatalf("NewProvider with nil Clock: %v", err)
 	}

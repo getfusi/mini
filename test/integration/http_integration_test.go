@@ -6,6 +6,9 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/getfusi/mini/internal/config"
+	"github.com/getfusi/mini/internal/config/configtest"
 )
 
 func TestIntegrationHTTP_basicToolCall(t *testing.T) {
@@ -100,5 +103,24 @@ func TestIntegrationHTTP_addServerSSRFBlocked(t *testing.T) {
 	}
 	if len(result.Content) > 0 && !strings.Contains(result.Content[0].Text, "private") {
 		t.Errorf("error should mention private address, got: %s", result.Content[0].Text)
+	}
+}
+
+func TestIntegrationHTTP_aBearerTokenInTheServerFileReachesTheUpstream(t *testing.T) {
+	t.Parallel()
+	f := newFakeHTTPMCP(t, nil)
+	cfg := t.TempDir()
+	configtest.WriteServer(t, cfg, config.ServerConfig{
+		Name:      "svc",
+		Transport: "sse",
+		URL:       f.srv.URL,
+		Auth:      &config.AuthConfig{Type: "bearer", Token: "my-secret-token"},
+	})
+
+	client := startServer(t, cfg)
+	client.execTool("svc", "get_item", nil)
+
+	if got := f.srv.Last("tools/call").Header.Get("Authorization"); got != "Bearer my-secret-token" {
+		t.Errorf("tools/call Authorization = %q, want Bearer my-secret-token", got)
 	}
 }

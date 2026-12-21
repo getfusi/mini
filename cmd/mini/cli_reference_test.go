@@ -22,7 +22,6 @@ const cliReferencePath = "../../docs/reference/cli.md"
 func TestCLIReference_matchesTheCommands(t *testing.T) {
 	root := newRootCmd()
 	root.InitDefaultVersionFlag()
-	root.InitDefaultCompletionCmd()
 	got := cliReference(root)
 
 	if *updateCLIReference {
