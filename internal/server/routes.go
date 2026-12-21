@@ -124,10 +124,14 @@ func (s *Server) routeFeatureRequest(ctx context.Context, req transport.Request,
 		return s.handleToolsList(ctx, req.Params)
 	case "tools/call":
 		return s.handleToolsCall(ctx, req.Params, session)
-	case "prompts/list":
-		return handlePromptsList()
-	case "prompts/get":
-		return handlePromptsGet(req.Params)
+	case "skills/list":
+		return handleSkillsList()
+	case "skills/get":
+		return handleSkillsGet(req.Params)
+	case "resources/list":
+		return handleResourcesList()
+	case "resources/read":
+		return handleResourcesRead(req.Params)
 	default:
 		return nil, fmt.Errorf("%w: %s", errMethodNotFound, req.Method)
 	}
@@ -161,7 +165,7 @@ func (s *Server) handleInitialize(params json.RawMessage) (any, error) {
 	json.Unmarshal(params, &p)
 	return transport.InitializeResult{
 		ProtocolVersion: negotiatedLegacyVersion(p.ProtocolVersion),
-		Capabilities:    map[string]any{"tools": map[string]any{"listChanged": true}, "prompts": map[string]any{}},
+		Capabilities:    map[string]any{"tools": map[string]any{"listChanged": true}},
 		ServerInfo:      transport.ServerInfo{Name: "mini", Version: version.Version},
 		Instructions:    proxyInitInstructions,
 	}, nil

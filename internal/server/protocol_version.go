@@ -70,7 +70,7 @@ func addModernResultFields(method string, result any) (any, error) {
 		return result, nil // An upstream result that sets its own type reaches the agent byte-identical.
 	}
 	addMissingField(fields, "resultType", json.RawMessage(`"complete"`))
-	if isListMethod(method) {
+	if isCacheableMethod(method) {
 		addMissingField(fields, "ttlMs", json.RawMessage(`0`))
 		addMissingField(fields, "cacheScope", json.RawMessage(`"private"`))
 	}
@@ -80,8 +80,12 @@ func addModernResultFields(method string, result any) (any, error) {
 	return fields, nil
 }
 
-func isListMethod(method string) bool {
-	return method == "tools/list" || method == "prompts/list"
+func isCacheableMethod(method string) bool {
+	switch method {
+	case "tools/list", "resources/list", "resources/read", "skills/list", "skills/get":
+		return true
+	}
+	return false
 }
 
 func addMiniServerIdentity(fields map[string]json.RawMessage) error {
@@ -115,8 +119,9 @@ func (s *Server) handleDiscover() transport.DiscoverResult {
 		ResultType:        string(transport.ResultComplete),
 		SupportedVersions: transport.SupportedVersions(),
 		Capabilities: transport.ServerCapabilities{
-			Tools:   &transport.ToolsCapability{ListChanged: true},
-			Prompts: &transport.PromptsCapability{},
+			Tools:      &transport.ToolsCapability{ListChanged: true},
+			Resources:  &transport.ResourcesCapability{},
+			Extensions: map[string]json.RawMessage{skillsExtension: json.RawMessage(`{}`)},
 		},
 		Instructions: proxyInitInstructions,
 		Meta: &transport.DiscoverMeta{

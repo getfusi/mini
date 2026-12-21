@@ -17,12 +17,13 @@ type DiscoverResult struct {
 }
 
 type ServerCapabilities struct {
-	Tools   *ToolsCapability   `json:"tools,omitempty"`
-	Prompts *PromptsCapability `json:"prompts,omitempty"`
+	Tools      *ToolsCapability           `json:"tools,omitempty"`
+	Resources  *ResourcesCapability       `json:"resources,omitempty"`
+	Extensions map[string]json.RawMessage `json:"extensions,omitempty"`
 }
 
-// PromptsCapability has no list_changed flag: the prompts are fixed for the binary's life.
-type PromptsCapability struct{}
+// ResourcesCapability has no subscribe or listChanged flag: mini's only resources are skill files fixed for the binary's life.
+type ResourcesCapability struct{}
 
 type ToolsCapability struct {
 	ListChanged bool `json:"listChanged"`

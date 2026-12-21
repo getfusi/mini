@@ -1,6 +1,6 @@
 ---
 name: tune-server
-description: Fit one server in mini to how the user works. Measure its tool results, try trimming rules that cut tokens without hiding data, and propose hiding unused tools. Use when the user asks to tune, trim or shrink a server's responses in mini, or after they add a server.
+description: Fit a server the user reaches through mini to how they work, by making its results shorter and hiding the tools they never use. Use when the user asks to tune a server (such as "tune linear"), says a server's results are too long, or wants to hide tools they don't use.
 ---
 
 # Tune a server in mini
@@ -17,7 +17,7 @@ You measure, try and propose. The user decides. Nothing is saved or hidden until
 
 ## Steps
 
-1. Run `config` `{"action":"status"}` and pick the server: the one the user named, or ask. If the server is not under `servers` in the reply, stop and tell the user what `status` says about it.
+1. Take the server from the user's request: "tune linear" means `linear`. Run `config` `{"action":"status"}`. If the user named no server, list the servers in the reply and ask which one. If the server is not under `servers` in the reply, stop and tell the user what `status` says about it.
 2. Ask the user which of the server's tools they use and which they never use. `mini ls S` lists them with hints.
 3. From the tools they use, pick the 3 to 5 read-only ones that return the most, preferring list and search tools.
 4. For each, read its current rule: `config` `{"action":"get_projection","server":S,"tool":T}`. Write the tool name as your tool list shows it. The reply holds only the tool's own rule, never the server-wide `*` rule. `status` lists the rule names each server has, `*` included. If `*` is listed, read the server's file (`servers/S.yaml` in mini's config directory, `~/.mini/` by default) before saving, because a rule for a tool replaces the `*` rule for that tool instead of adding to it.

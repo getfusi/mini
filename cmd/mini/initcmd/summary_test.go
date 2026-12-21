@@ -97,8 +97,8 @@ func TestSummary_aServerStillNeedingALoginAfterTheScreensIsNamedWithItsCommand(t
 		"  linear  needs a login, run: mini login linear\n" +
 		"https://mini.getfusi.com/docs/logins/ explains each step.\n" +
 		"Connected mini to Claude Code. Restart it to start using mini.\n" +
-		"To fit linear to how you work, run /mcp__mini__tune-server linear in Claude Code, " +
-		"or have your agent run `mini prompt tune-server linear`.\n"
+		`To fit linear to how you work, ask your agent to "tune linear". ` +
+		"If it doesn't know how, have it run `mini skill tune-server linear`.\n"
 	if got != want {
 		t.Errorf("summary:\n%s\nwant:\n%s", got, want)
 	}
@@ -223,16 +223,13 @@ func TestSummary_tuneHint(t *testing.T) {
 	}
 	t.Run("names the one added server, and only the shell half follows the mini command", func(t *testing.T) {
 		got := plainSummary(Report{Added: []string{"linear"}, Agents: custom})
-		requireLines(t, got, "run /mcp__mini__tune-server linear in Claude Code, "+
-			"or have your agent run `'/opt/my mini' --config /srv/cfg prompt tune-server linear`.\n")
+		requireLines(t, got, `ask your agent to "tune linear". If it doesn't know how, `+
+			"have it run `'/opt/my mini' --config /srv/cfg skill tune-server linear`.\n")
 	})
-	t.Run("asks for a server name when several were added", func(t *testing.T) {
+	t.Run("uses the first of several added servers as the example", func(t *testing.T) {
 		got := plainSummary(Report{Added: []string{"linear", "github"}})
-		requireLines(
-			t,
-			got,
-			"run /mcp__mini__tune-server SERVER in Claude Code, or have your agent run `mini prompt tune-server SERVER`.\n",
-		)
+		requireLines(t, got, `To fit your servers to how you work, ask your agent to tune one, such as "tune linear". `+
+			"If it doesn't know how, have it run `mini skill tune-server linear`.\n")
 	})
 	t.Run("is left out when nothing was added", func(t *testing.T) {
 		if got := plainSummary(Report{Interactive: true}); strings.Contains(got, "tune-server") {

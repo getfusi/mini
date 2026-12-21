@@ -10,35 +10,35 @@ import (
 	"github.com/getfusi/mini/internal/skills"
 )
 
-const promptLong = `Prints the instructions of one of mini's prompts, for an agent that can't run it from its own prompt list. ` +
-	`With no NAME, lists the prompts. With SERVER, the instructions name that server.`
+const skillLong = `Prints the instructions of one of mini's skills, for an agent that can't load skills from mini itself. ` +
+	`With no NAME, lists the skills. With SERVER, the instructions name that server.`
 
-const promptExample = `  mini prompt
-  mini prompt tune-server linear`
+const skillExample = `  mini skill
+  mini skill tune-server linear`
 
-func newPromptCmd() *cobra.Command {
+func newSkillCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:     "prompt [NAME [SERVER]]",
-		Short:   "Print one of mini's prompts, such as tune-server",
-		Long:    promptLong,
-		Example: promptExample,
+		Use:     "skill [NAME [SERVER]]",
+		Short:   "Print one of mini's skills, such as tune-server",
+		Long:    skillLong,
+		Example: skillExample,
 		Args:    usageArgs(cobra.MaximumNArgs(2)),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runPrompt(cmd.OutOrStdout(), args)
+			return runSkill(cmd.OutOrStdout(), args)
 		},
 	}
 }
 
-func runPrompt(out io.Writer, args []string) error {
+func runSkill(out io.Writer, args []string) error {
 	if len(args) == 0 {
-		return listPrompts(out)
+		return listSkills(out)
 	}
 	skill, found, err := skills.Get(args[0])
 	if err != nil {
 		return err
 	}
 	if !found {
-		return usageErrf("no prompt named %q; `mini prompt` lists them", args[0])
+		return usageErrf("no skill named %q; `mini skill` lists them", args[0])
 	}
 	server := ""
 	if len(args) > 1 {
@@ -55,7 +55,7 @@ func runPrompt(out io.Writer, args []string) error {
 	return err
 }
 
-func listPrompts(out io.Writer) error {
+func listSkills(out io.Writer) error {
 	all, err := skills.All()
 	if err != nil {
 		return err

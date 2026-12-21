@@ -10,7 +10,6 @@ import (
 
 	"github.com/getfusi/mini/internal/termtext"
 
-	"github.com/getfusi/mini/internal/agents"
 	"github.com/getfusi/mini/internal/catalog"
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/shellquote"
@@ -56,33 +55,27 @@ func Summary(r Report, style SummaryStyle) string {
 }
 
 func writeTuneHint(b *strings.Builder, r Report, style SummaryStyle) {
-	switch len(r.Added) {
-	case 0:
-	case 1:
-		fmt.Fprintln(b, tuneHint(r.Agents, r.Added[0], style))
-	default:
-		fmt.Fprintln(b, tuneHint(r.Agents, "", style))
+	if len(r.Added) > 0 {
+		fmt.Fprintln(b, tuneHint(r.Agents, r.Added, style))
 	}
 }
 
 // TuneHint tells a person who just added a server how to have an agent fit it to their work.
 func TuneHint(configDir, server string) string {
-	return tuneHint(connectionsFor(configDir), server, SummaryStyle{})
+	return tuneHint(connectionsFor(configDir), []string{server}, SummaryStyle{})
 }
 
-func tuneHint(c AgentConnections, server string, style SummaryStyle) string {
-	subject, arg := server, server
-	if server == "" {
-		subject, arg = "a server", "SERVER"
+func tuneHint(c AgentConnections, added []string, style SummaryStyle) string {
+	example := added[0]
+	ask := fmt.Sprintf(`To fit %s to how you work, ask your agent to "tune %s".`, example, example)
+	if len(added) > 1 {
+		ask = fmt.Sprintf(
+			`To fit your servers to how you work, ask your agent to tune one, such as "tune %s".`,
+			example,
+		)
 	}
-	return fmt.Sprintf(
-		"To fit %s to how you work, run /mcp__%s__%s %s in Claude Code, or have your agent run `%s`.",
-		subject,
-		agents.MiniKey,
-		skills.TuneServer,
-		arg,
-		style.code(miniCommand(c, "prompt", skills.TuneServer, arg)),
-	)
+	command := style.code(miniCommand(c, "skill", skills.TuneServer, example))
+	return fmt.Sprintf("%s If it doesn't know how, have it run `%s`.", ask, command)
 }
 
 func writeHeadline(b *strings.Builder, r Report) {
