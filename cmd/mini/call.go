@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"slices"
 	"syscall"
 
 	"github.com/spf13/cobra"
@@ -193,7 +194,7 @@ func executeProjected(p executeProjectedParams) error {
 
 	env, err := invoke.Invoke(p.ctx, buildInvokeParams(p.conn, p.call, store))
 	if errors.Is(err, invoke.ErrToolReturnedError) {
-		hintArguments(p.call)
+		hintToolError(p.ctx, p.conn, p.call)
 	}
 	if err != nil {
 		return p.call.explainLogin(err)
@@ -222,6 +223,26 @@ func buildInvokeParams(conn transport.Connection, cc callContext, store *respons
 		ProjDefs:  projection.DefaultsFrom(cc.cfg),
 		Builder:   response.NewBuilder(store),
 	}
+}
+
+// hintToolError runs only after a failed call, so listing tools here adds no round trip to a successful one.
+func hintToolError(ctx context.Context, conn transport.Connection, cc callContext) {
+	tools, err := conn.ListTools(ctx)
+	if err == nil && !hasToolNamed(tools.Tools, cc.toolName) {
+		printNotice(
+			os.Stderr,
+			"mini: %s has no tool %s; `mini ls %s` lists its tools\n",
+			cc.serverName,
+			cc.toolName,
+			cc.serverName,
+		)
+		return
+	}
+	hintArguments(cc)
+}
+
+func hasToolNamed(tools []transport.ToolDefinition, name string) bool {
+	return slices.ContainsFunc(tools, func(t transport.ToolDefinition) bool { return t.Name == name })
 }
 
 func hintArguments(cc callContext) {

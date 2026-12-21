@@ -3,13 +3,45 @@
 package main
 
 import (
+	"context"
 	"strings"
 	"testing"
 
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/response"
 	"github.com/getfusi/mini/internal/testutil"
+	"github.com/getfusi/mini/internal/transport"
 )
+
+func TestHintToolErrorExplainsMissingTool(t *testing.T) {
+	conn := &transport.FakeConnection{Tools: []transport.ToolDefinition{{Name: "read_wiki_structure"}}}
+	for _, tc := range []struct {
+		name string
+		tool string
+		want string
+	}{
+		{
+			name: "tool the server does not have",
+			tool: "no_such_tool",
+			want: "mini: deepwiki has no tool no_such_tool; `mini ls deepwiki` lists its tools\n",
+		},
+		{
+			name: "tool the server has, called without arguments",
+			tool: "read_wiki_structure",
+			want: "mini: read_wiki_structure may need arguments; `mini ls deepwiki read_wiki_structure` lists them\n",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cc := callContext{serverName: "deepwiki", toolName: tc.tool, params: map[string]any{}}
+			got := testutil.CaptureStderr(t, func() {
+				hintToolError(context.Background(), conn, cc)
+			})
+			if got != tc.want {
+				t.Errorf("stderr = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
 
 func TestResolveCallOutput(t *testing.T) {
 	cases := []struct {
