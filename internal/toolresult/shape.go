@@ -95,7 +95,7 @@ func shape(p ShapeParams) (Shaped, error) {
 		return unchanged, nil
 	}
 	units := doc.collectUnits()
-	markWholeText(units, stringLimitOf(p.Defaults))
+	markWholeText(units, p.Projection, p.Defaults)
 	for i := range units {
 		units[i].project(p.Projection, p.Defaults)
 	}
@@ -225,11 +225,4 @@ func isMiniFreeObject(v any) bool {
 
 func trimmedJSONValue(text string) (any, bool) {
 	return DecodeExactJSON([]byte(strings.TrimSpace(text)))
-}
-
-func stringLimitOf(defaults *projection.Defaults) int {
-	if defaults == nil {
-		return 0
-	}
-	return defaults.StringLimit
 }

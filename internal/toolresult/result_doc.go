@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
-	"unicode/utf8"
 
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/projection"
@@ -22,21 +21,19 @@ const (
 )
 
 type projectUnit struct {
-	kind    unitKind
-	block   int
-	prefix  string
-	value   any
-	result  projection.Result
-	changed bool
-	whole   bool
+	kind      unitKind
+	block     int
+	prefix    string
+	value     any
+	result    projection.Result
+	changed   bool
+	wholeText *projection.WholeText
 }
 
 func (u *projectUnit) project(cfg *config.ProjectionConfig, defaults *projection.Defaults) {
-	apply := projection.Apply
-	if u.whole {
-		apply = projection.ApplyWholeText
-	}
-	u.result = apply(u.value, cfg, defaults)
+	u.result = projection.ApplyWholeTextAt(projection.WholeTextParams{
+		Value: u.value, Config: cfg, Defaults: defaults, At: u.wholeText,
+	})
 	u.changed = !reflect.DeepEqual(u.result.Summary, u.value)
 }
 
@@ -120,25 +117,29 @@ func (d *resultDoc) collectUnits() []projectUnit {
 	return units
 }
 
-// markWholeText gives the whole-text limit to a wrapped {"result": text} and to the one text block
-// or file longer than the string limit; a result with several long blocks cuts each at that limit.
-func markWholeText(units []projectUnit, limit int) {
-	var texts []*projectUnit
-	var lengths []int
+// markWholeText gives the whole-text limit to the one long string of each view a client shows: structuredContent
+// on its own, or the content blocks together. Clients show one or the other, and mirrors follow structuredContent.
+func markWholeText(units []projectUnit, cfg *config.ProjectionConfig, defaults *projection.Defaults) {
+	var content []unitString
 	for i := range units {
 		u := &units[i]
-		switch {
-		case u.kind == unitStructured:
-			u.whole = projection.IsWholeText(u.value)
-		case u.kind != unitJSONText:
-			text, _ := u.value.(string)
-			texts = append(texts, u)
-			lengths = append(lengths, utf8.RuneCountInString(text))
+		paths := projection.LongStrings(u.value, cfg, defaults)
+		if u.kind == unitStructured {
+			u.wholeText = projection.Sole(paths)
+			continue
+		}
+		for _, p := range paths {
+			content = append(content, unitString{unit: u, path: p})
 		}
 	}
-	if sole := projection.SoleLongText(lengths, limit); sole >= 0 {
-		texts[sole].whole = true
+	if len(content) == 1 {
+		content[0].unit.wholeText = &projection.WholeText{Path: content[0].path}
 	}
+}
+
+type unitString struct {
+	unit *projectUnit
+	path []string
 }
 
 func (d *resultDoc) appendBlockUnit(units []projectUnit, i int, b contentBlock) []projectUnit {

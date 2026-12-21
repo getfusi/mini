@@ -77,7 +77,7 @@ func TestProxy_Call_NoProjection_DefaultStringLimitApplies(t *testing.T) {
 	cfg.DefaultStringLimit = 10
 	h := newProxyHarness(t, newTestServer(t, server.Params{Config: cfg}))
 	longVal := strings.Repeat("x", 800)
-	h.addUpstream("svc", textResult(`{"id":1,"body":"`+longVal+`"}`), "get_item")
+	h.addUpstream("svc", textResult(`{"id":1,"body":"`+longVal+`","title":"`+longVal+`"}`), "get_item")
 
 	if text := h.callText("svc__get_item", nil); strings.Contains(text, longVal) {
 		t.Errorf("expected DefaultStringLimit to truncate long string, but got full value in: %s", text)

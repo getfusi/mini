@@ -413,12 +413,14 @@ func TestBuildEnvelope_WholeTextAnswer(t *testing.T) {
 	block := `{"type":"text","text":"` + strings.Repeat("x", 3000) + `"}`
 	note := `{"type":"text","text":"` + strings.Repeat("n", 81) + `"}`
 	file := `{"type":"resource","resource":{"uri":"file:///a.txt","text":"` + strings.Repeat("x", 10000) + `"}}`
+	jsonBlock := `{"type":"text","text":"{\"title\":\"t\",\"body\":\"` + strings.Repeat("x", 3000) + `\"}"}`
 	cases := []struct {
 		name string
 		raw  string
 		want int
 	}{
 		{"a single text block comes back whole", `{"content":[` + block + `]}`, 3000},
+		{"a single JSON text block's one long field comes back whole", `{"content":[` + jsonBlock + `]}`, 3000},
 		{"two long text blocks are each cut at the string limit", `{"content":[` + block + `,` + block + `]}`, 2000},
 		{"a short note beside a long file leaves the file whole", `{"content":[` + note + `,` + file + `]}`, 10000},
 		{"a lone resource block comes back whole", `{"content":[` + file + `]}`, 10000},
@@ -431,7 +433,7 @@ func TestBuildEnvelope_WholeTextAnswer(t *testing.T) {
 			}
 			env, err := invoke.BuildEnvelope(invoke.BuildEnvelopeParams{
 				Raw:      extracted,
-				ProjDefs: &projection.Defaults{StringLimit: 2000}, Builder: noopBuilder(t),
+				ProjDefs: &projection.Defaults{StringLimit: 2000, WholeTextLimit: 25000}, Builder: noopBuilder(t),
 			})
 			if err != nil {
 				t.Fatal(err)

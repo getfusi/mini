@@ -103,6 +103,10 @@ type Config struct {
 	// projection config.
 	DefaultStringLimit int `yaml:"default_string_limit"`
 
+	// Caps a result's one long string outside any list. 0, or a value at or below
+	// default_string_limit, turns it off.
+	WholeTextLimit int `yaml:"whole_text_limit"`
+
 	// ContentFields are field names that get HTML/MD stripped automatically
 	// when their value is >= AutoStripThreshold chars.
 	// Defaults to common content fields: body, description, summary, etc.
@@ -157,6 +161,9 @@ const (
 	SessionModePerSession SessionMode = "per_session"
 )
 
+// Fits under what Claude Code (50,000 characters) and Codex (about 40,000 bytes) keep of one tool result.
+const DefaultWholeTextLimit = 25_000
+
 var DefaultContentFields = []string{
 	"body", "description", "text", "readme", "content", "message", "summary", "patch",
 }
@@ -164,6 +171,7 @@ var DefaultContentFields = []string{
 func DefaultConfig() *Config {
 	return &Config{
 		DefaultStringLimit:   2000,
+		WholeTextLimit:       DefaultWholeTextLimit,
 		AutoStripThreshold:   0,
 		ResponseTTL:          "24h",
 		ResponseDiskBudgetMB: 500,
