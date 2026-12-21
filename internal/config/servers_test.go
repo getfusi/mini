@@ -418,11 +418,13 @@ func TestLoadServers_aYMLServerFile_isReportedAsIgnoredWithoutAffectingYAMLServe
 	testutil.WriteFile(t, filepath.Join(dir, "servers", "github.yml"), "url: https://example.com/?key=secret\n")
 	testutil.WriteFile(t, filepath.Join(dir, "servers", "both.yaml"), "command: echo\n")
 	testutil.WriteFile(t, filepath.Join(dir, "servers", "both.yml"), "command: echo\n")
+	testutil.WriteFile(t, filepath.Join(dir, "servers", "other.yaml"), "command: echo\n")
+	testutil.WriteFile(t, filepath.Join(dir, "servers", "Other.yml"), "command: echo\n")
 
 	servers, err := config.LoadServers(dir)
 
-	if err != nil || len(servers.Loaded) != 2 {
-		t.Fatalf("LoadServers = %+v, %v; want good and both loaded", servers.Loaded, err)
+	if err != nil || len(servers.Loaded) != 3 {
+		t.Fatalf("LoadServers = %+v, %v; want good, both and other loaded", servers.Loaded, err)
 	}
 	got := map[string]string{}
 	for _, b := range servers.Broken {
@@ -430,7 +432,6 @@ func TestLoadServers_aYMLServerFile_isReportedAsIgnoredWithoutAffectingYAMLServe
 	}
 	want := map[string]string{
 		"github": "servers/github.yml is ignored: rename it to github.yaml",
-		"both":   "servers/both.yml is ignored: mini reads both.yaml",
 	}
 	if !maps.Equal(got, want) {
 		t.Errorf("Broken messages = %v, want %v", got, want)
