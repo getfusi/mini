@@ -8,14 +8,15 @@ import (
 
 type Backend interface {
 	Server(name string) (ServerView, error)
-	// ApplyVisibility saves p as the server's whole permissions and returns once agents see them.
-	ApplyVisibility(name string, p Permissions) (ServerView, error)
+	// ApplyVisibility saves req's permissions as the server's whole permissions and returns once agents see them.
+	ApplyVisibility(name string, req ApplyRequest) (ServerView, error)
 	Call(ctx context.Context, req CallRequest) (CallResult, error)
 }
 
 var (
-	ErrUnknownServer = errors.New("unknown server")
-	ErrCannotSave    = errors.New("couldn't save")
+	ErrUnknownServer    = errors.New("unknown server")
+	ErrCannotSave       = errors.New("couldn't save")
+	ErrChangedSinceLoad = errors.New("the tool settings changed since this page loaded")
 )
 
 type State string
@@ -63,6 +64,12 @@ type ServerView struct {
 type Permissions struct {
 	NewTools string   `json:"new_tools"`
 	Listed   []string `json:"listed"`
+}
+
+// ApplyRequest is refused with ErrChangedSinceLoad, saving nothing, when the file no longer holds Loaded.
+type ApplyRequest struct {
+	Permissions
+	Loaded Permissions `json:"loaded"`
 }
 
 const (

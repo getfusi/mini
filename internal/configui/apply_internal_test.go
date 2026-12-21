@@ -17,7 +17,7 @@ func TestApply_savesTheListAndRepliesWithTheServerAfterIt(t *testing.T) {
 	status, body := p.do(request{
 		method: http.MethodPost,
 		path:   "/api/apply",
-		body:   `{"new_tools":"visible","listed":["drop","gone"]}`,
+		body:   `{"new_tools":"visible","listed":["drop","gone"],"loaded":{"new_tools":"visible","listed":[]}}`,
 		edit:   bearer(token),
 	})
 
@@ -35,7 +35,7 @@ func TestApply_savesTheSessionsServerWhateverTheRequestNames(t *testing.T) {
 	status, body := p.do(request{
 		method: http.MethodPost,
 		path:   "/api/apply?server=other",
-		body:   `{"new_tools":"visible","listed":["drop"],"server":"other"}`,
+		body:   `{"new_tools":"visible","listed":["drop"],"server":"other","loaded":{"new_tools":"visible","listed":[]}}`,
 		edit:   bearer(token),
 	})
 
@@ -55,7 +55,7 @@ func TestApply_aFileMiniCantRewriteSaysWhichAndWhy(t *testing.T) {
 	status, body := p.do(request{
 		method: http.MethodPost,
 		path:   "/api/apply",
-		body:   `{"new_tools":"visible","listed":["a"]}`,
+		body:   `{"new_tools":"visible","listed":["a"],"loaded":{"new_tools":"visible","listed":[]}}`,
 		edit:   bearer(token),
 	})
 
@@ -65,8 +65,28 @@ func TestApply_aFileMiniCantRewriteSaysWhichAndWhy(t *testing.T) {
 	}
 }
 
+func TestApply_aFileChangedSinceTheLoadIsAConflictTheClientCanTell(t *testing.T) {
+	p := newPage(t)
+	token := p.redeem(p.open("stale"))
+
+	status, body := p.do(request{
+		method: http.MethodPost,
+		path:   "/api/apply",
+		body:   `{"new_tools":"visible","listed":["a"],"loaded":{"new_tools":"visible","listed":[]}}`,
+		edit:   bearer(token),
+	})
+
+	if status != http.StatusConflict || !strings.Contains(string(body), `"changed_since_load"`) ||
+		!strings.Contains(string(body), "stale's tool settings changed outside this page") {
+		t.Errorf("POST /api/apply = %d %s, want 409 changed_since_load naming the server", status, body)
+	}
+}
+
 func TestApply_aBodyWithoutTheListChangesNothing(t *testing.T) {
-	for _, body := range []string{`{}`, `{"new_tools":"visible"}`, `{"new_tools":"visible","listed":null}`, `{"listed":[]}`, `{"new_tools":"off","listed":[]}`} {
+	for _, body := range []string{
+		`{}`, `{"new_tools":"visible"}`, `{"new_tools":"visible","listed":null}`, `{"listed":[]}`, `{"new_tools":"off","listed":[]}`,
+		`{"new_tools":"visible","listed":[]}`, `{"new_tools":"visible","listed":[],"loaded":{"new_tools":"visible"}}`,
+	} {
 		p := newPage(t)
 		token := p.redeem(p.open("svc"))
 

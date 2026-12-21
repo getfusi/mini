@@ -88,8 +88,11 @@ func wireReplies(t *testing.T) map[string][]byte {
 	t.Cleanup(m.Close)
 	p := &page{t: t, m: m, clock: nil, base: ""}
 	files := map[string][]byte{
-		"apply_request.json": indented(t, Permissions{NewTools: NewToolsHidden, Listed: []string{"list_issues"}}),
-		"call_request.json":  indented(t, CallRequest{Tool: "getData", Arguments: json.RawMessage(`{"id":1}`)}),
+		"apply_request.json": indented(t, ApplyRequest{
+			Permissions: Permissions{NewTools: NewToolsHidden, Listed: []string{"list_issues"}},
+			Loaded:      Permissions{NewTools: NewToolsVisible, Listed: []string{}},
+		}),
+		"call_request.json": indented(t, CallRequest{Tool: "getData", Arguments: json.RawMessage(`{"id":1}`)}),
 	}
 	session := request{
 		method: http.MethodPost,

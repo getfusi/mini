@@ -13,10 +13,10 @@ import {
   COMMAND_PROBLEMS,
   NEW_TOOLS_MODES,
   STATES,
+  type ApplyRequest,
   type CallRequest,
   type CallResult,
   type ErrorReply,
-  type Permissions,
   type ServerView,
   type Session,
   type Tool,
@@ -39,7 +39,7 @@ test("the wire types name exactly the keys the Go handlers send and accept", () 
   expectTypeOf<keyof typeof serverReply>().toEqualTypeOf<keyof ServerView>();
   expectTypeOf<keyof (typeof serverReply.tools)[number]>().toEqualTypeOf<keyof Tool>();
   expectTypeOf<keyof typeof applyReply>().toEqualTypeOf<keyof ServerView>();
-  expectTypeOf<keyof typeof applyRequest>().toEqualTypeOf<keyof Permissions>();
+  expectTypeOf<keyof typeof applyRequest>().toEqualTypeOf<keyof ApplyRequest>();
   expectTypeOf<keyof typeof callRequest>().toEqualTypeOf<keyof CallRequest>();
   expectTypeOf<keyof typeof callReply>().toEqualTypeOf<keyof CallResult>();
   expectTypeOf<keyof typeof errorReply>().toEqualTypeOf<keyof ErrorReply>();
@@ -55,7 +55,7 @@ test("the wire types give each key the type the Go handlers send", () => {
   expectTypeOf(sessionReply).toExtend<Wire<Session>>();
   expectTypeOf(serverReply).toExtend<Wire<ServerView>>();
   expectTypeOf(applyReply).toExtend<Wire<ServerView>>();
-  expectTypeOf(applyRequest).toExtend<Wire<Permissions>>();
+  expectTypeOf(applyRequest).toExtend<Wire<ApplyRequest>>();
   expectTypeOf(callRequest).toExtend<Wire<CallRequest>>();
   expectTypeOf(callReply).toExtend<Wire<CallResult>>();
   expectTypeOf(errorReply).toExtend<Wire<ErrorReply>>();

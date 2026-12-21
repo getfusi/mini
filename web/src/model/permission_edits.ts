@@ -1,4 +1,4 @@
-import type { NewToolsMode, Permissions, ServerView } from "../api/types.ts";
+import type { ApplyRequest, NewToolsMode, Permissions, ServerView } from "../api/types.ts";
 import type { Message } from "./message.ts";
 import { serverTools, type ToolView } from "./tools.ts";
 import { plural } from "./util.ts";
@@ -88,6 +88,11 @@ export function permissionsAfter(server: ServerView, edits: Edits): Permissions 
     .map((t) => t.name);
   const kept = mode === savedNewTools(server) ? absentNames(server).filter((n) => !edits.removed.has(n)) : [];
   return { new_tools: mode, listed: inSavedOrder(savedNames(server), [...offered, ...kept]) };
+}
+
+export function applyRequestAfter(server: ServerView, edits: Edits): ApplyRequest {
+  const { newTools, names } = savedPermissions(server);
+  return { ...permissionsAfter(server, edits), loaded: { new_tools: newTools, listed: names } };
 }
 
 // Saved names keep their spelling and place, so an unchanged file isn't rewritten.
@@ -223,7 +228,7 @@ export type EditorAction =
   | DiscardAction
   | { type: "offered"; server: ServerView }
   | { type: "review"; server: ServerView }
-  | { type: "applying" | "applied" | "settled" }
+  | { type: "applying" | "applied" | "settled" | "refused" }
   | { type: "failed"; message: Message };
 
 // A reducer, so each action starts from the latest state however quickly actions arrive.
@@ -240,7 +245,8 @@ export function editor(state: EditorState, action: EditorAction): EditorState {
     case "review":
       return { ...state, seen: savedPermissions(action.server) };
     case "applying":
-      return { ...state, phase: { kind: "applying" } };
+    case "refused":
+      return { ...state, phase: action.type === "applying" ? { kind: "applying" } : IDLE };
     case "applied":
       return { ...state, edits: NO_EDITS, phase: { kind: "saved" }, dropped: [] };
     case "settled":

@@ -2,5 +2,9 @@
   "new_tools": "hidden",
   "listed": [
     "list_issues"
-  ]
+  ],
+  "loaded": {
+    "new_tools": "visible",
+    "listed": []
+  }
 }

@@ -11,10 +11,15 @@ import (
 )
 
 func saveHidden(dir string, hidden []string) ([]string, error) {
-	saved, err := SaveServerPermissions(
-		SavePermissionsParams{ConfigDir: dir, ServerName: "svc", NewTools: NewToolsVisible, Listed: hidden},
-	)
+	saved, err := SaveServerPermissions(SavePermissionsParams{
+		ConfigDir: dir, ServerName: "svc", NewTools: NewToolsVisible, Listed: hidden, Loaded: loadedFromFile(dir),
+	})
 	return saved.Hidden, err
+}
+
+func loadedFromFile(dir string) LoadedPermissions {
+	sc, _, _ := LookupServer(dir, "svc") //nolint:errcheck // a file that won't load is refused before the check
+	return LoadedPermissions{NewTools: sc.Permissions.NewToolsMode(), Listed: sc.Permissions.Listed()}
 }
 
 func TestSaveServerPermissions_replacesOnlyTheHiddenListAndKeepsComments(t *testing.T) {
@@ -100,6 +105,7 @@ func TestSaveServerPermissions_switchingModesReplacesOneListWithTheOther(t *test
 
 	_, err := SaveServerPermissions(SavePermissionsParams{
 		ConfigDir: dir, ServerName: "svc", NewTools: NewToolsHidden, Listed: []string{"keep", "Keep", "read"},
+		Loaded: loadedFromFile(dir),
 	})
 
 	sc := mustLoadServer(t, dir)
@@ -124,7 +130,9 @@ func TestSaveServerPermissions_anEmptyAllowListKeepsTheMode(t *testing.T) {
 	dir := t.TempDir()
 	writeServerSource(t, dir, "command: mini\n")
 
-	_, err := SaveServerPermissions(SavePermissionsParams{ConfigDir: dir, ServerName: "svc", NewTools: NewToolsHidden})
+	_, err := SaveServerPermissions(SavePermissionsParams{
+		ConfigDir: dir, ServerName: "svc", NewTools: NewToolsHidden, Loaded: loadedFromFile(dir),
+	})
 
 	if sc := mustLoadServer(t, dir); err != nil || !sc.Permissions.Hides("anything") {
 		t.Errorf(
@@ -143,5 +151,24 @@ func TestSaveServerPermissions_refusesAnUnknownMode(t *testing.T) {
 
 	if err == nil || string(testutil.ReadFile(t, path)) != "command: mini\n" {
 		t.Errorf("save with new_tools off = %v, want a refusal and an unchanged file", err)
+	}
+}
+
+func TestSaveServerPermissions_checksTheFileAgainstWhatTheCallerLoaded(t *testing.T) {
+	dir := t.TempDir()
+	writeServerSource(t, dir, "command: mini\npermissions:\n  hidden: [Alpha, beta]\n")
+	save := func(loaded []string) error {
+		_, err := SaveServerPermissions(SavePermissionsParams{
+			ConfigDir: dir, ServerName: "svc", NewTools: NewToolsVisible, Listed: []string{"gamma"},
+			Loaded: LoadedPermissions{NewTools: NewToolsVisible, Listed: loaded},
+		})
+		return err
+	}
+
+	if err := save([]string{"alpha"}); !errors.Is(err, ErrPermissionsChanged) {
+		t.Fatalf("save over a file with another name = %v, want ErrPermissionsChanged", err)
+	}
+	if err := save([]string{"BETA", "alpha"}); err != nil {
+		t.Errorf("save over the same names in another order and case = %v, want it saved", err)
 	}
 }

@@ -1,5 +1,5 @@
 import { field, isServerName, text } from "../model/util.ts";
-import type { CallRequest, CallResult, Permissions, ServerView, Session } from "./types.ts";
+import type { ApplyRequest, CallRequest, CallResult, ServerView, Session } from "./types.ts";
 
 const BEARER_KEY = "mini-bearer";
 const SERVER_KEY = "mini-server";
@@ -91,8 +91,8 @@ export function getServer(): Promise<ServerView> {
   return request("/api/server");
 }
 
-export function applyPermissions(permissions: Permissions): Promise<ServerView> {
-  return postJSON("/api/apply", permissions);
+export function applyPermissions(request: ApplyRequest): Promise<ServerView> {
+  return postJSON("/api/apply", request);
 }
 
 export interface ToolCall {

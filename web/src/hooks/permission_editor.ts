@@ -1,13 +1,14 @@
 import { useEffect, useReducer } from "preact/hooks";
-import { applyPermissions } from "../api/client.ts";
+import { applyPermissions, getServer } from "../api/client.ts";
 import type { ServerView } from "../api/types.ts";
+import { field } from "../model/util.ts";
 import { errorMessage } from "../model/error_copy.ts";
 import {
+  applyRequestAfter,
   driftOf,
   editor,
   EDITOR_START,
   hasEdits,
-  permissionsAfter,
   type Drift,
   type EditorAction,
   type EditorState,
@@ -94,10 +95,23 @@ interface ApplyRequest {
 function applyEdits({ name, server, state, dispatch, replaceServer }: ApplyRequest): void {
   if (!server || state.phase.kind === "applying") return;
   dispatch({ type: "applying" });
-  applyPermissions(permissionsAfter(server, state.edits))
+  applyPermissions(applyRequestAfter(server, state.edits))
     .then((view) => {
       replaceServer(view);
       dispatch({ type: "applied" });
     })
-    .catch((err: unknown) => dispatch({ type: "failed", message: errorMessage(err, name) }));
+    .catch((err: unknown) => onApplyFailed(err, { name, dispatch, replaceServer }));
 }
+
+// The page's own "changed outside this page" notice, with its Review, covers a refused save, so
+// fetching the file's current view brings it up at once instead of an alert that would repeat it.
+function onApplyFailed(err: unknown, { name, dispatch, replaceServer }: ApplyFailure): void {
+  const refetch = field(err, "code") === "changed_since_load";
+  dispatch(refetch ? { type: "refused" } : { type: "failed", message: errorMessage(err, name) });
+  if (!refetch) return;
+  getServer()
+    .then(replaceServer)
+    .catch((e: unknown) => dispatch({ type: "failed", message: errorMessage(e, name) }));
+}
+
+type ApplyFailure = Pick<ApplyRequest, "name" | "dispatch" | "replaceServer">;
