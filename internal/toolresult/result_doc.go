@@ -117,8 +117,8 @@ func (d *resultDoc) collectUnits() []projectUnit {
 	return units
 }
 
-// markWholeText gives the whole-text limit to the one long string of each view a client shows: structuredContent
-// on its own, or the content blocks together. Clients show one or the other, and mirrors follow structuredContent.
+// markWholeText judges structuredContent and the content blocks separately, because a client that shows
+// structuredContent drops the text blocks. Mirrors follow structuredContent.
 func markWholeText(units []projectUnit, cfg *config.ProjectionConfig, defaults *projection.Defaults) {
 	var content []unitString
 	for i := range units {

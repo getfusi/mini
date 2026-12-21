@@ -161,7 +161,7 @@ const (
 	SessionModePerSession SessionMode = "per_session"
 )
 
-// Fits under what Claude Code (50,000 characters) and Codex (about 40,000 bytes) keep of one tool result.
+// Sized for what clients keep of one tool result: Claude Code 50,000 characters, Codex 10,000 tokens counted as bytes/4.
 const DefaultWholeTextLimit = 25_000
 
 var DefaultContentFields = []string{

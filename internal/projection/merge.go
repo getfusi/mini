@@ -9,7 +9,7 @@ import (
 // Defaults are the global fallback limits when no projection config exists.
 type Defaults struct {
 	StringLimit        int
-	WholeTextLimit     int      // 0 = off
+	WholeTextLimit     int
 	ContentFields      []string // field names auto-stripped when >= AutoStripThreshold chars
 	AutoStripThreshold int      // 0 = disabled
 }

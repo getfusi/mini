@@ -9,8 +9,9 @@ import (
 	"github.com/getfusi/mini/internal/config"
 )
 
-// Path is empty for a bare string.
-type WholeText struct{ Path []string }
+type WholeText struct {
+	Path []string // empty for a bare string
+}
 
 type WholeTextParams struct {
 	Value    any
@@ -54,7 +55,6 @@ func LongStrings(value any, cfg *config.ProjectionConfig, defaults *Defaults) []
 	return f.found
 }
 
-// Sole returns the one path as a target, or nil when there are zero or several.
 func Sole(paths [][]string) *WholeText {
 	if len(paths) != 1 {
 		return nil
@@ -62,7 +62,6 @@ func Sole(paths [][]string) *WholeText {
 	return &WholeText{Path: paths[0]}
 }
 
-// wholeTextOn reports whether a string can be given a limit above the string limit.
 func wholeTextOn(d *Defaults) bool {
 	return d != nil && d.StringLimit > 0 && d.WholeTextLimit > d.StringLimit
 }
@@ -78,7 +77,6 @@ func (f *longStringFinder) walk(value any, ctx projCtx) {
 	}
 	switch v := value.(type) {
 	case string:
-		// Bytes are at least runes, so a short byte length rules a string out before its rune count.
 		if len(v) > f.limit && utf8.RuneCountInString(v) > f.limit {
 			f.found = append(f.found, ctx.path)
 		}
@@ -87,9 +85,8 @@ func (f *longStringFinder) walk(value any, ctx projCtx) {
 	}
 }
 
-// walkFields stops at the nesting bound as projectMap does, so no string past it is cut.
 func (f *longStringFinder) walkFields(m map[string]any, ctx projCtx) {
-	if ctx.pastNestingBound() {
+	if ctx.pastNestingBound() { // same bound as projectMap, so no string the projection leaves alone is counted
 		return
 	}
 	for k, child := range m {
