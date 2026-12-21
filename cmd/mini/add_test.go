@@ -66,7 +66,7 @@ func TestRunAdd(t *testing.T) {
 		}
 		lines := strings.Split(strings.TrimSpace(out.String()), "\n")
 		last := lines[len(lines)-1]
-		for _, want := range []string{"run /mini:tune-server gh in Claude Code", "prompt tune-server gh`"} {
+		for _, want := range []string{"run /mcp__mini__tune-server gh in Claude Code", "prompt tune-server gh`"} {
 			if !strings.Contains(last, want) {
 				t.Errorf("last line = %q, want it to contain %q", last, want)
 			}

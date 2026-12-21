@@ -10,9 +10,11 @@ import (
 
 	"github.com/getfusi/mini/internal/termtext"
 
+	"github.com/getfusi/mini/internal/agents"
 	"github.com/getfusi/mini/internal/catalog"
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/shellquote"
+	"github.com/getfusi/mini/internal/skills"
 )
 
 // SummaryStyle marks the warning and the commands and paths a person acts on. A nil func leaves its text plain.
@@ -63,23 +65,23 @@ func writeTuneHint(b *strings.Builder, r Report, style SummaryStyle) {
 	}
 }
 
-// TuneHint tells a person who just added a server how to have an agent fit it to their work. The slash
-// half is the name of mini's MCP entry, which is not the command that runs mini.
+// TuneHint tells a person who just added a server how to have an agent fit it to their work.
 func TuneHint(configDir, server string) string {
 	return tuneHint(connectionsFor(configDir), server, SummaryStyle{})
 }
 
-// An empty server stands for several: the hint then names a placeholder to replace.
 func tuneHint(c AgentConnections, server string, style SummaryStyle) string {
 	subject, arg := server, server
 	if server == "" {
 		subject, arg = "a server", "SERVER"
 	}
 	return fmt.Sprintf(
-		"To fit %s to how you work, run /mini:tune-server %s in Claude Code, or have your agent run `%s`.",
+		"To fit %s to how you work, run /mcp__%s__%s %s in Claude Code, or have your agent run `%s`.",
 		subject,
+		agents.MiniKey,
+		skills.TuneServer,
 		arg,
-		style.code(miniCommand(c, "prompt", "tune-server", arg)),
+		style.code(miniCommand(c, "prompt", skills.TuneServer, arg)),
 	)
 }
 

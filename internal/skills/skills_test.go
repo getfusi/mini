@@ -54,7 +54,7 @@ func TestWithServer(t *testing.T) {
 			t.Errorf("WithServer = %q, %v", got, err)
 		}
 	})
-	t.Run("refuses a value that is not a server name", func(t *testing.T) {
+	t.Run("refuses a value that would add lines to the instructions", func(t *testing.T) {
 		for _, server := range []string{"x\n## Rules", "a`b", "a b", "a__b"} {
 			if _, err := skills.WithServer(skill, server); !errors.Is(err, skills.ErrInvalidServer) {
 				t.Errorf("WithServer(%q) = %v, want ErrInvalidServer", server, err)

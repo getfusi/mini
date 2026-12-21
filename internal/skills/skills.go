@@ -1,6 +1,4 @@
-// Package skills holds the Agent Skills that mini serves to agents. Each is a SKILL.md
-// (https://agentskills.io/specification), so the same file can later be served through the MCP
-// Skills extension as well as a prompt.
+// Package skills holds the Agent Skills that mini serves to agents, each a SKILL.md (https://agentskills.io/specification).
 package skills
 
 import (
@@ -15,8 +13,6 @@ import (
 	"github.com/getfusi/mini/internal/config"
 )
 
-// TuneServer is the skill's name. The Agent Skills format requires the directory and the
-// frontmatter name to equal it, so load fails when they drift.
 const TuneServer = "tune-server"
 
 //go:embed */SKILL.md
@@ -46,7 +42,6 @@ func All() ([]Skill, error) {
 	return all, nil
 }
 
-// Get reports found=false for a name no embedded skill has, so an agent's name never reaches the file system.
 func Get(name string) (skill Skill, found bool, err error) {
 	all, err := All()
 	if err != nil {
@@ -60,8 +55,6 @@ func Get(name string) (skill Skill, found bool, err error) {
 	return Skill{}, false, nil
 }
 
-// WithServer adds the server to the instructions. Only a valid server name may reach them, because the
-// text is pasted into what an agent follows.
 func WithServer(skill Skill, server string) (string, error) {
 	if server == "" {
 		return skill.Body, nil
