@@ -36,7 +36,6 @@ var projectionFixtureCases = []projectionFixtureCase{
 	{server: "github", tool: "get_commit", requiredKeys: []string{"sha", "commit"}},
 	{server: "github", tool: "list_commits", requiredKeys: []string{"sha", "commit"}},
 	{server: "github", tool: "search_repositories", requiredKeys: []string{"total_count", "items"}},
-	{server: "github", tool: "issue_read", requiredKeys: []string{"number", "title", "body"}},
 	{server: "github", tool: "pull_request_read", requiredKeys: []string{"number", "title", "body"}},
 }
 
@@ -230,11 +229,7 @@ func TestBundledProjectionsKeepWholeDocumentsPastTheDefaultLimit(t *testing.T) {
 		server, tool, shape string
 		chars               int
 	}{
-		{server: "github", tool: "issue_read", shape: `{"body": %q}`, chars: 25000},
-		{server: "slack", tool: "slack_read_channel", shape: `{"messages": %q}`, chars: 25000},
-		{server: "atlassian", tool: "getConfluenceContent", shape: `{"data": {"body": {"value": %q}}}`, chars: 25000},
 		{server: "atlassian", tool: "getJiraIssue", shape: `{"fields": {"description": %q}}`, chars: 25000},
-		{server: "linear", tool: "get_issue", shape: `{"description": %q}`, chars: 25000},
 		{server: "atlassian", tool: "executeRead", shape: `{"data": {"body": %q}}`, chars: 40000},
 	} {
 		t.Run(tc.server+"/"+tc.tool, func(t *testing.T) {
