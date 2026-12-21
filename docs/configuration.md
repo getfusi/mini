@@ -147,7 +147,7 @@ Other settings in a server file:
 | Setting | What it does |
 |---|---|
 | `enabled: false` | Turns the server off without removing it. |
-| `tool_timeout: 5m` | How long a call may take. The default is 30 seconds. |
+| `tool_timeout: 5m` | How long a call may take. The default is 55 seconds. `0` removes the limit. |
 | `permissions.hidden` | Tools disabled for your agents. |
 | `permissions.new_tools: hidden` | Keeps tools the server adds later disabled; list the enabled tools under `permissions.visible`. |
 
