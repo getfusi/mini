@@ -38,12 +38,12 @@ You measure, try and propose. The user decides. Nothing is saved or hidden until
    - Never exclude content (`body`, `description`, `message`, `text`), identifiers, links, or a field the tool lets the caller ask for by name.
    - `string_limits` and `array_limits` are keyed by field name, at any depth, not by path: `{"body": 500}` works, `{"items[].body": 500}` does nothing. Add a `string_limits` entry (0 keeps the field whole, a number caps it) only for a field that the `truncated` list shows is being cut and that the user needs whole, or to cap a field that repeats across list items.
    - No `array_limits` that shrink a page the caller asked for. No `include_only` on get tools. On list tools use it only when you can name every field an agent needs.
-   - Paths start at the top of the result. `[]` steps into each list item, as in `issues[].labels`. Paths are for `exclude` and `include_only`.
+   - Paths start at the top of the result. `exclude` takes paths, and `[]` steps into each list item, as in `issues[].labels`. `include_only` takes top-level field names only and keeps each named field whole; `{"include_only":["issues[].id"]}` returns an empty result.
 7. Try each rule on a single call, saving nothing:
    ```bash
    mini call -j S T 'ARGS' --projection '{"exclude":["issues[].url"]}' | jq -c .data | wc -c
    ```
-   The rule replaces the saved one for that call only; it does not add to it. It can't be used with `-r`, and `alias` can't be tried. Bad input exits with code 2.
+   The rule replaces the saved one for that call only; it does not add to it. It can't be used with `-r`, and `alias` can't be tried. Bad input exits with code 2. Look at what came back, not only its size: a result that is empty or missing the fields the user needs is a wrong rule, not a saving.
 8. Propose the tools to hide: only tools the user said they never use, and only this server's own tools (`config` and `read` are mini's). Hiding removes a tool from every agent's list and from `mini call`.
 9. Show the user one table: tool, size before, size after, what each rule cuts and why, and any `read` calls an agent would need now. Under it, list the tools you propose to hide. Say that hiding is undone only by the user, who switches the tool back to Enabled in `mini config` and presses Apply. You cannot show a tool again, so the list needs the user's explicit approval.
 10. Save only what the user approves:

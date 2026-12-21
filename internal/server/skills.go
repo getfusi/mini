@@ -50,8 +50,8 @@ func handleSkillsGet(params json.RawMessage) (any, error) {
 	return map[string]any{"skill": newSkillEntry(skill)}, nil
 }
 
-// Empty because skill files are found through skills/list, and the resources spec lets the list be empty.
 func handleResourcesList() (any, error) {
+	// Empty because skill files are found through skills/list, and the resources spec lets the list be empty.
 	return map[string]any{"resources": []any{}}, nil
 }
 
