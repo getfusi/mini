@@ -1,6 +1,7 @@
 package projection_test
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -212,14 +213,9 @@ func TestArrayElementOmissionPath(t *testing.T) {
 		projection.Params{Value: value, Config: nil, Defaults: &projection.Defaults{StringLimit: 100}},
 	)
 
-	if len(result.Truncated) != 2 {
-		t.Fatalf("expected 2 omissions (one per long element), got %v", result.Truncated)
-	}
-	for i, o := range result.Truncated {
-		want := ".[" + string(rune('0'+i)) + "]"
-		if o.JQPath != want {
-			t.Errorf("truncation[%d].JQPath = %q, want %q", i, o.JQPath, want)
-		}
+	want := []projection.Truncation{{JQPath: ".[]", At: []int{0, 1}, Chars: 800}}
+	if !reflect.DeepEqual(result.Truncated, want) {
+		t.Errorf("truncated = %v, want %v", result.Truncated, want)
 	}
 }
 
@@ -233,15 +229,91 @@ func TestArrayElementOmissionPathInsideObject(t *testing.T) {
 		projection.Params{Value: value, Config: nil, Defaults: &projection.Defaults{StringLimit: 100}},
 	)
 
-	if len(result.Truncated) != 2 {
-		t.Fatalf("expected 2 omissions, got %v", result.Truncated)
+	want := []projection.Truncation{{JQPath: ".lines[]", At: []int{0, 1}, Chars: 800}}
+	if !reflect.DeepEqual(result.Truncated, want) {
+		t.Errorf("truncated = %v, want %v", result.Truncated, want)
 	}
-	for i, o := range result.Truncated {
-		want := ".lines[" + string(rune('0'+i)) + "]"
-		if o.JQPath != want {
-			t.Errorf("truncation[%d].JQPath = %q, want %q", i, o.JQPath, want)
+}
+
+func TestTruncated_listsCutItemsInResultOrder(t *testing.T) {
+	long := strings.Repeat("x", 300)
+	defaults := &projection.Defaults{StringLimit: 100}
+	cases := []struct {
+		name  string
+		value any
+		cfg   *config.ProjectionConfig
+		want  []projection.Truncation
+	}{
+		{
+			name:  "one entry lists exactly the cut items in numeric order",
+			value: map[string]any{"items": itemsWithLongBodyAt(12, long, 10, 3, 7)},
+			want:  []projection.Truncation{{JQPath: ".items[].body", At: []int{3, 7, 10}, Chars: 600}},
+		},
+		{
+			name:  "cuts of different fields stay apart and [2] comes before [10]",
+			value: map[string]any{"items": itemsWithFields(11, map[int]string{10: "note", 2: "title"}, long)},
+			want: []projection.Truncation{
+				{JQPath: ".items[2].title", Chars: 200},
+				{JQPath: ".items[10].note", Chars: 200},
+			},
+		},
+		{
+			name:  "two varying indexes stay individual entries",
+			value: map[string]any{"a": []any{map[string]any{"b": []any{long, long}}, map[string]any{"b": []any{long}}}},
+			want: []projection.Truncation{
+				{JQPath: ".a[0].b[0]", Chars: 200},
+				{JQPath: ".a[0].b[1]", Chars: 200},
+				{JQPath: ".a[1].b[0]", Chars: 200},
+			},
+		},
+		{
+			name: "a string cut and an array cut at the same shape do not merge",
+			value: []any{
+				map[string]any{"x": long},
+				map[string]any{"x": []any{1, 2, 3}},
+			},
+			cfg: &config.ProjectionConfig{ArrayLimits: map[string]int{"x": 1}},
+			want: []projection.Truncation{
+				{JQPath: ".[0].x", Chars: 200},
+				{JQPath: ".[1].x", Items: 2},
+			},
+		},
+		{
+			name: "a fixed index stays in the collapsed path",
+			value: map[string]any{"a": []any{
+				map[string]any{}, map[string]any{}, map[string]any{"b": itemsWithLongBodyAt(10, long, 5, 9)},
+			}},
+			want: []projection.Truncation{{JQPath: ".a[2].b[].body", At: []int{5, 9}, Chars: 400}},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := projection.Apply(projection.Params{Value: tc.value, Config: tc.cfg, Defaults: defaults}).Truncated
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("truncated = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func itemsWithLongBodyAt(total int, long string, at ...int) []any {
+	fields := make(map[int]string, len(at))
+	for _, i := range at {
+		fields[i] = "body"
+	}
+	return itemsWithFields(total, fields, long)
+}
+
+func itemsWithFields(total int, longField map[int]string, long string) []any {
+	items := make([]any, total)
+	for i := range items {
+		item := map[string]any{"id": i}
+		if field, ok := longField[i]; ok {
+			item[field] = long
 		}
+		items[i] = item
 	}
+	return items
 }
 
 func TestElidedPathBracketNotationForNonIdentifierKey(t *testing.T) {

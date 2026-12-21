@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -267,4 +268,40 @@ func TestProxy_MiniRead_WithoutAFilterCapsAHugeResponseLikeAnyOther(t *testing.T
 	if !strings.Contains(full, huge) {
 		t.Errorf("filter %q from the notice didn't read back the cut value", capped.Mini.Truncated[0].Path)
 	}
+}
+
+func TestProxy_MiniRead_WithoutAFilterReportsAListsCutsAsOneEntry(t *testing.T) {
+	h := newProxyHarness(t, newTestServer(t, server.Params{Config: configWithTempResponses(t)}))
+	items := `[{"body":"` + longString(3000) + `"},{"body":"short"},{"body":"` + longString(3000) + `"}]`
+	structured := `{"items":` + items + `}`
+	h.addUpstream("svc", textResultWithStructured(structured), "list_items")
+	resp := serve(t, h.srv, callTool("svc__list_items", nil))
+	file := structuredNoticeFile(t, resp)
+
+	got := parseProxyEnvelope(t, h.callText("read", map[string]any{"file": file}))
+
+	if len(got.Truncated) != 1 || got.Truncated[0].Path != ".structuredContent.items[].body" ||
+		!slices.Equal(got.Truncated[0].At, []int{0, 2}) {
+		t.Errorf("truncated = %+v, want one .items[].body entry with at [0 2]", got.Truncated)
+	}
+}
+
+func textResultWithStructured(structured string) string {
+	b, _ := json.Marshal(map[string]any{
+		"content":           []map[string]any{{"type": "text", "text": "done"}},
+		"structuredContent": json.RawMessage(structured),
+	})
+	return string(b)
+}
+
+func structuredNoticeFile(t *testing.T, resp map[string]any) string {
+	t.Helper()
+	result, _ := resp["result"].(map[string]any)
+	structured, _ := result["structuredContent"].(map[string]any)
+	notice, _ := structured["__mini"].(map[string]any)
+	file, _ := notice["file"].(string)
+	if file == "" {
+		t.Fatalf("no __mini.file in structuredContent: %v", resp)
+	}
+	return file
 }

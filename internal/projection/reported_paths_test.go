@@ -248,7 +248,7 @@ func TestExcludeArrayItemFieldsWithinLimits(t *testing.T) {
 		if !slices.Equal(result.ExcludedKeys, []string{".[].secret"}) {
 			t.Errorf("excluded paths = %v, want [.[].secret]", result.ExcludedKeys)
 		}
-		if wantCut := []Truncation{{JQPath: ".", Items: 2}}; !slices.Equal(result.Truncated, wantCut) {
+		if wantCut := []Truncation{{JQPath: ".", Items: 2}}; !reflect.DeepEqual(result.Truncated, wantCut) {
 			t.Errorf("truncated = %v, want %v", result.Truncated, wantCut)
 		}
 	})

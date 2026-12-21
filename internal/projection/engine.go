@@ -3,7 +3,6 @@ package projection
 import (
 	"fmt"
 	"slices"
-	"strings"
 	"unicode/utf8"
 
 	"github.com/getfusi/mini/internal/config"
@@ -11,7 +10,8 @@ import (
 )
 
 type Truncation struct {
-	JQPath string `json:"path"` // e.g. .files[3].patch
+	JQPath string `json:"path"` // e.g. .files[3].patch, or .files[].patch when At lists the cut indexes
+	At     []int  `json:"at,omitempty"`
 	Chars  int    `json:"chars,omitempty"`
 	Items  int    `json:"items,omitempty"`
 }
@@ -36,7 +36,7 @@ type projCtx struct {
 	path        []string
 	steps       []config.ExcludeStep
 	excluded    *[]string
-	truncated   *[]Truncation
+	truncated   *[]cut
 	longStrings *[][]string
 }
 
@@ -70,22 +70,17 @@ func Apply(p Params) Result {
 	effective := mergeWithDefaults(p.Config, p.Defaults)
 	effective.docText = p.DocText
 	var excluded []string
-	var truncated []Truncation
+	var truncated []cut
 	var longStrings [][]string
 	ctx := projCtx{cfg: effective, excluded: &excluded, truncated: &truncated, longStrings: &longStrings}
 	summary := project(p.Value, ctx)
 	slices.Sort(excluded)
-	sortTruncated(truncated)
 	return Result{
 		Summary:                 summary,
 		ExcludedKeys:            collapseExcluded(excluded),
-		Truncated:               truncated,
+		Truncated:               reportCuts(truncated),
 		LongStringsOutsideLists: longStrings,
 	}
-}
-
-func sortTruncated(truncated []Truncation) {
-	slices.SortFunc(truncated, func(a, b Truncation) int { return strings.Compare(a.JQPath, b.JQPath) })
 }
 
 func project(value any, ctx projCtx) any {
@@ -151,7 +146,7 @@ func projectNamedArray(arr []any, ctx projCtx, fieldName string) []any {
 		out[i] = project(v, ctx.child(fmt.Sprintf("[%d]", i), config.ExcludeStep{Array: true}, 0))
 	}
 	if len(arr) < original {
-		*ctx.truncated = append(*ctx.truncated, Truncation{JQPath: jq.FormatPath(ctx.path), Items: original - len(arr)})
+		*ctx.truncated = append(*ctx.truncated, cut{segments: ctx.path, items: original - len(arr)})
 	}
 	return out
 }
@@ -178,12 +173,12 @@ func projectString(s string, ctx projCtx, fieldName string) string {
 	if limit <= 0 || runeCount <= limit {
 		return s
 	}
-	cut := truncateAtBoundary(s, limit)
+	kept := truncateAtBoundary(s, limit)
 	*ctx.truncated = append(
 		*ctx.truncated,
-		Truncation{JQPath: jq.FormatPath(ctx.path), Chars: runeCount - utf8.RuneCountInString(cut)},
+		cut{segments: ctx.path, chars: runeCount - utf8.RuneCountInString(kept)},
 	)
-	return cut
+	return kept
 }
 
 func isIncluded(key string, includeOnly []string) bool { return slices.Contains(includeOnly, key) }
