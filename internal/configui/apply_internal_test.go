@@ -65,6 +65,23 @@ func TestApply_aFileMiniCantRewriteSaysWhichAndWhy(t *testing.T) {
 	}
 }
 
+func TestApply_aFileChangedSinceTheLoadIsAConflictTheClientCanTell(t *testing.T) {
+	p := newPage(t)
+	token := p.redeem(p.open("stale"))
+
+	status, body := p.do(request{
+		method: http.MethodPost,
+		path:   "/api/apply",
+		body:   `{"new_tools":"visible","listed":["a"],"loaded":{"new_tools":"visible","listed":[]}}`,
+		edit:   bearer(token),
+	})
+
+	if status != http.StatusConflict || !strings.Contains(string(body), `"changed_since_load"`) ||
+		!strings.Contains(string(body), "stale's tool settings changed outside this page") {
+		t.Errorf("POST /api/apply = %d %s, want 409 changed_since_load naming the server", status, body)
+	}
+}
+
 func TestApply_aBodyWithoutTheListChangesNothing(t *testing.T) {
 	for _, body := range []string{
 		`{}`, `{"new_tools":"visible"}`, `{"new_tools":"visible","listed":null}`, `{"listed":[]}`, `{"new_tools":"off","listed":[]}`,

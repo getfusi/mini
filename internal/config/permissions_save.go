@@ -16,9 +16,8 @@ type SavePermissionsParams struct {
 	NewTools              NewTools
 	// Listed is the list the mode applies: see PermissionsConfig.Listed.
 	Listed []string
-	// Loaded, when set, is what the caller last saw in the file; the save is refused with
-	// ErrPermissionsChanged if the file's permissions no longer match it.
-	Loaded *LoadedPermissions
+	// Loaded is what the caller last saw in the file; the save is refused with ErrPermissionsChanged if it differs.
+	Loaded LoadedPermissions
 }
 
 type LoadedPermissions struct {
@@ -39,7 +38,7 @@ func SaveServerPermissions(p SavePermissionsParams) (PermissionsConfig, error) {
 	if err != nil {
 		return PermissionsConfig{}, err
 	}
-	loaded, err := loadedPermissions(p.Loaded)
+	loaded, err := savedPermissions(p.Loaded.NewTools, p.Loaded.Listed)
 	if err != nil {
 		return PermissionsConfig{}, err
 	}
@@ -63,18 +62,10 @@ func savedPermissions(mode NewTools, listed []string) (PermissionsConfig, error)
 	return PermissionsConfig{Hidden: names}, nil
 }
 
-func loadedPermissions(l *LoadedPermissions) (*PermissionsConfig, error) {
-	if l == nil {
-		return nil, nil
-	}
-	loaded, err := savedPermissions(l.NewTools, l.Listed)
-	return &loaded, err
-}
-
 type permissionsEdit struct {
 	path   string
 	want   PermissionsConfig
-	loaded *PermissionsConfig
+	loaded PermissionsConfig
 }
 
 func (e permissionsEdit) apply(data []byte) ([]byte, error) {
@@ -82,7 +73,7 @@ func (e permissionsEdit) apply(data []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if e.loaded != nil && !sameNames(before.Permissions, *e.loaded) {
+	if !sameToolsIgnoringOrderAndCase(before.Permissions, e.loaded) {
 		return nil, ErrPermissionsChanged
 	}
 	if samePermissions(before.Permissions, e.want) {
@@ -120,8 +111,7 @@ func samePermissions(saved *PermissionsConfig, want PermissionsConfig) bool {
 		slices.Equal(nonNil(saved.Listed()), nonNil(want.Listed()))
 }
 
-// sameNames ignores order and case, as the permissions themselves do when matching a tool.
-func sameNames(saved *PermissionsConfig, other PermissionsConfig) bool {
+func sameToolsIgnoringOrderAndCase(saved *PermissionsConfig, other PermissionsConfig) bool {
 	if saved.NewToolsMode() != other.NewToolsMode() {
 		return false
 	}

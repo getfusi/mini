@@ -50,7 +50,7 @@ func (b configPageBackend) ApplyVisibility(name string, req configui.ApplyReques
 func (s *Server) savePermissions(name string, req configui.ApplyRequest) error {
 	_, err := config.SaveServerPermissions(config.SavePermissionsParams{
 		ConfigDir: s.configDir, ServerName: name, NewTools: config.NewTools(req.NewTools), Listed: req.Listed,
-		Loaded: &config.LoadedPermissions{NewTools: config.NewTools(req.Loaded.NewTools), Listed: req.Loaded.Listed},
+		Loaded: config.LoadedPermissions{NewTools: config.NewTools(req.Loaded.NewTools), Listed: req.Loaded.Listed},
 	})
 	switch {
 	case errors.Is(err, config.ErrPermissionsChanged):

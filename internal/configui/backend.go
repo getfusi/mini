@@ -9,16 +9,14 @@ import (
 type Backend interface {
 	Server(name string) (ServerView, error)
 	// ApplyVisibility saves req's permissions as the server's whole permissions and returns once agents see them.
-	// It saves nothing and returns ErrChangedSinceLoad when the file no longer holds req.Loaded.
 	ApplyVisibility(name string, req ApplyRequest) (ServerView, error)
 	Call(ctx context.Context, req CallRequest) (CallResult, error)
 }
 
 var (
-	ErrUnknownServer = errors.New("unknown server")
-	ErrCannotSave    = errors.New("couldn't save")
-	// ErrChangedSinceLoad means the file's permissions differ from what the page loaded.
-	ErrChangedSinceLoad = errors.New("the tools changed since this page loaded")
+	ErrUnknownServer    = errors.New("unknown server")
+	ErrCannotSave       = errors.New("couldn't save")
+	ErrChangedSinceLoad = errors.New("the tool settings changed since this page loaded")
 )
 
 type State string
@@ -68,7 +66,7 @@ type Permissions struct {
 	Listed   []string `json:"listed"`
 }
 
-// ApplyRequest is the permissions to save and the ones the page loaded, which the file must still hold.
+// ApplyRequest is refused with ErrChangedSinceLoad, saving nothing, when the file no longer holds Loaded.
 type ApplyRequest struct {
 	Permissions
 	Loaded Permissions `json:"loaded"`

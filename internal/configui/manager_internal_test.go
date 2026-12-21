@@ -30,12 +30,15 @@ func (b fakeBackend) Server(name string) (ServerView, error) {
 	return view, nil
 }
 
-// ApplyVisibility refuses a server named "locked", as a file mini can't rewrite would.
+// ApplyVisibility refuses a server named "locked", as a file mini can't rewrite would, and one named "stale",
+// as a file that changed since the page loaded would.
 func (b fakeBackend) ApplyVisibility(name string, req ApplyRequest) (ServerView, error) {
 	view, ok := b[name]
 	switch {
 	case !ok:
 		return ServerView{}, ErrUnknownServer
+	case name == "stale":
+		return ServerView{}, ErrChangedSinceLoad
 	case name == "locked":
 		return ServerView{}, fmt.Errorf("%w locked.yaml: it uses a YAML anchor", ErrCannotSave)
 	}
@@ -69,6 +72,7 @@ func newPage(t *testing.T) *page {
 		"svc":    {Name: "svc", State: StateReady, Tools: []Tool{{Name: "getData"}, {Name: "drop", Hidden: true}}},
 		"other":  {Name: "other", State: StateReady},
 		"locked": {Name: "locked", State: StateReady},
+		"stale":  {Name: "stale", State: StateReady},
 	}
 	c := clock.NewFake()
 	m := NewManager(backend, c)

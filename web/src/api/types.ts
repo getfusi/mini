@@ -19,7 +19,6 @@ export interface Permissions {
   listed: string[];
 }
 
-// The permissions to save, with the ones the page loaded, which the file must still hold.
 export interface ApplyRequest extends Permissions {
   loaded: Permissions;
 }

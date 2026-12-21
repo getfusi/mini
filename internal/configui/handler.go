@@ -149,13 +149,12 @@ func (m *Manager) serveApply(w http.ResponseWriter, r *http.Request, s session) 
 	writeServerView(w, serverReply{name: s.server, view: view, err: err})
 }
 
-// permissionsBody has every field required: a missing list must not read as an empty one.
 type permissionsBody struct {
-	NewTools string    `json:"new_tools"`
-	Listed   *[]string `json:"listed"`
+	NewTools string `json:"new_tools"`
+	// required: a missing list must not read as an empty one
+	Listed *[]string `json:"listed"`
 }
 
-// applyBody must carry what the page loaded, or the file couldn't be checked against what the page showed.
 type applyBody struct {
 	permissionsBody
 	Loaded *permissionsBody `json:"loaded"`
@@ -189,8 +188,8 @@ func writeServerView(w http.ResponseWriter, r serverReply) {
 			Command: "mini ls",
 		}))
 	case errors.Is(err, ErrChangedSinceLoad):
-		writeError(w, apiError{http.StatusConflict, "changed_since_load", "The tools for " + name +
-			" changed since this page loaded. Reload to see them, then apply your change again."})
+		writeError(w, apiError{http.StatusConflict, "changed_since_load", name +
+			"'s tool settings changed outside this page. Review the change, then apply again."})
 	case errors.Is(err, ErrCannotSave):
 		writeError(w, apiError{http.StatusUnprocessableEntity, "cannot_save", err.Error()})
 	case err != nil:
