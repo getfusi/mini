@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"slices"
 	"syscall"
 
 	"github.com/spf13/cobra"
@@ -92,6 +93,9 @@ func (f callFlags) enabledCount() int {
 	}
 	return count
 }
+
+// rpcInvalidParams is what most servers answer for an unknown tool name, and for bad arguments.
+const rpcInvalidParams = -32602
 
 type callContext struct {
 	cfg        *config.Config
@@ -193,7 +197,9 @@ func executeProjected(p executeProjectedParams) error {
 
 	env, err := invoke.Invoke(p.ctx, buildInvokeParams(p.conn, p.call, store))
 	if errors.Is(err, invoke.ErrToolReturnedError) {
-		hintArguments(p.call)
+		hintToolError(p.ctx, p.conn, p.call)
+	} else if isInvalidParams(err) {
+		hintRejectedTool(p.ctx, p.conn, p.call)
 	}
 	if err != nil {
 		return p.call.explainLogin(err)
@@ -222,6 +228,46 @@ func buildInvokeParams(conn transport.Connection, cc callContext, store *respons
 		ProjDefs:  projection.DefaultsFrom(cc.cfg),
 		Builder:   response.NewBuilder(store),
 	}
+}
+
+// hintToolError runs only after a failed call, so listing tools here adds no round trip to a successful one.
+func hintToolError(ctx context.Context, conn transport.Connection, cc callContext) {
+	if toolMissing(ctx, conn, cc) {
+		printNoTool(cc)
+		return
+	}
+	hintArguments(cc)
+}
+
+// hintRejectedTool covers servers that answer an unknown tool with a protocol error instead of an isError result.
+func hintRejectedTool(ctx context.Context, conn transport.Connection, cc callContext) {
+	if toolMissing(ctx, conn, cc) {
+		printNoTool(cc)
+	}
+}
+
+func isInvalidParams(err error) bool {
+	var rpcErr *transport.RPCError
+	return errors.As(err, &rpcErr) && rpcErr.Code == rpcInvalidParams
+}
+
+func toolMissing(ctx context.Context, conn transport.Connection, cc callContext) bool {
+	tools, err := invoke.ListToolsWithinHandshake(ctx, conn, *cc.sc)
+	return err == nil && !hasToolNamed(tools.Tools, cc.toolName)
+}
+
+func printNoTool(cc callContext) {
+	printNotice(
+		os.Stderr,
+		"mini: %s has no tool %s; `mini ls %s` lists its tools\n",
+		cc.serverName,
+		cc.toolName,
+		cc.serverName,
+	)
+}
+
+func hasToolNamed(tools []transport.ToolDefinition, name string) bool {
+	return slices.ContainsFunc(tools, func(t transport.ToolDefinition) bool { return t.Name == name })
 }
 
 func hintArguments(cc callContext) {

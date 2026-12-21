@@ -3,13 +3,95 @@
 package main
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/response"
 	"github.com/getfusi/mini/internal/testutil"
+	"github.com/getfusi/mini/internal/transport"
 )
+
+type stalledListConnection struct{ transport.FakeConnection }
+
+func (*stalledListConnection) ListTools(ctx context.Context) (transport.ToolList, error) {
+	<-ctx.Done()
+	return transport.ToolList{}, ctx.Err()
+}
+
+func TestHintsExplainFailedCall(t *testing.T) {
+	const noTool = "mini: deepwiki has no tool no_such_tool; `mini ls deepwiki` lists its tools\n"
+	const needsArgs = "mini: read_wiki_structure may need arguments; `mini ls deepwiki read_wiki_structure` lists them\n"
+	healthy := func() transport.Connection {
+		return &transport.FakeConnection{Tools: []transport.ToolDefinition{{Name: "read_wiki_structure"}}}
+	}
+	badParams := &transport.RPCError{Code: -32602, Message: "Invalid params"}
+	for _, tc := range []struct {
+		name    string
+		conn    transport.Connection
+		tool    string
+		callErr error
+		want    string
+	}{
+		{name: "tool the server does not have", conn: healthy(), tool: "no_such_tool", want: noTool},
+		{name: "tool the server has, called without arguments", conn: healthy(), tool: "read_wiki_structure", want: needsArgs},
+		{
+			name: "listing fails",
+			conn: &transport.FakeConnection{Err: errors.New("boom")},
+			tool: "read_wiki_structure",
+			want: needsArgs,
+		},
+		{name: "listing stalls", conn: &stalledListConnection{}, tool: "read_wiki_structure", want: needsArgs},
+		{name: "protocol error for a tool the server does not have", conn: healthy(), tool: "no_such_tool", callErr: badParams, want: noTool},
+		{
+			name:    "protocol error wrapped by the call path",
+			conn:    healthy(),
+			tool:    "no_such_tool",
+			callErr: fmt.Errorf("call: %w", badParams),
+			want:    noTool,
+		},
+		{name: "protocol error for a tool the server has", conn: healthy(), tool: "read_wiki_structure", callErr: badParams},
+		{
+			name:    "protocol error with another code",
+			conn:    healthy(),
+			tool:    "no_such_tool",
+			callErr: &transport.RPCError{Code: -32603, Message: "internal"},
+		},
+		{
+			name:    "protocol error when listing fails",
+			conn:    &transport.FakeConnection{Err: errors.New("boom")},
+			tool:    "no_such_tool",
+			callErr: badParams,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cc := callContext{
+				sc:         &config.ServerConfig{Name: "deepwiki", HandshakeTimeout: "50ms"},
+				serverName: "deepwiki", toolName: tc.tool, params: map[string]any{},
+			}
+			start := time.Now()
+			got := testutil.CaptureStderr(t, func() {
+				if tc.callErr != nil {
+					if isInvalidParams(tc.callErr) {
+						hintRejectedTool(context.Background(), tc.conn, cc)
+					}
+					return
+				}
+				hintToolError(context.Background(), tc.conn, cc)
+			})
+			if got != tc.want {
+				t.Errorf("stderr = %q, want %q", got, tc.want)
+			}
+			if elapsed := time.Since(start); elapsed > 5*time.Second {
+				t.Errorf("hint took %v, want it bounded by the handshake timeout", elapsed)
+			}
+		})
+	}
+}
 
 func TestResolveCallOutput(t *testing.T) {
 	cases := []struct {
