@@ -31,7 +31,7 @@ func (b fakeBackend) Server(name string) (ServerView, error) {
 }
 
 // ApplyVisibility refuses a server named "locked", as a file mini can't rewrite would.
-func (b fakeBackend) ApplyVisibility(name string, p Permissions) (ServerView, error) {
+func (b fakeBackend) ApplyVisibility(name string, req ApplyRequest) (ServerView, error) {
 	view, ok := b[name]
 	switch {
 	case !ok:
@@ -39,7 +39,7 @@ func (b fakeBackend) ApplyVisibility(name string, p Permissions) (ServerView, er
 	case name == "locked":
 		return ServerView{}, fmt.Errorf("%w locked.yaml: it uses a YAML anchor", ErrCannotSave)
 	}
-	view.Permissions = p
+	view.Permissions = req.Permissions
 	b[name] = view
 	return view, nil
 }

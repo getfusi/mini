@@ -7,6 +7,7 @@ import {
   editor,
   EDITOR_START,
   hasEdits,
+  loadedPermissions,
   permissionsAfter,
   type Drift,
   type EditorAction,
@@ -94,7 +95,7 @@ interface ApplyRequest {
 function applyEdits({ name, server, state, dispatch, replaceServer }: ApplyRequest): void {
   if (!server || state.phase.kind === "applying") return;
   dispatch({ type: "applying" });
-  applyPermissions(permissionsAfter(server, state.edits))
+  applyPermissions({ ...permissionsAfter(server, state.edits), loaded: loadedPermissions(state) })
     .then((view) => {
       replaceServer(view);
       dispatch({ type: "applied" });

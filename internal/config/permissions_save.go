@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"reflect"
 	"slices"
@@ -15,7 +16,17 @@ type SavePermissionsParams struct {
 	NewTools              NewTools
 	// Listed is the list the mode applies: see PermissionsConfig.Listed.
 	Listed []string
+	// Loaded, when set, is what the caller last saw in the file; the save is refused with
+	// ErrPermissionsChanged if the file's permissions no longer match it.
+	Loaded *LoadedPermissions
 }
+
+type LoadedPermissions struct {
+	NewTools NewTools
+	Listed   []string
+}
+
+var ErrPermissionsChanged = errors.New("the file's permissions changed since they were loaded")
 
 // SaveServerPermissions replaces the file's permissions and keeps the rest of it, including the comments
 // outside the permissions it rewrites. It returns the permissions as saved.
@@ -28,8 +39,12 @@ func SaveServerPermissions(p SavePermissionsParams) (PermissionsConfig, error) {
 	if err != nil {
 		return PermissionsConfig{}, err
 	}
+	loaded, err := loadedPermissions(p.Loaded)
+	if err != nil {
+		return PermissionsConfig{}, err
+	}
 	_, err = fileio.EditFile(fileio.EditParams{Path: path, Edit: func(data []byte) ([]byte, error) {
-		return permissionsEdit{path: path, want: want}.apply(data)
+		return permissionsEdit{path: path, want: want, loaded: loaded}.apply(data)
 	}})
 	if err != nil {
 		return PermissionsConfig{}, err
@@ -48,15 +63,27 @@ func savedPermissions(mode NewTools, listed []string) (PermissionsConfig, error)
 	return PermissionsConfig{Hidden: names}, nil
 }
 
+func loadedPermissions(l *LoadedPermissions) (*PermissionsConfig, error) {
+	if l == nil {
+		return nil, nil
+	}
+	loaded, err := savedPermissions(l.NewTools, l.Listed)
+	return &loaded, err
+}
+
 type permissionsEdit struct {
-	path string
-	want PermissionsConfig
+	path   string
+	want   PermissionsConfig
+	loaded *PermissionsConfig
 }
 
 func (e permissionsEdit) apply(data []byte) ([]byte, error) {
 	before, doc, err := parseEditableServerFile(e.path, data)
 	if err != nil {
 		return nil, err
+	}
+	if e.loaded != nil && !sameNames(before.Permissions, *e.loaded) {
+		return nil, ErrPermissionsChanged
 	}
 	if samePermissions(before.Permissions, e.want) {
 		return data, nil
@@ -91,6 +118,17 @@ func (e permissionsEdit) checkOnlyPermissionsChanged(edited []byte, before *Serv
 func samePermissions(saved *PermissionsConfig, want PermissionsConfig) bool {
 	return saved.NewToolsMode() == want.NewToolsMode() &&
 		slices.Equal(nonNil(saved.Listed()), nonNil(want.Listed()))
+}
+
+// sameNames ignores order and case, as the permissions themselves do when matching a tool.
+func sameNames(saved *PermissionsConfig, other PermissionsConfig) bool {
+	if saved.NewToolsMode() != other.NewToolsMode() {
+		return false
+	}
+	a, b := saved.Listed(), other.Listed()
+	return len(dedupeFold(a)) == len(dedupeFold(b)) &&
+		!slices.ContainsFunc(a, func(n string) bool { return !containsFold(b, n) }) &&
+		!slices.ContainsFunc(b, func(n string) bool { return !containsFold(a, n) })
 }
 
 func setPermissionsNode(root *yaml.Node, want PermissionsConfig) error {

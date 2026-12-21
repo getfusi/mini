@@ -90,6 +90,11 @@ export function permissionsAfter(server: ServerView, edits: Edits): Permissions 
   return { new_tools: mode, listed: inSavedOrder(savedNames(server), [...offered, ...kept]) };
 }
 
+// The permissions the user last reviewed, in the wire's shape, for the server to check the file against.
+export function loadedPermissions({ seen }: EditorState): Permissions {
+  return { new_tools: seen.newTools, listed: seen.names };
+}
+
 // Saved names keep their spelling and place, so an unchanged file isn't rewritten.
 function inSavedOrder(saved: string[], names: string[]): string[] {
   const wanted = new Set(names.map(lower));

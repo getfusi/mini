@@ -19,6 +19,11 @@ export interface Permissions {
   listed: string[];
 }
 
+// The permissions to save, with the ones the page loaded, which the file must still hold.
+export interface ApplyRequest extends Permissions {
+  loaded: Permissions;
+}
+
 // Annotations and schemas are the upstream's own and untrusted, so they stay unknown until checked.
 export interface Tool {
   name: string;

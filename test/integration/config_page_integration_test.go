@@ -70,7 +70,7 @@ func TestIntegrationConfigPage_aToolDisabledFromThePageLeavesTheAgentsToolList(t
 	status := page.do(pageRequest{
 		method: http.MethodPost,
 		path:   "/api/apply",
-		body:   `{"new_tools":"visible","listed":["create_pull_request"]}`,
+		body:   `{"new_tools":"visible","listed":["create_pull_request"],"loaded":{"new_tools":"visible","listed":[]}}`,
 	}, &view)
 
 	names := listedToolNames(t, agent)

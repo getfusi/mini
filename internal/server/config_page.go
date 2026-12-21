@@ -28,14 +28,14 @@ func (b configPageBackend) Server(name string) (configui.ServerView, error) {
 
 // ApplyVisibility replies once agents see the change, saving and reconciling under the name's lock so the reload
 // loop has nothing left to apply.
-func (b configPageBackend) ApplyVisibility(name string, p configui.Permissions) (configui.ServerView, error) {
+func (b configPageBackend) ApplyVisibility(name string, req configui.ApplyRequest) (configui.ServerView, error) {
 	s := b.s
 	if err := validateServerName(name); err != nil {
 		return configui.ServerView{}, configui.ErrUnknownServer
 	}
 	name = s.savedServerName(name)
 	unlock := s.serverLocks.lock(name)
-	err := s.savePermissions(name, p)
+	err := s.savePermissions(name, req)
 	if err == nil {
 		s.reconcileLocked(name)
 	}
@@ -47,11 +47,14 @@ func (b configPageBackend) ApplyVisibility(name string, p configui.Permissions) 
 	return b.Server(name)
 }
 
-func (s *Server) savePermissions(name string, p configui.Permissions) error {
+func (s *Server) savePermissions(name string, req configui.ApplyRequest) error {
 	_, err := config.SaveServerPermissions(config.SavePermissionsParams{
-		ConfigDir: s.configDir, ServerName: name, NewTools: config.NewTools(p.NewTools), Listed: p.Listed,
+		ConfigDir: s.configDir, ServerName: name, NewTools: config.NewTools(req.NewTools), Listed: req.Listed,
+		Loaded: &config.LoadedPermissions{NewTools: config.NewTools(req.Loaded.NewTools), Listed: req.Loaded.Listed},
 	})
 	switch {
+	case errors.Is(err, config.ErrPermissionsChanged):
+		return configui.ErrChangedSinceLoad
 	case errors.Is(err, fs.ErrNotExist):
 		return configui.ErrUnknownServer
 	case err != nil:
