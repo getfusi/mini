@@ -24,7 +24,7 @@ type SourceError struct {
 // LoadServers fails only when it can't list the server files: an empty result must mean no servers,
 // never "couldn't look", or a reload would remove every running one.
 func LoadServers(configDir string) (Servers, error) {
-	paths, err := ServerDirFiles(configDir)
+	paths, ymlPaths, err := listServerFiles(configDir)
 	if err != nil {
 		return Servers{}, err
 	}
@@ -47,7 +47,26 @@ func LoadServers(configDir string) (Servers, error) {
 		}
 		servers.Loaded = append(servers.Loaded, sc)
 	}
+	servers.Broken = append(servers.Broken, strayYMLFiles(ymlPaths, first)...)
 	return servers, nil
+}
+
+// HoldsServerName is false for an ignored .yml file, so a server of that name can still be created as .yaml.
+func (e SourceError) HoldsServerName() bool {
+	return filepath.Ext(e.Path) != ".yml"
+}
+
+func strayYMLFiles(ymlPaths []string, first map[string]string) []SourceError {
+	var stray []SourceError
+	for _, path := range ymlPaths {
+		name := strings.TrimSuffix(filepath.Base(path), ".yml")
+		if _, hasTwin := first[strings.ToLower(name)]; hasTwin {
+			continue
+		}
+		err := fmt.Errorf("servers/%s.yml is ignored: rename it to %s.yaml", name, name)
+		stray = append(stray, SourceError{Path: path, ServerName: name, Err: err})
+	}
+	return stray
 }
 
 func errCaseDuplicate(kept string) error {
@@ -55,21 +74,28 @@ func errCaseDuplicate(kept string) error {
 }
 
 func ServerDirFiles(configDir string) ([]string, error) {
+	paths, _, err := listServerFiles(configDir)
+	return paths, err
+}
+
+func listServerFiles(configDir string) (yamlPaths, ymlPaths []string, err error) {
 	dir := filepath.Join(configDir, "servers")
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
+		return nil, nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("list server files: %w", err)
+		return nil, nil, fmt.Errorf("list server files: %w", err)
 	}
-	var paths []string
 	for _, e := range entries {
-		if strings.HasSuffix(e.Name(), ".yaml") {
-			paths = append(paths, filepath.Join(dir, e.Name()))
+		switch {
+		case strings.HasSuffix(e.Name(), ".yaml"):
+			yamlPaths = append(yamlPaths, filepath.Join(dir, e.Name()))
+		case strings.HasSuffix(e.Name(), ".yml") && !e.IsDir():
+			ymlPaths = append(ymlPaths, filepath.Join(dir, e.Name()))
 		}
 	}
-	return paths, nil
+	return yamlPaths, ymlPaths, nil
 }
 
 func ServerNames(configDir string) ([]string, error) {

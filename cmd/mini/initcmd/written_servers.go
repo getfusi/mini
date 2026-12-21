@@ -26,7 +26,9 @@ func readWrittenServers(configDir string) (WrittenServers, error) {
 	}
 	// A file that doesn't load still holds its name.
 	for _, broken := range servers.Broken {
-		written = append(written, config.ServerConfig{Name: broken.ServerName})
+		if broken.HoldsServerName() {
+			written = append(written, config.ServerConfig{Name: broken.ServerName})
+		}
 	}
 	return written, nil
 }
