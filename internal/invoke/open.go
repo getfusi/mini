@@ -54,6 +54,18 @@ func DialWithinHandshake(ctx context.Context, p DialParams) (transport.Connectio
 	return handshake{parent: ctx, timeout: timeout}.dial(dialCtx, p)
 }
 
+// ListToolsWithinHandshake lists the connected server's tools within its handshake_timeout, so a server that stalls on
+// tools/list cannot hang a caller that only wants to explain a failure.
+func ListToolsWithinHandshake(
+	ctx context.Context,
+	conn transport.Connection,
+	server config.ServerConfig,
+) (transport.ToolList, error) {
+	listCtx, cancel, _ := withHandshakeTimeout(ctx, nil, server.HandshakeTimeout)
+	defer cancel()
+	return conn.ListTools(listCtx)
+}
+
 type connector interface {
 	Connect(ctx context.Context) error
 }
