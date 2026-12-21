@@ -35,7 +35,7 @@ func miniConfigSchema() map[string]any {
 func miniReadSchema() map[string]any {
 	return map[string]any{
 		"name":        "read",
-		"description": "Read a raw upstream response file written by mini. Pass the bare key from __mini.file (e.g. 1750830563123). Use filter to run a jq expression and get specific fields in full; without one, long values are cut as in any response and __mini lists the filters that read them back.",
+		"description": "Read a raw upstream response file written by mini. Pass the bare key from __mini.file (e.g. 1750830563123). Use filter to run a jq expression and get specific fields in full; without one, long values are cut as in any response and __mini lists the filters that read them back. A path with `[]` returns every value; read one with an index from `at`, such as `.items[3].body`.",
 		"inputSchema": schema(map[string]any{
 			"file":   prop("string", "Bare key (e.g. 1750830563123) from __mini.file"),
 			"filter": prop("string", "Optional jq filter (e.g. .title, .[0].body, .items[0].body, .items[] | .title)"),

@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"github.com/getfusi/mini/internal/clock"
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/invoke"
+	"github.com/getfusi/mini/internal/jq"
 	"github.com/getfusi/mini/internal/projection"
 	"github.com/getfusi/mini/internal/response"
 	"github.com/getfusi/mini/internal/transport"
@@ -407,6 +409,28 @@ func TestBuildEnvelope_TruncationRecorded(t *testing.T) {
 	if contains(string(b), longBody) {
 		t.Errorf("body should be truncated in data, got full value")
 	}
+
+	t.Run("cuts in several content blocks become one entry that reads back from the stored array", func(t *testing.T) {
+		block := `{"type":"text","text":"` + strings.Repeat("x", 3000) + `"}`
+		stored, err := invoke.ExtractContent(json.RawMessage(`{"content":[` + block + `,` + block + `]}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		env, err := invoke.BuildEnvelope(invoke.BuildEnvelopeParams{
+			Raw: stored, ProjDefs: &projection.Defaults{StringLimit: 2000}, Builder: noopBuilder(t),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := []projection.Truncation{{JQPath: ".[].text", Indexes: []int{0, 1}, Chars: 2000}}
+		if !reflect.DeepEqual(env.Truncated, want) {
+			t.Fatalf("truncated = %v, want %v", env.Truncated, want)
+		}
+		got, err := jq.Eval(context.Background(), stored, ".[1].text")
+		if err != nil || !strings.Contains(got, strings.Repeat("x", 3000)) {
+			t.Errorf("reading .[1].text from the stored array = %.40q, %v; want the full block", got, err)
+		}
+	})
 }
 
 // Invoke (end-to-end)
