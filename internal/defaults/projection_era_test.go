@@ -87,7 +87,9 @@ func excludedFromEraFixture(t *testing.T, tool, era string) []string {
 	if err := json.Unmarshal(testutil.ReadFile(t, path), &value); err != nil {
 		t.Fatalf("parse %s: %v", path, err)
 	}
-	return projection.Apply(value, bundledGitHubRules(t)[tool], defaultProjectionDefaults()).ExcludedKeys
+	return projection.Apply(
+		projection.Params{Value: value, Config: bundledGitHubRules(t)[tool], Defaults: defaultProjectionDefaults()},
+	).ExcludedKeys
 }
 
 // A tool without a rule gets a nil one, as it does in mini, so only the global string limit applies.

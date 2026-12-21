@@ -14,7 +14,7 @@ import (
 )
 
 func TestProxy_MiniRead_ExcludedAndTruncatedPaths_WorkAsFilters(t *testing.T) {
-	upstream := `{"id":1,"secret":"key-123","body":"` + longString(3000) +
+	upstream := `{"id":1,"secret":"key-123","body":"` + longString(3000) + `","notes":"` + longString(3000) +
 		`","items":[{"n":1},{"n":2},{"n":3},{"n":4},{"n":5}]}`
 	cases := []struct {
 		name       string

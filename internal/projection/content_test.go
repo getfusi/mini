@@ -383,7 +383,7 @@ func TestStripMarkup(t *testing.T) {
 		"body": "<p>Hello <strong>world</strong></p>",
 	}
 
-	result := projection.Apply(value, cfg, defaultLimits)
+	result := projection.Apply(projection.Params{Value: value, Config: cfg, Defaults: defaultLimits})
 	m := result.Summary.(map[string]any)
 
 	body := m["body"].(string)
@@ -405,7 +405,7 @@ func autoStripResult(t *testing.T) (m map[string]any, longHTML, shortHTML string
 		"other":       longHTML,
 		"body_short":  shortHTML,
 	}
-	m = projection.Apply(value, nil, defaultLimits).Summary.(map[string]any)
+	m = projection.Apply(projection.Params{Value: value, Config: nil, Defaults: defaultLimits}).Summary.(map[string]any)
 	return
 }
 

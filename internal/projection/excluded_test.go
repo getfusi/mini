@@ -135,7 +135,9 @@ func TestExcludeRootRelativeObjectPaths(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			input := exclusionJSON(t, tc.input)
-			result := Apply(input, &config.ProjectionConfig{Exclude: tc.exclude}, &Defaults{})
+			result := Apply(
+				Params{Value: input, Config: &config.ProjectionConfig{Exclude: tc.exclude}, Defaults: &Defaults{}},
+			)
 			if want := exclusionJSON(t, tc.want); !reflect.DeepEqual(result.Summary, want) {
 				t.Errorf("projected value = %#v, want %#v", result.Summary, want)
 			}
@@ -218,7 +220,9 @@ func TestExcludeArrayItemFields(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			input := exclusionJSON(t, tc.input)
-			result := Apply(input, &config.ProjectionConfig{Exclude: tc.exclude}, &Defaults{})
+			result := Apply(
+				Params{Value: input, Config: &config.ProjectionConfig{Exclude: tc.exclude}, Defaults: &Defaults{}},
+			)
 			if want := exclusionJSON(t, tc.want); !reflect.DeepEqual(result.Summary, want) {
 				t.Errorf("projected value = %#v, want %#v", result.Summary, want)
 			}
@@ -236,7 +240,7 @@ func TestExcludeArrayItemFieldsWithinLimits(t *testing.T) {
 	input := `[{"id":1,"secret":"a","author":{"avatar_url":"u"}},{"id":2,"secret":"b"},{"id":3,"secret":"c"}]`
 	t.Run("items cut by an array limit are reported as truncation only", func(t *testing.T) {
 		cfg := &config.ProjectionConfig{Exclude: []string{"[].secret"}, ArrayLimits: map[string]int{"default": 1}}
-		result := Apply(exclusionJSON(t, input), cfg, &Defaults{})
+		result := Apply(Params{Value: exclusionJSON(t, input), Config: cfg, Defaults: &Defaults{}})
 		want := exclusionJSON(t, `[{"id":1,"author":{"avatar_url":"u"}}]`)
 		if !reflect.DeepEqual(result.Summary, want) {
 			t.Errorf("projected value = %#v, want %#v", result.Summary, want)
@@ -262,7 +266,7 @@ func exclusionJSON(t *testing.T, raw string) any {
 func TestExcludedKeys_sortedDeterministic(t *testing.T) {
 	cfg := &config.ProjectionConfig{Exclude: []string{"zebra", "apple", "mango"}}
 	value := map[string]any{"zebra": 1, "apple": 2, "mango": 3, "keep": 4}
-	result := Apply(value, cfg, &Defaults{})
+	result := Apply(Params{Value: value, Config: cfg, Defaults: &Defaults{}})
 	want := []string{".apple", ".mango", ".zebra"}
 	if !slices.Equal(result.ExcludedKeys, want) {
 		t.Errorf("ExcludedKeys = %v, want %v (sorted)", result.ExcludedKeys, want)
@@ -277,7 +281,7 @@ func TestExcludedKeys(t *testing.T) {
 		"body":   "long text",
 	}
 
-	result := Apply(value, cfg, &Defaults{})
+	result := Apply(Params{Value: value, Config: cfg, Defaults: &Defaults{}})
 	want := []string{".body", ".env"}
 	if !slices.Equal(result.ExcludedKeys, want) {
 		t.Errorf("ExcludedKeys = %v, want %v", result.ExcludedKeys, want)

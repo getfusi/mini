@@ -61,6 +61,9 @@ func loadMainConfig(dir string) (*Config, error) {
 	if err := ValidResponseFormat(cfg.ResponseFormat); err != nil {
 		return nil, fmt.Errorf("%s: response_format: %w", path, err)
 	}
+	if cfg.DocTextLimit < 0 {
+		return nil, fmt.Errorf("%s: doc_text_limit: must be 0 or more, 0 turns it off", path)
+	}
 	return cfg, nil
 }
 
