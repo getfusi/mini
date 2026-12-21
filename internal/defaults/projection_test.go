@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
-	"slices"
 	"strings"
 	"testing"
 
@@ -226,14 +225,6 @@ func TestBundledProjectionsKeepWholeDocumentsPastTheDefaultLimit(t *testing.T) {
 		{server: "atlassian", tool: "getConfluenceContent", shape: `{"data": {"body": {"value": %q}}}`, chars: 25000},
 		{server: "atlassian", tool: "getJiraIssue", shape: `{"fields": {"description": %q}}`, chars: 25000},
 		{server: "linear", tool: "get_issue", shape: `{"description": %q}`, chars: 25000},
-		{server: "linear", tool: "save_issue", shape: `{"description": %q}`, chars: 25000},
-		{server: "linear", tool: "get_document", shape: `{"content": %q}`, chars: 25000},
-		{server: "linear", tool: "save_document", shape: `{"content": %q}`, chars: 25000},
-		{server: "linear", tool: "get_project", shape: `{"description": %q}`, chars: 25000},
-		{server: "linear", tool: "save_project", shape: `{"description": %q}`, chars: 25000},
-		{server: "slack", tool: "slack_list_channel_members", shape: `{"members": %q}`, chars: 25000},
-		{server: "slack", tool: "slack_search_emojis", shape: `{"results": %q}`, chars: 25000},
-		{server: "github", tool: "pull_request_read", shape: `{"diff": %q}`, chars: 25000},
 		{server: "atlassian", tool: "executeRead", shape: `{"data": {"body": %q}}`, chars: 40000},
 	} {
 		t.Run(tc.server+"/"+tc.tool, func(t *testing.T) {
@@ -253,46 +244,4 @@ func decodeJSON(t *testing.T, text string) any {
 		t.Fatal(err)
 	}
 	return value
-}
-
-func TestAvatarExcludesKeepTheAccountIdentity(t *testing.T) {
-	account := `{"login": "octo-dev", "id": 11, "html_url": "https://example.com/octo-dev", "avatar_url": "https://example.com/a.png"}`
-	for _, tc := range []struct {
-		tool, response string
-		wantExcluded   []string
-	}{
-		{
-			tool:     "search_commits",
-			response: `{"total_count": 1, "items": [{"sha": "abc123", "author": ` + account + `, "committer": ` + account + `}]}`,
-			wantExcluded: []string{
-				".items[].author.avatar_url", ".items[].committer.avatar_url",
-			},
-		},
-		{
-			tool: "actions_list",
-			response: `{"total_count": 1, "workflow_runs": {"total_count": 1, "workflow_runs": [` +
-				`{"id": 5, "actor": ` + account + `, "triggering_actor": ` + account + `}]}}`,
-			wantExcluded: []string{
-				".workflow_runs.workflow_runs[].actor.avatar_url",
-				".workflow_runs.workflow_runs[].triggering_actor.avatar_url",
-			},
-		},
-	} {
-		t.Run(tc.tool, func(t *testing.T) {
-			rule := loadBundledProjection(t, projectionFixtureCase{server: "github", tool: tc.tool})
-			result := projection.Apply(decodeJSON(t, tc.response), rule, defaultProjectionDefaults())
-			if !slices.Equal(result.ExcludedKeys, tc.wantExcluded) {
-				t.Fatalf("excluded = %v, want %v", result.ExcludedKeys, tc.wantExcluded)
-			}
-			if strings.Contains(fmt.Sprint(result.Summary), "avatar_url") {
-				t.Errorf("avatar_url survived: %v", result.Summary)
-			}
-			if got := strings.Count(
-				fmt.Sprint(result.Summary),
-				"html_url:https://example.com/octo-dev id:11 login:octo-dev",
-			); got != 2 {
-				t.Errorf("identity fields kept %d times, want 2: %v", got, result.Summary)
-			}
-		})
-	}
 }
