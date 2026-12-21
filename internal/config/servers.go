@@ -47,7 +47,37 @@ func LoadServers(configDir string) (Servers, error) {
 		}
 		servers.Loaded = append(servers.Loaded, sc)
 	}
+	servers.Broken = append(servers.Broken, strayYMLFiles(configDir)...)
 	return servers, nil
+}
+
+// A listing failure is ignored here because ServerDirFiles already reported it.
+func strayYMLFiles(configDir string) []SourceError {
+	dir := filepath.Join(configDir, "servers")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	var stray []SourceError
+	for _, e := range entries {
+		name, ok := strings.CutSuffix(e.Name(), ".yml")
+		if !ok || e.IsDir() {
+			continue
+		}
+		stray = append(stray, SourceError{
+			Path:       filepath.Join(dir, e.Name()),
+			ServerName: name,
+			Err:        errIgnoredYML(dir, name),
+		})
+	}
+	return stray
+}
+
+func errIgnoredYML(dir, name string) error {
+	if _, err := os.Stat(filepath.Join(dir, name+".yaml")); err == nil {
+		return fmt.Errorf("servers/%s.yml is ignored: mini reads %s.yaml", name, name)
+	}
+	return fmt.Errorf("servers/%s.yml is ignored: rename it to %s.yaml", name, name)
 }
 
 func errCaseDuplicate(kept string) error {

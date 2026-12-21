@@ -5,6 +5,7 @@ package config_test
 import (
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -409,6 +410,31 @@ func TestLoadServers_twoFilesDifferingOnlyInCase_loadsTheFirstAndReportsTheOther
 		t.Fatalf("Broken = %+v; want github reported as a duplicate", servers.Broken)
 	}
 	testutil.ErrorContains(t, servers.Broken[0].Err, "matches GitHub.yaml in any case")
+}
+
+func TestLoadServers_aYMLServerFile_isReportedAsIgnoredWithoutAffectingYAMLServers(t *testing.T) {
+	dir := t.TempDir()
+	testutil.WriteFile(t, filepath.Join(dir, "servers", "good.yaml"), "command: echo\n")
+	testutil.WriteFile(t, filepath.Join(dir, "servers", "github.yml"), "url: https://example.com/?key=secret\n")
+	testutil.WriteFile(t, filepath.Join(dir, "servers", "both.yaml"), "command: echo\n")
+	testutil.WriteFile(t, filepath.Join(dir, "servers", "both.yml"), "command: echo\n")
+
+	servers, err := config.LoadServers(dir)
+
+	if err != nil || len(servers.Loaded) != 2 {
+		t.Fatalf("LoadServers = %+v, %v; want good and both loaded", servers.Loaded, err)
+	}
+	got := map[string]string{}
+	for _, b := range servers.Broken {
+		got[b.ServerName] = b.Err.Error()
+	}
+	want := map[string]string{
+		"github": "servers/github.yml is ignored: rename it to github.yaml",
+		"both":   "servers/both.yml is ignored: mini reads both.yaml",
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("Broken messages = %v, want %v", got, want)
+	}
 }
 
 func TestFindServerFile_twoFilesDifferingOnlyInCase_resolvesEveryCaseToTheLoadedOne(t *testing.T) {
