@@ -26,13 +26,19 @@ type InvokeParams struct {
 }
 
 func Invoke(ctx context.Context, p InvokeParams) (*response.Envelope, error) {
-	raw, err := InvokeRaw(ctx, InvokeRawParams{
-		Conn: p.Conn, Server: p.Server, ConfigDir: p.ConfigDir, Tool: p.Tool, Params: p.Params,
-	})
+	rawParams := InvokeRawParams{Conn: p.Conn, Server: p.Server, ConfigDir: p.ConfigDir, Tool: p.Tool, Params: p.Params}
+	result, err := callTool(ctx, rawParams)
 	if err != nil {
 		return nil, err
 	}
-	return BuildEnvelope(BuildEnvelopeParams{Raw: raw, ProjCfg: p.ProjCfg, ProjDefs: p.ProjDefs, Builder: p.Builder})
+	extracted, err := ExtractContent(result)
+	if err != nil {
+		return nil, ExplainInputRequired(p.Server.Name, err)
+	}
+	return BuildEnvelope(BuildEnvelopeParams{
+		Raw: extracted, ProjCfg: p.ProjCfg, ProjDefs: p.ProjDefs, Builder: p.Builder,
+		DocText: docTextIn(result, p.ProjCfg, p.ProjDefs),
+	})
 }
 
 type InvokeRawParams struct {
@@ -44,19 +50,23 @@ type InvokeRawParams struct {
 }
 
 func InvokeRaw(ctx context.Context, p InvokeRawParams) (json.RawMessage, error) {
+	result, err := callTool(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	extracted, err := ExtractContent(result)
+	return extracted, ExplainInputRequired(p.Server.Name, err)
+}
+
+func callTool(ctx context.Context, p InvokeRawParams) (json.RawMessage, error) {
 	args, err := json.Marshal(transport.ToolCallParams{Name: p.Tool, Arguments: p.Params})
 	if err != nil {
 		return nil, fmt.Errorf("marshal params: %w", err)
 	}
 	call := ToolCall{Server: p.Server, ConfigDir: p.ConfigDir, Tool: p.Tool}
-	raw, err := WithinToolTimeout(ctx, call, func(ctx context.Context) (json.RawMessage, error) {
+	return WithinToolTimeout(ctx, call, func(ctx context.Context) (json.RawMessage, error) {
 		return p.Conn.Call(ctx, "tools/call", args)
 	})
-	if err != nil {
-		return nil, err
-	}
-	extracted, err := ExtractContent(raw)
-	return extracted, ExplainInputRequired(p.Server.Name, err)
 }
 
 type BuildEnvelopeParams struct {
@@ -64,6 +74,7 @@ type BuildEnvelopeParams struct {
 	ProjCfg  *config.ProjectionConfig
 	ProjDefs *projection.Defaults
 	Builder  *response.Builder
+	DocText  *projection.DocText
 }
 
 func BuildEnvelope(p BuildEnvelopeParams) (*response.Envelope, error) {
@@ -73,7 +84,9 @@ func BuildEnvelope(p BuildEnvelopeParams) (*response.Envelope, error) {
 	if err := dec.Decode(&value); err != nil {
 		return nil, fmt.Errorf("parse upstream response: %w", err)
 	}
-	result := projection.ApplyWholeText(value, p.ProjCfg, p.ProjDefs)
+	result := projection.Apply(projection.Params{
+		Value: value, Config: p.ProjCfg, Defaults: p.ProjDefs, DocText: p.DocText,
+	})
 	return p.Builder.Build(response.BuildParams{
 		Raw:       p.Raw,
 		Summary:   result.Summary,
@@ -143,29 +156,55 @@ func checkToolResult(result transport.ToolCallResult) error {
 }
 
 func ExtractContent(raw json.RawMessage) (json.RawMessage, error) {
-	if err := checkResultType(raw); err != nil {
-		return nil, err
-	}
-	result, err := parseToolResult(raw)
+	result, err := checkedResult(raw)
 	if err != nil {
 		return nil, err
 	}
-	if err := checkToolResult(result); err != nil {
-		return nil, err
-	}
-	// structuredContent is the canonical form; text in content is a backward-compat duplicate.
-	// https://github.com/modelcontextprotocol/modelcontextprotocol/blob/357adac4b75939ef8ea37d3c40681be0b1db7d26/schema/2025-11-25/schema.ts#L1115
-	if len(result.StructuredContent) > 0 {
+	switch extractedFormOf(result) {
+	case fromStructured:
 		return result.StructuredContent, nil
-	}
-	texts := textBlocks(result.Content)
-	if len(result.Content) == 1 && len(texts) == 1 {
-		return extractSingleText(texts[0])
-	}
-	if len(result.Content) == 0 {
+	case fromSoleText:
+		return extractSingleText(result.Content[0].Text)
+	case fromNoContent:
 		return json.RawMessage("[]"), nil
+	case fromContentArray:
 	}
 	return rawContentArray(raw)
+}
+
+func checkedResult(raw json.RawMessage) (transport.ToolCallResult, error) {
+	if err := checkResultType(raw); err != nil {
+		return transport.ToolCallResult{}, err
+	}
+	result, err := parseToolResult(raw)
+	if err != nil {
+		return result, err
+	}
+	return result, checkToolResult(result)
+}
+
+type extractedForm int
+
+const (
+	fromStructured extractedForm = iota
+	fromSoleText
+	fromNoContent
+	fromContentArray
+)
+
+func extractedFormOf(result transport.ToolCallResult) extractedForm {
+	// structuredContent is the canonical form; text in content is a backward-compat duplicate.
+	// https://github.com/modelcontextprotocol/modelcontextprotocol/blob/357adac4b75939ef8ea37d3c40681be0b1db7d26/schema/2025-11-25/schema.ts#L1115
+	switch {
+	case len(result.StructuredContent) > 0:
+		return fromStructured
+	case len(result.Content) == 1 && len(textBlocks(result.Content)) == 1:
+		return fromSoleText
+	case len(result.Content) == 0:
+		return fromNoContent
+	default:
+		return fromContentArray
+	}
 }
 
 func extractSingleText(text string) (json.RawMessage, error) {

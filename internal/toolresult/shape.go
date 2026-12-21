@@ -95,10 +95,7 @@ func shape(p ShapeParams) (Shaped, error) {
 		return unchanged, nil
 	}
 	units := doc.collectUnits()
-	markWholeText(units, p.Projection, p.Defaults)
-	for i := range units {
-		units[i].project(p.Projection, p.Defaults)
-	}
+	projectWithDocTexts(units, p.Projection, p.Defaults)
 	carrier := pickCarrier(units, doc.hasStructured)
 	notice, err := storeNotice(p.Writer, p.Raw, units)
 	if err != nil {

@@ -53,7 +53,7 @@ func (s *Server) capStoredResponse(key string, stored []byte) (any, error) {
 	if !ok {
 		return string(stored), nil
 	}
-	capped := projection.Apply(value, nil, s.projDefaults)
+	capped := projection.Apply(projection.Params{Value: value, Config: nil, Defaults: s.projDefaults})
 	if len(capped.Truncated) == 0 && len(capped.ExcludedKeys) == 0 {
 		return string(stored), nil
 	}

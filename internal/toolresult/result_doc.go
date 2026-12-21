@@ -21,18 +21,18 @@ const (
 )
 
 type projectUnit struct {
-	kind      unitKind
-	block     int
-	prefix    string
-	value     any
-	result    projection.Result
-	changed   bool
-	wholeText *projection.WholeText
+	kind    unitKind
+	block   int
+	prefix  string
+	value   any
+	result  projection.Result
+	changed bool
+	docText *projection.DocText
 }
 
 func (u *projectUnit) project(cfg *config.ProjectionConfig, defaults *projection.Defaults) {
-	u.result = projection.ApplyWholeTextAt(projection.WholeTextParams{
-		Value: u.value, Config: cfg, Defaults: defaults, At: u.wholeText,
+	u.result = projection.Apply(projection.Params{
+		Value: u.value, Config: cfg, Defaults: defaults, DocText: u.docText,
 	})
 	u.changed = !reflect.DeepEqual(u.result.Summary, u.value)
 }
@@ -115,31 +115,6 @@ func (d *resultDoc) collectUnits() []projectUnit {
 		units = d.appendBlockUnit(units, i, d.result.Content[i])
 	}
 	return units
-}
-
-// markWholeText judges structuredContent and the content blocks separately, because a client that shows
-// structuredContent drops the text blocks. Mirrors follow structuredContent.
-func markWholeText(units []projectUnit, cfg *config.ProjectionConfig, defaults *projection.Defaults) {
-	var content []unitString
-	for i := range units {
-		u := &units[i]
-		paths := projection.LongStrings(u.value, cfg, defaults)
-		if u.kind == unitStructured {
-			u.wholeText = projection.Sole(paths)
-			continue
-		}
-		for _, p := range paths {
-			content = append(content, unitString{unit: u, path: p})
-		}
-	}
-	if len(content) == 1 {
-		content[0].unit.wholeText = &projection.WholeText{Path: content[0].path}
-	}
-}
-
-type unitString struct {
-	unit *projectUnit
-	path []string
 }
 
 func (d *resultDoc) appendBlockUnit(units []projectUnit, i int, b contentBlock) []projectUnit {

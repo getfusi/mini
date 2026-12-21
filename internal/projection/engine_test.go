@@ -17,7 +17,7 @@ var defaultLimits = &projection.Defaults{
 
 func TestPassthroughOnNoConfig(t *testing.T) {
 	value := map[string]any{"status": "ok", "id": "abc"}
-	result := projection.Apply(value, nil, defaultLimits)
+	result := projection.Apply(projection.Params{Value: value, Config: nil, Defaults: defaultLimits})
 
 	if result.Summary == nil {
 		t.Fatal("expected non-nil summary")
@@ -32,7 +32,9 @@ func TestArrayLimit(t *testing.T) {
 	t.Run("per-projection limit produces truncation metadata", func(t *testing.T) {
 		value := map[string]any{"steps": []any{"a", "b", "c", "d", "e"}}
 		cfg := &config.ProjectionConfig{ArrayLimits: map[string]int{"steps": 2}}
-		result := projection.Apply(value, cfg, &projection.Defaults{StringLimit: 1000})
+		result := projection.Apply(
+			projection.Params{Value: value, Config: cfg, Defaults: &projection.Defaults{StringLimit: 1000}},
+		)
 		m := result.Summary.(map[string]any)
 		steps := m["steps"].([]any)
 		if len(steps) != 2 {
@@ -45,7 +47,9 @@ func TestArrayLimit(t *testing.T) {
 
 	t.Run("no limit returns all items", func(t *testing.T) {
 		value := map[string]any{"steps": []any{"a", "b", "c", "d", "e"}}
-		result := projection.Apply(value, nil, &projection.Defaults{StringLimit: 1000})
+		result := projection.Apply(
+			projection.Params{Value: value, Config: nil, Defaults: &projection.Defaults{StringLimit: 1000}},
+		)
 		m := result.Summary.(map[string]any)
 		steps := m["steps"].([]any)
 		if len(steps) != 5 {
@@ -59,7 +63,9 @@ func TestStringTruncation(t *testing.T) {
 	long := strings.Repeat("x", 2000)
 	value := map[string]any{"body": long}
 
-	result := projection.Apply(value, nil, &projection.Defaults{StringLimit: 100})
+	result := projection.Apply(
+		projection.Params{Value: value, Config: nil, Defaults: &projection.Defaults{StringLimit: 100}},
+	)
 	m := result.Summary.(map[string]any)
 
 	want := strings.Repeat("x", 100)
@@ -75,7 +81,9 @@ func TestStringTruncation_CJKUsesCharCount(t *testing.T) {
 	// 700 CJK chars = 2100 bytes. A 2000-char limit should keep all 700 chars.
 	cjk := strings.Repeat("中", 700)
 	value := map[string]any{"body": cjk}
-	result := projection.Apply(value, nil, &projection.Defaults{StringLimit: 2000})
+	result := projection.Apply(
+		projection.Params{Value: value, Config: nil, Defaults: &projection.Defaults{StringLimit: 2000}},
+	)
 	m := result.Summary.(map[string]any)
 	if m["body"] != cjk {
 		t.Errorf("expected 700 CJK chars preserved, got %d chars", utf8.RuneCountInString(m["body"].(string)))
@@ -89,7 +97,9 @@ func TestStringTruncation_CJKTruncatesAtRuneCount(t *testing.T) {
 	// 1000 CJK chars = 3000 bytes. A 500-char limit should keep ~500 chars, not ~166.
 	cjk := strings.Repeat("中", 1000)
 	value := map[string]any{"body": cjk}
-	result := projection.Apply(value, nil, &projection.Defaults{StringLimit: 500})
+	result := projection.Apply(
+		projection.Params{Value: value, Config: nil, Defaults: &projection.Defaults{StringLimit: 500}},
+	)
 	m := result.Summary.(map[string]any)
 	got := utf8.RuneCountInString(m["body"].(string))
 	if got > 500 {
@@ -111,7 +121,7 @@ func namedArrayLimitsApply(t *testing.T) projection.Result {
 		StringLimit:   1000,
 		ContentFields: []string{}, AutoStripThreshold: 0,
 	}
-	return projection.Apply(value, cfg, limits)
+	return projection.Apply(projection.Params{Value: value, Config: cfg, Defaults: limits})
 }
 
 func TestNamedArrayLimit_namedLimitApplied(t *testing.T) {
@@ -145,7 +155,9 @@ func TestNamedStringLimit(t *testing.T) {
 		"title": long,
 	}
 
-	result := projection.Apply(value, cfg, &projection.Defaults{StringLimit: 1000})
+	result := projection.Apply(
+		projection.Params{Value: value, Config: cfg, Defaults: &projection.Defaults{StringLimit: 1000}},
+	)
 	m := result.Summary.(map[string]any)
 
 	// "word word ... word" with limit 50: truncateAtBoundary finds space at [49] → 49 chars kept.
@@ -169,7 +181,7 @@ func TestTruncateAtBoundary_utf8Safe(t *testing.T) {
 	s := strings.Repeat("日本語", 200) // 600 runes, 1800 bytes
 	cfg := &config.ProjectionConfig{StringLimits: map[string]int{"body": 100}}
 	value := map[string]any{"body": s}
-	result := projection.Apply(value, cfg, defaultLimits)
+	result := projection.Apply(projection.Params{Value: value, Config: cfg, Defaults: defaultLimits})
 	m := result.Summary.(map[string]any)
 	truncated := m["body"].(string)
 	if !utf8.ValidString(truncated) {
@@ -180,7 +192,9 @@ func TestTruncateAtBoundary_utf8Safe(t *testing.T) {
 func TestTruncateAtBoundary_exactLimitNotTruncated(t *testing.T) {
 	s := strings.Repeat("x", 100)
 	cfg := &config.ProjectionConfig{StringLimits: map[string]int{"body": 100}}
-	result := projection.Apply(map[string]any{"body": s}, cfg, defaultLimits)
+	result := projection.Apply(
+		projection.Params{Value: map[string]any{"body": s}, Config: cfg, Defaults: defaultLimits},
+	)
 	m := result.Summary.(map[string]any)
 	if got := m["body"].(string); got != s {
 		t.Errorf("string at exact limit should be unchanged, got len=%d", len(got))
@@ -194,7 +208,9 @@ func TestArrayElementOmissionPath(t *testing.T) {
 	long := strings.Repeat("x", 500)
 	value := []any{long, long, "short"}
 
-	result := projection.Apply(value, nil, &projection.Defaults{StringLimit: 100})
+	result := projection.Apply(
+		projection.Params{Value: value, Config: nil, Defaults: &projection.Defaults{StringLimit: 100}},
+	)
 
 	if len(result.Truncated) != 2 {
 		t.Fatalf("expected 2 omissions (one per long element), got %v", result.Truncated)
@@ -213,7 +229,9 @@ func TestArrayElementOmissionPathInsideObject(t *testing.T) {
 		"lines": []any{long, long},
 	}
 
-	result := projection.Apply(value, nil, &projection.Defaults{StringLimit: 100})
+	result := projection.Apply(
+		projection.Params{Value: value, Config: nil, Defaults: &projection.Defaults{StringLimit: 100}},
+	)
 
 	if len(result.Truncated) != 2 {
 		t.Fatalf("expected 2 omissions, got %v", result.Truncated)
@@ -231,7 +249,9 @@ func TestElidedPathBracketNotationForNonIdentifierKey(t *testing.T) {
 		"body text": strings.Repeat("x", 500),
 		"normal":    strings.Repeat("x", 500),
 	}
-	result := projection.Apply(value, nil, &projection.Defaults{StringLimit: 100})
+	result := projection.Apply(
+		projection.Params{Value: value, Config: nil, Defaults: &projection.Defaults{StringLimit: 100}},
+	)
 
 	paths := make(map[string]bool)
 	for _, o := range result.Truncated {
@@ -249,7 +269,9 @@ func TestDefaultArrayLimit(t *testing.T) {
 	t.Run("default truncates root-level array", func(t *testing.T) {
 		cfg := &config.ProjectionConfig{ArrayLimits: map[string]int{"default": 2}}
 		value := []any{1, 2, 3, 4, 5}
-		result := projection.Apply(value, cfg, &projection.Defaults{StringLimit: 1000})
+		result := projection.Apply(
+			projection.Params{Value: value, Config: cfg, Defaults: &projection.Defaults{StringLimit: 1000}},
+		)
 		arr := result.Summary.([]any)
 		if len(arr) != 2 {
 			t.Errorf("expected 2 items, got %d", len(arr))
@@ -265,7 +287,9 @@ func TestDefaultArrayLimit(t *testing.T) {
 			"labels": []any{1, 2, 3, 4, 5, 6, 7, 8},
 			"other":  []any{"a", "b", "c", "d", "e"},
 		}
-		result := projection.Apply(value, cfg, &projection.Defaults{StringLimit: 1000})
+		result := projection.Apply(
+			projection.Params{Value: value, Config: cfg, Defaults: &projection.Defaults{StringLimit: 1000}},
+		)
 		m := result.Summary.(map[string]any)
 		if len(m["labels"].([]any)) != 5 {
 			t.Errorf("labels: expected 5 items (named limit), got %d", len(m["labels"].([]any)))
@@ -294,7 +318,7 @@ func TestSlimKeepsFalseAndZeroValues(t *testing.T) {
 		"stars":    float64(0),
 		"title":    "fix issue",
 	}
-	result := projection.Apply(value, cfg, defaultLimits)
+	result := projection.Apply(projection.Params{Value: value, Config: cfg, Defaults: defaultLimits})
 	m := result.Summary.(map[string]any)
 	for _, key := range []string{"merged", "draft", "comments", "stars"} {
 		if _, ok := m[key]; !ok {
@@ -305,7 +329,7 @@ func TestSlimKeepsFalseAndZeroValues(t *testing.T) {
 
 func TestTopLevelString_longTruncatesWithDotPath(t *testing.T) {
 	long := strings.Repeat("word ", 300) // 1500 runes, over defaultLimits.StringLimit=1000
-	result := projection.Apply(long, nil, defaultLimits)
+	result := projection.Apply(projection.Params{Value: long, Config: nil, Defaults: defaultLimits})
 
 	s, ok := result.Summary.(string)
 	if !ok {
@@ -327,7 +351,7 @@ func TestTopLevelString_longTruncatesWithDotPath(t *testing.T) {
 
 func TestTopLevelString_shortPassesThrough(t *testing.T) {
 	short := "hello world"
-	result := projection.Apply(short, nil, defaultLimits)
+	result := projection.Apply(projection.Params{Value: short, Config: nil, Defaults: defaultLimits})
 
 	s, ok := result.Summary.(string)
 	if !ok {
@@ -343,7 +367,7 @@ func TestTopLevelString_shortPassesThrough(t *testing.T) {
 
 func TestTopLevelScalar_passesThrough(t *testing.T) {
 	for _, v := range []any{float64(42), true, false, nil} {
-		result := projection.Apply(v, nil, defaultLimits)
+		result := projection.Apply(projection.Params{Value: v, Config: nil, Defaults: defaultLimits})
 		if result.Summary != v {
 			t.Errorf("scalar %v changed to %v", v, result.Summary)
 		}
@@ -358,7 +382,7 @@ func TestTopLevelString_markupTreatedAsPlainString(t *testing.T) {
 	// fields within objects (where the HTML/MD stripping logic runs). This test
 	// documents that behavior as intentional: truncation is by rune count only.
 	xml := strings.Repeat("<item>value</item>", 200) // 3600 chars, over defaultLimits.StringLimit=1000
-	result := projection.Apply(xml, nil, defaultLimits)
+	result := projection.Apply(projection.Params{Value: xml, Config: nil, Defaults: defaultLimits})
 
 	s, ok := result.Summary.(string)
 	if !ok {
@@ -384,7 +408,7 @@ func TestIncludeFilter(t *testing.T) {
 		"env":    map[string]any{"SECRET": "password"},
 	}
 
-	result := projection.Apply(value, cfg, defaultLimits)
+	result := projection.Apply(projection.Params{Value: value, Config: cfg, Defaults: defaultLimits})
 	m := result.Summary.(map[string]any)
 
 	if _, ok := m["env"]; ok {
@@ -402,7 +426,7 @@ func TestIncludeFilterOnlyTopLevel_excludesNonListed(t *testing.T) {
 		"totalCount": 42,
 		"pageInfo":   map[string]any{"hasNextPage": true},
 	}
-	result := projection.Apply(value, cfg, defaultLimits)
+	result := projection.Apply(projection.Params{Value: value, Config: cfg, Defaults: defaultLimits})
 	m := result.Summary.(map[string]any)
 	if _, ok := m["pageInfo"]; ok {
 		t.Error("pageInfo should be excluded by include filter")
@@ -417,7 +441,7 @@ func TestIncludeFilterOnlyTopLevel_preservesNestedFields(t *testing.T) {
 	value := map[string]any{
 		"issues": []any{map[string]any{"number": 1, "title": "Bug report", "state": "open"}},
 	}
-	result := projection.Apply(value, cfg, defaultLimits)
+	result := projection.Apply(projection.Params{Value: value, Config: cfg, Defaults: defaultLimits})
 	m := result.Summary.(map[string]any)
 	issues, ok := m["issues"].([]any)
 	if !ok || len(issues) == 0 {
@@ -469,7 +493,13 @@ func TestApply_leavesValuesPastTheNestingBoundUnprojected(t *testing.T) {
 		{containers: bound, wantCut: true},
 		{containers: bound + 1, wantCut: false},
 	} {
-		result := projection.Apply(nestedAlternating(tc.containers, long), nil, &projection.Defaults{StringLimit: 100})
+		result := projection.Apply(
+			projection.Params{
+				Value:    nestedAlternating(tc.containers, long),
+				Config:   nil,
+				Defaults: &projection.Defaults{StringLimit: 100},
+			},
+		)
 
 		if cut := len(innermostText(result.Summary)) < len(long); cut != tc.wantCut {
 			t.Errorf("%d containers deep: string cut = %v, want %v", tc.containers, cut, tc.wantCut)

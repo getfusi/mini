@@ -11,7 +11,7 @@ import (
 	"github.com/getfusi/mini/internal/projection"
 )
 
-func TestShape_wholeTextLimit(t *testing.T) {
+func TestShape_docTextLimit(t *testing.T) {
 	smallFile := strings.Repeat("z", 10000)
 	bigText := strings.Repeat("x", 30000)
 	longString := strings.Repeat("s", 5000)
@@ -33,7 +33,7 @@ func TestShape_wholeTextLimit(t *testing.T) {
 			recovered: map[string]any{".content[0].text | .": bigText},
 		},
 		{
-			name: "text wrapped as the result of structuredContent gets the whole text limit",
+			name: "text wrapped as the result of structuredContent gets the doc text limit",
 			upstream: map[string]any{
 				"structuredContent": map[string]any{"result": smallFile},
 				"content":           []any{textBlock(smallFile)},
@@ -44,7 +44,7 @@ func TestShape_wholeTextLimit(t *testing.T) {
 			},
 		},
 		{
-			name:     "the one long field of a JSON text block gets the whole text limit",
+			name:     "the one long field of a JSON text block gets the doc text limit",
 			upstream: map[string]any{"content": []any{textBlock(jsonText(t, object))}},
 			want:     map[string]any{"content": []any{textBlock(jsonText(t, object))}},
 		},

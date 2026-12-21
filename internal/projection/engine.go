@@ -20,6 +20,9 @@ type Result struct {
 	Summary      any
 	ExcludedKeys []string
 	Truncated    []Truncation
+	// LongStringsOutsideLists holds the paths of at most two kept strings longer than the default string limit
+	// that no list holds, when the doc text limit is on: a result's doc text is the only one there is.
+	LongStringsOutsideLists [][]string
 }
 
 // Deeper values are left as they are, uncut: each level copies its path, so projecting them would cost the square
@@ -27,21 +30,25 @@ type Result struct {
 const maxProjectedNesting = 128
 
 type projCtx struct {
-	cfg        *effectiveConfig
-	fieldDepth int
-	path       []string
-	steps      []config.ExcludeStep
-	excluded   *[]string
-	truncated  *[]Truncation
+	cfg         *effectiveConfig
+	fieldDepth  int
+	inList      bool
+	path        []string
+	steps       []config.ExcludeStep
+	excluded    *[]string
+	truncated   *[]Truncation
+	longStrings *[][]string
 }
 
 func (c projCtx) child(segment string, step config.ExcludeStep, fieldDepthDelta int) projCtx {
 	child := projCtx{
-		cfg:        c.cfg,
-		fieldDepth: c.fieldDepth + fieldDepthDelta,
-		path:       append(slices.Clone(c.path), segment),
-		excluded:   c.excluded,
-		truncated:  c.truncated,
+		cfg:         c.cfg,
+		fieldDepth:  c.fieldDepth + fieldDepthDelta,
+		inList:      c.inList || step.Array,
+		path:        append(slices.Clone(c.path), segment),
+		excluded:    c.excluded,
+		truncated:   c.truncated,
+		longStrings: c.longStrings,
 	}
 	if len(c.cfg.exclude) > 0 {
 		child.steps = append(slices.Clone(c.steps), step)
@@ -51,23 +58,21 @@ func (c projCtx) child(segment string, step config.ExcludeStep, fieldDepthDelta 
 
 func (c projCtx) pastNestingBound() bool { return len(c.path) >= maxProjectedNesting }
 
-// Apply projects a parsed JSON value using the given config.
-// Falls back to defaults when cfg is nil.
-func Apply(value any, cfg *config.ProjectionConfig, defaults *Defaults) Result {
-	return apply(value, mergeWithDefaults(cfg, defaults))
-}
-
-func apply(value any, effective *effectiveConfig) Result {
+func Apply(p Params) Result {
+	effective := mergeWithDefaults(p.Config, p.Defaults)
+	effective.docText = p.DocText
 	var excluded []string
 	var truncated []Truncation
-	ctx := projCtx{cfg: effective, excluded: &excluded, truncated: &truncated}
-	summary := project(value, ctx)
+	var longStrings [][]string
+	ctx := projCtx{cfg: effective, excluded: &excluded, truncated: &truncated, longStrings: &longStrings}
+	summary := project(p.Value, ctx)
 	slices.Sort(excluded)
 	sortTruncated(truncated)
 	return Result{
-		Summary:      summary,
-		ExcludedKeys: collapseExcluded(excluded),
-		Truncated:    truncated,
+		Summary:                 summary,
+		ExcludedKeys:            collapseExcluded(excluded),
+		Truncated:               truncated,
+		LongStringsOutsideLists: longStrings,
 	}
 }
 
@@ -157,18 +162,20 @@ func projectString(s string, ctx projCtx, fieldName string) string {
 		s = StripMarkup(s)
 	}
 	limit := ctx.cfg.stringLimitFor(fieldName, ctx.path)
-	if limit > 0 {
-		runeCount := utf8.RuneCountInString(s)
-		if runeCount > limit {
-			cut := truncateAtBoundary(s, limit)
-			*ctx.truncated = append(
-				*ctx.truncated,
-				Truncation{JQPath: jq.FormatPath(ctx.path), Chars: runeCount - utf8.RuneCountInString(cut)},
-			)
-			return cut
-		}
+	if limit <= 0 && !ctx.cfg.docTextOn() {
+		return s
 	}
-	return s
+	runeCount := utf8.RuneCountInString(s)
+	ctx.noteLongString(runeCount)
+	if limit <= 0 || runeCount <= limit {
+		return s
+	}
+	cut := truncateAtBoundary(s, limit)
+	*ctx.truncated = append(
+		*ctx.truncated,
+		Truncation{JQPath: jq.FormatPath(ctx.path), Chars: runeCount - utf8.RuneCountInString(cut)},
+	)
+	return cut
 }
 
 func isIncluded(key string, includeOnly []string) bool { return slices.Contains(includeOnly, key) }
