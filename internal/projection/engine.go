@@ -10,10 +10,10 @@ import (
 )
 
 type Truncation struct {
-	JQPath string `json:"path"`         // e.g. .files[3].patch
-	At     []int  `json:"at,omitempty"` // the indexes the [] in JQPath stands for
-	Chars  int    `json:"chars,omitempty"`
-	Items  int    `json:"items,omitempty"`
+	JQPath  string `json:"path"` // e.g. .files[3].patch
+	Indexes []int  `json:"at,omitempty"`
+	Chars   int    `json:"chars,omitempty"`
+	Items   int    `json:"items,omitempty"`
 }
 
 type Result struct {
@@ -34,6 +34,7 @@ type projCtx struct {
 	fieldDepth  int
 	inList      bool
 	path        []string
+	isIndex     []bool
 	steps       []config.ExcludeStep
 	excluded    *[]string
 	truncated   *[]cut
@@ -46,6 +47,7 @@ func (c projCtx) child(segment string, step config.ExcludeStep, fieldDepthDelta 
 		fieldDepth:  c.fieldDepth + fieldDepthDelta,
 		inList:      c.inList || step.Array,
 		path:        append(slices.Clone(c.path), segment),
+		isIndex:     append(slices.Clone(c.isIndex), step.Array),
 		excluded:    c.excluded,
 		truncated:   c.truncated,
 		longStrings: c.longStrings,
@@ -146,7 +148,10 @@ func projectNamedArray(arr []any, ctx projCtx, fieldName string) []any {
 		out[i] = project(v, ctx.child(fmt.Sprintf("[%d]", i), config.ExcludeStep{Array: true}, 0))
 	}
 	if len(arr) < original {
-		*ctx.truncated = append(*ctx.truncated, cut{segments: ctx.path, items: original - len(arr)})
+		*ctx.truncated = append(
+			*ctx.truncated,
+			cut{segments: ctx.path, isIndex: ctx.isIndex, items: original - len(arr)},
+		)
 	}
 	return out
 }
@@ -176,7 +181,7 @@ func projectString(s string, ctx projCtx, fieldName string) string {
 	kept := truncateAtBoundary(s, limit)
 	*ctx.truncated = append(
 		*ctx.truncated,
-		cut{segments: ctx.path, chars: runeCount - utf8.RuneCountInString(kept)},
+		cut{segments: ctx.path, isIndex: ctx.isIndex, chars: runeCount - utf8.RuneCountInString(kept)},
 	)
 	return kept
 }

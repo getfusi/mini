@@ -9,8 +9,10 @@ import (
 	"github.com/getfusi/mini/internal/jq"
 )
 
+// isIndex says which segments are list positions, because an object key can be spelled like one ("[0]").
 type cut struct {
 	segments []string
+	isIndex  []bool
 	chars    int
 	items    int
 }
@@ -46,20 +48,30 @@ func reportCuts(cuts []cut) []Truncation {
 
 func compareCuts(a, b cut) int {
 	for i := 0; i < len(a.segments) && i < len(b.segments); i++ {
-		if c := compareSegments(a.segments[i], b.segments[i]); c != 0 {
+		if c := compareSegments(a, b, i); c != 0 {
 			return c
 		}
 	}
 	return len(a.segments) - len(b.segments)
 }
 
-func compareSegments(a, b string) int {
-	ai, aIsIndex := arrayIndex(a)
-	bi, bIsIndex := arrayIndex(b)
-	if aIsIndex && bIsIndex {
+func compareSegments(a, b cut, i int) int {
+	if a.isIndex[i] && b.isIndex[i] {
+		ai, _ := arrayIndex(a.segments[i])
+		bi, _ := arrayIndex(b.segments[i])
 		return ai - bi
 	}
-	return strings.Compare(a, b)
+	if c := strings.Compare(a.segments[i], b.segments[i]); c != 0 {
+		return c
+	}
+	return boolRank(b.isIndex[i]) - boolRank(a.isIndex[i])
+}
+
+func boolRank(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 func arrayIndex(segment string) (int, bool) {
@@ -74,7 +86,7 @@ func groupCuts(cuts []cut) [][]cut {
 	var groups [][]cut
 	position := make(map[string]int)
 	for _, c := range cuts {
-		shape := cutKind(c) + jq.CollapseIndex(jq.FormatPath(c.segments))
+		shape := cutShape(c)
 		i, seen := position[shape]
 		if !seen {
 			i = len(groups)
@@ -84,6 +96,19 @@ func groupCuts(cuts []cut) [][]cut {
 		groups[i] = append(groups[i], c)
 	}
 	return groups
+}
+
+func cutShape(c cut) string {
+	var b strings.Builder
+	b.WriteString(cutKind(c))
+	for i, seg := range c.segments {
+		if c.isIndex[i] {
+			b.WriteString("|[]")
+			continue
+		}
+		b.WriteString("|k" + strconv.Itoa(len(seg)) + ":" + seg)
+	}
+	return b.String()
 }
 
 func cutKind(c cut) string {
@@ -106,14 +131,14 @@ func collapseGroup(group []cut) []Truncation {
 		merged.items += c.items
 	}
 	entry := entryOf(merged)
-	entry.At = at
+	entry.Indexes = at
 	return []Truncation{entry}
 }
 
 func varyingPositions(group []cut) []int {
 	var varying []int
 	for pos, seg := range group[0].segments {
-		if _, isIndex := arrayIndex(seg); !isIndex {
+		if !group[0].isIndex[pos] {
 			continue
 		}
 		if slices.ContainsFunc(group[1:], func(c cut) bool { return c.segments[pos] != seg }) {

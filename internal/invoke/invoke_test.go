@@ -422,7 +422,7 @@ func TestBuildEnvelope_TruncationRecorded(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := []projection.Truncation{{JQPath: ".[].text", At: []int{0, 1}, Chars: 2000}}
+		want := []projection.Truncation{{JQPath: ".[].text", Indexes: []int{0, 1}, Chars: 2000}}
 		if !reflect.DeepEqual(env.Truncated, want) {
 			t.Fatalf("truncated = %v, want %v", env.Truncated, want)
 		}

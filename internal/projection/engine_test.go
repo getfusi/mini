@@ -213,7 +213,7 @@ func TestArrayElementOmissionPath(t *testing.T) {
 		projection.Params{Value: value, Config: nil, Defaults: &projection.Defaults{StringLimit: 100}},
 	)
 
-	want := []projection.Truncation{{JQPath: ".[]", At: []int{0, 1}, Chars: 800}}
+	want := []projection.Truncation{{JQPath: ".[]", Indexes: []int{0, 1}, Chars: 800}}
 	if !reflect.DeepEqual(result.Truncated, want) {
 		t.Errorf("truncated = %v, want %v", result.Truncated, want)
 	}
@@ -229,7 +229,7 @@ func TestArrayElementOmissionPathInsideObject(t *testing.T) {
 		projection.Params{Value: value, Config: nil, Defaults: &projection.Defaults{StringLimit: 100}},
 	)
 
-	want := []projection.Truncation{{JQPath: ".lines[]", At: []int{0, 1}, Chars: 800}}
+	want := []projection.Truncation{{JQPath: ".lines[]", Indexes: []int{0, 1}, Chars: 800}}
 	if !reflect.DeepEqual(result.Truncated, want) {
 		t.Errorf("truncated = %v, want %v", result.Truncated, want)
 	}
@@ -247,7 +247,7 @@ func TestTruncated_listsCutItemsInResultOrder(t *testing.T) {
 		{
 			name:  "one entry lists exactly the cut items in numeric order",
 			value: map[string]any{"items": itemsWithLongBodyAt(12, long, 10, 3, 7)},
-			want:  []projection.Truncation{{JQPath: ".items[].body", At: []int{3, 7, 10}, Chars: 600}},
+			want:  []projection.Truncation{{JQPath: ".items[].body", Indexes: []int{3, 7, 10}, Chars: 600}},
 		},
 		{
 			name:  "cuts of different fields stay apart and [2] comes before [10]",
@@ -283,7 +283,7 @@ func TestTruncated_listsCutItemsInResultOrder(t *testing.T) {
 			value: map[string]any{"a": []any{
 				map[string]any{}, map[string]any{}, map[string]any{"b": itemsWithLongBodyAt(10, long, 5, 9)},
 			}},
-			want: []projection.Truncation{{JQPath: ".a[2].b[].body", At: []int{5, 9}, Chars: 400}},
+			want: []projection.Truncation{{JQPath: ".a[2].b[].body", Indexes: []int{5, 9}, Chars: 400}},
 		},
 	}
 	for _, tc := range cases {
