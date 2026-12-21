@@ -17,6 +17,8 @@ You measure, try and propose. The user decides. Nothing is saved or hidden until
 
 ## Steps
 
+The `mini` commands in these steps must act on the same config directory as the `config` tool. If mini was set up with `--config DIR`, in the command that printed these instructions or in mini's entry in your MCP settings, add `--config DIR` to every `mini` command below. If `mini ls` does not list the servers that `status` listed, the directory is wrong. Ask the user for it and do not measure.
+
 1. Take the server from the user's request: "tune linear" means `linear`. Run `config` `{"action":"status"}`. If the user named no server, list the servers in the reply and ask which one. If the server is not under `servers` in the reply, stop and tell the user what `status` says about it.
 2. Ask the user which of the server's tools they use and which they never use. `mini ls S` lists them with hints.
 3. From the tools they use, pick the 3 to 5 read-only ones that return the most, preferring list and search tools.
