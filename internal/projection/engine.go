@@ -10,8 +10,8 @@ import (
 )
 
 type Truncation struct {
-	JQPath string `json:"path"` // e.g. .files[3].patch, or .files[].patch when At lists the cut indexes
-	At     []int  `json:"at,omitempty"`
+	JQPath string `json:"path"`         // e.g. .files[3].patch
+	At     []int  `json:"at,omitempty"` // the indexes the [] in JQPath stands for
 	Chars  int    `json:"chars,omitempty"`
 	Items  int    `json:"items,omitempty"`
 }

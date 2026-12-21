@@ -54,15 +54,15 @@ func compareCuts(a, b cut) int {
 }
 
 func compareSegments(a, b string) int {
-	ai, aIsIndex := indexOf(a)
-	bi, bIsIndex := indexOf(b)
+	ai, aIsIndex := arrayIndex(a)
+	bi, bIsIndex := arrayIndex(b)
 	if aIsIndex && bIsIndex {
 		return ai - bi
 	}
 	return strings.Compare(a, b)
 }
 
-func indexOf(segment string) (int, bool) {
+func arrayIndex(segment string) (int, bool) {
 	if len(segment) < 3 || segment[0] != '[' || segment[len(segment)-1] != ']' {
 		return 0, false
 	}
@@ -70,12 +70,11 @@ func indexOf(segment string) (int, bool) {
 	return n, err == nil && n >= 0
 }
 
-// A string cut and an array cut never share a group, so each entry reports either chars or items.
 func groupCuts(cuts []cut) [][]cut {
 	var groups [][]cut
 	position := make(map[string]int)
 	for _, c := range cuts {
-		shape := strconv.FormatBool(c.items > 0) + jq.FormatPath(shapeOf(c.segments))
+		shape := cutKind(c) + jq.CollapseIndex(jq.FormatPath(c.segments))
 		i, seen := position[shape]
 		if !seen {
 			i = len(groups)
@@ -87,14 +86,11 @@ func groupCuts(cuts []cut) [][]cut {
 	return groups
 }
 
-func shapeOf(segments []string) []string {
-	shape := slices.Clone(segments)
-	for i, seg := range shape {
-		if _, isIndex := indexOf(seg); isIndex {
-			shape[i] = "[]"
-		}
+func cutKind(c cut) string {
+	if c.items > 0 {
+		return "items"
 	}
-	return shape
+	return "chars"
 }
 
 func collapseGroup(group []cut) []Truncation {
@@ -105,7 +101,7 @@ func collapseGroup(group []cut) []Truncation {
 	at := make([]int, len(group))
 	merged := cut{segments: shapeAt(group[0].segments, varying[0])}
 	for i, c := range group {
-		at[i], _ = indexOf(c.segments[varying[0]])
+		at[i], _ = arrayIndex(c.segments[varying[0]])
 		merged.chars += c.chars
 		merged.items += c.items
 	}
@@ -117,7 +113,7 @@ func collapseGroup(group []cut) []Truncation {
 func varyingPositions(group []cut) []int {
 	var varying []int
 	for pos, seg := range group[0].segments {
-		if _, isIndex := indexOf(seg); !isIndex {
+		if _, isIndex := arrayIndex(seg); !isIndex {
 			continue
 		}
 		if slices.ContainsFunc(group[1:], func(c cut) bool { return c.segments[pos] != seg }) {
