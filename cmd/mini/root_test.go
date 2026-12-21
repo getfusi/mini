@@ -118,3 +118,15 @@ func TestAuthIsNotACommand(t *testing.T) {
 		t.Errorf("exit code = %d, want 2 (usage)", got)
 	}
 }
+
+func TestCompletionIsNotACommand(t *testing.T) {
+	cmd := newRootCmd()
+	cmd.SetOut(new(bytes.Buffer))
+	cmd.SetErr(new(bytes.Buffer))
+	cmd.SetArgs([]string{"--config", t.TempDir(), "completion"})
+	err := cmd.Execute()
+	testutil.ErrorContains(t, err, `unknown command "completion"`)
+	if got := exitCodeFor(err); got != 2 {
+		t.Errorf("exit code = %d, want 2 (usage)", got)
+	}
+}
