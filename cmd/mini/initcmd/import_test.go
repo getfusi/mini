@@ -2,12 +2,14 @@ package initcmd
 
 import (
 	"errors"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"testing"
 
 	"github.com/getfusi/mini/internal/agents"
 	"github.com/getfusi/mini/internal/config"
+	"github.com/getfusi/mini/internal/testutil"
 )
 
 func agentWith(name string, servers map[string]agents.Server) agents.Agent {
@@ -539,5 +541,23 @@ func TestPlanImport_aSwitchedOffEntryDoesNotLoosenTheLimits(t *testing.T) {
 
 	if len(plan.Candidates) != 1 || !plan.Candidates[0].Server.Permissions.Hides("delete") {
 		t.Errorf("candidates = %+v, want files hiding delete, as its only switched-on entry does", plan.Candidates)
+	}
+}
+
+func TestPlanImport_anIgnoredYMLFileDoesNotHoldItsServersName(t *testing.T) {
+	dir := t.TempDir()
+	testutil.WriteFile(t, filepath.Join(dir, "servers", "github.yml"), "url: https://example.com/mcp\n")
+	written, err := readWrittenServers(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	agentList := []agents.Agent{agentWith("Codex", map[string]agents.Server{
+		"github": remoteEntry("https://github.example/mcp", ""),
+	})}
+
+	plan := PlanImport(ImportParams{Agents: agentList, Written: written, SelfPath: testSelf})
+
+	if got := importedNames(plan); !reflect.DeepEqual(got, []string{"github"}) {
+		t.Errorf("imported = %v, skipped = %+v; want github imported next to the ignored github.yml", got, plan.Skipped)
 	}
 }

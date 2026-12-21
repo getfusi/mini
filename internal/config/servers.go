@@ -51,6 +51,11 @@ func LoadServers(configDir string) (Servers, error) {
 	return servers, nil
 }
 
+// HoldsServerName is false for an ignored .yml file, so a server of that name can still be created as .yaml.
+func (e SourceError) HoldsServerName() bool {
+	return filepath.Ext(e.Path) != ".yml"
+}
+
 func strayYMLFiles(ymlPaths []string, first map[string]string) []SourceError {
 	var stray []SourceError
 	for _, path := range ymlPaths {
