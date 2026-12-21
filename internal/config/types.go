@@ -103,8 +103,8 @@ type Config struct {
 	// projection config.
 	DefaultStringLimit int `yaml:"default_string_limit"`
 
-	// DocTextLimit replaces default_string_limit for a result's one long text, so a fetched page or
-	// file isn't cut at 2000. 0, or a value at or below default_string_limit, turns it off.
+	// DocTextLimit replaces default_string_limit for a result's one long text, so a fetched page or file
+	// isn't cut at default_string_limit. 0, or a value at or below default_string_limit, turns it off.
 	DocTextLimit int `yaml:"doc_text_limit"`
 
 	// ContentFields are field names that get HTML/MD stripped automatically
@@ -161,7 +161,7 @@ const (
 	SessionModePerSession SessionMode = "per_session"
 )
 
-// Under what clients keep of one tool result: Claude Code 50,000 characters, Codex about 48,000 bytes.
+// Under what Claude Code and Codex keep of one result (docs/internal/large-mcp-responses.md).
 const DefaultDocTextLimit = 25_000
 
 var DefaultContentFields = []string{

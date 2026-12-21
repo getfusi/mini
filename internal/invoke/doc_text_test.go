@@ -15,8 +15,7 @@ import (
 
 var docTextLimits = &projection.Defaults{StringLimit: 100, DocTextLimit: 1000}
 
-// The test lives here because invoke can import toolresult, so one test reaches both paths.
-func TestDocText_proxyAndMiniCallKeepTheSameTextWhole(t *testing.T) {
+func TestDocText_whatProxyAndMiniCallKeepWhole(t *testing.T) {
 	text := func(c string) string { return `{"type":"text","text":"` + strings.Repeat(c, 3000) + `"}` }
 	jsonText := func(c string) string {
 		return `{"type":"text","text":"{\"title\":\"t\",\"body\":\"` + strings.Repeat(c, 3000) + `\"}"}`
@@ -24,47 +23,95 @@ func TestDocText_proxyAndMiniCallKeepTheSameTextWhole(t *testing.T) {
 	file := `{"type":"resource","resource":{"uri":"file:///a.txt","text":"` + strings.Repeat("f", 3000) + `"}}`
 	note := `{"type":"text","text":"a short note"}`
 	object := `{"title":"t","body":"` + strings.Repeat("s", 3000) + `"}`
+	documentAndList := `{"type":"text","text":` + quoted(t, `{"document":"`+strings.Repeat("d", 800)+
+		`","items":[{"text":"`+strings.Repeat("i", 3000)+`"},{"text":"`+strings.Repeat("i", 3000)+`"}]}`) + `}`
 	cases := []struct {
-		name   string
-		raw    string
-		raised map[rune]bool
+		name     string
+		raw      string
+		raised   map[rune]bool
+		miniCall map[rune]bool // nil when mini call keeps what the proxy keeps
 	}{
-		{"a single plain text block", `{"content":[` + text("a") + `]}`, map[rune]bool{'a': true}},
-		{"a single JSON text block's one long field", `{"content":[` + jsonText("b") + `]}`, map[rune]bool{'b': true}},
 		{
-			"two long plain text blocks",
-			`{"content":[` + text("a") + `,` + text("c") + `]}`,
-			map[rune]bool{'a': false, 'c': false},
-		},
-		{"a short note beside a long file", `{"content":[` + note + `,` + file + `]}`, map[rune]bool{'f': true}},
-		{"a lone resource block", `{"content":[` + file + `]}`, map[rune]bool{'f': true}},
-		{
-			"a short note beside a JSON text block's one long field",
-			`{"content":[` + note + `,` + jsonText("b") + `]}`,
-			map[rune]bool{'b': true},
+			name:     "a single plain text block",
+			raw:      `{"content":[` + text("a") + `]}`,
+			raised:   map[rune]bool{'a': true},
+			miniCall: nil,
 		},
 		{
-			"a long plain text block beside a JSON text block's long field",
-			`{"content":[` + text("a") + `,` + jsonText("b") + `]}`,
-			map[rune]bool{'a': false, 'b': false},
+			name:     "a single JSON text block's one long field",
+			raw:      `{"content":[` + jsonText("b") + `]}`,
+			raised:   map[rune]bool{'b': true},
+			miniCall: nil,
 		},
 		{
-			"structuredContent's one long field and its mirror",
-			`{"structuredContent":` + object + `,"content":[{"type":"text","text":` + quoted(t, object) + `}]}`,
-			map[rune]bool{'s': true},
+			name:     "two long plain text blocks",
+			raw:      `{"content":[` + text("a") + `,` + text("c") + `]}`,
+			raised:   map[rune]bool{'a': false, 'c': false},
+			miniCall: nil,
+		},
+		{
+			name:     "a short note beside a long file",
+			raw:      `{"content":[` + note + `,` + file + `]}`,
+			raised:   map[rune]bool{'f': true},
+			miniCall: nil,
+		},
+		{
+			name:     "a lone resource block",
+			raw:      `{"content":[` + file + `]}`,
+			raised:   map[rune]bool{'f': true},
+			miniCall: nil,
+		},
+		{
+			name:     "a JSON text block's one long field beside a note: only the proxy keeps it, mini call cuts the block's text",
+			raw:      `{"content":[` + note + `,` + jsonText("b") + `]}`,
+			raised:   map[rune]bool{'b': true},
+			miniCall: map[rune]bool{'b': false},
+		},
+		{
+			name:     "a JSON text block's long field and long list items beside a note: only the proxy keeps the field",
+			raw:      `{"content":[` + note + `,` + documentAndList + `]}`,
+			raised:   map[rune]bool{'d': true, 'i': false},
+			miniCall: map[rune]bool{'d': false, 'i': false},
+		},
+		{
+			name:     "a long plain text block beside a JSON text block's long field",
+			raw:      `{"content":[` + text("a") + `,` + jsonText("b") + `]}`,
+			raised:   map[rune]bool{'a': false, 'b': false},
+			miniCall: nil,
+		},
+		{
+			name: "structuredContent's one long field and its mirror",
+			raw: `{"structuredContent":` + object + `,"content":[{"type":"text","text":` + quoted(
+				t,
+				object,
+			) + `}]}`,
+			raised:   map[rune]bool{'s': true},
+			miniCall: nil,
 		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			outputs := map[string]string{"proxy": proxyOutput(t, tc.raw), "mini call": miniCallOutput(t, tc.raw)}
-			for path, out := range outputs {
-				for c, raised := range tc.raised {
-					if got := longestRun(out, c) > docTextLimits.StringLimit; got != raised {
-						t.Errorf("%s: %q kept past the string limit = %v, want %v: %.120s", path, c, got, raised, out)
-					}
-				}
+			miniCall := tc.miniCall
+			if miniCall == nil {
+				miniCall = tc.raised
 			}
+			keptWhole{path: "proxy", raised: tc.raised}.check(t, proxyOutput(t, tc.raw))
+			keptWhole{path: "mini call", raised: miniCall}.check(t, miniCallOutput(t, tc.raw))
 		})
+	}
+}
+
+type keptWhole struct {
+	path   string
+	raised map[rune]bool
+}
+
+func (k keptWhole) check(t *testing.T, out string) {
+	t.Helper()
+	for c, want := range k.raised {
+		if got := longestRun(out, c) > docTextLimits.StringLimit; got != want {
+			t.Errorf("%s: %q kept past the string limit = %v, want %v: %.120s", k.path, c, got, want, out)
+		}
 	}
 }
 

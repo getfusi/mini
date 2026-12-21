@@ -58,6 +58,14 @@ func (c projCtx) child(segment string, step config.ExcludeStep, fieldDepthDelta 
 
 func (c projCtx) pastNestingBound() bool { return len(c.path) >= maxProjectedNesting }
 
+// Params is what Apply projects: Value under Config, with Defaults for whatever Config leaves unset.
+type Params struct {
+	Value    any
+	Config   *config.ProjectionConfig
+	Defaults *Defaults
+	DocText  *DocText
+}
+
 func Apply(p Params) Result {
 	effective := mergeWithDefaults(p.Config, p.Defaults)
 	effective.docText = p.DocText

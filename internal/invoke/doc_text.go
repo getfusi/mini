@@ -10,15 +10,13 @@ import (
 	"github.com/getfusi/mini/internal/transport"
 )
 
-// docTextIn finds the string proxy mode would give the doc text limit and locates it in what
-// ExtractContent returns, so mini call keeps the same string whole.
 func docTextIn(raw json.RawMessage, cfg *config.ProjectionConfig, defaults *projection.Defaults) *projection.DocText {
 	result, err := checkedResult(raw)
 	if err != nil {
 		return nil
 	}
 	form := extractedFormOf(result)
-	for _, chosen := range toolresult.ChooseDocTexts(raw, cfg, defaults) {
+	for _, chosen := range toolresult.ChooseResultDocTexts(raw, cfg, defaults) {
 		if (chosen.Block < 0) == (form == fromStructured) {
 			return extractedDocText(result, form, chosen)
 		}
@@ -29,12 +27,14 @@ func docTextIn(raw json.RawMessage, cfg *config.ProjectionConfig, defaults *proj
 func extractedDocText(
 	result transport.ToolCallResult,
 	form extractedForm,
-	chosen toolresult.DocText,
+	chosen toolresult.ResultDocText,
 ) *projection.DocText {
 	if form != fromContentArray {
 		return &projection.DocText{Path: chosen.Path}
 	}
-	// The content array keeps a JSON text block as one string, so that whole string gets the limit.
+	if len(chosen.Path) > 0 { // A field inside a JSON text block, which the content array keeps as one unparsed string.
+		return nil
+	}
 	block := fmt.Sprintf("[%d]", chosen.Block)
 	if result.Content[chosen.Block].Type == "resource" {
 		return &projection.DocText{Path: []string{block, "resource", "text"}}
