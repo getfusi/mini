@@ -1,6 +1,6 @@
 # Configuring mini
 
-You choose what reaches your agents: which fields each tool's results keep, how long text may run, and which tools your agents see at all. mini comes with settings for GitHub, Atlassian, Dropbox and Notion to start from, and you can change any of them.
+You choose what reaches your agents: which fields each tool's results keep, how long text may run, and which tools your agents see at all. mini comes with settings for some popular servers, such as GitHub and Notion, and you can change any of them.
 
 There are three ways to make changes:
 

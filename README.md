@@ -133,7 +133,7 @@ mini add atlassian --url https://mcp.atlassian.com/v2/mcp
 
 To skip the `mini init` questions, use `mini init --import` (every agent found), `mini init --from cursor` (one agent or config file), or `mini init --add linear,sentry` (catalog servers). These leave logins and agent configs alone and print what's left to do.
 
-mini ships with default projections for GitHub, Atlassian, Dropbox and Notion. Every other server gets mini's default text limits. You can see [the bundled settings here](internal/defaults/projections/).
+mini works with any MCP server, and ships with [extra trimming rules](internal/defaults/projections/) for some popular ones, such as GitHub and Notion.
 
 ## See and manage a server's tools
 
