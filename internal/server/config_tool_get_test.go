@@ -87,6 +87,14 @@ func newDisconnectedTracker(t *testing.T, settingsYAML string) tracker {
 	return tr
 }
 
+// trackersOf gives the same settings to a server whose tools mini knows and to one it hasn't connected to.
+func trackersOf(settingsYAML string) map[string]func(*testing.T) tracker {
+	return map[string]func(*testing.T) tracker{
+		"connected":    func(t *testing.T) tracker { return newTracker(t, "command: fake\n"+settingsYAML) },
+		"disconnected": func(t *testing.T) tracker { return newDisconnectedTracker(t, settingsYAML) },
+	}
+}
+
 func (tr tracker) startSession() {
 	postMCP(postMCPParams{T: tr.t, Server: tr.srv, SessionID: trackerSession, Msg: initMsg()})
 }
@@ -146,7 +154,7 @@ func (tr tracker) assertJSON(what, got, want string) {
 
 func TestGetConfig_reportsEachToolsSettingsAndThisSessionsTrials(t *testing.T) {
 	tr := newTracker(t, `command: fake
-permissions: {hidden: [delete_issue, retired]}
+permissions: {hidden: [Delete_Issue, retired]}
 projections:
   list_issues: {alias: issues, exclude: [url]}
   gone: {exclude: [x]}
@@ -161,8 +169,6 @@ projections:
 			"issues":       {"permission":"enabled","read_only":true,"projection":{"alias":"issues","exclude":["url"]}},
 			"create_issue": {"permission":"enabled","read_only":false},
 			"delete_issue": {"permission":"disabled"},
-			"retired":      {"permission":"disabled"},
-			"gone":         {"projection":{"exclude":["x"]}},
 			"*":            {"projection":{"string_limits":{"body":100}}}
 		},
 		"session_projections": {"create_issue":{"include_only":["id"]}}
@@ -188,7 +194,7 @@ func TestGetConfig_narrowsToOneToolByAnyOfItsNames(t *testing.T) {
 }
 
 func TestGetConfig_aServerThatNeverConnectedReturnsWhatItsFileSays(t *testing.T) {
-	tr := newDisconnectedTracker(t, `permissions: {new_tools: hidden, visible: [list_issues]}
+	tr := newDisconnectedTracker(t, `permissions: {new_tools: hidden, visible: [List_Issues]}
 projections: {list_issues: {alias: issues, exclude: [url]}}
 `)
 
@@ -206,30 +212,38 @@ projections: {list_issues: {alias: issues, exclude: [url]}}
 }
 
 func TestGetConfig_anAliasTheServerCantUseNamesNoTool(t *testing.T) {
-	cases := map[string]struct{ projections, askedFor, wantTool, unusable string }{
+	cases := map[string]struct{ projections, askedFor, unusable string }{
 		"another tool has the name": {
 			projections: "{list_issues: {alias: create_issue, exclude: [a]}, create_issue: {exclude: [b]}}",
-			askedFor:    "create_issue", wantTool: "create_issue",
+			askedFor:    "create_issue",
 		},
 		"two tools claim it": {
 			projections: "{list_issues: {alias: dup, exclude: [a]}, create_issue: {alias: dup, exclude: [b]}}",
-			askedFor:    "create_issue", wantTool: "create_issue", unusable: "dup",
+			askedFor:    "create_issue", unusable: "dup",
 		},
 	}
 	for name, tc := range cases {
-		t.Run(name, func(t *testing.T) {
-			tr := newTracker(t, "command: fake\nprojections: "+tc.projections+"\n")
+		for state, newServer := range trackersOf("projections: " + tc.projections + "\n") {
+			t.Run(name+", "+state, func(t *testing.T) {
+				tr := newServer(t)
+				if tc.unusable != "" {
+					text, _ := tr.call("config", `{"action":"get_config","server":"tracker","tool":"`+tc.unusable+`"}`)
+					if strings.Contains(text, "exclude") {
+						t.Errorf("get_config of %s = %s, want no tool's rule", tc.unusable, text)
+					}
+				}
 
-			got := tr.settings(`{"action":"get_config","server":"tracker","tool":"` + tc.askedFor + `"}`)
+				tr.mustConfig(`{"action":"update_config","server":"tracker",
+					"tools":{"` + tc.askedFor + `":{"projection":{"exclude":["c"]}}}}`)
 
-			if rule := got.Tools[tc.wantTool].Projection; rule == nil ||
-				!reflect.DeepEqual(rule.Exclude, []string{"b"}) {
-				t.Errorf("%s has rule %+v, want its own, which excludes b", tc.askedFor, rule)
-			}
-			if tc.unusable != "" {
-				tr.refusal(`{"action":"get_config","server":"tracker","tool":"` + tc.unusable + `"}`)
-			}
-		})
+				got := tr.settings(`{"action":"get_config","server":"tracker"}`).Tools
+				for tool, want := range map[string]string{"list_issues": "a", tc.askedFor: "c"} {
+					if rule := got[tool].Projection; rule == nil || !reflect.DeepEqual(rule.Exclude, []string{want}) {
+						t.Errorf("%s has rule %+v, want its own, which excludes %s", tool, rule, want)
+					}
+				}
+			})
+		}
 	}
 }
 
@@ -271,7 +285,7 @@ func TestConfigSettings_neverReturnTheFilesSecrets(t *testing.T) {
 			if text := tr.refusal(
 				request,
 			); strings.Contains(text, secret) ||
-				!strings.Contains(text, "does not parse") {
+				!strings.Contains(text, "cannot unmarshal") {
 				t.Errorf("%s = %q, want it to say the file doesn't parse, without the secret", name, text)
 			}
 		}

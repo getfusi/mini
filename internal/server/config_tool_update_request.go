@@ -50,8 +50,19 @@ type updateRequest struct {
 type toolChange struct {
 	permission     toolPermission
 	setsProjection bool
-	// projection nil removes the rule.
+	// projection nil removes the rule, alias included.
 	projection *config.ProjectionConfig
+	setsAlias  bool
+}
+
+// rule keeps the saved alias when the request leaves it out, so changing what is trimmed doesn't rename the tool.
+func (c toolChange) rule(saved *config.ProjectionConfig) *config.ProjectionConfig {
+	if c.projection == nil || c.setsAlias || saved == nil {
+		return c.projection
+	}
+	rule := *c.projection
+	rule.Alias = saved.Alias
+	return &rule
 }
 
 func parseUpdateRequest(raw json.RawMessage) (updateRequest, error) {
@@ -131,14 +142,21 @@ func decodeToolChange(raw json.RawMessage, where string) (toolChange, error) {
 	if rule, c.setsProjection = fields["projection"]; !c.setsProjection {
 		return c, nil
 	}
-	err = json.Unmarshal(rule, &c.projection)
-	if err == nil {
-		err = config.ValidateProjection(c.projection)
-	}
-	if err != nil {
+	if c.projection, c.setsAlias, err = decodeProjection(rule); err != nil {
 		return c, fmt.Errorf("%s.projection: %w", where, err)
 	}
 	return c, nil
+}
+
+func decodeProjection(raw json.RawMessage) (rule *config.ProjectionConfig, setsAlias bool, err error) {
+	if err = json.Unmarshal(raw, &rule); err != nil {
+		return nil, false, err
+	}
+	var options struct{ Alias *string }
+	if err = json.Unmarshal(raw, &options); err != nil {
+		return nil, false, err
+	}
+	return rule, options.Alias != nil, config.ValidateProjection(rule)
 }
 
 func decodePermission(fields map[string]json.RawMessage, key, where string) (toolPermission, error) {

@@ -136,14 +136,15 @@ func (u *upstreamServer) storeToolList(toolList transport.ToolList) {
 	u.refresher.published(toolList.Freshness)
 }
 
-// listedTools reports known false until the server's first tool list; a lost connection keeps the last one.
-func (u *upstreamServer) listedTools() (names []string, known bool) {
+// listedTools reports known false until the server's first tool list; a lost connection keeps the last one. It reads
+// the registry under u.mu, because a replace empties the registry once it has stopped u, which takes u.mu.
+func (u *upstreamServer) listedTools(reg *registry.Registry) (tools []*registry.ToolEntry, known bool) {
 	u.mu.RLock()
 	defer u.mu.RUnlock()
-	for _, def := range u.toolDefs {
-		names = append(names, def.Name)
+	if u.group.Stopped() || (u.conn == nil && u.toolDefs == nil) {
+		return nil, false
 	}
-	return names, u.conn != nil || u.toolDefs != nil
+	return reg.ServerTools(u.cfg.Name), true
 }
 
 func (u *upstreamServer) offers(tool string) bool {

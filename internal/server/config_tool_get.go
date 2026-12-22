@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 
 	"github.com/getfusi/mini/internal/config"
 )
@@ -33,29 +34,21 @@ func (s *Server) getConfig(session *Session, p configureParams) (any, error) {
 		return nil, err
 	}
 	names := s.toolNames(server, file)
-	settings := serverSettings{
-		Server:             server,
-		NewTools:           permissionOf(file.Permissions.NewToolsMode() == config.NewToolsHidden),
-		Tools:              settingsByTool(names, file),
-		SessionProjections: make(map[string]*config.ProjectionConfig),
-	}
+	settings := names.serverSettings(file)
 	for tool, rule := range session.serverProjections(server) {
 		settings.SessionProjections[names.agentName(tool)] = rule
-	}
-	if !names.known {
-		settings.Note = server + " isn't connected, so its tools aren't known yet; this is what its file says"
 	}
 	if p.Tool == "" {
 		return settings, nil
 	}
-	return settings.only(p.Tool, names, file)
+	return settings.only(p.Tool, names)
 }
 
 func (s *Server) readServerFile(server string) (*config.ServerConfig, error) {
 	file, found, err := config.LookupServer(s.configDir, server)
 	switch {
 	case err != nil:
-		return nil, fmt.Errorf("can't read %s's settings: %w", server, config.SafeLoadError(err))
+		return nil, fmt.Errorf("can't read %s's settings: %w", server, err)
 	case !found:
 		return nil, s.unknownServer(server)
 	case file.ProjectionsErr != nil:
@@ -64,39 +57,36 @@ func (s *Server) readServerFile(server string) (*config.ServerConfig, error) {
 	return &file, nil
 }
 
-func settingsByTool(names toolNames, file *config.ServerConfig) map[string]toolSettings {
-	tools := make(map[string]toolSettings)
-	for _, e := range names.entries {
-		tool := e.ToolName.UpstreamName
-		tools[e.ToolName.Name()] = toolSettings{
-			Permission: permissionOf(file.Permissions.Hides(tool)),
-			ReadOnly:   readOnlyHint(e.Def.Annotations),
-			Projection: file.Projections[tool],
-		}
+func (n toolNames) serverSettings(file *config.ServerConfig) serverSettings {
+	settings := serverSettings{
+		Server:             n.server,
+		NewTools:           permissionOf(file.Permissions.NewToolsMode() == config.NewToolsHidden),
+		Tools:              make(map[string]toolSettings),
+		SessionProjections: make(map[string]*config.ProjectionConfig),
 	}
-	addUnlistedTools(tools, names, file)
-	return tools
+	for _, e := range n.tools {
+		settings.Tools[e.ToolName.Name()] = n.toolSettings(e.ToolName.UpstreamName, file)
+	}
+	if file.Projections[anyTool] != nil {
+		settings.Tools[anyTool] = n.toolSettings(anyTool, file)
+	}
+	if !n.known {
+		settings.Note = n.server + " isn't connected, so its tools aren't known yet; this is what its file says"
+	}
+	return settings
 }
 
-func addUnlistedTools(tools map[string]toolSettings, names toolNames, file *config.ServerConfig) {
-	for tool, rule := range file.Projections {
-		if rule == nil || names.lists(tool) {
-			continue
-		}
-		// A listed tool can have this one's name as its alias, and that name then means the listed tool.
-		if name := names.agentName(tool); !names.uses(name) {
-			tools[name] = toolSettings{Projection: rule}
-		}
+func (n toolNames) toolSettings(tool string, file *config.ServerConfig) toolSettings {
+	settings := toolSettings{Projection: file.Projections[tool]}
+	e := n.find(tool)
+	if e == nil {
+		return settings
 	}
-	for _, tool := range file.Permissions.Listed() {
-		name := names.agentName(tool)
-		if names.lists(tool) || names.uses(name) {
-			continue
-		}
-		unlisted := tools[name]
-		unlisted.Permission = permissionOf(file.Permissions.Hides(tool))
-		tools[name] = unlisted
+	settings.ReadOnly = readOnlyHint(e.Def.Annotations)
+	if n.known || file.Permissions.Lists(tool) {
+		settings.Permission = permissionOf(file.Permissions.Hides(tool))
 	}
+	return settings
 }
 
 func readOnlyHint(annotations json.RawMessage) *bool {
@@ -109,20 +99,13 @@ func readOnlyHint(annotations json.RawMessage) *bool {
 	return hints.ReadOnly
 }
 
-func (v serverSettings) only(requested string, names toolNames, file *config.ServerConfig) (any, error) {
-	tool, _ := names.resolve(requested, file)
-	name := names.agentName(tool)
-	settings, hasSettings := v.Tools[name]
-	trial, hasTrial := v.SessionProjections[name]
-	if !hasSettings && !hasTrial && names.known && tool != anyTool {
+func (v serverSettings) only(requested string, names toolNames) (any, error) {
+	tool, found := names.resolve(requested)
+	if names.known && !found && tool != anyTool {
 		return nil, fmt.Errorf("%s has no tool %q", v.Server, requested)
 	}
-	v.Tools, v.SessionProjections = nil, nil
-	if hasSettings {
-		v.Tools = map[string]toolSettings{name: settings}
-	}
-	if hasTrial {
-		v.SessionProjections = map[string]*config.ProjectionConfig{name: trial}
-	}
+	name := names.agentName(tool)
+	maps.DeleteFunc(v.Tools, func(other string, _ toolSettings) bool { return other != name })
+	maps.DeleteFunc(v.SessionProjections, func(other string, _ *config.ProjectionConfig) bool { return other != name })
 	return v, nil
 }

@@ -2,8 +2,6 @@ package config
 
 import (
 	"errors"
-	"fmt"
-	"reflect"
 	"slices"
 
 	"gopkg.in/yaml.v3"
@@ -59,49 +57,8 @@ func savedPermissions(mode NewTools, listed []string) (PermissionsConfig, error)
 	return PermissionsConfig{Hidden: names}, nil
 }
 
-type permissionsEdit struct {
-	path string
-	want PermissionsConfig
-}
-
-func (e permissionsEdit) apply(data []byte) ([]byte, error) {
-	before, doc, err := parseEditableServerFile(e.path, data)
-	if err != nil {
-		return nil, err
-	}
-	if samePermissions(before.Permissions, e.want) {
-		return data, nil
-	}
-	if err = setPermissionsNode(doc.Content[0], e.want); err != nil {
-		return nil, err
-	}
-	edited, err := encodeServerYAML(doc)
-	if err != nil {
-		return nil, err
-	}
-	return edited, e.checkOnlyPermissionsChanged(edited, before)
-}
-
-// checkOnlyPermissionsChanged loads the edited file, since a merge key or anchor can carry permissions
-// that editing their keys can't account for.
-func (e permissionsEdit) checkOnlyPermissionsChanged(edited []byte, before *ServerConfig) error {
-	after, err := parseValidServerFile(e.path, edited)
-	if err != nil {
-		return fmt.Errorf("the edited server file would not load: %w", err)
-	}
-	if !samePermissions(after.Permissions, e.want) {
-		return fmt.Errorf("its tool permissions come through a YAML merge key or anchor, which a save can't change")
-	}
-	before.Permissions, after.Permissions = nil, nil
-	if !reflect.DeepEqual(before, after) {
-		return fmt.Errorf("saving tool permissions would change other settings, which come through a YAML anchor")
-	}
-	return nil
-}
-
-func samePermissions(saved *PermissionsConfig, want PermissionsConfig) bool {
-	return saved.NewToolsMode() == want.NewToolsMode() &&
-		slices.Equal(nonNil(saved.Listed()), nonNil(want.Listed()))
+func samePermissions(a, b *PermissionsConfig) bool {
+	return a.NewToolsMode() == b.NewToolsMode() && slices.Equal(a.Listed(), b.Listed())
 }
 
 func sameToolsIgnoringOrderAndCase(saved *PermissionsConfig, other PermissionsConfig) bool {
@@ -152,13 +109,6 @@ func setEncodedValue(mapping *yaml.Node, key string, value any) error {
 	}
 	setMappingValue(mapping, key, &node)
 	return nil
-}
-
-func nonNil(names []string) []string {
-	if names == nil {
-		return []string{}
-	}
-	return names
 }
 
 func dedupeFold(names []string) []string {

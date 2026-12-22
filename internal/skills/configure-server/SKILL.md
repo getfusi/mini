@@ -25,7 +25,7 @@ mini sits between the user's agents and the servers they connect. Help the user 
 ## 1. Find the server
 
 - **Terminal:** `mini ls` lists the servers and `mini ls S` lists one server's tools. If the server isn't ready, tell the user what `mini status` says about it. If it needs a login, `mini login S` opens one in their browser.
-- **No terminal:** call `config` with `{"action":"get_config","server":"S"}`. If you don't know S's exact name, leave `server` out and the error lists the names. It returns every tool, on or off, with its `permission`, its `read_only` mark and its trimming rule, `projection`. Note the answer so you can undo your changes. If it says S isn't connected, call `{"action":"status"}` and tell the user the reason it gives. If S needs a login, offer to start one with `{"action":"login","server":"S"}` and give them the link it returns.
+- **No terminal:** call `config` with `{"action":"get_config","server":"S"}`. If you don't know S's exact name, leave `server` out and the error lists the names. It returns every tool, on or off, with its `permission`, `read_only` mark and trimming rule, `projection`. Note the answer so you can undo your changes. If S isn't connected, tell the user why: `{"action":"status"}` says. If S needs a login, offer to start one with `{"action":"login","server":"S"}` and give them the link it returns.
 
 ## 2. Learn how the user works
 
@@ -45,13 +45,12 @@ Background agents' calls count too, so numbers can look high. Then check which a
 
 ## 3. Agree on the tools
 
-Ask which they want: everything, only tools that look things up, or only the tools they need. Suggest a starting list from the counts if you have them. Then list exactly what stays on and what goes off, and get a yes.
+Ask which they want: everything, only tools that look things up, or only the tools they need. Suggest a starting list from the counts if you have them. Then list exactly what stays on and what goes off, counted from `mini ls S` or `get_config`, ask with it if tools added later stay off too, and get a yes first.
 
 - Trust only a read-only mark: `mini ls S` shows it under HINTS, and `get_config` as `"read_only": true`. Tell the user a tool without one may make changes.
-- Explain what off means: their agents can't see or use the tool until they turn it back on.
-- Unless they want everything, ask whether tools the server adds later should stay off too.
+- Explain that agents can't see or use a tool that's off until the user turns it back on.
 
-**No terminal:** once they agree, turn the tools off with one call. Leave out `new_tools` if new tools should stay on:
+**No terminal:** save it with one call, without `new_tools` if new tools should stay on:
 
 ```json
 {"action":"update_config","server":"S","new_tools":"disabled","tools":{"create_issue":{"permission":"disabled"}}}
@@ -133,7 +132,7 @@ mini call -j S T 'ARGS' | jq -c '{excluded, truncated}'    # same ARGS as in you
 
 `excluded` must list every field you removed, and `truncated` the text or lists you shortened. If one is missing, or a warning appears, fix the spelling and check again.
 
-**No terminal:** `update_config` refuses a name or setting it doesn't know, and its reply lists what it saved. Repeat the same call to the server's tool and check that the fields are gone.
+**No terminal:** `update_config` refuses a name or setting it doesn't know, and its reply shows the tools' settings now. Repeat the call to the server's tool and check the fields are gone. If a tool turned on doesn't appear, a new chat picks it up.
 
 ## 7. Tell the user how to undo it
 

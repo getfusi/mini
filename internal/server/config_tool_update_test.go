@@ -59,9 +59,9 @@ projections:
 		"list_issues":{"permission":"enabled","projection":{"exclude":["body"]}}}}`)
 
 	tr.assertJSON("reply", reply, `{"ok":true,"server":"tracker","tools":{
-		"create_issue":{"permission":"disabled"},
-		"delete_issue":{"permission":"enabled"},
-		"list_issues":{"projection":{"exclude":["body"]}}}}`)
+		"create_issue":{"permission":"disabled","read_only":false},
+		"delete_issue":{"permission":"enabled","projection":{"exclude":["x"]}},
+		"list_issues":{"permission":"enabled","read_only":true,"projection":{"exclude":["body"]}}}}`)
 	tr.assertServes("list_issues", "delete_issue")
 	tr.assertListIssuesReturns(`{"id":1,"url":"u"}`)
 	for _, want := range []string{"# mine", "delete_issue: {exclude: [x]} # keep", "permissions: {hidden: [create_issue]} # risky"} {
@@ -73,7 +73,7 @@ projections:
 
 func TestUpdateConfig_getConfigsAnswerSentBackChangesNothing(t *testing.T) {
 	const projections = `projections:
-  list_issues: {alias: issues, exclude: [url], include_only: [], array_limits: {}}
+  list_issues: {alias: issues, exclude: [url]}
   gone: {exclude: [x]}   # by hand
   "*": {strip_markup: true}
 `
@@ -83,12 +83,9 @@ func TestUpdateConfig_getConfigsAnswerSentBackChangesNothing(t *testing.T) {
 		"no permissions": projections,
 	}
 	for name, settings := range files {
-		for state, newServer := range map[string]func() tracker{
-			"connected":    func() tracker { return newTracker(t, "command: fake\n"+settings) },
-			"disconnected": func() tracker { return newDisconnectedTracker(t, settings) },
-		} {
+		for state, newServer := range trackersOf(settings) {
 			t.Run(name+", "+state, func(t *testing.T) {
-				tr := newServer()
+				tr := newServer(t)
 				before := tr.file()
 				var answer map[string]json.RawMessage
 				if err := json.Unmarshal(
@@ -97,11 +94,11 @@ func TestUpdateConfig_getConfigsAnswerSentBackChangesNothing(t *testing.T) {
 					t.Fatal(err)
 				}
 
-				tr.mustConfig(`{"action":"update_config","server":` + string(answer["server"]) +
+				reply := tr.mustConfig(`{"action":"update_config","server":` + string(answer["server"]) +
 					`,"new_tools":` + string(answer["new_tools"]) + `,"tools":` + string(answer["tools"]) + `}`)
 
-				if after := tr.file(); after != before {
-					t.Errorf("file =\n%s\nwant it unchanged:\n%s", after, before)
+				if after := tr.file(); after != before || !strings.Contains(reply, "already had") {
+					t.Errorf("reply %s, file =\n%s\nwant it unchanged:\n%s", reply, after, before)
 				}
 			})
 		}
@@ -115,7 +112,7 @@ func TestUpdateConfig_keepingNewToolsOffLeavesTodaysToolsAsTheyAre(t *testing.T)
 		"tools":{"create_issue":{"permission":"disabled"}}}`)
 
 	tr.assertJSON("reply", reply, `{"ok":true,"server":"tracker","new_tools":"disabled",
-		"tools":{"create_issue":{"permission":"disabled"}}}`)
+		"tools":{"create_issue":{"permission":"disabled","read_only":false}}}`)
 	tr.assertServes("list_issues")
 }
 
@@ -177,6 +174,9 @@ func TestUpdateConfig_aRequestWithOneMistakeSavesNothing(t *testing.T) {
 		"a new rule for a tool that's gone": {
 			`"new_tools":"disabled","tools":{"gone":{"projection":{"exclude":["y"]}}}`, `"gone"`,
 		},
+		"a misspelled tool for one session": {
+			`"session_only":true,"tools":{"list_isues":{"projection":{"exclude":["x"]}}}`, `"list_isues"`,
+		},
 		"nothing to change": {`"session_only":false`, "tools or new_tools"},
 		"a permission for one session": {
 			`"session_only":true,"tools":{"list_issues":{"permission":"disabled"}}`,
@@ -206,14 +206,38 @@ func TestUpdateConfig_aRequestWithOneMistakeSavesNothing(t *testing.T) {
 	}
 }
 
+func TestUpdateConfig_onlyNullOrAnEmptyAliasGivesAnAliasedToolItsOwnNameBack(t *testing.T) {
+	cases := map[string]struct{ rule, wantTool, wantRule string }{
+		"a rule without alias": {`{"exclude":["body"]}`, "issues", `{"alias":"issues","exclude":["body"]}`},
+		"an empty alias":       {`{"exclude":["body"],"alias":""}`, "list_issues", `{"exclude":["body"]}`},
+		"null":                 {`null`, "list_issues", ""},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			tr := newTracker(t, "command: fake\nprojections: {list_issues: {alias: issues, exclude: [url]}}\n")
+
+			reply := tr.mustConfig(
+				`{"action":"update_config","server":"tracker","tools":{"issues":{"projection":` + tc.rule + `}}}`,
+			)
+
+			projection := ""
+			if tc.wantRule != "" {
+				projection = `,"projection":` + tc.wantRule
+			}
+			tr.assertJSON("reply", reply, `{"ok":true,"server":"tracker",
+				"tools":{"`+tc.wantTool+`":{"permission":"enabled","read_only":true`+projection+`}}}`)
+			tr.assertServes(tc.wantTool, "create_issue", "delete_issue")
+		})
+	}
+}
+
 func TestUpdateConfig_removesSettingsOfAToolTheServerNoLongerLists(t *testing.T) {
 	tr := newTracker(t, "command: fake\npermissions: {hidden: [retired]}\nprojections: {gone: {exclude: [x]}}\n")
 
 	reply := tr.mustConfig(`{"action":"update_config","server":"tracker",
 		"tools":{"retired":{"permission":"enabled"},"gone":{"projection":null}}}`)
 
-	tr.assertJSON("reply", reply, `{"ok":true,"server":"tracker",
-		"tools":{"retired":{"permission":"enabled"},"gone":{"projection":null}}}`)
+	tr.assertJSON("reply", reply, `{"ok":true,"server":"tracker","tools":{"retired":{},"gone":{}}}`)
 	if got := tr.file(); got != "command: fake\n" {
 		t.Errorf("file =\n%s\nwant both leftovers gone", got)
 	}

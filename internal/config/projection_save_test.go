@@ -26,11 +26,11 @@ projections:
 `)
 	before := mustLoadServer(t, dir)
 
-	saved, err := saveProjection(dir, "first", &ProjectionConfig{Exclude: []string{"hidden"}})
-
 	want := &ProjectionConfig{Alias: "public_first", Exclude: []string{"hidden"}}
+	saved, err := saveProjection(dir, "first", want)
+
 	if err != nil || !reflect.DeepEqual(saved, want) {
-		t.Fatalf("saved = %+v, %v; want %+v with the alias kept", saved, err, want)
+		t.Fatalf("saved = %+v, %v; want %+v", saved, err, want)
 	}
 	after := mustLoadServer(t, dir)
 	if !reflect.DeepEqual(after.Projections["first"], want) {
@@ -62,10 +62,9 @@ func TestEditServerFile_rules(t *testing.T) {
 			want:      map[string]*ProjectionConfig{"first": {Exclude: []string{"secret"}}},
 		},
 		{
-			name: "deleting an aliased rule keeps only its alias",
+			name: "deleting an aliased rule deletes its alias too",
 			file: "command: mini\nprojections:\n  first: {alias: public_first, exclude: [secret]}\n  second: {exclude: [private]}\n",
 			want: map[string]*ProjectionConfig{
-				"first":  {Alias: "public_first"},
 				"second": {Exclude: []string{"private"}},
 			},
 		},
@@ -90,15 +89,10 @@ func TestEditServerFile_rules(t *testing.T) {
 			want:      map[string]*ProjectionConfig{"first": {IncludeOnly: []string{"id"}}},
 		},
 		{
-			name:      "a rule merged into projections keeps its alias when replaced",
+			name:      "a rule merged into projections is replaced by one of its own",
 			file:      "command: mini\nrules: &rules\n  first: {alias: public_first, exclude: [secret]}\nprojections:\n  <<: *rules\n",
 			requested: &ProjectionConfig{Exclude: []string{"hidden"}},
-			want:      map[string]*ProjectionConfig{"first": {Alias: "public_first", Exclude: []string{"hidden"}}},
-		},
-		{
-			name: "a rule merged into projections keeps its alias when deleted",
-			file: "command: mini\nrules: &rules\n  first: {alias: public_first, exclude: [secret]}\nprojections:\n  <<: *rules\n",
-			want: map[string]*ProjectionConfig{"first": {Alias: "public_first"}},
+			want:      map[string]*ProjectionConfig{"first": {Exclude: []string{"hidden"}}},
 		},
 	}
 	for _, tc := range cases {
@@ -219,19 +213,15 @@ func TestEditServerFile_leavesTheFileAloneWhenTheRuleIsTheSame(t *testing.T) {
 	dir := t.TempDir()
 	original := "command: echo\n\nprojections:\n  first: {alias: items, exclude: [secret]}   # hand-written\n"
 	path := writeServerSource(t, dir, original)
-	requested := &ProjectionConfig{Exclude: []string{"secret"}}
-
-	saved, err := saveProjection(dir, "first", requested)
-
 	want := &ProjectionConfig{Alias: "items", Exclude: []string{"secret"}}
+
+	saved, err := saveProjection(dir, "first", want)
+
 	if err != nil || !reflect.DeepEqual(saved, want) {
 		t.Fatalf("saved = %+v, %v; want %+v", saved, err, want)
 	}
 	if after := string(testutil.ReadFile(t, path)); after != original {
 		t.Errorf("file was rewritten:\n%s", after)
-	}
-	if requested.Alias != "" {
-		t.Errorf("save changed the caller's rule: alias %q", requested.Alias)
 	}
 }
 
@@ -249,6 +239,44 @@ func TestEditServerFile_savesNothingWhenOneOfItsChangesCannotBeMade(t *testing.T
 
 	if got := string(testutil.ReadFile(t, path)); err == nil || got != original {
 		t.Errorf("err = %v, file =\n%s\nwant a refusal and the file untouched", err, got)
+	}
+}
+
+func TestEditServerFile_savesRulesThatShareAnAnchorWhenOneRequestReplacesBoth(t *testing.T) {
+	shared := &ProjectionConfig{Exclude: []string{"secret"}}
+	replaced := &ProjectionConfig{IncludeOnly: []string{"id"}}
+	cases := map[string]map[string]*ProjectionConfig{
+		"both get a new rule":                {"first": replaced, "other": {Exclude: []string{"body"}}},
+		"one is sent back as it was":         {"first": replaced, "other": shared},
+		"the one with the anchor is removed": {"first": nil, "other": replaced},
+	}
+	for name, rules := range cases {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := writeServerSource(t, dir, "# mine\ncommand: mini\nprojections:\n"+
+				"  first: &rule {exclude: [secret]}\n  other: *rule\n  third: {exclude: [x]} # kept\n")
+
+			_, err := EditServerFile(dir, "svc", func(*ServerConfig) (ServerFileChange, error) {
+				return ServerFileChange{
+					Permissions: &PermissionsConfig{Hidden: []string{"drop"}}, Projections: rules,
+				}, nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			got := mustLoadServer(t, dir)
+			for tool, want := range rules {
+				if !reflect.DeepEqual(got.Projections[tool], want) {
+					t.Errorf("%s = %+v, want %+v", tool, got.Projections[tool], want)
+				}
+			}
+			file := string(testutil.ReadFile(t, path))
+			if !got.Permissions.Hides("drop") || !strings.Contains(file, "# mine") ||
+				!strings.Contains(file, "third: {exclude: [x]} # kept") {
+				t.Errorf("file =\n%s\nwant drop hidden and the rest as it was", file)
+			}
+		})
 	}
 }
 

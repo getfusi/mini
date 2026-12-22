@@ -8,6 +8,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -54,9 +55,13 @@ type ServerFileChange struct {
 	Projections map[string]*ProjectionConfig
 }
 
+var errSharedSettings = errors.New(
+	"these settings can't be changed on their own, because the file uses a YAML anchor or merge key",
+)
+
 // EditServerFile saves what change returns for the file's current settings, all of it or nothing, and returns the file
-// as saved. Other values and comments stay; an edited file's layout is re-encoded. change runs again if the file
-// changes meanwhile, so it must not have side effects.
+// as saved: current itself when nothing changed. Other values and comments stay; an edited file's layout is re-encoded.
+// change runs again if the file changes meanwhile, so it must not have side effects.
 func EditServerFile(
 	configDir, name string, change func(current *ServerConfig) (ServerFileChange, error),
 ) (*ServerConfig, error) {
@@ -66,15 +71,15 @@ func EditServerFile(
 	}
 	var saved *ServerConfig
 	_, err = fileio.EditFile(fileio.EditParams{Path: path, Edit: func(data []byte) ([]byte, error) {
-		current, _, parseErr := parseEditableServerFile(path, data)
-		if parseErr != nil {
-			return nil, parseErr
+		current, loadErr := parseValidServerFile(path, data)
+		if loadErr != nil {
+			return nil, fmt.Errorf("the server file does not load: %w", loadErr)
 		}
 		c, changeErr := change(current)
 		if changeErr != nil {
 			return nil, changeErr
 		}
-		edited, after, editErr := c.apply(path, data)
+		edited, after, editErr := c.apply(path, data, current)
 		saved = after
 		return edited, editErr
 	}})
@@ -84,21 +89,51 @@ func EditServerFile(
 	return saved, nil
 }
 
-func (c ServerFileChange) apply(path string, data []byte) ([]byte, *ServerConfig, error) {
-	var err error
-	if c.Permissions != nil {
-		if data, err = (permissionsEdit{path: path, want: *c.Permissions}).apply(data); err != nil {
-			return nil, nil, err
+func (c ServerFileChange) apply(path string, data []byte, current *ServerConfig) ([]byte, *ServerConfig, error) {
+	doc, err := parseServerDocument(data)
+	if err != nil {
+		return nil, nil, fmt.Errorf("%s: %w", path, err)
+	}
+	want, err := c.edit(doc.Content[0], current)
+	if err != nil {
+		return nil, nil, err
+	}
+	if want.sameSettings(current) {
+		return data, current, nil
+	}
+	edited, err := encodeServerYAML(doc)
+	if err != nil {
+		return nil, nil, err
+	}
+	// Editing a key can't account for what an anchor or merge key carries, so load the result and compare it.
+	saved, err := parseValidServerFile(path, edited)
+	if err != nil || !saved.sameSettings(want) {
+		return nil, nil, errSharedSettings
+	}
+	return edited, saved, nil
+}
+
+// edit changes only the nodes whose settings differ and returns the settings the file should then load as.
+func (c ServerFileChange) edit(root *yaml.Node, current *ServerConfig) (*ServerConfig, error) {
+	want := *current
+	if c.Permissions != nil && !samePermissions(current.Permissions, c.Permissions) {
+		want.Permissions = c.Permissions
+		if err := setPermissionsNode(root, *c.Permissions); err != nil {
+			return nil, err
 		}
 	}
-	for _, tool := range slices.Sorted(maps.Keys(c.Projections)) {
-		edit := projectionEdit{path: path, tool: tool, requested: c.Projections[tool]}
-		if data, err = edit.apply(data); err != nil {
-			return nil, nil, err
-		}
+	projections, err := editProjections(root, current.Projections, c.Projections)
+	want.Projections = projections
+	return &want, err
+}
+
+func (sc *ServerConfig) sameSettings(other *ServerConfig) bool {
+	a, b := *sc, *other
+	if !samePermissions(a.Permissions, b.Permissions) || !maps.EqualFunc(a.Projections, b.Projections, sameRule) {
+		return false
 	}
-	saved, err := parseValidServerFile(path, data)
-	return data, saved, err
+	a.Permissions, b.Permissions, a.Projections, b.Projections = nil, nil, nil, nil
+	return reflect.DeepEqual(a, b)
 }
 
 // ReplaceServerKey sets a top-level key of a server file, or removes it when value is nil. The result
