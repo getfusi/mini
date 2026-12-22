@@ -108,6 +108,9 @@ func daemonStatusRow(sc config.ServerConfig, report configui.StatusReport) statu
 	for _, view := range report.Servers {
 		if view.Name == sc.Name {
 			row.status, row.failed = daemonServerStatus(view)
+			if view.State == configui.StateNeedsLogin && cannotLogInWithoutToken(sc) {
+				row.status = tokenStep(sc.Name, view.ConfigFile)
+			}
 			if view.State == configui.StateReady {
 				row.tools = strconv.Itoa(view.ToolCount)
 			}
