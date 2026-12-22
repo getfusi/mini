@@ -46,7 +46,7 @@ Your agent sees tools named `SERVER__TOOL`, such as `github__list_issues`.
 - **`${NAME} isn't expanded`**: variables only work in `headers`, `env`, `auth.token` and `auth.client_secret`.
 - **`didn't finish within tool_timeout`**: the tool took longer than the limit, 55 seconds unless you changed it. Set a longer `tool_timeout`, such as `tool_timeout: 5m`, in the server's file.
 - **`servers/NAME.yml is ignored`**: rename the file so it ends in `.yaml`.
-- **`no client_id configured and server provides no registration endpoint`**: the provider doesn't let mini register itself. Use a token if it offers one, or [your own OAuth app](logins.md#your-own-oauth-app).
+- **`NAME needs a token`** or **`NAME doesn't let mini log in by itself`**: [add a token](logins.md#tokens-and-api-keys) to the server's file if the provider offers one, or use [your own OAuth app](logins.md#your-own-oauth-app).
 - **A call fails with 403 or 404**: the token lacks access to that repository or resource.
 
 Errors, the log and `mini status` show a URL with only its scheme, host and path, for example `https://mcp.example.com/mcp`. mini drops the query and any username or password, since they can hold an API key. That includes URLs inside an upstream server's own error messages. To see the full URL, look in the server's file.
