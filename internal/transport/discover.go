@@ -29,12 +29,15 @@ type ToolsCapability struct {
 	ListChanged bool `json:"listChanged"`
 }
 
-func (c ServerCapabilities) ToolsListChanged() bool {
-	return c.Tools != nil && c.Tools.ListChanged
-}
-
 type DiscoverMeta struct {
 	ServerInfo ServerInfo `json:"io.modelcontextprotocol/serverInfo"`
+}
+
+// Decodes only what mini uses, because an unexpected shape in any decoded field makes a modern upstream look legacy.
+type upstreamDiscoverResult struct {
+	Capabilities struct {
+		Tools ToolsCapability `json:"tools"`
+	} `json:"capabilities"`
 }
 
 type UnsupportedVersionData struct {
@@ -63,11 +66,11 @@ func classifyDiscoverResult(result json.RawMessage, requested string) (probeVerd
 	if err := requireCompleteResult(result, "server/discover"); err != nil {
 		return probeVerdict{}, fmt.Errorf("validate modern discovery result: %w", err)
 	}
-	var discovered DiscoverResult
+	var discovered upstreamDiscoverResult
 	if err := json.Unmarshal(result, &discovered); err != nil {
 		return legacyProbeVerdict()
 	}
-	verdict.listen = discovered.Capabilities.ToolsListChanged()
+	verdict.listen = discovered.Capabilities.Tools.ListChanged
 	return verdict, nil
 }
 

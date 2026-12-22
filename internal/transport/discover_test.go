@@ -62,6 +62,7 @@ func TestDiscoverClassifiers(t *testing.T) {
 	for _, tc := range []discoverClassifierCase{
 		{name: "modern result with tool changes", result: `{"supportedVersions":["2026-07-28"],"capabilities":{"tools":{"listChanged":true}}}`, want: discoverVerdictWant{era: EraModern, listen: true}},
 		{name: "modern result without tool changes", result: `{"supportedVersions":["2026-07-28"],"capabilities":{"tools":{"listChanged":false}}}`, want: modern},
+		{name: "modern result with capabilities in unexpected shapes", result: `{"supportedVersions":["2026-07-28"],"capabilities":{"tools":{"listChanged":true},"resources":[],"extensions":[]}}`, want: discoverVerdictWant{era: EraModern, listen: true}},
 		{name: "result preferring a shared modern version over a shared legacy one", result: `{"supportedVersions":["2025-11-25","2026-07-28"]}`, want: modern},
 		{name: "result listing only a shared legacy version", result: `{"supportedVersions":["2025-11-25"]}`, want: legacy},
 		{name: "result listing no shared version", result: `{"supportedVersions":["2099-01-01"]}`, want: refused("[2099-01-01]")},

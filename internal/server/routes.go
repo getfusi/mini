@@ -163,6 +163,7 @@ func (s *Server) handleInitialize(params json.RawMessage) (any, error) {
 	var p initializeClientParams
 	//nolint:errcheck // malformed params fall back to the newest legacy version.
 	json.Unmarshal(params, &p)
+	// Skills aren't declared here, because their extension needs revision 2026-07-28, where server/discover declares them.
 	return transport.InitializeResult{
 		ProtocolVersion: negotiatedLegacyVersion(p.ProtocolVersion),
 		Capabilities:    map[string]any{"tools": map[string]any{"listChanged": true}},

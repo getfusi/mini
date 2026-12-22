@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"embed"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"io/fs"
 	"strings"
@@ -17,8 +16,7 @@ import (
 var files embed.FS
 
 type Skill struct {
-	Name        string
-	Description string
+	Name string
 	// Frontmatter holds every field of the SKILL.md header, because the MCP skills extension lists them unchanged.
 	Frontmatter map[string]any
 	Source      []byte
@@ -62,29 +60,23 @@ func GetByURI(uri string) (skill Skill, found bool, err error) {
 	return Skill{}, false, nil
 }
 
-type frontmatter struct {
-	Name        string `yaml:"name"`
-	Description string `yaml:"description"`
-}
-
 func load(dir string) (Skill, error) {
 	raw, err := files.ReadFile(dir + "/SKILL.md")
 	if err != nil {
 		return Skill{}, err
 	}
-	head, _, ok := strings.Cut(strings.TrimPrefix(string(raw), "---\n"), "\n---\n")
-	if !ok {
+	afterOpening, opened := strings.CutPrefix(string(raw), "---\n")
+	header, _, closed := strings.Cut(afterOpening, "\n---\n")
+	if !opened || !closed {
 		return Skill{}, fmt.Errorf("skill %s: SKILL.md has no frontmatter", dir)
 	}
-	var meta frontmatter
-	var fields map[string]any
-	if err := errors.Join(yaml.Unmarshal([]byte(head), &meta), yaml.Unmarshal([]byte(head), &fields)); err != nil {
+	var frontmatter map[string]any
+	if err := yaml.Unmarshal([]byte(header), &frontmatter); err != nil {
 		return Skill{}, fmt.Errorf("skill %s: frontmatter: %w", dir, err)
 	}
-	if meta.Name != dir || meta.Description == "" {
+	description, _ := frontmatter["description"].(string)
+	if frontmatter["name"] != dir || description == "" {
 		return Skill{}, fmt.Errorf("skill %s: frontmatter needs name %q and a description", dir, dir)
 	}
-	return Skill{
-		Name: meta.Name, Description: meta.Description, Frontmatter: fields, Source: raw,
-	}, nil
+	return Skill{Name: dir, Frontmatter: frontmatter, Source: raw}, nil
 }

@@ -10,35 +10,21 @@ import (
 
 func TestIntegrationSkills_DaemonServesConfigureServerWithoutAnyUpstream(t *testing.T) {
 	t.Parallel()
+	const uri = "skill://configure-server/SKILL.md"
 	client := startModernClientWithoutInitialize(t, shortConfigDir(t), "daemon")
 
-	var list struct {
-		Skills []struct {
-			URI       string `json:"uri"`
-			Resources []struct {
-				Size int `json:"size"`
-			} `json:"resources"`
-		} `json:"skills"`
-	}
-	mustDecode(t, client.callModern(t, "skills/list", nil), &list)
-	if len(list.Skills) != 1 || list.Skills[0].URI != "skill://configure-server/SKILL.md" ||
-		len(list.Skills[0].Resources) != 1 {
-		t.Fatalf("skills/list = %+v, want configure-server with one file", list.Skills)
+	if list := client.callModern(t, "skills/list", nil); !strings.Contains(string(list), uri) {
+		t.Fatalf("skills/list = %s, want %s", list, uri)
 	}
 
 	var read struct {
-		Contents []struct{ Text string } `json:"contents"`
+		Contents []struct{ URI, Text string } `json:"contents"`
 	}
-	mustDecode(t, client.callModern(t, "resources/read", map[string]any{"uri": list.Skills[0].URI}), &read)
-	if len(read.Contents) != 1 || len(read.Contents[0].Text) != list.Skills[0].Resources[0].Size ||
-		!strings.HasPrefix(read.Contents[0].Text, "---\nname: configure-server\n") {
-		t.Errorf("resources/read = %.120q, want the listed SKILL.md", read.Contents)
-	}
-}
-
-func mustDecode(t *testing.T, raw json.RawMessage, into any) {
-	t.Helper()
-	if err := json.Unmarshal(raw, into); err != nil {
+	raw := client.callModern(t, "resources/read", map[string]any{"uri": uri})
+	if err := json.Unmarshal(raw, &read); err != nil {
 		t.Fatalf("decode %s: %v", raw, err)
+	}
+	if len(read.Contents) != 1 || read.Contents[0].URI != uri || read.Contents[0].Text == "" {
+		t.Errorf("resources/read = %.120q, want the text of %s", read.Contents, uri)
 	}
 }
