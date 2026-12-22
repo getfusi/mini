@@ -280,7 +280,7 @@ func TestConfigSettings_neverReturnTheFilesSecrets(t *testing.T) {
 	})
 	t.Run("in a file whose mistake is the secret", func(t *testing.T) {
 		tr := newTracker(t, "command: fake\n")
-		testutil.WriteFile(t, tr.path, "command: fake\nheaders: s3cr3t\n")
+		testutil.WriteFile(t, tr.path, "command: fake\nheaders: \"\\ns3cr3t\"\n")
 		for name, request := range requests {
 			if text := tr.refusal(
 				request,

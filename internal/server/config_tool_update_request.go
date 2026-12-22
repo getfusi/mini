@@ -156,6 +156,12 @@ func decodeProjection(raw json.RawMessage) (rule *config.ProjectionConfig, setsA
 	if err = json.Unmarshal(raw, &options); err != nil {
 		return nil, false, err
 	}
+	if options.Alias != nil && *options.Alias != "" && !config.ValidToolName.MatchString(*options.Alias) {
+		return nil, false, fmt.Errorf(
+			"alias %q can't be a tool's name; use letters, digits, _, . and -",
+			*options.Alias,
+		)
+	}
 	return rule, options.Alias != nil, config.ValidateProjection(rule)
 }
 

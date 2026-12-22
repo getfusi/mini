@@ -139,24 +139,6 @@ func findTool(tools []map[string]any, name string) map[string]any {
 	return nil
 }
 
-func setGetDataProjection(id int, sessionOnly bool) map[string]any {
-	return map[string]any{
-		"jsonrpc": transport.JsonRPCVersion,
-		"id":      id,
-		"method":  "tools/call",
-		"params": map[string]any{
-			"name": "config", "arguments": map[string]any{
-				"action":       "update_config",
-				"server":       "svc",
-				"session_only": sessionOnly,
-				"tools": map[string]any{
-					"getData": map[string]any{"projection": map[string]any{"include_only": []string{"b"}}},
-				},
-			},
-		},
-	}
-}
-
 func fakeConnWithError(name string) *transport.FakeConnection {
 	return &transport.FakeConnection{
 		Tools: []transport.ToolDefinition{

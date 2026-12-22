@@ -70,7 +70,10 @@ func (n toolNames) serverSettings(file *config.ServerConfig) serverSettings {
 	if file.Projections[anyTool] != nil {
 		settings.Tools[anyTool] = n.toolSettings(anyTool, file)
 	}
-	if !n.known {
+	switch {
+	case !file.IsEnabled():
+		settings.Note = n.server + " is turned off (enabled: false in its file); this is what its file says"
+	case !n.known:
 		settings.Note = n.server + " isn't connected, so its tools aren't known yet; this is what its file says"
 	}
 	return settings

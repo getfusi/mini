@@ -116,7 +116,7 @@ func (r updateRequest) plan(
 	}
 	mode := r.newTools.newTools()
 	if !names.known && mode != "" && mode != file.Permissions.NewToolsMode() {
-		return nil, none, notConnected(r.server)
+		return nil, none, notConnected(r.server, file)
 	}
 	for _, t := range targets {
 		if err := t.check(names, file); err != nil {
@@ -178,7 +178,7 @@ func (t toolTarget) check(names toolNames, file *config.ServerConfig) error {
 	case names.known, t.permission == "":
 		return nil
 	case !file.Permissions.Lists(t.tool), file.Permissions.Hides(t.tool) != t.permission.hides():
-		return notConnected(names.server)
+		return notConnected(names.server, file)
 	}
 	return nil
 }
@@ -195,7 +195,13 @@ func noSuchTool(server, tool string) error {
 	return fmt.Errorf("%s has no tool %q, so nothing was changed; get_config lists its tools", server, tool)
 }
 
-func notConnected(server string) error {
+func notConnected(server string, file *config.ServerConfig) error {
+	if !file.IsEnabled() {
+		return fmt.Errorf(
+			"%s is turned off (enabled: false in its file), so its tools can't be checked and nothing was changed",
+			server,
+		)
+	}
 	return fmt.Errorf(
 		"%s isn't connected, so its tools can't be checked and nothing was changed; try again once it connects "+
 			"(status says why it isn't)", server,

@@ -11,7 +11,6 @@ import (
 
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/testutil"
-	"github.com/getfusi/mini/internal/transport"
 )
 
 func (tr tracker) assertServes(want ...string) {
@@ -158,6 +157,10 @@ func TestUpdateConfig_aRequestWithOneMistakeSavesNothing(t *testing.T) {
 		"an index in exclude": {
 			`"new_tools":"disabled","tools":{"list_issues":{"projection":{"exclude":["a[0].b"]}}}`,
 			`"a[0].b"`,
+		},
+		"an alias no tool can have": {
+			`"new_tools":"disabled","tools":{"list_issues":{"projection":{"alias":"my issues"}}}`,
+			`"my issues"`,
 		},
 		"an unsupported format": {
 			`"new_tools":"disabled","tools":{"list_issues":{"projection":{"format":"mini"}}}`,
@@ -418,12 +421,5 @@ func (e configToolEnv) setServerProjection(serverName, tool string) {
 	})
 	if failed {
 		e.t.Fatalf("update_config(%s): %s", serverName, text)
-	}
-}
-
-func configCall(id int, args map[string]any) map[string]any {
-	return map[string]any{
-		"jsonrpc": transport.JsonRPCVersion, "id": id, "method": "tools/call",
-		"params": map[string]any{"name": "config", "arguments": args},
 	}
 }

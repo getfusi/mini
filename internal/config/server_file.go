@@ -206,10 +206,10 @@ func decodeServerFile(path, name string, data []byte) (*ServerConfig, error) {
 }
 
 // yaml quotes the offending value as `value` and an anchor's name as 'name'. Either can be a header's token.
-var quotedInYAMLError = regexp.MustCompile("(?m) `.*`|(anchor) '.*'")
+var quotedInYAMLError = regexp.MustCompile("(?s) `.*?`( into | as a )|(anchor) '[^']*'")
 
 func parseFailure(path string, err error) error {
-	return fmt.Errorf("parse %s: %s", path, quotedInYAMLError.ReplaceAllString(err.Error(), "$1"))
+	return fmt.Errorf("parse %s: %s", path, quotedInYAMLError.ReplaceAllString(err.Error(), "$1$2"))
 }
 
 // ReadUnexpandedServer reads a server file as written, before ${VAR} expansion.
