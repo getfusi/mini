@@ -147,34 +147,17 @@ func TestAlias_noProjectionAlias(t *testing.T) {
 	}
 }
 
-func newAliasConfigServer(t *testing.T) *server.Server {
-	t.Helper()
-	srv := newTestServer(t, server.Params{})
-	t.Cleanup(srv.Close)
-	return srv
-}
+func TestAlias_aSessionTrialByAliasTrimsTheToolAndRepliesWithTheAlias(t *testing.T) {
+	tr := newTracker(t, "command: fake\nprojections: {list_issues: {alias: issues}}\n")
 
-func TestAlias_sessionSetProjectionStoresUnderRealName(t *testing.T) {
-	srv := newAliasConfigServer(t)
+	reply := tr.mustConfig(`{"action":"update_config","server":"tracker","session_only":true,
+		"tools":{"issues":{"projection":{"exclude":["url"]}}}}`)
 
-	fake := fakeConn("list_prs_real")
-	proj := map[string]*config.ProjectionConfig{"list_prs_real": {Alias: "list_prs"}}
-	srv.AddConnection(context.Background(), config.ServerConfig{Name: "gh", Projections: proj}, fake)
-
-	resp := serve(t, srv, callTool("config", map[string]any{
-		"action": "update_config",
-		"server": "gh",
-		"tools": map[string]any{
-			"list_prs": map[string]any{"projection": map[string]any{"exclude": []string{"secret"}}},
-		},
-		"session_only": true,
-	}))
-	text := toolResultText(t, resp)
-	if strings.Contains(text, "error") {
-		t.Fatalf("update_config failed: %s", text)
-	}
-	if !strings.Contains(text, `"ok":true`) {
-		t.Errorf("expected ok=true from update_config, got: %s", text)
+	tr.assertJSON("reply", reply,
+		`{"ok":true,"server":"tracker","session_projections":{"issues":{"exclude":["url"]}}}`)
+	text, _ := tr.call("tracker__issues", `{}`)
+	if data := parseProxyEnvelope(t, text).Data; data["id"] == nil || data["url"] != nil {
+		t.Errorf("issues returned %v, want it without url", data)
 	}
 }
 
@@ -207,30 +190,6 @@ func TestAlias_serverSetProjectionTakesEffect(t *testing.T) {
 	resp := serve(t, srv, callTool("gh__get_pr", map[string]any{}))
 	if text := toolResultText(t, resp); strings.Contains(text, "hidden") {
 		t.Errorf("server projection for alias should exclude secret field; got: %s", text)
-	}
-}
-
-func TestAlias_setProjectionResponseEchoesAlias(t *testing.T) {
-	srv := newAliasConfigServer(t)
-
-	fake := fakeConn("real_tool")
-	proj := map[string]*config.ProjectionConfig{"real_tool": {Alias: "aliased_tool"}}
-	srv.AddConnection(context.Background(), config.ServerConfig{Name: "svc", Projections: proj}, fake)
-
-	resp := serve(t, srv, callTool("config", map[string]any{
-		"action": "update_config",
-		"server": "svc",
-		"tools": map[string]any{
-			"aliased_tool": map[string]any{"projection": map[string]any{"exclude": []string{"x"}}},
-		},
-		"session_only": true,
-	}))
-	text := toolResultText(t, resp)
-	if !strings.Contains(text, "aliased_tool") {
-		t.Errorf("update_config response should echo alias name, got: %s", text)
-	}
-	if strings.Contains(text, "real_tool") {
-		t.Errorf("update_config response should not expose real tool name, got: %s", text)
 	}
 }
 

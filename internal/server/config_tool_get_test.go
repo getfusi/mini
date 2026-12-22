@@ -160,8 +160,18 @@ projections:
   gone: {exclude: [x]}
   "*": {string_limits: {body: 100}}
 `)
-	tr.mustConfig(`{"action":"update_config","server":"tracker","session_only":true,
-		"tools":{"create_issue":{"projection":{"include_only":["id"]}}}}`)
+	addEdgeConn(addConnectionParams{
+		T: t, Server: tr.srv, Connection: fakeConn("search", "drop"),
+		Config: config.ServerConfig{Name: "notes", Permissions: &config.PermissionsConfig{Hidden: []string{"drop"}}},
+	})
+	for _, trial := range []string{
+		`"server":"tracker","tools":{"issues":{"projection":{"include_only":["id"]}}}`,
+		`"server":"tracker","tools":{"create_issue":{"projection":{"include_only":["id"]}}}`,
+		`"server":"tracker","tools":{"create_issue":{"projection":null}}`,
+		`"server":"notes","tools":{"search":{"projection":{"include_only":["id"]}}}`,
+	} {
+		tr.mustConfig(`{"action":"update_config","session_only":true,` + trial + `}`)
+	}
 
 	tr.assertJSON("get_config", tr.mustConfig(`{"action":"get_config","server":"TRACKER"}`), `{
 		"server": "tracker", "new_tools": "enabled",
@@ -171,12 +181,14 @@ projections:
 			"delete_issue": {"permission":"disabled"},
 			"*":            {"projection":{"string_limits":{"body":100}}}
 		},
-		"session_projections": {"create_issue":{"include_only":["id"]}}
+		"session_projections": {"issues":{"include_only":["id"]}}
 	}`)
 }
 
 func TestGetConfig_narrowsToOneToolByAnyOfItsNames(t *testing.T) {
 	tr := newTracker(t, "command: fake\nprojections: {list_issues: {alias: issues, exclude: [url]}}\n")
+	tr.mustConfig(`{"action":"update_config","server":"tracker","session_only":true,
+		"tools":{"create_issue":{"projection":{"exclude":["body"]}}}}`)
 	want := `{"server":"tracker","new_tools":"enabled",
 		"tools":{"issues":{"permission":"enabled","read_only":true,"projection":{"alias":"issues","exclude":["url"]}}}}`
 
@@ -208,6 +220,25 @@ projections: {list_issues: {alias: issues, exclude: [url]}}
 	}}
 	if got.NewTools != "disabled" || !reflect.DeepEqual(got.Tools, want) {
 		t.Errorf("settings = %+v, want new tools disabled and %+v", got, want)
+	}
+	one := tr.settings(`{"action":"get_config","server":"tracker","tool":"create_issue"}`)
+	if len(one.Tools) != 0 || one.Note != got.Note {
+		t.Errorf("a tool the file doesn't name = %+v, want no settings and the same note", one)
+	}
+}
+
+func TestConfigSettings_aServerTurnedOffSaysSo(t *testing.T) {
+	tr := newTracker(t, "command: fake\n")
+	testutil.WriteFile(t, tr.path, "command: fake\nenabled: false\n")
+	tr.mustConfig(`{"action":"reload"}`)
+
+	note := tr.settings(`{"action":"get_config","server":"tracker"}`).Note
+	refusal := tr.refusal(`{"action":"update_config","server":"tracker","new_tools":"disabled"}`)
+
+	for name, text := range map[string]string{"get_config's note": note, "update_config": refusal} {
+		if !strings.Contains(text, "turned off") {
+			t.Errorf("%s = %q, want it to say tracker is turned off", name, text)
+		}
 	}
 }
 
@@ -278,16 +309,21 @@ func TestConfigSettings_neverReturnTheFilesSecrets(t *testing.T) {
 			}
 		}
 	})
-	t.Run("in a file whose mistake is the secret", func(t *testing.T) {
-		tr := newTracker(t, "command: fake\n")
-		testutil.WriteFile(t, tr.path, "command: fake\nheaders: \"\\ns3cr3t\"\n")
-		for name, request := range requests {
-			if text := tr.refusal(
-				request,
-			); strings.Contains(text, secret) ||
-				!strings.Contains(text, "cannot unmarshal") {
-				t.Errorf("%s = %q, want it to say the file doesn't parse, without the secret", name, text)
+	mistakes := map[string]struct{ line, want string }{
+		"headers":     {`headers: "\ns3cr3t"`, "cannot unmarshal"},
+		"projections": {`projections: {list_issues: s3cr3t}`, "cannot unmarshal"},
+		"a type tag":  {`args: [!!int s3cr3t]`, "cannot decode"},
+	}
+	for field, mistake := range mistakes {
+		t.Run("in a file whose mistake is the secret in "+field, func(t *testing.T) {
+			tr := newTracker(t, "command: fake\n")
+			testutil.WriteFile(t, tr.path, "command: fake\n"+mistake.line+"\n")
+			for name, request := range requests {
+				text := tr.refusal(request)
+				if strings.Contains(text, secret) || !strings.Contains(text, mistake.want) {
+					t.Errorf("%s = %q, want it to say the file doesn't parse, without the secret", name, text)
+				}
 			}
-		}
-	})
+		})
+	}
 }

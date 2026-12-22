@@ -177,6 +177,12 @@ func TestUpdateConfig_aRequestWithOneMistakeSavesNothing(t *testing.T) {
 		"a new rule for a tool that's gone": {
 			`"new_tools":"disabled","tools":{"gone":{"projection":{"exclude":["y"]}}}`, `"gone"`,
 		},
+		"removing the rule of a misspelled tool": {
+			`"new_tools":"disabled","tools":{"gnoe":{"projection":null}}`, `"gnoe"`,
+		},
+		"a session_only that isn't a boolean": {
+			`"session_only":"true","tools":{"list_issues":{"projection":{"exclude":["x"]}}}`, "true or false",
+		},
 		"a misspelled tool for one session": {
 			`"session_only":true,"tools":{"list_isues":{"projection":{"exclude":["x"]}}}`, `"list_isues"`,
 		},
@@ -252,6 +258,7 @@ func TestUpdateConfig_beforeTheServerConnects(t *testing.T) {
 
 	for _, fields := range []string{
 		`"tools":{"create_issue":{"permission":"disabled"}}`,
+		`"tools":{"create_issue":{"permission":"enabled"}}`,
 		`"tools":{"delete_issue":{"permission":"enabled"}}`,
 		`"new_tools":"disabled"`,
 	} {
@@ -261,8 +268,9 @@ func TestUpdateConfig_beforeTheServerConnects(t *testing.T) {
 		}
 	}
 
-	tr.mustConfig(`{"action":"update_config","server":"tracker",
-		"tools":{"tracker__list_issues":{"projection":{"exclude":["url"]}}}}`)
+	reply := tr.mustConfig(`{"action":"update_config","server":"tracker",
+		"tools":{"tracker__list_issues":{"projection":{"alias":"issues"}}}}`)
+	tr.assertJSON("reply", reply, `{"ok":true,"server":"tracker","tools":{"issues":{"projection":{"alias":"issues"}}}}`)
 	if tr.srv.LiveProjection("tracker", "list_issues") == nil {
 		t.Error("a projection for a server that isn't connected was not saved under the tool's own name")
 	}
@@ -285,6 +293,11 @@ func TestUpdateConfig_aSavedRuleReplacesThisSessionsTrial(t *testing.T) {
 			"projections: {list_issues: {exclude: [url]}}\n",
 			save(`null`),
 			`{"id":1,"body":"b","url":"u"}`,
+		},
+		"only a permission, which keeps the trial": {
+			"",
+			`{"action":"update_config","server":"tracker","tools":{"list_issues":{"permission":"enabled"}}}`,
+			`{"id":1}`,
 		},
 		"the trial ended without a save": {
 			"projections: {list_issues: {exclude: [url]}}\n",
@@ -342,6 +355,11 @@ func TestUpdateConfig_aFailedSaveKeepsTheLiveRuleAndSessionOnlyStillApplies(t *t
 				"session_only",
 			) {
 				t.Errorf("failed save = %q, want session_only advice", text)
+			}
+			if text := tr.refusal(
+				`{"action":"update_config","server":"tracker","new_tools":"disabled"}`,
+			); strings.Contains(text, "session_only") {
+				t.Errorf("failed permission save = %q, want no session_only advice: it takes only projections", text)
 			}
 			tr.assertListIssuesReturns(`{"id":1}`)
 

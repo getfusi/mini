@@ -11,13 +11,15 @@ import (
 	"github.com/getfusi/mini/internal/testutil"
 )
 
-func TestEditServerFile_changesOnlyTheTargetRule(t *testing.T) {
+func TestEditServerFile_changesOnlyWhatDiffersFromTheFile(t *testing.T) {
 	dir := t.TempDir()
 	path := writeServerSource(t, dir, `# work token, not personal
 command: mini
 
 env: ["TOKEN=${TOKEN}"]
 custom: keep
+permissions:
+  hidden: [drop]   # too risky
 projections:
   first:
     exclude: [secret]
@@ -27,10 +29,15 @@ projections:
 	before := mustLoadServer(t, dir)
 
 	want := &ProjectionConfig{Alias: "public_first", Exclude: []string{"hidden"}}
-	saved, err := saveProjection(dir, "first", want)
+	saved, err := EditServerFile(dir, "svc", func(current *ServerConfig) (ServerFileChange, error) {
+		return ServerFileChange{
+			Permissions: &PermissionsConfig{Hidden: []string{"drop"}},
+			Projections: map[string]*ProjectionConfig{"first": want, "second": current.Projections["second"]},
+		}, nil
+	})
 
-	if err != nil || !reflect.DeepEqual(saved, want) {
-		t.Fatalf("saved = %+v, %v; want %+v", saved, err, want)
+	if err != nil || !reflect.DeepEqual(saved.Projections["first"], want) {
+		t.Fatalf("saved = %+v, %v; want first = %+v", saved, err, want)
 	}
 	after := mustLoadServer(t, dir)
 	if !reflect.DeepEqual(after.Projections["first"], want) {
@@ -41,7 +48,7 @@ projections:
 		t.Errorf("the save changed settings outside first:\nbefore %+v\nafter  %+v", before, after)
 	}
 	data := string(testutil.ReadFile(t, path))
-	for _, kept := range []string{"# work token, not personal", "custom: keep", "# keep ids", "include_only: [id]"} {
+	for _, kept := range []string{"# work token, not personal", "custom: keep", "# too risky", "# keep ids", "include_only: [id]"} {
 		if !strings.Contains(data, kept) {
 			t.Errorf("saved file lost %q:\n%s", kept, data)
 		}
