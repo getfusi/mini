@@ -300,7 +300,7 @@ func CanUseClientMetadataDocument(a *config.AuthConfig, meta *ServerMeta) bool {
 
 func dynamicRegister(ctx context.Context, p ClientRegParams) (LoginClient, error) {
 	a := p.AuthConfig
-	regURL, err := registrationURL(p.Meta)
+	regURL, err := registrationURL(p)
 	if err != nil {
 		return LoginClient{}, err
 	}
@@ -323,15 +323,28 @@ func dynamicRegister(ctx context.Context, p ClientRegParams) (LoginClient, error
 	return client, SaveRegistration(p.ConfigDir, p.ServerName, reg)
 }
 
-func registrationURL(meta *ServerMeta) (string, error) {
-	switch {
+func registrationURL(p ClientRegParams) (string, error) {
+	switch meta := p.Meta; {
 	case meta != nil && meta.RegistrationURL != "":
 		return meta.RegistrationURL, nil
 	case meta != nil && meta.CIMDSupported:
 		return "", fmt.Errorf("the server only accepts mini's client metadata document, which lists callback port %d; "+
 			"remove auth.callback_port or set auth.client_id to your own app", LoopbackCallbackPort)
 	}
-	return "", fmt.Errorf("no client_id configured and server provides no registration endpoint")
+	return "", &noSelfRegistrationError{
+		serverName: p.ServerName,
+		serverFile: config.ServerPath(p.ConfigDir, p.ServerName),
+	}
+}
+
+type noSelfRegistrationError struct {
+	serverName, serverFile string
+}
+
+func (e *noSelfRegistrationError) Error() string {
+	return fmt.Sprintf("%s doesn't let mini log in by itself. Add a token to %s, or set up your own OAuth app there "+
+		"and run `mini login %s`. https://mini.getfusi.com/docs/logins/ explains both",
+		e.serverName, e.serverFile, e.serverName)
 }
 
 func applyRegistration(a *config.AuthConfig, reg *Registration) (LoginClient, error) {

@@ -262,3 +262,25 @@ func TestBeginLogin_aTakenCallbackPortSaysWhoMayHoldItAndHowToMove(t *testing.T)
 		}
 	}
 }
+
+func TestBeginLogin_aServerThatRegistersNoClientsSaysToAddATokenOrAnApp(t *testing.T) {
+	asSrv := authtest.ServeASMeta(t, "/.well-known/oauth-authorization-server", map[string]any{
+		"authorization_endpoint":           "https://as.example.com/authorize",
+		"token_endpoint":                   "https://as.example.com/token",
+		"code_challenge_methods_supported": []string{"S256"},
+	})
+	sc := config.ServerConfig{
+		Name: "synthetic", Transport: "http", URL: asSrv.URL + "/mcp",
+		Auth: &config.AuthConfig{Type: config.AuthTypeOAuth2},
+	}
+	params := beginLoginParams(t)
+
+	_, err := auth.BeginLogin(t.Context(), sc, params)
+
+	want := "synthetic doesn't let mini log in by itself. Add a token to " +
+		config.ServerPath(params.ConfigDir, "synthetic") + ", or set up your own OAuth app there and run " +
+		"`mini login synthetic`. https://mini.getfusi.com/docs/logins/ explains both"
+	if err == nil || err.Error() != want {
+		t.Errorf("BeginLogin = %v, want %q", err, want)
+	}
+}

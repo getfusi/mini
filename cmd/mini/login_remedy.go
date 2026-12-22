@@ -5,10 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 
 	"golang.org/x/oauth2"
 
 	"github.com/getfusi/mini/internal/auth/provider"
+	"github.com/getfusi/mini/internal/catalog"
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/invoke"
 	"github.com/getfusi/mini/internal/ops"
@@ -35,6 +37,8 @@ func loginRemedy(p loginRemedyParams, err error) error {
 		return explained(err, "couldn't renew the login for %s, try again: %s", name, refreshFailureReason(err))
 	case errors.As(err, &turnedAway):
 		return turnedAwayRemedy(p, err)
+	case errors.As(err, &remedy) && cannotLogInWithoutToken(p.server):
+		return explained(err, "%s", tokenStep(name, config.ServerPath(p.configDir, name)))
 	case errors.As(err, &remedy):
 		return savedLoginRemedy(name, remedy)
 	}
@@ -51,7 +55,28 @@ func turnedAwayRemedy(p loginRemedyParams, err error) error {
 			config.ServerPath(p.configDir, name),
 		)
 	}
+	if cannotLogInWithoutToken(p.server) {
+		return explained(err, "%s", tokenStep(name, config.ServerPath(p.configDir, name)))
+	}
 	return explained(err, "%s needs a login; run `mini login %s`", name, name)
+}
+
+func cannotLogInWithoutToken(sc config.ServerConfig) bool {
+	if sc.Auth != nil && sc.Auth.ClientID != "" {
+		return false
+	}
+	known, err := catalog.Load()
+	return err == nil && slices.ContainsFunc(known.Entries, func(entry catalog.Entry) bool {
+		return entry.Auth == catalog.AuthToken && catalog.Host(entry.URL) == catalog.Host(sc.URL)
+	})
+}
+
+func tokenStep(serverName, file string) string {
+	return fmt.Sprintf(
+		"%s needs a token; add it to %s as https://mini.getfusi.com/docs/logins/ shows",
+		serverName,
+		file,
+	)
 }
 
 func savedLoginRemedy(serverName string, remedy *transport.AuthRemedyError) error {

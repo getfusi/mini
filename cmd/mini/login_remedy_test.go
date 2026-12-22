@@ -20,19 +20,36 @@ import (
 	"github.com/getfusi/mini/internal/transport"
 )
 
-func TestLoginRemedy_aBrowserLoginServerGetsTheLoginCommand(t *testing.T) {
+func TestLoginRemedy_aServerWithNoCredentialGetsTheStepThatWorks(t *testing.T) {
 	refused := fmt.Errorf(
 		"http server/discover: status 401: %w",
 		&transport.UnauthorizedError{WWWAuthenticate: `Bearer realm="OAuth"`},
 	)
-	for name, sc := range map[string]config.ServerConfig{
-		"oauth":           {Name: "linear", Transport: "http", Auth: &config.AuthConfig{Type: config.AuthTypeOAuth2}},
-		"nothing set yet": {Name: "linear", Transport: "http"},
+	const github = "https://api.githubcopilot.com/mcp/"
+	logIn := "svc needs a login; run `mini login svc`"
+	addToken := "svc needs a token; add it to " + config.ServerPath("/cfg", "svc") +
+		" as https://mini.getfusi.com/docs/logins/ shows"
+	oauth := &config.AuthConfig{Type: config.AuthTypeOAuth2}
+	ownApp := &config.AuthConfig{Type: config.AuthTypeOAuth2, ClientID: "own-app"}
+	for _, tc := range []struct {
+		name string
+		url  string
+		auth *config.AuthConfig
+		err  error
+		want string
+	}{
+		{name: "oauth", url: "https://mcp.linear.app/mcp", auth: oauth, err: refused, want: logIn},
+		{name: "nothing set yet", url: "https://mcp.linear.app/mcp", auth: nil, err: refused, want: logIn},
+		{name: "GitHub, nothing set yet", url: github, auth: nil, err: refused, want: addToken},
+		{name: "GitHub, found to use OAuth", url: github, auth: oauth, err: transport.NotLoggedInError("svc"), want: addToken},
+		{name: "GitHub with the user's own app", url: github, auth: ownApp, err: refused, want: logIn},
 	} {
-		got := loginRemedy(loginRemedyParams{configDir: "/cfg", server: sc}, refused).Error()
+		sc := config.ServerConfig{Name: "svc", Transport: "http", URL: tc.url, Auth: tc.auth}
 
-		if got != "linear needs a login; run `mini login linear`" {
-			t.Errorf("%s: loginRemedy = %q, want the login command instead of the raw 401", name, got)
+		got := loginRemedy(loginRemedyParams{configDir: "/cfg", server: sc}, tc.err).Error()
+
+		if got != tc.want {
+			t.Errorf("%s: loginRemedy = %q, want %q", tc.name, got, tc.want)
 		}
 	}
 	p := loginRemedyParams{configDir: "/cfg", server: config.ServerConfig{Name: "linear"}}
