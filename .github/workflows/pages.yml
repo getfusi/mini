@@ -10,6 +10,7 @@ on:
       - 'docs/**'
       - 'install.sh'
       - 'catalog/v1.json'
+      - 'internal/skills/configure-server/SKILL.md'
       - 'oauth/client-metadata.json'
       - 'internal/webtheme/archivo.woff2'
       - 'internal/webtheme/mini-mark.webp'
@@ -116,10 +117,10 @@ jobs:
         run: |
           site=https://mini.getfusi.com
           check() {
-            path=$1 want_type=$2
+            path=$1 want_type=$2 repo_file=${3:-$1}
             # Pages' CDN can serve the previous deploy for a minute or so.
             for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
-              type=$(curl -fsS -o live -w '%{content_type}' "$site/$path") && cmp -s live "$path" &&
+              type=$(curl -fsS -o live -w '%{content_type}' "$site/$path") && cmp -s live "$repo_file" &&
                 case $type in "$want_type"*) return 0 ;; esac
               sleep 10
             done
@@ -129,3 +130,4 @@ jobs:
           check oauth/client-metadata.json application/json
           check catalog/v1.json application/json
           check install.sh ''
+          check docs/configure-server.md text/ internal/skills/configure-server/SKILL.md

@@ -13,7 +13,6 @@ import (
 	"github.com/getfusi/mini/internal/catalog"
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/shellquote"
-	"github.com/getfusi/mini/internal/skills"
 )
 
 // SummaryStyle marks the warning and the commands and paths a person acts on. A nil func leaves its text plain.
@@ -50,32 +49,7 @@ func Summary(r Report, style SummaryStyle) string {
 	} else {
 		writeConnected(&b, r, style)
 	}
-	writeTuneHint(&b, r, style)
 	return b.String()
-}
-
-func writeTuneHint(b *strings.Builder, r Report, style SummaryStyle) {
-	if len(r.Added) > 0 {
-		fmt.Fprintln(b, tuneHint(r.Agents, r.Added, style))
-	}
-}
-
-// TuneHint tells a person who just added a server how to have an agent fit it to their work.
-func TuneHint(configDir, server string) string {
-	return tuneHint(connectionsFor(configDir), []string{server}, SummaryStyle{})
-}
-
-func tuneHint(c AgentConnections, added []string, style SummaryStyle) string {
-	example := added[0]
-	ask := fmt.Sprintf(`To fit %s to how you work, ask your agent to "tune %s".`, example, example)
-	if len(added) > 1 {
-		ask = fmt.Sprintf(
-			`To fit your servers to how you work, ask your agent to tune one, such as "tune %s".`,
-			example,
-		)
-	}
-	command := style.code(miniCommand(c, "skill", skills.TuneServer, example))
-	return fmt.Sprintf("%s If it doesn't know how, have it run `%s`.", ask, command)
 }
 
 func writeHeadline(b *strings.Builder, r Report) {

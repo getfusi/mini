@@ -210,23 +210,6 @@ mini rm NAME
 
 Also `mini remove`.
 
-## mini skill
-
-Print one of mini's skills, such as tune-server.
-
-```
-mini skill [NAME [SERVER]]
-```
-
-Prints the instructions of one of mini's skills, for an agent that can't load skills from mini itself. With no NAME, lists the skills. With SERVER, the instructions name that server.
-
-Examples:
-
-```bash
-mini skill
-mini skill tune-server linear
-```
-
 ## mini status
 
 Check each server's connection.

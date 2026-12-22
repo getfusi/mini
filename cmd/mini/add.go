@@ -14,7 +14,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/getfusi/mini/cmd/mini/initcmd"
 	"github.com/getfusi/mini/internal/agents"
 	"github.com/getfusi/mini/internal/auth"
 	"github.com/getfusi/mini/internal/config"
@@ -141,7 +140,6 @@ func addNamedServer(configDir string, sf serverFlags, out io.Writer) error {
 	if sf.url != "" && !sf.noConnect {
 		connectAndAuthorizeIfNeeded(configDir, sf.name, out)
 	}
-	printNotice(out, "%s\n", initcmd.TuneHint(configDir, added.Config.Name))
 	return nil
 }
 

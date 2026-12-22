@@ -11,16 +11,10 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
-
-	"github.com/getfusi/mini/internal/config"
 )
-
-const TuneServer = "tune-server"
 
 //go:embed */SKILL.md
 var files embed.FS
-
-var ErrInvalidServer = errors.New("invalid server name")
 
 type Skill struct {
 	Name        string
@@ -56,10 +50,6 @@ func All() ([]Skill, error) {
 	return all, nil
 }
 
-func Get(name string) (skill Skill, found bool, err error) {
-	return find(func(s Skill) bool { return s.Name == name })
-}
-
 func GetByURI(uri string) (skill Skill, found bool, err error) {
 	return find(func(s Skill) bool { return s.URI() == uri })
 }
@@ -75,16 +65,6 @@ func find(match func(Skill) bool) (Skill, bool, error) {
 		}
 	}
 	return Skill{}, false, nil
-}
-
-func WithServer(skill Skill, server string) (string, error) {
-	if server == "" {
-		return skill.Body, nil
-	}
-	if !config.ValidServerName.MatchString(server) {
-		return "", ErrInvalidServer
-	}
-	return fmt.Sprintf("Server to tune: `%s`.\n\n%s", server, skill.Body), nil
 }
 
 type frontmatter struct {

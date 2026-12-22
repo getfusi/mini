@@ -15,7 +15,7 @@ import (
 	"github.com/getfusi/mini/internal/transport/transporttest"
 )
 
-const tuneServerURI = "skill://tune-server/SKILL.md"
+const configureServerURI = "skill://configure-server/SKILL.md"
 
 type skillEntry struct {
 	URI         string            `json:"uri"`
@@ -39,8 +39,8 @@ func TestSkillsModern(t *testing.T) {
 	responses := responsesByID(serveModern(t, newTestServer(t, server.Params{}),
 		transporttest.ModernRequest(1, "server/discover", nil),
 		transporttest.ModernRequest(2, "skills/list", nil),
-		transporttest.ModernRequest(3, "skills/get", map[string]any{"uri": tuneServerURI}),
-		transporttest.ModernRequest(4, "resources/read", map[string]any{"uri": tuneServerURI}),
+		transporttest.ModernRequest(3, "skills/get", map[string]any{"uri": configureServerURI}),
+		transporttest.ModernRequest(4, "resources/read", map[string]any{"uri": configureServerURI}),
 		transporttest.ModernRequest(5, "resources/list", nil),
 	))
 	t.Run("discover declares resources and the skills extension", func(t *testing.T) {
@@ -50,8 +50,8 @@ func TestSkillsModern(t *testing.T) {
 		}
 	})
 	listed := decodeResult[struct{ Skills []skillEntry }](t, responses[2]).Skills
-	t.Run("list offers tune-server with its frontmatter and a one-file manifest", func(t *testing.T) {
-		requireTuneServerEntry(t, listed)
+	t.Run("list offers configure-server with its frontmatter and a one-file manifest", func(t *testing.T) {
+		requireConfigureServerEntry(t, listed)
 	})
 	t.Run("get returns the listed entry", func(t *testing.T) {
 		got := decodeResult[struct{ Skill skillEntry }](t, responses[3]).Skill
@@ -74,17 +74,17 @@ func TestSkillsModern(t *testing.T) {
 	})
 }
 
-func requireTuneServerEntry(t *testing.T, listed []skillEntry) {
+func requireConfigureServerEntry(t *testing.T, listed []skillEntry) {
 	t.Helper()
-	skill, _, err := skills.Get(skills.TuneServer)
+	skill, _, err := skills.GetByURI(configureServerURI)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(listed) != 1 || listed[0].URI != tuneServerURI || len(listed[0].Resources) != 1 ||
-		listed[0].Resources[0].URI != tuneServerURI {
-		t.Fatalf("skills/list = %+v, want tune-server with SKILL.md as its only file", listed)
+	if len(listed) != 1 || listed[0].URI != configureServerURI || len(listed[0].Resources) != 1 ||
+		listed[0].Resources[0].URI != configureServerURI {
+		t.Fatalf("skills/list = %+v, want configure-server with SKILL.md as its only file", listed)
 	}
-	if fm := listed[0].Frontmatter; fm["name"] != skills.TuneServer || fm["description"] != skill.Description {
+	if fm := listed[0].Frontmatter; fm["name"] != "configure-server" || fm["description"] != skill.Description {
 		t.Errorf("frontmatter = %v, want SKILL.md's name and description", fm)
 	}
 }
@@ -100,7 +100,10 @@ func requireContentMatchesManifest(t *testing.T, read skillFileContents, entry s
 	if "sha256:"+hex.EncodeToString(sum[:]) != file.Digest || len(text) != file.Size {
 		t.Errorf("served %d bytes, digest %x; manifest says %d bytes, %s", len(text), sum, file.Size, file.Digest)
 	}
-	if !strings.HasPrefix(text, "---\nname: tune-server\ndescription: "+entry.Frontmatter["description"]+"\n---\n") {
+	if !strings.HasPrefix(
+		text,
+		"---\nname: configure-server\ndescription: "+entry.Frontmatter["description"]+"\n---\n",
+	) {
 		t.Errorf("SKILL.md starts %.120q, want the listed frontmatter", text)
 	}
 }
@@ -108,9 +111,9 @@ func requireContentMatchesManifest(t *testing.T, read skillFileContents, entry s
 func TestSkillsUnknownURIFailsWithInvalidParams(t *testing.T) {
 	cases := map[string]map[string]any{
 		"unknown skill":       {"uri": "skill://nope/SKILL.md"},
-		"path outside skills": {"uri": "skill://tune-server/../../config.yaml"},
-		"file not in a skill": {"uri": "skill://tune-server/references/x.md"},
-		"bare name":           {"uri": skills.TuneServer},
+		"path outside skills": {"uri": "skill://configure-server/../../config.yaml"},
+		"file not in a skill": {"uri": "skill://configure-server/references/x.md"},
+		"bare name":           {"uri": "configure-server"},
 		"missing uri":         {},
 	}
 	for name, params := range cases {

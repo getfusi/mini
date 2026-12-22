@@ -58,21 +58,6 @@ func TestRunAdd(t *testing.T) {
 		}
 	})
 
-	t.Run("ends with a hint to tune the added server", func(t *testing.T) {
-		dir := t.TempDir()
-		var out bytes.Buffer
-		if err := runAdd(dir, []string{"gh", "--", "npx", "-y", "server-github"}, &out); err != nil {
-			t.Fatalf("runAdd: %v", err)
-		}
-		lines := strings.Split(strings.TrimSpace(out.String()), "\n")
-		last := lines[len(lines)-1]
-		for _, want := range []string{`ask your agent to "tune gh"`, "skill tune-server gh`"} {
-			if !strings.Contains(last, want) {
-				t.Errorf("last line = %q, want it to contain %q", last, want)
-			}
-		}
-	})
-
 	t.Run("a command that runs mini itself is refused and nothing is saved", func(t *testing.T) {
 		dir := t.TempDir()
 		err := runAdd(dir, []string{"self", "--", "mini", "connect"}, &bytes.Buffer{})
