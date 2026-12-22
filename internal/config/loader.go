@@ -123,11 +123,11 @@ func DefaultConfigDir() (string, error) {
 
 var unknownFieldLine = regexp.MustCompile(`^line (\d+): field `)
 
-// refuseUnknownSettings expects data that already decodes into known, so what strict decoding adds is unknown settings.
 func refuseUnknownSettings(data []byte, known any) error {
 	decoder := yaml.NewDecoder(bytes.NewReader(data))
 	decoder.KnownFields(true)
 	var failure *yaml.TypeError
+	// data already decodes into known, so strict decoding can only add unknown settings.
 	if !errors.As(decoder.Decode(known), &failure) {
 		return nil
 	}
