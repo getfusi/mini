@@ -771,6 +771,40 @@ pre {
   gap: 8px;
 }
 
+.configure-prompt {
+  margin-top: 24px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.configure-prompt-about,
+.configure-prompt-refused {
+  margin: 0;
+}
+.configure-prompt-box {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 6px;
+  padding: 5px 6px 5px 14px;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.configure-prompt-box code {
+  flex: 1;
+  min-width: 0;
+}
+/* Wide enough for "Copied", so the button keeps its width when its label changes. */
+.configure-prompt-box .flip {
+  min-width: 70px;
+  min-height: 30px;
+  padding: 2px 10px;
+  font-family: var(--display);
+}
+.configure-prompt-refused {
+  margin-top: 6px;
+  color: var(--danger);
+}
+
 .apply-bar {
   position: sticky;
   bottom: 16px;

@@ -8,10 +8,11 @@ import { useToolList, type ToolListView } from "../hooks/tool_list.ts";
 import { useToolRuns, type ToolRuns } from "../hooks/tool_runs.ts";
 import { APPLY_NOTE, configureLayout } from "../model/configure.ts";
 import { hasEdits } from "../model/permission_edits.ts";
-import { signInOutcome } from "../model/server_status.ts";
+import { serverStatus, signInOutcome } from "../model/server_status.ts";
 import { ApplyBar } from "./apply_bar.tsx";
 import { ByFusi } from "./by_fusi.tsx";
 import { ConfigureCard, ConfigureCardLoading } from "./configure_card.tsx";
+import { ConfigurePrompt } from "./configure_prompt.tsx";
 import { HeadingsAt } from "./headings.tsx";
 import { NewToolsSetting } from "./new_tools_setting.tsx";
 import { AbsentNote, DroppedNote } from "./permission_notes.tsx";
@@ -88,6 +89,7 @@ function ReadyServer({ name, greeted, fade, refresh, tools }: ReadyServerProps) 
       ) : (
         <ToolsCard tools={tools} open={layout === "open"} fadeContents={fade === "contents"} onReview={onReview} />
       )}
+      {serverStatus(server).kind === "ready" && <ConfigurePrompt name={name} />}
     </section>
   );
 }
