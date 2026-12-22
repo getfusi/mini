@@ -252,6 +252,27 @@ test("a required argument with only a type stays empty, hints at its type, and R
   expect(api.paths()).not.toContain("/api/call");
 });
 
+test("a long number id goes out and shows in the result as typed, through the JSON view and back", async () => {
+  const id = "9007199254740993";
+  const { api, user } = await openPanel({
+    name: "get_issue",
+    annotations: { readOnlyHint: true },
+    inputSchema: { properties: { id: { type: "integer" }, filter: { type: "object" } } },
+  });
+  api.queue("/api/call", ({ body }) => callResult({ structuredContent: body }));
+  await user.type(screen.getByRole("textbox", { name: /^id/ }), id);
+  await user.click(screen.getByRole("textbox", { name: /^filter/ }));
+  await user.paste(`{"ids":[${id}]}`);
+  await user.click(screen.getByRole("button", { name: "Edit as JSON" }));
+  await user.click(screen.getByRole("button", { name: "Edit as a form" }));
+  expect(screen.getByRole<HTMLInputElement>("textbox", { name: /^id/ }).value).toBe(id);
+  await user.click(screen.getByRole("button", { name: "Run get_issue" }));
+
+  expect((await screen.findByText("structured content")).nextElementSibling?.textContent).toContain(`"id": ${id}`);
+  const sent = api.requests.find((r) => r.path === "/api/call")?.body;
+  expect(JSON.stringify(sent)).toBe(`{"tool":"get_issue","arguments":{"id":${id},"filter":{"ids":[${id}]}}}`);
+});
+
 test("a composed schema says the form can't list its arguments; a schema without any says so", async () => {
   const { user } = await openPanel({ name: "c", inputSchema: { allOf: [{ properties: { q: { type: "string" } } }] } });
   expect(screen.getByText(/see the JSON schema, and edit as JSON/)).toBeTruthy();

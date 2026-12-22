@@ -21,6 +21,7 @@ import (
 	"github.com/getfusi/mini/internal/invoke"
 	"github.com/getfusi/mini/internal/projection"
 	"github.com/getfusi/mini/internal/response"
+	"github.com/getfusi/mini/internal/toolresult"
 	"github.com/getfusi/mini/internal/transport"
 )
 
@@ -361,6 +362,8 @@ func parseParams(pos []string) (map[string]any, error) {
 	if err := json.Unmarshal(raw, &params); err != nil {
 		return nil, fmt.Errorf("PARAMS must be a JSON object such as '{\"name\": \"value\"}': %w", err)
 	}
+	exact, _ := toolresult.DecodeExactJSON(raw)
+	params, _ = exact.(map[string]any)
 	return params, nil
 }
 
