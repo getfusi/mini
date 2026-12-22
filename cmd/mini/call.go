@@ -12,7 +12,6 @@ import (
 	"os/signal"
 	"slices"
 	"strings"
-	"syscall"
 
 	"github.com/spf13/cobra"
 
@@ -22,6 +21,7 @@ import (
 	"github.com/getfusi/mini/internal/invoke"
 	"github.com/getfusi/mini/internal/projection"
 	"github.com/getfusi/mini/internal/response"
+	"github.com/getfusi/mini/internal/toolresult"
 	"github.com/getfusi/mini/internal/transport"
 )
 
@@ -131,7 +131,7 @@ func runCallCmd(p runCallParams) error {
 	if !cc.sc.Permissions.Enables(cc.toolName) {
 		return fmt.Errorf("tool not found: %s", cc.toolName)
 	}
-	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	ctx, cancel := shutdownContext(signal.NotifyContext)
 	defer cancel()
 	conn, err := dialCall(ctx, cc, newProviderRegistry(ctx))
 	if err != nil {
@@ -362,6 +362,8 @@ func parseParams(pos []string) (map[string]any, error) {
 	if err := json.Unmarshal(raw, &params); err != nil {
 		return nil, fmt.Errorf("PARAMS must be a JSON object such as '{\"name\": \"value\"}': %w", err)
 	}
+	exact, _ := toolresult.DecodeExactJSON(raw)
+	params, _ = exact.(map[string]any)
 	return params, nil
 }
 

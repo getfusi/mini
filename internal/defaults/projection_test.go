@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -60,8 +59,7 @@ func assertFixtureShape(t *testing.T, tc projectionFixtureCase) {
 
 func findProjectionFixture(t *testing.T, server, tool string) string {
 	t.Helper()
-	_, source, _, _ := runtime.Caller(0)
-	base := filepath.Join(filepath.Dir(source), "..", "..", "benchmarks", "fixtures", server)
+	base := filepath.Join("..", "..", "benchmarks", "fixtures", server)
 	for _, suffix := range []string{".json", ".live.json"} {
 		path := filepath.Join(base, tool+suffix)
 		if _, err := os.Stat(path); err == nil {

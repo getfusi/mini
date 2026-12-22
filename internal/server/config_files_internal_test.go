@@ -398,7 +398,7 @@ func TestApplyServerFile_keepsANameSavedAgainSinceTheServerSetWasLoaded(t *testi
 	}
 }
 
-func TestReloadServerFiles_skipsABusyServerAndThePollAppliesItsAlias(t *testing.T) {
+func TestReloadServerFiles_saysABusyServerWasSkippedAndThePollAppliesItsAlias(t *testing.T) {
 	srv := newInternalTestServer(t)
 	installAliasedPing(t, srv, "old")
 	configtest.WriteServer(t, srv.configDir, svcWithPingAlias("run", "check"))
@@ -408,7 +408,10 @@ func TestReloadServerFiles_skipsABusyServerAndThePollAppliesItsAlias(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := map[string]any{"ok": true, "loaded": map[string]int{"svc": 1}}; !reflect.DeepEqual(reply, want) {
+	want := map[string]any{
+		"ok": false, "loaded": map[string]int{}, "not_reloaded": []string{"svc"}, "message": busyServersMessage,
+	}
+	if !reflect.DeepEqual(reply, want) {
 		t.Errorf("reload reply = %v, want %v", reply, want)
 	}
 	if got := registeredToolNames(srv); !slices.Equal(got, []string{"svc.old"}) {

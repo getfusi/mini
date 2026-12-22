@@ -1,7 +1,7 @@
 import { vi } from "vitest";
 import type { ApplyRequest, CallResult, Permission, Permissions, ServerView, Tool } from "../api/types.ts";
 import { permissionFor } from "../model/permission_edits.ts";
-import { isArray, isObject } from "../model/util.ts";
+import { isArray, isObject, parseExactJSON } from "../model/util.ts";
 
 export type ToolSpec = Partial<Tool> & { name: string };
 
@@ -49,7 +49,7 @@ export function fakeAPI(server: ServerView): FakeAPI {
     const { pathname } = new URL(url, "http://mini.test");
     const request = {
       path: pathname,
-      body: typeof init.body === "string" ? (JSON.parse(init.body) as unknown) : null,
+      body: typeof init.body === "string" ? parseExactJSON(init.body) : null,
       signal: init.signal ?? null,
       authorization: new Headers(init.headers).get("Authorization"),
     };

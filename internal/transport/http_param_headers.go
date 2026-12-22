@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"math/big"
 	"net/http"
@@ -16,22 +17,24 @@ type headerParameter struct {
 	path []string
 }
 
-func (c *HTTPConnection) rebuildToolHeaders(tools []ToolDefinition) []ToolDefinition {
-	entries := make(map[string][]headerParameter, len(tools))
+func (c *HTTPConnection) recordToolHeaders(tools []ToolDefinition) []ToolDefinition {
 	valid := make([]ToolDefinition, 0, len(tools))
+	c.modernMu.Lock()
+	defer c.modernMu.Unlock()
+	if c.modernHeaders == nil {
+		c.modernHeaders = make(map[string][]headerParameter, len(tools))
+	}
 	for _, tool := range tools {
 		params, reason := parseHeaderParameters(tool.InputSchema)
 		if reason != "" {
 			slog.Warn("dropping tool with invalid x-mcp-header",
 				"server", c.serverName, "tool", tool.Name, "reason", reason)
+			delete(c.modernHeaders, tool.Name)
 			continue
 		}
-		entries[tool.Name] = params
+		c.modernHeaders[tool.Name] = params
 		valid = append(valid, tool)
 	}
-	c.modernMu.Lock()
-	c.modernHeaders = entries
-	c.modernMu.Unlock()
 	return valid
 }
 
@@ -44,7 +47,14 @@ func (c *HTTPConnection) ensureToolHeaders(ctx context.Context) error {
 	if listed {
 		return nil
 	}
+	return c.loadToolHeaders(ctx)
+}
+
+func (c *HTTPConnection) loadToolHeaders(ctx context.Context) error {
 	_, err := c.ListTools(ctx)
+	if errors.Is(err, ErrToolListCutShort) || errors.Is(err, ErrTooManyTools) {
+		return nil // a call needs only its own tool's headers, so a list that fails later must not stop it
+	}
 	return err
 }
 

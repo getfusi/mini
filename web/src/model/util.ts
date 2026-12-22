@@ -3,7 +3,29 @@ export function text(value: unknown): string {
 }
 
 export function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+  return typeof value === "object" && value !== null && !Array.isArray(value) && !JSON.isRawJSON?.(value);
+}
+
+export function isNumber(value: unknown): boolean {
+  return typeof value === "number" || JSON.isRawJSON?.(value) === true;
+}
+
+// TypeScript's library doesn't declare these yet.
+declare global {
+  interface JSON {
+    rawJSON?(text: string): object;
+    isRawJSON?(value: unknown): boolean;
+    parse(text: string, reviver: (key: string, value: unknown, context?: { source?: string }) => unknown): unknown;
+  }
+}
+
+export function parseExactJSON(text: string): unknown {
+  return JSON.parse(text, (_key, value, context) => {
+    const source = context?.source ?? "";
+    // JavaScript holds any number of up to 15 digits exactly, so "1.0" and "1e3" stay plain numbers.
+    const rounded = typeof value === "number" && String(value) !== source && source.replace(/\D/g, "").length > 15;
+    return rounded && JSON.rawJSON ? JSON.rawJSON(source) : value;
+  });
 }
 
 export function isArray(value: unknown): value is readonly unknown[] {
