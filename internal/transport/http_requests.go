@@ -71,7 +71,7 @@ func (c *HTTPConnection) callModern(ctx context.Context, call httpCall) (json.Ra
 	}
 	result, err := c.send(ctx, call)
 	if call.Method == "tools/call" && isHeaderMismatch(err) {
-		if _, err = c.ListTools(ctx); err != nil {
+		if err = c.loadToolHeaders(ctx); err != nil {
 			return nil, err
 		}
 		result, err = c.send(ctx, call)
@@ -123,21 +123,10 @@ func (c *HTTPConnection) modernRPCError(err *RPCError) error {
 }
 
 func (c *HTTPConnection) ListTools(ctx context.Context) (ToolList, error) {
-	// Judged by how each page was sent, not the shared era, which a concurrent reset can change mid-listing.
-	anyLegacyPage := false
-	toolList, err := paginateToolsList(ctx, func(ctx context.Context, cursor string) (toolsListPage, error) {
-		page, modernVersion, err := c.callToolsPage(ctx, cursor)
-		anyLegacyPage = anyLegacyPage || (err == nil && modernVersion == "")
-		return page, err
-	})
-	if err != nil || anyLegacyPage {
-		return toolList, err
-	}
-	toolList.Tools = c.rebuildToolHeaders(toolList.Tools)
-	return toolList, nil
+	return paginateToolsList(ctx, c.callToolsPage)
 }
 
-func (c *HTTPConnection) callToolsPage(ctx context.Context, cursor string) (toolsListPage, string, error) {
+func (c *HTTPConnection) callToolsPage(ctx context.Context, cursor string) (toolsListPage, error) {
 	var params json.RawMessage
 	if cursor != "" {
 		//nolint:errcheck // cursor map contains only strings.
@@ -145,8 +134,11 @@ func (c *HTTPConnection) callToolsPage(ctx context.Context, cursor string) (tool
 	}
 	raw, modernVersion, err := c.callAndReportVersion(ctx, "tools/list", params)
 	if err != nil {
-		return toolsListPage{}, "", err
+		return toolsListPage{}, err
 	}
 	page, err := decodeToolsListPage(raw, c.clock.Now(), modernVersion)
-	return page, modernVersion, err
+	if err == nil && modernVersion != "" {
+		page.Tools = c.recordToolHeaders(page.Tools)
+	}
+	return page, err
 }

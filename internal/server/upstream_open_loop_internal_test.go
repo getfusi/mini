@@ -3,6 +3,7 @@
 package server
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -12,6 +13,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"os/exec"
 	"slices"
 	"strings"
 	"testing"
@@ -316,4 +318,47 @@ func TestHandshakeTimeout_onlyACommandServerNoAgentWaitsForGetsTimeToDownload(t 
 			}
 		})
 	}
+}
+
+func TestOpenUpstream_returnsWhileASilentServerStillFinishesItsInstall(t *testing.T) {
+	const probeTimeout, stdinCloseGrace, pastTheKillLimit = 5 * time.Second, 2 * time.Second, time.Hour
+	srv, fc := newRetryTestServer(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	opened := openServerThatIgnoresTermination(ctx, t, srv)
+	advanceOnceAwaited := func(d time.Duration) {
+		if err := fc.BlockUntilContext(t.Context(), 1); err != nil {
+			t.Fatal(err)
+		}
+		fc.Advance(d)
+	}
+
+	advanceOnceAwaited(probeTimeout)
+	cancel()
+	advanceOnceAwaited(stdinCloseGrace)
+	testutil.WaitForReceive(t, opened, "the connect to fail without waiting for the server to stop")
+
+	advanceOnceAwaited(pastTheKillLimit)
+}
+
+func openServerThatIgnoresTermination(ctx context.Context, t *testing.T, srv *Server) <-chan error {
+	t.Helper()
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("needs sh")
+	}
+	logs, logWriter := io.Pipe()
+	srv.logger = slog.New(slog.NewTextHandler(logWriter, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	opened := testutil.RunInBackground(func() error {
+		defer logWriter.Close()
+		_, _, err := srv.openUpstream(ctx, config.ServerConfig{
+			Name: "svc", Command: "sh", Args: []string{"-c", "trap '' TERM; echo ready >&2; exec sleep 30"},
+			HandshakeTimeout: "0",
+		})
+		return err
+	})
+	if _, err := bufio.NewReader(logs).ReadString('\n'); err != nil {
+		t.Fatal("the server never ignored SIGTERM:", err)
+	}
+	logs.Close()
+	return opened
 }

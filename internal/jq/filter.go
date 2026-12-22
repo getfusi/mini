@@ -17,7 +17,8 @@ const (
 
 // Eval runs a jq filter against JSON data. Multiple results are newline-separated.
 // Numbers are preserved at full precision; HTML-special characters (<, >, &) are not escaped.
-// Output is capped at 4 MB / 10 000 results; context deadline bounds evaluation time.
+// Output is capped at 4 MB / 10 000 results. ctx is checked only between steps, so one long step, such as gsub
+// on a long text, outlasts it.
 // A value larger than that is read in slices, such as .body[0:100000] and then .body[100000:200000].
 func Eval(ctx context.Context, data []byte, filter string) (string, error) {
 	q, err := gojq.Parse(filter)

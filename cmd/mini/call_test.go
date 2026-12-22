@@ -5,12 +5,15 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/getfusi/mini/internal/clock"
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/config/configtest"
 	"github.com/getfusi/mini/internal/response"
@@ -187,6 +190,60 @@ func TestParseParams_sendsAnEmptyObjectWhenNoParamsAreGiven(t *testing.T) {
 			params,
 			err,
 		)
+	}
+}
+
+func TestCallSendsLongNumbersUnchanged(t *testing.T) {
+	const params = `{"id":9007199254740993,"nested":{"ids":[12345678901234567890]}}`
+	for from, arg := range map[string]string{"argument": params, "stdin": "-"} {
+		t.Run(from, func(t *testing.T) {
+			setStdin(t, params)
+
+			sent := sentByCall(t, arg)
+
+			if !strings.Contains(string(sent), params) {
+				t.Errorf("upstream got %s, want arguments %s", sent, params)
+			}
+		})
+	}
+}
+
+func sentByCall(t *testing.T, arg string) json.RawMessage {
+	t.Helper()
+	configDir := t.TempDir()
+	configtest.WriteServer(t, configDir, config.ServerConfig{Name: "svc", Command: "run"})
+	cc, err := parseCallContext(configDir, []string{"svc", "get_item", arg})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cc.clock, cc.flags = clock.System(), callFlags{raw: true}
+	conn := &transport.FakeConnection{
+		Responses: map[string]json.RawMessage{"tools/call": json.RawMessage(`{"content":[]}`)},
+	}
+	testutil.CaptureStdout(t, func() { err = callTool(t.Context(), conn, cc) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	return conn.LastParams
+}
+
+func setStdin(t *testing.T, text string) {
+	t.Helper()
+	in, out, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	original := os.Stdin
+	os.Stdin = in
+	t.Cleanup(func() {
+		os.Stdin = original
+		_ = in.Close()
+	})
+	if _, err := out.WriteString(text); err != nil {
+		t.Fatal(err)
+	}
+	if err := out.Close(); err != nil {
+		t.Fatal(err)
 	}
 }
 

@@ -24,6 +24,7 @@ type Server struct {
 	stopWaitingOnce  sync.Once
 	projections      *serverProjections
 	store            *response.Store
+	readFilters      *filterRunner
 	projDefaults     *projection.Defaults
 	sessions         *sessionStore
 	logger           *slog.Logger

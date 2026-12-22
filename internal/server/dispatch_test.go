@@ -187,6 +187,9 @@ func pingCall(t *testing.T, mini *httptest.Server) httpExecToolTextParams {
 	return httpExecToolTextParams{T: t, HTTPServer: mini, SessionID: sid, ServerName: "svc", Tool: "ping"}
 }
 
+// Long enough for a call on a busy machine, and short enough that a call that became slow fails its case.
+const dispatchToolTimeout = "1s"
+
 func TestDispatch_onlyAConnectionErrorReplacesTheConnection(t *testing.T) {
 	for _, failure := range upstreamFailures {
 		t.Run("shared/"+failure.name, func(t *testing.T) { checkSharedUpstreamFailure(t, failure) })
@@ -197,7 +200,7 @@ func TestDispatch_onlyAConnectionErrorReplacesTheConnection(t *testing.T) {
 func checkSharedUpstreamFailure(t *testing.T, failure upstreamFailure) {
 	up := failingUpstream(t, failure)
 	srv := miniWithUpstream(t, config.ServerConfig{
-		Name: "svc", Transport: "http", URL: up.URL, ToolTimeout: failure.toolTimeout,
+		Name: "svc", Transport: "http", URL: up.URL, ToolTimeout: dispatchToolTimeout,
 	})
 	before := connectionsOpened(up)
 	assertCallSuccess(assertCallSuccessParams{
@@ -220,7 +223,7 @@ func checkSharedUpstreamFailure(t *testing.T, failure upstreamFailure) {
 
 func checkPerSessionUpstreamFailure(t *testing.T, failure upstreamFailure) {
 	up := failingUpstream(t, failure)
-	sc := config.ServerConfig{Name: "svc", Transport: "http", URL: up.URL, ToolTimeout: failure.toolTimeout}
+	sc := config.ServerConfig{Name: "svc", Transport: "http", URL: up.URL, ToolTimeout: dispatchToolTimeout}
 	call := pingCall(t, servePerSessionUpstream(t, t.TempDir(), sc))
 	if first := httpExecToolText(call); (first == "pong") != failure.wantCallSuccess {
 		t.Fatalf("first call = %q, want success: %v", first, failure.wantCallSuccess)
@@ -237,7 +240,6 @@ func checkPerSessionUpstreamFailure(t *testing.T, failure upstreamFailure) {
 type callOutcome struct {
 	name          string
 	upstream      func(*testing.T) *mcptest.Server
-	toolTimeout   string
 	wantErrors    int
 	wantLastError string
 }
@@ -258,7 +260,7 @@ var callOutcomes = []callOutcome{
 	}, wantErrors: 1},
 	{name: "caller timeout", upstream: func(t *testing.T) *mcptest.Server {
 		return failingUpstream(t, upstreamFailure{fail: answerNothingUntilCallerGivesUp})
-	}, toolTimeout: "50ms", wantErrors: 1},
+	}, wantErrors: 1},
 	{name: "input request", upstream: func(t *testing.T) *mcptest.Server {
 		inputRequest := mcptest.Reply{Result: map[string]any{
 			"resultType": "input_required", "inputRequests": map[string]any{}, "requestState": "s1",
@@ -277,7 +279,7 @@ func TestDispatch_recordsEachCallAndItsFailureInStatus(t *testing.T) {
 
 func checkStatusAfterCall(t *testing.T, tc callOutcome, mode config.SessionMode) {
 	srv := miniWithUpstream(t, config.ServerConfig{
-		Name: "svc", Transport: "http", URL: tc.upstream(t).URL, ToolTimeout: tc.toolTimeout, SessionMode: mode,
+		Name: "svc", Transport: "http", URL: tc.upstream(t).URL, ToolTimeout: dispatchToolTimeout, SessionMode: mode,
 	})
 	serve(t, srv, callTool("svc__ping", map[string]any{}))
 	st := serverStatus(t, srv, "svc")

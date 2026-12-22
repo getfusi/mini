@@ -155,6 +155,9 @@ func (e *handshakeTimeoutErr) Unwrap() []error {
 }
 
 func (p DialParams) plain(err error) error {
+	if errors.Is(err, transport.ErrTooManyTools) {
+		return &PlainError{Msg: fmt.Sprintf("%s %s.", p.Server.Name, transport.ErrTooManyTools), Err: err}
+	}
 	explained := PlainConnectError(p.Server.URL, err)
 	var plainErr *PlainError
 	if errors.As(explained, &plainErr) {

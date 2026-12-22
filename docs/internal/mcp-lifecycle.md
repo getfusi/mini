@@ -222,7 +222,8 @@ mini supports both eras on each side:
   connects it in the background, and 30 seconds when an agent is waiting (`add_server`, or a
   `per_session` server's first call). To close one that never sent an MCP message, mini closes its
   stdin and, 2 seconds later, sends SIGTERM: `npx` then undoes an unfinished install, which a kill
-  would leave broken. If it still runs 5 minutes after that and mini does too, mini kills it.
+  would leave broken. If it still runs 5 minutes after that and mini does too, mini kills it. A one-shot
+  command such as `mini ls` waits 5 seconds after SIGTERM and then kills it, because nothing could later.
 - **Input requests.** A modern upstream can answer `tools/call` with
   `resultType: "input_required"`. mini passes it unchanged to a modern agent, and
   forwards the agent's retry with its answers. Legacy agents and `mini call` get a
