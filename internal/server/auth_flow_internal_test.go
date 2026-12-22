@@ -236,6 +236,19 @@ func TestHandleLogin_aDisabledServer_isRefusedWithTheRemedy(t *testing.T) {
 	}
 }
 
+func TestLoadLoginServer_theUsersOwnLoginSkipsTheChecksMadeForAgents(t *testing.T) {
+	srv := newInternalAuthTestServer(t)
+	t.Cleanup(srv.Close)
+	configtest.WriteServer(t, srv.configDir, config.ServerConfig{
+		Name: "github", Transport: "http", URL: "https://api.githubcopilot.com/mcp/", Enabled: new(false),
+		Auth: &config.AuthConfig{Type: config.AuthTypeOAuth2},
+	})
+
+	if _, err := srv.loadLoginServer(t.Context(), authFlowParams{Server: "github"}); err != nil {
+		t.Errorf("mini login github = %v, want it to go on: these refusals are worded for agents", err)
+	}
+}
+
 func TestLaunchAuthFlow_afterClose_refusesAndLeavesNoLogin(t *testing.T) {
 	srv := newInternalAuthTestServer(t)
 	srv.Close()

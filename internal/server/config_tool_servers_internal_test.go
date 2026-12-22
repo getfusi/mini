@@ -5,7 +5,6 @@ package server
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -21,7 +20,6 @@ import (
 	"github.com/getfusi/mini/internal/clock"
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/config/configtest"
-	"github.com/getfusi/mini/internal/ops"
 	"github.com/getfusi/mini/internal/testutil"
 	"github.com/getfusi/mini/internal/transport"
 )
@@ -262,13 +260,18 @@ func gatedTokenEndpoint(t *testing.T) (url string, reached <-chan struct{}, fini
 	return endpoint.Srv.URL, reached, finish
 }
 
-func TestExplainFailedAdd_aServerThatNeedsATokenIsLeftForTheUserToAdd(t *testing.T) {
-	sc := config.ServerConfig{Name: "github", URL: "https://api.githubcopilot.com/mcp/?key=synthetic-secret"}
+func TestSaveAndConnect_aServerThatNeedsATokenIsLeftForTheUserToAdd(t *testing.T) {
+	srv := newInternalTestServer(t)
 
-	got := explainFailedAdd(sc, fmt.Errorf("connect: %w", &ops.NeedsTokenError{Server: "github"})).Error()
+	err := srv.saveAndConnect(t.Context(), config.ServerConfig{
+		Name: "github", Transport: "http", URL: "https://api.githubcopilot.com/mcp/?key=synthetic-secret",
+		// With OAuth and no saved login, connecting fails before mini sends anything, so the test stays offline.
+		Auth: &config.AuthConfig{Type: config.AuthTypeOAuth2},
+	})
 
-	if !strings.Contains(got, "mini add github --url https://api.githubcopilot.com/mcp/") ||
-		strings.Contains(got, "synthetic-secret") {
-		t.Errorf("explainFailedAdd = %q, want the user's own add, without the URL's query", got)
+	testutil.ErrorContains(t, err, "mini add github --url https://api.githubcopilot.com/mcp/")
+	testutil.ErrorContains(t, err, "Never ask for the token in chat")
+	if strings.Contains(err.Error(), "synthetic-secret") {
+		t.Errorf("add_server error = %q, want it without the URL's query", err)
 	}
 }
