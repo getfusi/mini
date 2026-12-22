@@ -392,7 +392,7 @@ func TestBuildEnvelope_WithProjection(t *testing.T) {
 func TestBuildEnvelope_TruncationRecorded(t *testing.T) {
 	longBody := strings.Repeat("x", 500)
 	raw := json.RawMessage(`{"id":1,"body":"` + longBody + `"}`)
-	projCfg := &config.ProjectionConfig{StringLimits: map[string]int{"body": 50}}
+	projCfg := &config.ProjectionConfig{TextLimits: map[string]int{"body": 50}}
 	env, err := invoke.BuildEnvelope(invoke.BuildEnvelopeParams{
 		Raw:      raw,
 		ProjCfg:  projCfg,
@@ -417,7 +417,7 @@ func TestBuildEnvelope_TruncationRecorded(t *testing.T) {
 			t.Fatal(err)
 		}
 		env, err := invoke.BuildEnvelope(invoke.BuildEnvelopeParams{
-			Raw: stored, ProjDefs: &projection.Defaults{StringLimit: 2000}, Builder: noopBuilder(t),
+			Raw: stored, ProjDefs: &projection.Defaults{TextLimit: 2000}, Builder: noopBuilder(t),
 		})
 		if err != nil {
 			t.Fatal(err)

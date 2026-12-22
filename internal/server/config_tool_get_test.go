@@ -155,7 +155,7 @@ permissions: {tools: {Delete_Issue: disabled, retired: disabled}}
 projections:
   list_issues: {alias: issues, exclude: [url]}
   gone: {exclude: [x]}
-  "*": {string_limits: {body: 100}}
+  "*": {text_limits: {body: 100}}
 `)
 	addEdgeConn(addConnectionParams{
 		T:          t,
@@ -181,7 +181,7 @@ projections:
 			"issues":       {"permission":"enabled","read_only":true,"projection":{"alias":"issues","exclude":["url"]}},
 			"create_issue": {"permission":"enabled","read_only":false},
 			"delete_issue": {"permission":"disabled"},
-			"*":            {"projection":{"string_limits":{"body":100}}}
+			"*":            {"projection":{"text_limits":{"body":100}}}
 		},
 		"session_projections": {"issues":{"include_only":["id"]}}
 	}`)

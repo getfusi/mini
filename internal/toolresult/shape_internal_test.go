@@ -31,7 +31,7 @@ type proxyResultCase struct {
 // Long enough that cutting it to five characters outweighs the notice; shorter cuts aren't made.
 var longBody = "abcde" + strings.Repeat("fghij", 200)
 
-// longList, cut to arrayLimit's two items, likewise pays for its notice.
+// longList, cut to listLimit's two items, likewise pays for its notice.
 var longList = func() []any {
 	list := make([]any, 400)
 	for i := range list {
@@ -41,8 +41,8 @@ var longList = func() []any {
 }()
 
 var (
-	bodyLimit   = &config.ProjectionConfig{StringLimits: map[string]int{"body": 5}}
-	arrayLimit  = &config.ProjectionConfig{ArrayLimits: map[string]int{"default": 2}}
+	bodyLimit   = &config.ProjectionConfig{TextLimits: map[string]int{"body": 5}}
+	listLimit   = &config.ProjectionConfig{ListLimits: map[string]int{"default": 2}}
 	filePattern = regexp.MustCompile(`file\\*":\\*"([0-9]+)`)
 )
 
@@ -229,7 +229,7 @@ func TestShape_trimsContentBlocksInPlace(t *testing.T) {
 		{
 			name:       "limited array stays in place and the notice is a trailing block",
 			upstream:   map[string]any{"content": []any{textBlock(jsonText(t, longList))}},
-			projection: arrayLimit,
+			projection: listLimit,
 			want: map[string]any{"content": []any{
 				textBlock(`[1,2]`),
 				trailingNotice(t, miniNotice(truncatedItems(".content[0].text | fromjson | .", len(longList)-2))),

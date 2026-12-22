@@ -87,7 +87,7 @@ func runConfigureWorker(params runConfigureWorkerParams) {
 				"action": "update_config",
 				"server": "alpha",
 				"tools": map[string]any{
-					"toolA": map[string]any{"projection": map[string]any{"string_limits": map[string]int{"body": 50}}},
+					"toolA": map[string]any{"projection": map[string]any{"text_limits": map[string]int{"body": 50}}},
 				},
 				"session_only": true,
 			}),

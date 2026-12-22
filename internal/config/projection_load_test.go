@@ -105,7 +105,7 @@ func TestLoadProjectionConfig(t *testing.T) {
 		Tools: map[string]*config.ProjectionConfig{
 			"list_issues": {
 				IncludeOnly: []string{"number", "title"},
-				ArrayLimits: map[string]int{"labels": 3},
+				ListLimits:  map[string]int{"labels": 3},
 			},
 		},
 	})

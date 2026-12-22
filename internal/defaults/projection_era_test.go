@@ -92,7 +92,7 @@ func excludedFromEraFixture(t *testing.T, tool, era string) []string {
 	).ExcludedKeys
 }
 
-// A tool without a rule gets a nil one, as it does in mini, so only the global string limit applies.
+// A tool without a rule gets a nil one, as it does in mini, so only the global text limit applies.
 func bundledGitHubRules(t *testing.T) map[string]*config.ProjectionConfig {
 	t.Helper()
 	var rules map[string]*config.ProjectionConfig

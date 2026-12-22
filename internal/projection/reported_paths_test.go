@@ -238,8 +238,8 @@ func TestExcludeArrayItemFields(t *testing.T) {
 
 func TestExcludeArrayItemFieldsWithinLimits(t *testing.T) {
 	input := `[{"id":1,"secret":"a","author":{"avatar_url":"u"}},{"id":2,"secret":"b"},{"id":3,"secret":"c"}]`
-	t.Run("items cut by an array limit are reported as truncation only", func(t *testing.T) {
-		cfg := &config.ProjectionConfig{Exclude: []string{"[].secret"}, ArrayLimits: map[string]int{"default": 1}}
+	t.Run("items cut by a list limit are reported as truncation only", func(t *testing.T) {
+		cfg := &config.ProjectionConfig{Exclude: []string{"[].secret"}, ListLimits: map[string]int{"default": 1}}
 		result := Apply(Params{Value: exclusionJSON(t, input), Config: cfg, Defaults: &Defaults{}})
 		want := exclusionJSON(t, `[{"id":1,"author":{"avatar_url":"u"}}]`)
 		if !reflect.DeepEqual(result.Summary, want) {
@@ -318,7 +318,7 @@ func TestTruncatedReportKeepsKeysAndIndexesApart(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := Apply(Params{Value: exclusionJSON(t, tc.input), Defaults: &Defaults{StringLimit: 1}}).Truncated
+			got := Apply(Params{Value: exclusionJSON(t, tc.input), Defaults: &Defaults{TextLimit: 1}}).Truncated
 			if !reflect.DeepEqual(got, tc.want) {
 				t.Fatalf("truncated = %v, want %v", got, tc.want)
 			}
@@ -335,7 +335,7 @@ func TestTruncatedReportSurvivesOddKeysAtMixedDepths(t *testing.T) {
 				inner: []any{map[string]any{outer: "long text"}, []any{"long text"}},
 			}
 			t.Run(outer+"|"+inner, func(t *testing.T) {
-				Apply(Params{Value: input, Defaults: &Defaults{StringLimit: 1}})
+				Apply(Params{Value: input, Defaults: &Defaults{TextLimit: 1}})
 			})
 		}
 	}

@@ -80,21 +80,21 @@ func TestIntegrationProjection_includeOnly(t *testing.T) {
 	}
 }
 
-func TestIntegrationProjection_stringLimit(t *testing.T) {
+func TestIntegrationProjection_textLimit(t *testing.T) {
 	t.Parallel()
 	longStr := strings.Repeat("x", 500)
 	client := quickServerWith(t, quickServerParams{
 		Fixtures: map[string]string{"get_item": `{"id":1,"body":"` + longStr + `"}`},
 		Projections: map[string]*config.ProjectionConfig{
 			"get_item": {
-				StringLimits: map[string]int{"body": 50},
+				TextLimits: map[string]int{"body": 50},
 			},
 		},
 	})
 
 	b, _ := json.Marshal(client.execResult("svc", "get_item", nil).Data)
 	if strings.Contains(string(b), longStr) {
-		t.Errorf("string_limit should have truncated the body field")
+		t.Errorf("text_limit should have truncated the body field")
 	}
 }
 
@@ -105,7 +105,7 @@ func TestIntegrationProjection_omittedEnvelope(t *testing.T) {
 		Fixtures: map[string]string{"get_item": `{"id":1,"title":"short","body":"` + longStr + `"}`},
 		Projections: map[string]*config.ProjectionConfig{
 			"get_item": {
-				StringLimits: map[string]int{"body": 60},
+				TextLimits: map[string]int{"body": 60},
 			},
 		},
 	})
@@ -134,7 +134,7 @@ func TestIntegrationProjection_omittedEnvelope(t *testing.T) {
 	}
 }
 
-func TestIntegrationProjection_arrayLimit(t *testing.T) {
+func TestIntegrationProjection_listLimit(t *testing.T) {
 	t.Parallel()
 	client := quickServerWith(t, quickServerParams{
 		Fixtures: map[string]string{
@@ -142,7 +142,7 @@ func TestIntegrationProjection_arrayLimit(t *testing.T) {
 		},
 		Projections: map[string]*config.ProjectionConfig{
 			"get_repo": {
-				ArrayLimits: map[string]int{"issues": 3},
+				ListLimits: map[string]int{"issues": 3},
 			},
 		},
 	})
@@ -151,7 +151,7 @@ func TestIntegrationProjection_arrayLimit(t *testing.T) {
 	data := string(b)
 	for _, id := range []string{`"id":5`, `"id":4`} {
 		if strings.Contains(data, id) {
-			t.Errorf("array_limits.issues:3 should cap at 3 items, still found %s in: %s", id, data)
+			t.Errorf("list_limits.issues:3 should cap at 3 items, still found %s in: %s", id, data)
 		}
 	}
 }
@@ -302,7 +302,7 @@ func TestIntegrationProjection_includeAndExclude(t *testing.T) {
 func TestIntegrationProjection_globalDefaultsApply(t *testing.T) {
 	t.Parallel()
 	cfg := config.DefaultConfig()
-	cfg.DefaultStringLimit = 50
+	cfg.DefaultTextLimit = 50
 	longField := strings.Repeat("x", 3000)
 	client := quickServerWith(t, quickServerParams{
 		Fixtures: map[string]string{
@@ -314,7 +314,7 @@ func TestIntegrationProjection_globalDefaultsApply(t *testing.T) {
 	b, _ := json.Marshal(client.execResult("svc", "get_item", nil).Data)
 	data := string(b)
 	if strings.Contains(data, strings.Repeat("x", 100)) {
-		t.Errorf("global default_string_limit:50 should truncate long strings, got: %s", data[:min(200, len(data))])
+		t.Errorf("global default_text_limit:50 should truncate long strings, got: %s", data[:min(200, len(data))])
 	}
 }
 

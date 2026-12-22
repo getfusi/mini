@@ -26,8 +26,8 @@ func TestProxy_MiniRead_ExcludedAndTruncatedPaths_WorkAsFilters(t *testing.T) {
 		wantPaths  func(proxyEnvelope) []string
 	}{
 		{"excluded field", excludeSecret, func(env proxyEnvelope) []string { return env.Excluded }},
-		{"truncated string", map[string]any{"string_limits": map[string]int{"body": 100}}, truncatedStrings},
-		{"truncated array", map[string]any{"array_limits": map[string]int{"items": 2}}, truncatedArrays},
+		{"truncated string", map[string]any{"text_limits": map[string]int{"body": 100}}, truncatedStrings},
+		{"truncated array", map[string]any{"list_limits": map[string]int{"items": 2}}, truncatedArrays},
 	}
 
 	for _, tc := range cases {

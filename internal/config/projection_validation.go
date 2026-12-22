@@ -126,8 +126,8 @@ func checkPlainFieldNames(p *ProjectionConfig) error {
 		names  []string
 	}{
 		{"include_only", p.IncludeOnly},
-		{"string_limits", slices.Sorted(maps.Keys(p.StringLimits))},
-		{"array_limits", slices.Sorted(maps.Keys(p.ArrayLimits))},
+		{"text_limits", slices.Sorted(maps.Keys(p.TextLimits))},
+		{"list_limits", slices.Sorted(maps.Keys(p.ListLimits))},
 	}
 	for _, f := range fields {
 		for _, name := range f.names {

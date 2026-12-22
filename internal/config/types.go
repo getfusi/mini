@@ -102,13 +102,13 @@ func ValidResponseFormat(format ResponseFormat) error {
 
 // Config is the top-level mini configuration.
 type Config struct {
-	// DefaultStringLimit is the default max chars for string fields across all
-	// projections. 0 means no limit. Override per-field with string_limits in a
+	// DefaultTextLimit is the default max chars for string fields across all
+	// projections. 0 means no limit. Override per-field with text_limits in a
 	// projection config.
-	DefaultStringLimit int `yaml:"default_string_limit"`
+	DefaultTextLimit int `yaml:"default_text_limit"`
 
-	// DocTextLimit replaces default_string_limit for a result's one long text, so a fetched page or file
-	// isn't cut at default_string_limit. 0, or a value at or below default_string_limit, turns it off.
+	// DocTextLimit replaces default_text_limit for a result's one long text, so a fetched page or file
+	// isn't cut at default_text_limit. 0, or a value at or below default_text_limit, turns it off.
 	DocTextLimit int `yaml:"doc_text_limit"`
 
 	// ContentFields are field names that get HTML/MD stripped automatically
@@ -174,7 +174,7 @@ var DefaultContentFields = []string{
 
 func DefaultConfig() *Config {
 	return &Config{
-		DefaultStringLimit:   2000,
+		DefaultTextLimit:     2000,
 		DocTextLimit:         DefaultDocTextLimit,
 		AutoStripThreshold:   0,
 		ResponseTTL:          "24h",
@@ -370,10 +370,10 @@ type ProjectionConfig struct {
 	Alias       string         `yaml:"alias,omitempty"          json:"alias,omitempty"`
 	IncludeOnly []string       `yaml:"include_only,omitempty"   json:"include_only,omitempty"`
 	Exclude     []string       `yaml:"exclude,omitempty"        json:"exclude,omitempty"`
-	ArrayLimits map[string]int `yaml:"array_limits,omitempty"  json:"array_limits,omitempty"`
-	// StringLimits overrides the global DefaultStringLimit per field name.
+	ListLimits  map[string]int `yaml:"list_limits,omitempty"  json:"list_limits,omitempty"`
+	// TextLimits overrides the global DefaultTextLimit per field name.
 	// 0 disables truncation for that field (ignoring the global default).
-	StringLimits map[string]int `yaml:"string_limits,omitempty" json:"string_limits,omitempty"`
-	StripMarkup  bool           `yaml:"strip_markup,omitempty"   json:"strip_markup,omitempty"`
-	Format       ResponseFormat `yaml:"format,omitempty"         json:"format,omitempty"`
+	TextLimits  map[string]int `yaml:"text_limits,omitempty" json:"text_limits,omitempty"`
+	StripMarkup bool           `yaml:"strip_markup,omitempty"   json:"strip_markup,omitempty"`
+	Format      ResponseFormat `yaml:"format,omitempty"         json:"format,omitempty"`
 }
