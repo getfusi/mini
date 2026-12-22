@@ -170,7 +170,7 @@ func withHandshakeTimeout(
 		return ctx, func() {}, 0
 	}
 	if c == nil {
-		// Stdio's legacy fallback needs a real deadline to reserve restart time.
+		// Stdio's probe needs a real deadline to leave time for initialize.
 		deadlineCtx, cancel := context.WithTimeout(ctx, d)
 		return deadlineCtx, cancel, d
 	}

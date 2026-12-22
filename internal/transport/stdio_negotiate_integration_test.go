@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/getfusi/mini/internal/clock"
 	"github.com/getfusi/mini/internal/testutil"
 )
 
@@ -62,10 +63,20 @@ func TestIntegrationStdioProbeExitGetsOneLegacyReplacement(t *testing.T) {
 
 func TestIntegrationStdioServerThatStartsSlowlyConnectsOnItsFirstProcess(t *testing.T) {
 	command, starts := countedProtocolHelper(t, helperStartsSlowly)
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	marker := t.TempDir() + "/discovered"
+	command.Env = append(command.Env, "MINI_STDIO_DISCOVERED="+marker)
+	fake := clock.NewFake()
+	command.Clock = fake
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	conn, err := NewStdioConnection(ctx, command)
-	if err != nil {
+	var conn *StdioConnection
+	connected := testutil.RunInBackground(func() (err error) {
+		conn, err = NewStdioConnection(ctx, command)
+		return err
+	})
+	waitForHelperMarker(t, marker)
+	fake.Advance(stdioDiscoveryTimeout)
+	if err := testutil.WaitForReceive(t, connected, "the connect after the probe timed out"); err != nil {
 		t.Fatalf("connect to a server that answers the probe late: %v", err)
 	}
 	defer func() { _ = conn.Close() }()
@@ -116,7 +127,7 @@ func TestIntegrationStdioStartupCrashFailsOnceWithTheOriginalExit(t *testing.T) 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_, err := NewStdioConnection(ctx, command)
-	if err == nil || !strings.Contains(err.Error(), "upstream exited during setup (exit status 1)") {
+	if err == nil || !strings.Contains(err.Error(), "upstream exited (exit status 1) during setup") {
 		t.Fatalf("connect to a crashing server: %v, want the original exit named", err)
 	}
 	if got := helperStarts(t, starts); got != 2 {

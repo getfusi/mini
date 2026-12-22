@@ -268,10 +268,17 @@ func TestRetryOpenAfter_aURLWithCredentials_logsItWithoutThem(t *testing.T) {
 	}
 }
 
-func TestHandshakeTimeout_onlyASharedCommandServerGetsTimeToDownload(t *testing.T) {
+func TestHandshakeTimeout_onlyACommandServerNoAgentWaitsForGetsTimeToDownload(t *testing.T) {
 	throughOpenLoop := func(srv *Server, sc config.ServerConfig, open openFunc) {
 		srv.startWith(sc, open)
 		srv.WaitForOpenLoops()
+	}
+	insideAddServer := func(srv *Server, sc config.ServerConfig, open openFunc) {
+		u := srv.newUpstreamServer(sc)
+		u.open = open
+		if err := srv.openAndReplace(t.Context(), u); err != nil {
+			t.Error(err)
+		}
 	}
 	insideAnAgentsCall := func(srv *Server, sc config.ServerConfig, open openFunc) {
 		sc.SessionMode = config.SessionModePerSession
@@ -294,6 +301,7 @@ func TestHandshakeTimeout_onlyASharedCommandServerGetsTimeToDownload(t *testing.
 			connect: throughOpenLoop, sc: config.ServerConfig{Name: "svc", Transport: config.TransportHTTP},
 		},
 		"per_session dial keeps the default": {connect: insideAnAgentsCall, sc: command},
+		"add_server keeps the default":       {connect: insideAddServer, sc: command},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var got string

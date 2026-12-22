@@ -218,10 +218,11 @@ mini supports both eras on each side:
   method gets `initialize`; one that doesn't answer within 5 seconds gets it on the
   same process, since `npx` may still be downloading the server. One that exits during setup is
   restarted once and gets `initialize`.
-- **Slow first starts.** The daemon gives a command server's shared connection 5 minutes when it
-  sets no `handshake_timeout`. Closing a command server that never sent an MCP message closes
-  its stdin and, 2 seconds later, sends it SIGTERM, so `npx` can undo an unfinished install that a
-  kill would leave broken. mini kills it if both still run 5 minutes later.
+- **Slow first starts.** A command server that sets no `handshake_timeout` gets 5 minutes when mini
+  connects it in the background, and 30 seconds when an agent is waiting (`add_server`, or a
+  `per_session` server's first call). To close one that never sent an MCP message, mini closes its
+  stdin and, 2 seconds later, sends SIGTERM: `npx` then undoes an unfinished install, which a kill
+  would leave broken. If it still runs 5 minutes after that and mini does too, mini kills it.
 - **Input requests.** A modern upstream can answer `tools/call` with
   `resultType: "input_required"`. mini passes it unchanged to a modern agent, and
   forwards the agent's retry with its answers. Legacy agents and `mini call` get a

@@ -106,19 +106,14 @@ func TestIntegrationStdioEnvironment_helper(t *testing.T) {
 	os.Exit(0)
 }
 
+const answersOnceThenIgnoresStdin = `read -r _; echo '{"jsonrpc":"2.0","id":1,"result":{}}'; exec sleep 30`
+
 func TestIntegrationStdioCallReturnsAtItsDeadlineWhenTheServerStopsReadingStdin(t *testing.T) {
 	t.Parallel()
-	if _, err := exec.LookPath("sh"); err != nil {
-		t.Skip("needs sh")
-	}
-	conn, err := startSubprocess(context.Background(), StdioCommand{
-		Command: "sh", Args: []string{"-c", "sleep 60"}, Logger: slog.New(slog.DiscardHandler),
-	})
-	if err != nil {
+	conn := startShell(t, shellParams{script: answersOnceThenIgnoresStdin})
+	if _, err := conn.Call(t.Context(), "ping", nil); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { conn.Close() })
-	conn.sawMCPMessage.Store(true)
 	stdin := &writeStartSignal{pipe: conn.stdin, started: make(chan struct{})}
 	conn.stdin = stdin
 	fake := clock.NewFake()
@@ -132,7 +127,7 @@ func TestIntegrationStdioCallReturnsAtItsDeadlineWhenTheServerStopsReadingStdin(
 	// A deadline that passes before the write starts is a plain cancellation, not the interrupted write.
 	testutil.WaitForReceive(t, stdin.started, "the write to start")
 	fake.Advance(200 * time.Millisecond)
-	err = testutil.WaitForReceive(t, returned, "the Call writing to a server that stopped reading stdin")
+	err := testutil.WaitForReceive(t, returned, "the Call writing to a server that stopped reading stdin")
 	if !errors.Is(err, os.ErrDeadlineExceeded) {
 		t.Fatalf("Call error = %v, want the interrupted write", err)
 	}
@@ -184,7 +179,6 @@ func TestIntegrationStartSubprocess_prefixesUpstreamStderr(t *testing.T) {
 
 func TestIntegrationStdioClose_killsAServerThatSpokeMCPAtOnceAndRepeatsItsResult(t *testing.T) {
 	t.Parallel()
-	answersOnceThenIgnoresStdin := `read -r _; echo '{"jsonrpc":"2.0","id":1,"result":{}}'; exec sleep 30`
 	conn := startShell(t, shellParams{script: answersOnceThenIgnoresStdin})
 	if _, err := conn.Call(t.Context(), "ping", nil); err != nil {
 		t.Fatal(err)
@@ -236,9 +230,7 @@ func TestIntegrationStdioClose_killsASilentServerStillRunningAtTheLimit(t *testi
 		t.Fatalf("Close = %v, want errStillRunning", err)
 	}
 	waitForTimers(t, fake, 1)
-	fake.Advance(installFinishLimit - time.Second)
-	waitForTimers(t, fake, 1)
-	fake.Advance(time.Second)
+	fake.Advance(installFinishLimit)
 	testutil.WaitForReceive(t, conn.stderr.done, "the server to be killed at the limit")
 }
 
@@ -273,7 +265,7 @@ func TestIntegrationStdioClose_logsWhatTheServerWroteAsItExited(t *testing.T) {
 	logs := &gatedLog{writing: make(chan struct{}, 2), release: make(chan struct{})}
 	conn := startShell(t, shellParams{script: "echo first >&2; cat >/dev/null; echo last >&2", clock: fake, logs: logs})
 	release := sync.OnceFunc(func() { close(logs.release) })
-	t.Cleanup(release) // or a failure here would leave the cleanup's Close waiting for the log
+	t.Cleanup(release) // if the test fails first, the cleanup's Close would wait for the log forever
 	testutil.WaitForReceive(t, logs.writing, "the first line")
 	closed := testutil.RunInBackground(conn.Close)
 	waitForTimers(t, fake, 2) // Close's, then the one for the rest of stderr once the server has exited

@@ -9,12 +9,12 @@ import (
 )
 
 func startWithReadableStderr(cmd *exec.Cmd, stderr *os.File) error {
-	// npx breaks its install when a warning finds no reader once mini has exited, so the process holds one itself.
+	// Once mini exits, npx's next warning would find no reader and break its install, so the process holds one itself.
 	cmd.ExtraFiles = []*os.File{stderr}
 	if err := cmd.Start(); err != nil {
 		return err
 	}
-	//nolint:errcheck // Start made the pipe blocking, and Close can't end a blocked read; the flag can't be refused here
-	syscall.SetNonblock(int(stderr.Fd()), true)
+	// Start made the pipe blocking, and Close can't end a blocked read.
+	syscall.SetNonblock(int(stderr.Fd()), true) //nolint:errcheck // an open pipe can't refuse the flag
 	return nil
 }

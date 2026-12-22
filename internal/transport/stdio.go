@@ -184,13 +184,13 @@ func (c *StdioConnection) endProcess() error {
 	if c.sawMCPMessage.Load() {
 		return c.kill(exited)
 	}
-	// A silent npx may still be installing the server. Killed now it leaves a broken install that every later start
-	// fails on; on SIGTERM it undoes the install, and the next start does it again.
+	// A silent npx may still be installing the server. A kill would leave a broken install that fails every later
+	// start; SIGTERM makes npx undo it.
 	select {
 	case err := <-exited:
 		return err
 	case <-c.clock.After(silentExitGrace):
-		c.cmd.Process.Signal(syscall.SIGTERM) //nolint:errcheck // killAfter ends a process this can't, as on Windows
+		c.cmd.Process.Signal(syscall.SIGTERM) //nolint:errcheck // Windows has no SIGTERM; killAfter ends it there
 		go c.killAfter(installFinishLimit, exited)
 		return errStillRunning
 	}
@@ -211,8 +211,7 @@ func (c *StdioConnection) killAfter(limit time.Duration, exited <-chan error) {
 
 func (c *StdioConnection) awaitExit() error {
 	err := c.cmd.Wait()
-	// Kill reaches only the server's own process. A child it started (sh -c, npx) can hold stderr open for as long as
-	// it runs.
+	// A child the server started (sh -c, npx) outlives a kill and holds stderr open for as long as it runs.
 	select {
 	case <-c.stderr.done:
 	case <-c.clock.After(stderrDrainLimit):
@@ -231,9 +230,12 @@ func (c *StdioConnection) abandon() {
 	_ = c.shutdownProcess() //nolint:errcheck // the caller reports why the connection ended
 }
 
-func exitStatus(waitErr error) string {
-	if waitErr == nil {
-		return "exit status 0"
+func describeEnd(waitErr error) string {
+	switch {
+	case errors.Is(waitErr, errStillRunning):
+		return "closed its output but kept running"
+	case waitErr == nil:
+		return "exited (exit status 0)"
 	}
-	return waitErr.Error()
+	return fmt.Sprintf("exited (%s)", waitErr)
 }

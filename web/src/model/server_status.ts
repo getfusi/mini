@@ -100,7 +100,7 @@ function connectingMessage(server: ServerView): Message {
   if (lastError) return message(`${name} hasn't connected yet, and mini keeps trying. Last attempt: ${lastError}`);
   if (!server.retrying) return message(`Connecting to ${name}…`);
   return message(
-    `${name} hasn't connected yet, and mini keeps trying. If it doesn't connect within 5 minutes, this shows why:`,
+    `${name} hasn't connected yet, and mini keeps trying. If it doesn't connect within a few minutes, this shows why:`,
     "mini status",
   );
 }
