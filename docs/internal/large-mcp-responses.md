@@ -71,5 +71,10 @@ Other facts that touch results:
   so a mirrored result costs double there.
 - Strings with no rule get the 2K default (~500-700 tokens). A cut only saves tokens when the
   agent usually stops at it, which holds for lists and search but not for single-item gets.
+- A cut text ends in ` [mini cut N chars]`, because the notice alone is easy to miss: in agent
+  tests on 2026-12-22 Haiku found an answer in the cut part in 0 of 10 runs without the mark and 26 of 40 with it.
+  Without the number (`[mini trimmed this field]`) it was 9 of 20. Pointing the mark at `read` did not help. Sonnet and
+  Terra found it in every run, mark or not. A list cut has no mark: agents read the rest in 11 of
+  12 runs from the notice alone, and an extra item could break the tool's `outputSchema`.
 - `read` returns the stored field unprojected. A jq string slice (`.body[5000:]`) fetches only
   the part that was cut.

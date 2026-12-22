@@ -11,7 +11,7 @@ import (
 func TestShape_projectsStructuredContentOnceAndMirrorsIt(t *testing.T) {
 	object := map[string]any{"id": 1, "body": longBody}
 	trimmed := withMini(
-		map[string]any{"id": 1, "body": "abcde"},
+		map[string]any{"id": 1, "body": cutText("abcde", len(longBody)-5)},
 		miniNotice(truncatedChars(".structuredContent | .body", len(longBody)-5)),
 	)
 	bodyPath := ".structuredContent | .body"
@@ -98,7 +98,7 @@ func TestShape_projectsStructuredContentOnceAndMirrorsIt(t *testing.T) {
 			},
 			projection: bodyLimit,
 			want: map[string]any{
-				"structuredContent": map[string]any{"__mini": "x", "body": "abcde"},
+				"structuredContent": map[string]any{"__mini": "x", "body": cutText("abcde", len(longBody)-5)},
 				"content": []any{
 					textBlock("summary"),
 					trailingNotice(t, miniNotice(truncatedChars(bodyPath, len(longBody)-5))),
