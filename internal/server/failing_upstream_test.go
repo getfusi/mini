@@ -40,7 +40,6 @@ type upstreamFailure struct {
 	modern           bool
 	issuesSessionIDs bool
 	failEveryCall    bool
-	toolTimeout      string
 	fail             func(interceptedCall)
 	wantCallSuccess  bool
 	wantReconnect    bool
@@ -63,8 +62,8 @@ var upstreamFailures = []upstreamFailure{
 	{name: "modern 400 with an RPC error", modern: true, fail: answerRPCErrorStatus},
 	{name: "modern bare 400", modern: true, fail: answerStatus(http.StatusBadRequest), wantReconnect: true},
 	{name: "modern unknown resultType", modern: true, fail: answerUnknownResultType},
-	{name: "caller deadline before headers", toolTimeout: "50ms", fail: answerNothingUntilCallerGivesUp},
-	{name: "caller deadline during the body", toolTimeout: "50ms", fail: answerPartlyUntilCallerGivesUp},
+	{name: "caller deadline before headers", fail: answerNothingUntilCallerGivesUp},
+	{name: "caller deadline during the body", fail: answerPartlyUntilCallerGivesUp},
 }
 
 func failingUpstream(t *testing.T, failure upstreamFailure) *mcptest.Server {
