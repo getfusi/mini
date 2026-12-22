@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -191,17 +192,30 @@ func (sc ServerConfig) MarshalYAML() (any, error) {
 func decodeServerFile(path, name string, data []byte) (*ServerConfig, error) {
 	var s ServerConfig
 	if err := yaml.Unmarshal(data, &s); err != nil {
-		return nil, fmt.Errorf("parse %s: %w", path, err)
+		return nil, parseFailure(path, err)
 	}
 	s.Name = name
 	if s.ProjectionsErr != nil {
 		s.ProjectionsErr = &SourceError{
 			Path:       path,
 			ServerName: name,
-			Err:        fmt.Errorf("parse %s: %w", path, s.ProjectionsErr.Err),
+			Err:        parseFailure(path, s.ProjectionsErr.Err),
 		}
 	}
 	return &s, nil
+}
+
+// yaml's errors repeat the offending value or anchor name, which can be a header's token.
+var quotedInYAMLError = regexp.MustCompile("(?s) `.*?`( into | as a )|(anchor) '[^']*'")
+
+// yaml takes a value that starts with ! for a tag, so an unknown tag can be a token too.
+var tagInYAMLError = regexp.MustCompile(
+	`(?s)cannot unmarshal(?:( !!(?:str|int|float|bool|null|seq|map|timestamp|binary|merge))| !.*?) into `,
+)
+
+func parseFailure(path string, err error) error {
+	text := quotedInYAMLError.ReplaceAllString(err.Error(), "$1$2")
+	return fmt.Errorf("parse %s: %s", path, tagInYAMLError.ReplaceAllString(text, "cannot unmarshal$1 into "))
 }
 
 // ReadUnexpandedServer reads a server file as written, before ${VAR} expansion.
@@ -216,8 +230,7 @@ func ReadUnexpandedServer(configDir, name string) (ServerConfig, error) {
 	}
 	sc, err := decodeServerFile(path, serverNameFromPath(path), data)
 	if err != nil {
-		// yaml errors can quote the offending value, which may be a header token.
-		return ServerConfig{}, errors.New(path + " does not parse")
+		return ServerConfig{}, err
 	}
 	return *sc, nil
 }

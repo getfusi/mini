@@ -61,14 +61,16 @@ func TestReplaceConnected_afterClose_refusesAndClosesTheConn(t *testing.T) {
 	}
 }
 
-func TestAddConnection_readsLiveAliasesWhileSetProjectionWritesThem(t *testing.T) {
+func TestAddConnection_readsLiveAliasesWhileAConfigEditWritesThem(t *testing.T) {
 	srv := newInternalTestServer(t)
 	srv.projections.setServer("svc", map[string]*config.ProjectionConfig{"getData": {Alias: "fetch"}})
 	tools := []transport.ToolDefinition{{Name: "getData", InputSchema: json.RawMessage(`{}`)}}
 	var wg sync.WaitGroup
 	wg.Go(func() {
 		for i := range 100 {
-			srv.projections.set("svc", fmt.Sprintf("tool%d", i), &config.ProjectionConfig{})
+			srv.projections.setServer("svc", map[string]*config.ProjectionConfig{
+				"getData": {Alias: fmt.Sprintf("fetch%d", i)},
+			})
 		}
 	})
 	wg.Go(func() {

@@ -131,11 +131,6 @@ func (s *Server) isKnownServer(name string) bool {
 	return s.upstreams.get(name) != nil
 }
 
-func (s *Server) isUpstreamConnected(name string) bool {
-	u := s.upstreams.get(name)
-	return u != nil && u.currentConn() != nil
-}
-
 func (s *Server) getUpstream(serverName string) (*upstreamServer, error) {
 	u := s.upstreams.get(serverName)
 	if u == nil {

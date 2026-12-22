@@ -66,13 +66,14 @@ func TestRemoveServer_ReAddedServer_HasNoOldProjections(t *testing.T) {
 	}
 
 	resp := serve(t, srv, callTool("config", map[string]any{
-		"action":     "set_projection",
-		"server":     "svc",
-		"tool":       "search",
-		"projection": map[string]any{"string_limits": map[string]any{"text": 10}},
+		"action": "update_config",
+		"server": "svc",
+		"tools": map[string]any{
+			"search": map[string]any{"projection": map[string]any{"string_limits": map[string]any{"text": 10}}},
+		},
 	}))
 	if !strings.Contains(toolResultText(t, resp), `"ok":true`) {
-		t.Fatalf("set_projection failed: %v", resp)
+		t.Fatalf("update_config failed: %v", resp)
 	}
 
 	resp = serve(t, srv, callTool("config", map[string]any{"action": "status"}))

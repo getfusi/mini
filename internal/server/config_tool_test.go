@@ -89,8 +89,11 @@ func TestProjectionExcludeFields(t *testing.T) {
 	}
 	addEdgeConn(addConnectionParams{T: t, Server: srv, Config: config.ServerConfig{Name: "fs"}, Connection: fake})
 	serve(t, srv, callTool("config", map[string]any{
-		"action": "set_projection", "server": "fs", "tool": "get_file_info",
-		"projection": map[string]any{"include_only": []string{"name", "size"}},
+		"action": "update_config",
+		"server": "fs",
+		"tools": map[string]any{
+			"get_file_info": map[string]any{"projection": map[string]any{"include_only": []string{"name", "size"}}},
+		},
 	}))
 	summary := execGetFileInfo(t, srv)
 	if summary["name"] == nil {
@@ -114,8 +117,11 @@ func TestProjectionTruncation_fieldNameAndChars(t *testing.T) {
 	}
 	addEdgeConn(addConnectionParams{T: t, Server: srv, Config: config.ServerConfig{Name: "svc"}, Connection: fake})
 	serve(t, srv, callTool("config", map[string]any{
-		"action": "set_projection", "server": "svc", "tool": "get_doc",
-		"projection": map[string]any{"string_limits": map[string]any{"body": 50}},
+		"action": "update_config",
+		"server": "svc",
+		"tools": map[string]any{
+			"get_doc": map[string]any{"projection": map[string]any{"string_limits": map[string]any{"body": 50}}},
+		},
 	}))
 
 	resp := serve(t, srv, callTool("svc__get_doc", nil))
@@ -198,7 +204,7 @@ func advertisedConfigActions(t *testing.T, srv *server.Server) []string {
 		InputSchema struct {
 			Properties struct {
 				Action struct {
-					Description string `json:"description"`
+					Enum []string `json:"enum"`
 				} `json:"action"`
 			} `json:"properties"`
 		} `json:"inputSchema"`
@@ -208,7 +214,7 @@ func advertisedConfigActions(t *testing.T, srv *server.Server) []string {
 	}
 	for _, tool := range tools {
 		if tool.Name == "config" {
-			return strings.Split(tool.InputSchema.Properties.Action.Description, " | ")
+			return tool.InputSchema.Properties.Action.Enum
 		}
 	}
 	t.Fatal("tools/list has no config tool")

@@ -146,3 +146,56 @@ func TestMergeLimits(t *testing.T) {
 		})
 	}
 }
+
+func TestPermissionsUpdated(t *testing.T) {
+	tools := []string{"read", "write", "delete"}
+	hidesWrite := &PermissionsConfig{Hidden: []string{"write", "retired"}}
+	showsRead := &PermissionsConfig{NewTools: NewToolsHidden, Visible: []string{"read", "retired"}}
+	cases := map[string]struct {
+		before *PermissionsConfig
+		update PermissionsUpdate
+		want   PermissionsConfig
+	}{
+		"hiding adds to a hidden list": {
+			hidesWrite,
+			PermissionsUpdate{Hidden: map[string]bool{"delete": true}},
+			PermissionsConfig{Hidden: []string{"write", "retired", "delete"}},
+		},
+		"showing takes from a hidden list": {
+			hidesWrite,
+			PermissionsUpdate{Hidden: map[string]bool{"Write": false}},
+			PermissionsConfig{Hidden: []string{"retired"}},
+		},
+		"hiding takes from a visible list": {
+			showsRead,
+			PermissionsUpdate{Hidden: map[string]bool{"read": true}},
+			PermissionsConfig{NewTools: NewToolsHidden, Visible: []string{"retired"}},
+		},
+		"showing adds to a visible list": {
+			showsRead,
+			PermissionsUpdate{Hidden: map[string]bool{"delete": false}},
+			PermissionsConfig{NewTools: NewToolsHidden, Visible: []string{"read", "retired", "delete"}},
+		},
+		"hiding new tools lists the tools shown now": {
+			hidesWrite,
+			PermissionsUpdate{NewTools: NewToolsHidden},
+			PermissionsConfig{NewTools: NewToolsHidden, Visible: []string{"read", "delete"}},
+		},
+		"showing new tools lists the tools hidden now, but for one shown with it": {
+			showsRead,
+			PermissionsUpdate{NewTools: NewToolsVisible, Hidden: map[string]bool{"write": false}},
+			PermissionsConfig{Hidden: []string{"delete"}},
+		},
+		"the mode a file without permissions already has": {
+			nil, PermissionsUpdate{NewTools: NewToolsVisible}, PermissionsConfig{},
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			tc.update.ServerTools = tools
+			if got := tc.before.Updated(tc.update); !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("Updated = %+v, want %+v", got, tc.want)
+			}
+		})
+	}
+}

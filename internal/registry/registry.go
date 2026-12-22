@@ -98,14 +98,6 @@ func (r *Registry) insertEntryLocked(server string, entry *ToolEntry, hidden boo
 	r.byServer[server] = append(r.byServer[server], entry)
 }
 
-func (r *Registry) entryByFullNameLocked(fullName string) (*ToolEntry, bool) {
-	if e, ok := r.tools[fullName]; ok {
-		return e, true
-	}
-	e, ok := r.hidden[fullName]
-	return e, ok
-}
-
 func (r *Registry) RemoveServer(serverName string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -158,17 +150,6 @@ func (r *Registry) ConsumeListingChange() bool {
 	return changed
 }
 
-func (r *Registry) ListedToolName(server, upstreamTool string) (string, bool) {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	for _, e := range r.byServer[server] {
-		if e.ToolName.UpstreamName == upstreamTool {
-			return e.ToolName.Name(), true
-		}
-	}
-	return "", false
-}
-
 func (r *Registry) Lookup(fullName string) (*ToolEntry, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -180,10 +161,17 @@ func (r *Registry) Lookup(fullName string) (*ToolEntry, error) {
 	return e, nil
 }
 
-func (r *Registry) LookupWithHidden(fullName string) (*ToolEntry, bool) {
+// ServerTools returns every tool the server lists, hidden ones too.
+func (r *Registry) ServerTools(server string) []*ToolEntry {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	return r.entryByFullNameLocked(fullName)
+	entries := slices.Clone(r.byServer[server])
+	for _, e := range r.hidden {
+		if e.Server == server {
+			entries = append(entries, e)
+		}
+	}
+	return entries
 }
 
 func (r *Registry) AllFull() []*ToolEntry {

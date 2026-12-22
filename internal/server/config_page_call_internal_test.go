@@ -77,7 +77,10 @@ func TestConfigPageCall_aCutResultShowsTheNoticeButWritesNoFile(t *testing.T) {
 		},
 	}
 	srv := previewServer(t, conn)
-	srv.projections.set("svc", "getData", &config.ProjectionConfig{Exclude: []string{"secret"}})
+	srv.projections.setServer(
+		"svc",
+		map[string]*config.ProjectionConfig{"getData": {Exclude: []string{"secret"}}},
+	)
 
 	result, err := configPageBackend{srv}.Call(t.Context(), configui.CallRequest{Server: "svc", Tool: "getData"})
 

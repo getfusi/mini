@@ -34,12 +34,6 @@ func (p *serverProjections) ruleForTool(server, tool string) *config.ProjectionC
 	return config.ProjectionForTool(p.byServer[server], tool)
 }
 
-func (p *serverProjections) exactRule(server, tool string) *config.ProjectionConfig {
-	p.mu.RLock()
-	defer p.mu.RUnlock()
-	return p.byServer[server][tool]
-}
-
 func (p *serverProjections) has(server string) bool {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
@@ -60,22 +54,6 @@ func (p *serverProjections) toolNamesByServer() map[string][]string {
 		names[server] = slices.AppendSeq(make([]string, 0, len(tools)), maps.Keys(tools))
 	}
 	return names
-}
-
-func (p *serverProjections) set(server, tool string, rule *config.ProjectionConfig) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if rule == nil {
-		delete(p.byServer[server], tool)
-		if len(p.byServer[server]) == 0 {
-			delete(p.byServer, server)
-		}
-		return
-	}
-	if p.byServer[server] == nil {
-		p.byServer[server] = make(map[string]*config.ProjectionConfig)
-	}
-	p.byServer[server][tool] = rule
 }
 
 func (p *serverProjections) seedIfAbsent(server string, configured map[string]*config.ProjectionConfig) {

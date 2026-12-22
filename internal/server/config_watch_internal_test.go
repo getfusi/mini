@@ -72,7 +72,7 @@ func TestConfigReload_aServerBusyAtThePollKeepsItsAliasUntilItsURLEditApplies(t 
 	if got := runningCommand(srv, "svc"); got != "run-v2" {
 		t.Errorf("running svc's command = %q, want run-v2 from the edit", got)
 	}
-	if rule := srv.projections.exactRule("svc", "ping"); rule == nil || rule.Alias != "new" {
+	if rule := srv.projections.snapshot("svc")["ping"]; rule == nil || rule.Alias != "new" {
 		t.Errorf("live ping rule = %+v, want alias new", rule)
 	}
 }

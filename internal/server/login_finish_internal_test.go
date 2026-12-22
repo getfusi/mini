@@ -104,7 +104,7 @@ func TestReplaceAfterLogin_appliesAnAliasEditedInTheFile(t *testing.T) {
 	srv.replaceAfterLogin("svc")
 	unlock()
 
-	if rule := srv.projections.exactRule("svc", "ping"); rule == nil || rule.Alias != "new" {
+	if rule := srv.projections.snapshot("svc")["ping"]; rule == nil || rule.Alias != "new" {
 		t.Errorf("live ping rule after the login's replace = %+v, want the file's alias new", rule)
 	}
 }

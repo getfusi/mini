@@ -122,6 +122,6 @@ Inspect live payloads to confirm actual response shapes and add regression check
 
 ## Overriding defaults
 
-Use the MCP `config` tool with `action: get_projection` to read a tool's current rule, then `action: set_projection` to replace it mid-session, or edit `projections:` in `~/.mini/servers/<server>.yaml` directly.
+Use the MCP `config` tool with `action: get_config` to read a server's current rules, then `action: update_config` to replace one mid-session, or edit `projections:` in `~/.mini/servers/<server>.yaml` directly.
 
 Bundled projections are only applied when `mini add` first installs the server and the user has not set projections. They are never re-applied on subsequent runs.

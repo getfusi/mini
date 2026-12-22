@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -44,6 +46,91 @@ func CreateServerFileData(configDir, name string, data []byte) (string, error) {
 		return "", fmt.Errorf("write %s: %w", path, err)
 	}
 	return path, nil
+}
+
+type ServerFileChange struct {
+	Permissions *PermissionsConfig
+	// A nil rule removes the tool's.
+	Projections map[string]*ProjectionConfig
+}
+
+var errSharedSettings = errors.New(
+	"these settings can't be changed on their own, because the file uses a YAML anchor or merge key",
+)
+
+// EditServerFile returns the settings as saved, which is current itself when nothing changed. change runs again if the
+// file changes meanwhile, so it must not have side effects.
+func EditServerFile(
+	configDir, name string, change func(current *ServerConfig) (ServerFileChange, error),
+) (*ServerConfig, error) {
+	path, err := existingServerPath(configDir, name)
+	if err != nil {
+		return nil, err
+	}
+	var saved *ServerConfig
+	_, err = fileio.EditFile(fileio.EditParams{Path: path, Edit: func(data []byte) ([]byte, error) {
+		current, loadErr := parseValidServerFile(path, data)
+		if loadErr != nil {
+			return nil, fmt.Errorf("the server file does not load: %w", loadErr)
+		}
+		c, changeErr := change(current)
+		if changeErr != nil {
+			return nil, changeErr
+		}
+		edited, after, editErr := c.apply(path, data, current)
+		saved = after
+		return edited, editErr
+	}})
+	if err != nil {
+		return nil, err
+	}
+	return saved, nil
+}
+
+func (c ServerFileChange) apply(path string, data []byte, current *ServerConfig) ([]byte, *ServerConfig, error) {
+	doc, err := parseServerDocument(data)
+	if err != nil {
+		return nil, nil, fmt.Errorf("%s: %w", path, err)
+	}
+	want, err := c.edit(doc.Content[0], current)
+	if err != nil {
+		return nil, nil, err
+	}
+	if want.sameSettings(current) {
+		return data, current, nil
+	}
+	edited, err := encodeServerYAML(doc)
+	if err != nil {
+		return nil, nil, err
+	}
+	// Editing a key can't account for what an anchor or merge key carries, so load the result and compare it.
+	saved, err := parseValidServerFile(path, edited)
+	if err != nil || !saved.sameSettings(want) {
+		return nil, nil, errSharedSettings
+	}
+	return edited, saved, nil
+}
+
+func (c ServerFileChange) edit(root *yaml.Node, current *ServerConfig) (*ServerConfig, error) {
+	want := *current
+	if c.Permissions != nil && !samePermissions(current.Permissions, c.Permissions) {
+		want.Permissions = c.Permissions
+		if err := setPermissionsNode(root, *c.Permissions); err != nil {
+			return nil, err
+		}
+	}
+	projections, err := editProjections(root, current.Projections, c.Projections)
+	want.Projections = projections
+	return &want, err
+}
+
+func (sc *ServerConfig) sameSettings(other *ServerConfig) bool {
+	a, b := *sc, *other
+	if !samePermissions(a.Permissions, b.Permissions) || !maps.EqualFunc(a.Projections, b.Projections, sameRule) {
+		return false
+	}
+	a.Permissions, b.Permissions, a.Projections, b.Projections = nil, nil, nil, nil
+	return reflect.DeepEqual(a, b)
 }
 
 // ReplaceServerKey sets a top-level key of a server file, or removes it when value is nil. The result

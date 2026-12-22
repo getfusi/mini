@@ -26,6 +26,7 @@ import (
 	"github.com/getfusi/mini/internal/config/configtest"
 	"github.com/getfusi/mini/internal/daemon"
 	"github.com/getfusi/mini/internal/mcptest"
+	"github.com/getfusi/mini/internal/testutil"
 )
 
 // A server URL can carry an API key in its query or a password in its userinfo, and nothing mini
@@ -277,11 +278,52 @@ func TestIntegrationRedaction_tokenRefreshFailure_showsNoCredentials(t *testing.
 	out.assertNoCredentials()
 }
 
+func TestIntegrationRedaction_malformedServerFile_showsNoCredentials(t *testing.T) {
+	t.Parallel()
+	srv := mcptest.NewHTTP(t, mcptest.Upstream{Tools: []mcptest.Tool{{Name: "get_item"}}})
+	out := redactionDaemon(t, config.ServerConfig{URL: srv.URL + "/mcp"})
+	waitForDaemonServersConnected(t, out.cfg)
+	agent := connect(t, out.cfg)
+	page := openSvcConfigPage(t, out.cfg)
+
+	// An unquoted * starts an alias, and yaml's error repeats its whole name.
+	testutil.WriteFile(t, config.ServerPath(out.cfg, "svc"),
+		"url: "+srv.URL+"/mcp\nheaders:\n  Authorization: *"+credentialSentinel+"\n")
+	waitFor(t, "the daemon to log the broken file", func() bool {
+		return strings.Contains(out.daemonOut.String(), "unknown anchor")
+	})
+	for _, action := range []string{"get_config", "update_config", "reload", "status"} {
+		args := map[string]any{"action": action}
+		if strings.HasSuffix(action, "_config") {
+			args["server"] = "svc"
+		}
+		if action == "update_config" {
+			args["new_tools"] = "disabled"
+		}
+		out.add("config "+action, string(agent.mustCall("tools/call", map[string]any{
+			"name": "config", "arguments": args,
+		})))
+	}
+	var applied json.RawMessage
+	page.do(pageRequest{
+		method: http.MethodPost, path: "/api/apply",
+		body: `{"new_tools":"visible","listed":["get_item"],"loaded":{"new_tools":"visible","listed":[]}}`,
+	}, &applied)
+	out.add("config page Apply", string(applied))
+	out.cli("status")
+	out.cli("ls", "svc")
+
+	if !strings.Contains(string(applied), "unknown anchor") {
+		t.Fatalf("Apply = %s, want it to say the file doesn't parse", applied)
+	}
+	out.assertNoCredentials()
+}
+
 func configStatus(agent *mcpClient) string {
 	return toolCallText(agent.t, agent.mustCall("tools/call", configStatusParams()))
 }
 
-func tryToolOnConfigPage(t *testing.T, cfg string) string {
+func openSvcConfigPage(t *testing.T, cfg string) *configPage {
 	t.Helper()
 	stdout, stderr, code := runCLI(t, cfg, "config", "svc")
 	link := pageURL.FindString(stdout)
@@ -290,6 +332,12 @@ func tryToolOnConfigPage(t *testing.T, cfg string) string {
 	}
 	page := openConfigPage(t, link)
 	page.startSession()
+	return page
+}
+
+func tryToolOnConfigPage(t *testing.T, cfg string) string {
+	t.Helper()
+	page := openSvcConfigPage(t, cfg)
 	var reply json.RawMessage
 	page.do(pageRequest{method: http.MethodPost, path: "/api/call", body: `{"server":"svc","tool":"get_item"}`}, &reply)
 	return string(reply)

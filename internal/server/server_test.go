@@ -109,10 +109,15 @@ func newTestServer(t *testing.T, p server.Params) *server.Server {
 
 func writeTestServerConfig(t *testing.T, srv *server.Server, sc config.ServerConfig) {
 	t.Helper()
+	configtest.WriteServer(t, srv.ConfigDir(), withFakeCommand(sc))
+}
+
+// A test that connects a fake must save the same config, or mini sees an edited file and replaces the connection.
+func withFakeCommand(sc config.ServerConfig) config.ServerConfig {
 	if sc.Command == "" && sc.URL == "" {
-		sc.Command = "fake-upstream" // a file without url or command doesn't load
+		sc.Command = "fake-upstream"
 	}
-	configtest.WriteServer(t, srv.ConfigDir(), sc)
+	return sc
 }
 
 func serveAll(t *testing.T, srv *server.Server, lines ...[]byte) []map[string]any {

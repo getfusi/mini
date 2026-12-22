@@ -3,7 +3,6 @@
 package server_test
 
 import (
-	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -22,14 +21,12 @@ type addProxyConnParams struct {
 
 func addProxyConn(params addProxyConnParams) {
 	params.T.Helper()
-	writeTestServerConfig(params.T, params.Server, config.ServerConfig{Name: params.Name})
-	if err := params.Server.AddConnection(
-		context.Background(),
-		config.ServerConfig{Name: params.Name},
-		params.Connection,
-	); err != nil {
-		params.T.Fatalf("AddConnection %s: %v", params.Name, err)
-	}
+	addEdgeConn(addConnectionParams{
+		T:          params.T,
+		Server:     params.Server,
+		Config:     config.ServerConfig{Name: params.Name},
+		Connection: params.Connection,
+	})
 }
 
 func TestProxy_Initialize_Instructions(t *testing.T) {

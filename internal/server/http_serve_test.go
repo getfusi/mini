@@ -158,8 +158,8 @@ func setSessionProjection(t *testing.T, p sessionProjectionParams) {
 	body, _ := json.Marshal(map[string]any{
 		"jsonrpc": transport.JsonRPCVersion, "id": 2, "method": "tools/call",
 		"params": map[string]any{"name": "config", "arguments": map[string]any{
-			"action": "set_projection", "server": p.SrvName, "tool": p.Tool,
-			"projection": p.Proj, "session_only": true,
+			"action": "update_config", "server": p.SrvName,
+			"tools": map[string]any{p.Tool: map[string]any{"projection": p.Proj}}, "session_only": true,
 		}},
 	})
 	drainMCPPost(mcpPostParams{T: t, HTTPServer: p.TS, Body: body, SessionID: p.SessionID})

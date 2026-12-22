@@ -147,31 +147,17 @@ func TestAlias_noProjectionAlias(t *testing.T) {
 	}
 }
 
-func newAliasConfigServer(t *testing.T) *server.Server {
-	t.Helper()
-	srv := newTestServer(t, server.Params{})
-	t.Cleanup(srv.Close)
-	return srv
-}
+func TestAlias_aSessionTrialByAliasTrimsTheToolAndRepliesWithTheAlias(t *testing.T) {
+	tr := newTracker(t, "command: fake\nprojections: {list_issues: {alias: issues}}\n")
 
-func TestAlias_sessionSetProjectionStoresUnderRealName(t *testing.T) {
-	srv := newAliasConfigServer(t)
+	reply := tr.mustConfig(`{"action":"update_config","server":"tracker","session_only":true,
+		"tools":{"issues":{"projection":{"exclude":["url"]}}}}`)
 
-	fake := fakeConn("list_prs_real")
-	proj := map[string]*config.ProjectionConfig{"list_prs_real": {Alias: "list_prs"}}
-	srv.AddConnection(context.Background(), config.ServerConfig{Name: "gh", Projections: proj}, fake)
-
-	resp := serve(t, srv, callTool("config", map[string]any{
-		"action": "set_projection", "server": "gh", "tool": "list_prs",
-		"projection":   map[string]any{"exclude": []string{"secret"}},
-		"session_only": true,
-	}))
-	text := toolResultText(t, resp)
-	if strings.Contains(text, "error") {
-		t.Fatalf("set_projection failed: %s", text)
-	}
-	if !strings.Contains(text, `"ok":true`) {
-		t.Errorf("expected ok=true from set_projection, got: %s", text)
+	tr.assertJSON("reply", reply,
+		`{"ok":true,"server":"tracker","session_projections":{"issues":{"exclude":["url"]}}}`)
+	text, _ := tr.call("tracker__issues", `{}`)
+	if data := parseProxyEnvelope(t, text).Data; data["id"] == nil || data["url"] != nil {
+		t.Errorf("issues returned %v, want it without url", data)
 	}
 }
 
@@ -194,37 +180,16 @@ func TestAlias_serverSetProjectionTakesEffect(t *testing.T) {
 	srv.AddConnection(context.Background(), sc, fake)
 
 	configResp := serve(t, srv, callTool("config", map[string]any{
-		"action": "set_projection", "server": "gh", "tool": "get_pr",
-		"projection": map[string]any{"exclude": []string{"secret"}},
+		"action": "update_config", "server": "gh",
+		"tools": map[string]any{"get_pr": map[string]any{"projection": map[string]any{"exclude": []string{"secret"}}}},
 	}))
 	if configText := toolResultText(t, configResp); strings.Contains(configText, "error") {
-		t.Fatalf("set_projection failed: %s", configText)
+		t.Fatalf("update_config failed: %s", configText)
 	}
 
 	resp := serve(t, srv, callTool("gh__get_pr", map[string]any{}))
 	if text := toolResultText(t, resp); strings.Contains(text, "hidden") {
 		t.Errorf("server projection for alias should exclude secret field; got: %s", text)
-	}
-}
-
-func TestAlias_setProjectionResponseEchoesAlias(t *testing.T) {
-	srv := newAliasConfigServer(t)
-
-	fake := fakeConn("real_tool")
-	proj := map[string]*config.ProjectionConfig{"real_tool": {Alias: "aliased_tool"}}
-	srv.AddConnection(context.Background(), config.ServerConfig{Name: "svc", Projections: proj}, fake)
-
-	resp := serve(t, srv, callTool("config", map[string]any{
-		"action": "set_projection", "server": "svc", "tool": "aliased_tool",
-		"projection":   map[string]any{"exclude": []string{"x"}},
-		"session_only": true,
-	}))
-	text := toolResultText(t, resp)
-	if !strings.Contains(text, "aliased_tool") {
-		t.Errorf("set_projection response should echo alias name, got: %s", text)
-	}
-	if strings.Contains(text, "real_tool") {
-		t.Errorf("set_projection response should not expose real tool name, got: %s", text)
 	}
 }
 
@@ -311,11 +276,11 @@ func TestAlias_setProjectionPreservesAliasOnReload(t *testing.T) {
 	srv.AddConnection(context.Background(), sc, fake)
 
 	resp := serve(t, srv, callTool("config", map[string]any{
-		"action": "set_projection", "server": "gh", "tool": "pr",
-		"projection": map[string]any{"exclude": []string{"body"}},
+		"action": "update_config", "server": "gh",
+		"tools": map[string]any{"pr": map[string]any{"projection": map[string]any{"exclude": []string{"body"}}}},
 	}))
 	if text := toolResultText(t, resp); strings.Contains(text, "error") {
-		t.Fatalf("set_projection failed: %s", text)
+		t.Fatalf("update_config failed: %s", text)
 	}
 	if live := srv.LiveProjection("gh", "get_pr"); live == nil || live.Alias != "pr" || len(live.Exclude) != 1 {
 		t.Errorf("live rule = %+v, want the saved rule with its alias kept", live)
@@ -325,9 +290,9 @@ func TestAlias_setProjectionPreservesAliasOnReload(t *testing.T) {
 
 	names := listNames(t, srv)
 	if !names["gh__pr"] {
-		t.Errorf("alias should survive set_projection+reload, got: %v", names)
+		t.Errorf("alias should survive update_config+reload, got: %v", names)
 	}
 	if names["gh__get_pr"] {
-		t.Errorf("real name should not reappear after set_projection+reload, got: %v", names)
+		t.Errorf("real name should not reappear after update_config+reload, got: %v", names)
 	}
 }
