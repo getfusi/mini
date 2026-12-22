@@ -48,7 +48,7 @@ type StdioCommand struct {
 	Env     []string
 	Logger  *slog.Logger
 	Clock   clock.Clock
-	// LongLived means mini keeps running after Close, so a silent server gets installFinishLimit to stop.
+	// LongLived means mini keeps running after Close, so Close needn't wait for a silent server to stop.
 	LongLived bool
 }
 

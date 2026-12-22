@@ -4,6 +4,9 @@ package integration_test
 
 import (
 	"encoding/json"
+	"errors"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -430,5 +433,26 @@ func TestIntegrationCLICall_UnreachableServer_ExitsNonZero(t *testing.T) {
 	want := "mini: Nothing is answering at http://127.0.0.1:19998. Check the URL, or start the server.\n"
 	if code != 1 || stderr != want {
 		t.Errorf("mini call on an unreachable URL server: exit %d, stderr %q; want exit 1, %q", code, stderr, want)
+	}
+}
+
+func TestIntegrationCLICall_aSecondCtrlCQuitsWhileAStubbornServerIsStopping(t *testing.T) {
+	t.Parallel()
+	cfg := t.TempDir()
+	started := filepath.Join(cfg, "started")
+	configtest.WriteServer(t, cfg, config.ServerConfig{
+		Name: "svc", Command: "sh", Args: []string{"-c", `trap '' INT TERM; : > "$0"; exec sleep 12`, started},
+	})
+	mini, exited, _ := startCLICommand(t, cfg, []string{"call", "svc", "get_item"})
+	waitFor(t, "the server to start", func() bool { _, err := os.Stat(started); return err == nil })
+
+	waitFor(t, "mini to exit after repeated Ctrl-C", func() bool {
+		mini.Process.Signal(os.Interrupt) //nolint:errcheck // it may have exited since the last one
+		return len(exited) > 0
+	})
+
+	var exit *exec.ExitError
+	if err := <-exited; !errors.As(err, &exit) || exit.Exited() {
+		t.Errorf("mini call ended with %v, want the second Ctrl-C to end it at once", err)
 	}
 }

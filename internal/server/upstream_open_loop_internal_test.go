@@ -321,16 +321,33 @@ func TestHandshakeTimeout_onlyACommandServerNoAgentWaitsForGetsTimeToDownload(t 
 }
 
 func TestOpenUpstream_returnsWhileASilentServerStillFinishesItsInstall(t *testing.T) {
+	const probeTimeout, stdinCloseGrace, pastTheKillLimit = 5 * time.Second, 2 * time.Second, time.Hour
+	srv, fc := newRetryTestServer(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	opened := openServerThatIgnoresTermination(ctx, t, srv)
+	advanceOnceAwaited := func(d time.Duration) {
+		if err := fc.BlockUntilContext(t.Context(), 1); err != nil {
+			t.Fatal(err)
+		}
+		fc.Advance(d)
+	}
+
+	advanceOnceAwaited(probeTimeout)
+	cancel()
+	advanceOnceAwaited(stdinCloseGrace)
+	testutil.WaitForReceive(t, opened, "the connect to fail without waiting for the server to stop")
+
+	advanceOnceAwaited(pastTheKillLimit)
+}
+
+func openServerThatIgnoresTermination(ctx context.Context, t *testing.T, srv *Server) <-chan error {
+	t.Helper()
 	if _, err := exec.LookPath("sh"); err != nil {
 		t.Skip("needs sh")
 	}
-	srv, fc := newRetryTestServer(t)
 	logs, logWriter := io.Pipe()
 	srv.logger = slog.New(slog.NewTextHandler(logWriter, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	deadline, stop := context.WithTimeout(t.Context(), 10*time.Second)
-	defer stop()
-	ctx, cancel := context.WithCancel(deadline)
-	defer cancel()
 	opened := testutil.RunInBackground(func() error {
 		defer logWriter.Close()
 		_, _, err := srv.openUpstream(ctx, config.ServerConfig{
@@ -343,16 +360,5 @@ func TestOpenUpstream_returnsWhileASilentServerStillFinishesItsInstall(t *testin
 		t.Fatal("the server never ignored SIGTERM:", err)
 	}
 	logs.Close()
-	advanceOnceAwaited := func(d time.Duration) {
-		if err := fc.BlockUntilContext(deadline, 1); err != nil {
-			t.Fatal(err)
-		}
-		fc.Advance(d)
-	}
-	advanceOnceAwaited(5 * time.Second) // the protocol probe
-	cancel()
-	advanceOnceAwaited(2 * time.Second) // the wait for the server to exit once its stdin closed
-
-	testutil.WaitForReceive(t, opened, "the connect to fail without waiting for the server to stop")
-	advanceOnceAwaited(time.Hour) // past the limit, so mini kills the server
+	return opened
 }

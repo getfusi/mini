@@ -22,7 +22,7 @@ type DialParams struct {
 	Clock            clock.Clock
 	ConfigDir        string
 	ProviderRegistry *provider.Registry
-	LongLived        bool // see transport.StdioCommand
+	LongLived        bool
 }
 
 func Dial(ctx context.Context, p DialParams) (transport.Connection, error) {
