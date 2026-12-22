@@ -91,7 +91,8 @@ func isHeaderMismatch(err error) bool {
 		return rpcErr.Code == CodeHeaderMismatch
 	}
 	var statusErr *HTTPStatusError
-	return errors.As(err, &statusErr) && statusErr.RPC != nil && statusErr.RPC.Code == CodeHeaderMismatch
+	return errors.As(err, &statusErr) && statusErr.StatusCode < 500 &&
+		statusErr.RPC != nil && statusErr.RPC.Code == CodeHeaderMismatch
 }
 
 func (c *HTTPConnection) modernError(err error) error {
