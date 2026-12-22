@@ -198,13 +198,19 @@ func (m *sessionServer) requestsWithMethod(method string) []sessionReq {
 }
 
 func peekRPCMethod(r *http.Request) string {
+	method, _ := peekRPCRequest(r)
+	return method
+}
+
+func peekRPCRequest(r *http.Request) (method string, id json.RawMessage) {
 	body, _ := io.ReadAll(r.Body)
 	r.Body = io.NopCloser(bytes.NewReader(body))
 	var req struct {
-		Method string `json:"method"`
+		Method string          `json:"method"`
+		ID     json.RawMessage `json:"id"`
 	}
 	json.Unmarshal(body, &req) //nolint:errcheck
-	return req.Method
+	return req.Method, req.ID
 }
 
 func mustPing(t *testing.T, conn *HTTPConnection) {

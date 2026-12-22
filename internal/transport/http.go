@@ -65,6 +65,10 @@ func (e *SessionExpiredError) Unwrap() error {
 	return e.BadRequest
 }
 
+func (e *SessionExpiredError) safeToResend() bool {
+	return e.BadRequest == nil || e.BadRequest.Method != "tools/call" || e.BadRequest.saysSessionUnknown()
+}
+
 // UnauthorizedError carries the WWW-Authenticate header from a 401 response so callers
 // can distinguish an OAuth challenge (RFC 9728 §5.1) from a bare auth failure.
 type UnauthorizedError struct {
