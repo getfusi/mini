@@ -85,8 +85,13 @@ func (s *Server) swapIn(name string, next *upstreamServer, reason retireReason) 
 	}
 	// Retiring with nothing to replace would forget the provider a synchronous Open just attached to
 	// next's connection, which then refuses to authorize.
-	if prev != nil || next == nil {
-		s.retire(name, prev, reason)
+	if prev != nil {
+		s.retire(prev.cfg.Name, prev, reason)
+		if prev.cfg.Name != name {
+			s.projections.forget(prev.cfg.Name)
+		}
+	} else if next == nil {
+		s.retire(name, nil, reason)
 	}
 	s.startupChanged.signal()
 	if next != nil {
