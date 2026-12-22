@@ -43,9 +43,9 @@ func (s *Server) removeThenOpen(ctx context.Context, u *upstreamServer) error {
 func openFirstWith(u *upstreamServer, conn transport.Connection) {
 	realOpen := u.open
 	var opened atomic.Bool
-	u.open = func(ctx context.Context) (transport.Connection, transport.ToolList, error) {
+	u.open = func(ctx context.Context, sc config.ServerConfig) (transport.Connection, transport.ToolList, error) {
 		if opened.Swap(true) {
-			return realOpen(ctx)
+			return realOpen(ctx, sc)
 		}
 		tools, err := conn.ListTools(ctx)
 		if err != nil {
@@ -73,14 +73,17 @@ func (s *Server) startWith(sc config.ServerConfig, open openFunc) *upstreamServe
 
 // The server stays connecting, its open loop held, until it is removed.
 func (s *Server) startNeverConnecting(sc config.ServerConfig) *upstreamServer {
-	return s.startWith(sc, func(ctx context.Context) (transport.Connection, transport.ToolList, error) {
-		<-ctx.Done()
-		return nil, transport.ToolList{}, ctx.Err()
-	})
+	return s.startWith(
+		sc,
+		func(ctx context.Context, _ config.ServerConfig) (transport.Connection, transport.ToolList, error) {
+			<-ctx.Done()
+			return nil, transport.ToolList{}, ctx.Err()
+		},
+	)
 }
 
 func (s *Server) startFailing(sc config.ServerConfig, terminalErr error) *upstreamServer {
-	u := s.startWith(sc, func(context.Context) (transport.Connection, transport.ToolList, error) {
+	u := s.startWith(sc, func(context.Context, config.ServerConfig) (transport.Connection, transport.ToolList, error) {
 		return nil, transport.ToolList{}, terminalErr
 	})
 	u.group.Wait()

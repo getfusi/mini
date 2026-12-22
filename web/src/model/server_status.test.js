@@ -18,7 +18,7 @@ test("serverStatus says what happened and one next step for each state", () => {
     [
       { state: "connecting", retrying: true },
       "connecting",
-      "linear hasn't connected yet, and mini keeps trying. If it doesn't connect within a minute, this shows why:\n$ mini status",
+      "linear hasn't connected yet, and mini keeps trying. If it doesn't connect within 5 minutes, this shows why:\n$ mini status",
     ],
     [
       { state: "connecting", retrying: true, last_error: "connect: 502 Bad Gateway" },

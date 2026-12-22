@@ -131,7 +131,7 @@ func TestCallPerSession_aCallWaitingForAnotherCallsDial_returnsWhenCancelled(t *
 		defer close(release)
 		upstream := upstreamNamed("svc")
 		upstream.clock = clock.NewFake()
-		upstream.open = func(context.Context) (transport.Connection, transport.ToolList, error) {
+		upstream.open = func(context.Context, config.ServerConfig) (transport.Connection, transport.ToolList, error) {
 			<-release
 			return nil, transport.ToolList{}, errors.New("dial failed")
 		}
@@ -168,7 +168,7 @@ func TestCallPerSession_aCallToAReplacement_doesNotUseTheReplacedServersConnecti
 	srv, call := newPerSessionDispatch(t, oldConn)
 	replacementConn := &transport.FakeConnection{Responses: map[string]json.RawMessage{"tools/call": pingOKResult}}
 	replacement := &upstreamServer{cfg: call.Upstream.cfg, clock: call.Upstream.clock}
-	replacement.open = func(context.Context) (transport.Connection, transport.ToolList, error) {
+	replacement.open = func(context.Context, config.ServerConfig) (transport.Connection, transport.ToolList, error) {
 		return replacementConn, transport.ToolList{}, nil
 	}
 	call.Upstream = replacement
@@ -193,7 +193,7 @@ func TestCallPerSession_concurrentFirstCalls_dialOnce(t *testing.T) {
 		var dials atomic.Int32
 		upstream := upstreamNamed("svc")
 		upstream.clock = clock.NewFake()
-		upstream.open = func(context.Context) (transport.Connection, transport.ToolList, error) {
+		upstream.open = func(context.Context, config.ServerConfig) (transport.Connection, transport.ToolList, error) {
 			dials.Add(1)
 			<-release
 			return conn, transport.ToolList{}, nil
@@ -237,7 +237,7 @@ func TestCallPerSession_whileTheSharedConnectionIsDown_stillDialsItsOwn(t *testi
 	sessionConn := &transport.FakeConnection{Responses: map[string]json.RawMessage{"tools/call": pingOKResult}}
 	upstream := upstreamNamed("svc")
 	upstream.clock = clock.NewFake()
-	upstream.open = func(context.Context) (transport.Connection, transport.ToolList, error) {
+	upstream.open = func(context.Context, config.ServerConfig) (transport.Connection, transport.ToolList, error) {
 		return sessionConn, transport.ToolList{}, nil
 	}
 	session := newSession(clock.NewFake())

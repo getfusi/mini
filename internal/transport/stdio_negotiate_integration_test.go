@@ -60,43 +60,39 @@ func TestIntegrationStdioProbeExitGetsOneLegacyReplacement(t *testing.T) {
 	}
 }
 
-func TestIntegrationStdioUnansweredProbeReplacesPoisonedProcessOnce(t *testing.T) {
-	command, starts := countedProtocolHelper(t, helperUnresponsiveOnce)
+func TestIntegrationStdioServerThatStartsSlowlyConnectsOnItsFirstProcess(t *testing.T) {
+	command, starts := countedProtocolHelper(t, helperStartsSlowly)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	conn, err := NewStdioConnection(ctx, command)
 	if err != nil {
-		t.Fatalf("connect through replacement: %v", err)
+		t.Fatalf("connect to a server that answers the probe late: %v", err)
 	}
 	defer func() { _ = conn.Close() }()
 	toolList, err := conn.ListTools(ctx)
 	if err != nil || len(toolList.Tools) != 1 || toolList.Tools[0].Name != "modern_tool" {
-		t.Fatalf("tools/list on replacement = %+v, %v", toolList.Tools, err)
+		t.Fatalf("tools/list = %+v, %v", toolList.Tools, err)
 	}
-	if _, err := conn.Call(ctx, "tools/call", json.RawMessage(`{"name":"modern_tool","arguments":{}}`)); err != nil {
-		t.Fatalf("tools/call on replacement: %v", err)
-	}
-	if got := helperStarts(t, starts); got != 2 {
-		t.Fatalf("helper process starts = %d, want one initial process and one replacement", got)
+	if got := helperStarts(t, starts); got != 1 {
+		t.Fatalf("helper process starts = %d, want only the first process", got)
 	}
 }
 
-func TestIntegrationStdioUnansweredProbeAndReplacementFailureAreBoundedByCallerDeadline(t *testing.T) {
-	command, starts := countedProtocolHelper(t, helperUnresponsiveAlways)
+func TestIntegrationStdioServerThatNeverAnswersFailsAtTheDeadlineWithoutARestart(t *testing.T) {
+	command, starts := countedProtocolHelper(t, helperNeverAnswers)
 	ctx, cancel := context.WithTimeout(context.Background(), 800*time.Millisecond)
 	defer cancel()
 	_, err := NewStdioConnection(ctx, command)
-	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "did not answer the modern probe") ||
-		!strings.Contains(err.Error(), "restarting it without the modern probe failed too") {
-		t.Fatalf("connect error = %v, want bounded unanswered-probe and replacement failure", err)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("connect error = %v, want the caller's deadline", err)
 	}
-	if got := helperStarts(t, starts); got != 2 {
-		t.Fatalf("helper process starts = %d, want one initial process and one failed replacement", got)
+	if got := helperStarts(t, starts); got != 1 {
+		t.Fatalf("helper process starts = %d, want no restart of a silent process", got)
 	}
 }
 
 func TestIntegrationStdioCallerCancellationDuringUnansweredProbeDoesNotReplace(t *testing.T) {
-	command, starts := countedProtocolHelper(t, helperUnresponsiveOnce)
+	command, starts := countedProtocolHelper(t, helperNeverAnswers)
 	marker := t.TempDir() + "/discovered"
 	command.Env = append(command.Env, "MINI_STDIO_DISCOVERED="+marker)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -226,8 +222,8 @@ const (
 	helperModern                     = "modern"
 	helperExitOnProbeOnce            = "exit-on-probe-once"
 	helperReplyThenExitOnProbeOnce   = "reply-then-exit-on-probe-once"
-	helperUnresponsiveOnce           = "unresponsive-once"
-	helperUnresponsiveAlways         = "unresponsive-always"
+	helperStartsSlowly               = "starts-slowly"
+	helperNeverAnswers               = "never-answers"
 	helperCrash                      = "crash"
 	helperPrintsTextThenWaits        = "prints-text-then-waits"
 	helperPrintsTextThenExits        = "prints-text-then-exits"
@@ -256,7 +252,7 @@ func TestIntegrationStdioProtocolHelper(t *testing.T) {
 		firstStart = err == nil && count == 1
 	}
 	printBanner(mode, firstStart)
-	initialized := false
+	var lateProbe *Request
 	scanner := NewScanner(os.Stdin)
 	for scanner.Scan() {
 		var request Request
@@ -266,14 +262,16 @@ func TestIntegrationStdioProtocolHelper(t *testing.T) {
 		if request.Method == "server/discover" {
 			markHelperFile(os.Getenv("MINI_STDIO_DISCOVERED"))
 		}
-		if shouldIgnoreRequest(mode, firstStart, request) {
-			time.Sleep(time.Hour)
+		if mode == helperNeverAnswers {
+			continue
 		}
-		if mode == helperUnresponsiveOnce && !firstStart && !initialized && request.Method != "initialize" {
-			os.Exit(3)
+		if mode == helperStartsSlowly && request.Method == "server/discover" {
+			lateProbe = &request
+			continue
 		}
-		if request.Method == "initialize" {
-			initialized = true
+		if lateProbe != nil {
+			answerProtocolRequest(mode, firstStart, *lateProbe)
+			lateProbe = nil
 		}
 		answerProtocolRequest(mode, firstStart, request)
 	}
@@ -288,7 +286,8 @@ func printBanner(mode string, firstStart bool) {
 	switch mode {
 	case helperPrintsTextThenWaits:
 		fmt.Println("hello")
-		time.Sleep(time.Hour)
+		io.Copy(io.Discard, os.Stdin)
+		os.Exit(0)
 	case helperPrintsTextThenExits:
 		fmt.Println("hello")
 		os.Exit(exitCode)
@@ -303,11 +302,6 @@ func printBanner(mode string, firstStart bool) {
 	case helperBannerThenModern, helperBannerThenRejects:
 		fmt.Println("server ready")
 	}
-}
-
-func shouldIgnoreRequest(mode string, firstStart bool, request Request) bool {
-	return (mode == helperUnresponsiveAlways || mode == helperUnresponsiveOnce && firstStart) &&
-		(request.Method == "server/discover" || request.Method == "initialize")
 }
 
 func answerProtocolRequest(mode string, firstStart bool, request Request) {
@@ -330,9 +324,6 @@ func answerProtocolRequest(mode string, firstStart bool, request Request) {
 }
 
 func answerProtocolProbe(mode string, firstStart bool, request Request) {
-	if mode == helperUnresponsiveOnce || mode == helperUnresponsiveAlways {
-		return
-	}
 	if mode == helperModern || mode == helperBannerThenModern {
 		sendResponse(os.Stdout, request.ID, DiscoverResult{SupportedVersions: ModernVersions})
 		return

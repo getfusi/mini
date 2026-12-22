@@ -12,8 +12,6 @@ import (
 
 const stdioDiscoveryTimeout = 5 * time.Second
 
-var errProbeUnanswered = errors.New("upstream did not answer the modern probe")
-
 var (
 	ErrNotMCPOutput  = errors.New("its command printed text that isn't MCP")
 	ErrPrintedNonMCP = errors.New(
@@ -65,12 +63,6 @@ func (c *StdioConnection) negotiateEra(ctx context.Context) (*StdioConnection, e
 	switch {
 	case err == nil:
 		return c, nil
-	case errors.Is(err, errProbeUnanswered):
-		_ = c.Close() //nolint:errcheck // the unanswered probe is the failure to report
-		if ctx.Err() != nil {
-			return c, ctx.Err()
-		}
-		return c.restartWithInitialize(ctx, errProbeUnanswered.Error())
 	case c.exitedBeforeSetup(ctx, err):
 		// Some legacy servers exit on an unknown method, before or after answering it.
 		exit := c.Close()
@@ -171,7 +163,7 @@ func (c *StdioConnection) classifyDiscoveryError(p discoveryErrorParams) (probeV
 		return verdict, retry
 	}
 	if p.probeCtx.Err() != nil {
-		return probeVerdict{}, errProbeUnanswered
+		return legacyProbeVerdict() // not a restart: npx may still be downloading the server
 	}
 	return probeVerdict{}, p.err
 }

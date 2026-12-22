@@ -267,3 +267,45 @@ func TestRetryOpenAfter_aURLWithCredentials_logsItWithoutThem(t *testing.T) {
 		t.Fatalf("log = %q, want the URL's scheme, host and path with no query or userinfo", got)
 	}
 }
+
+func TestHandshakeTimeout_onlyASharedCommandServerGetsTimeToDownload(t *testing.T) {
+	throughOpenLoop := func(srv *Server, sc config.ServerConfig, open openFunc) {
+		srv.startWith(sc, open)
+		srv.WaitForOpenLoops()
+	}
+	insideAnAgentsCall := func(srv *Server, sc config.ServerConfig, open openFunc) {
+		sc.SessionMode = config.SessionModePerSession
+		u := srv.newUpstreamServer(sc)
+		u.open = open
+		session := newSession(srv.clock)
+		defer session.Close()
+		srv.callPerSession(t.Context(), dispatchParams{Upstream: u, Tool: "ping", Session: session})
+	}
+	command := config.ServerConfig{Name: "svc", Command: "npx"}
+	for name, tc := range map[string]struct {
+		connect   func(*Server, config.ServerConfig, openFunc)
+		sc        config.ServerConfig
+		handshake string
+		want      string
+	}{
+		"command server":                 {connect: throughOpenLoop, sc: command, want: "5m"},
+		"its own handshake_timeout wins": {connect: throughOpenLoop, sc: command, handshake: "7s", want: "7s"},
+		"URL server keeps the default": {
+			connect: throughOpenLoop, sc: config.ServerConfig{Name: "svc", Transport: config.TransportHTTP},
+		},
+		"per_session dial keeps the default": {connect: insideAnAgentsCall, sc: command},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var got string
+			tc.sc.HandshakeTimeout = tc.handshake
+			open := func(_ context.Context, sc config.ServerConfig) (transport.Connection, transport.ToolList, error) {
+				got = sc.HandshakeTimeout
+				return &transport.FakeConnection{}, transport.ToolList{}, nil
+			}
+			tc.connect(newInternalTestServer(t), tc.sc, open)
+			if got != tc.want {
+				t.Errorf("opened with handshake_timeout %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

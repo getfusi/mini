@@ -3,12 +3,15 @@ package transport
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"os"
 	"os/exec"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/getfusi/mini/internal/clock"
@@ -17,6 +20,7 @@ import (
 type StdioConnection struct {
 	cmd           *exec.Cmd
 	stdin         io.WriteCloser
+	stderr        *stderrCopy
 	scanner       *bufio.Scanner
 	pending       pendingMap
 	nextID        atomic.Int64
@@ -54,9 +58,6 @@ func NewStdioConnection(ctx context.Context, p StdioCommand) (*StdioConnection, 
 	return c.negotiate(ctx)
 }
 
-// Only a child that outlives the server holds stderr open past the kill, and its output no longer matters.
-const stdioWaitDelay = 500 * time.Millisecond
-
 func startSubprocess(ctx context.Context, p StdioCommand) (*StdioConnection, error) {
 	cmd := exec.CommandContext(ctx, p.Command, p.Args...)
 	if len(p.Env) > 0 {
@@ -66,20 +67,43 @@ func startSubprocess(ctx context.Context, p StdioCommand) (*StdioConnection, err
 	if err != nil {
 		return nil, err
 	}
-	cmd.Stderr = &prefixWriter{logger: p.Logger, prefix: "[" + p.Command + "] "}
-	// Kill reaches only the server's own process. A child it started (sh -c, npx) can hold stderr
-	// open, and Wait would block until that child exits too.
-	cmd.WaitDelay = stdioWaitDelay
-	if err := cmd.Start(); err != nil {
+	stderr, err := startCopyingStderr(cmd, &prefixWriter{logger: p.Logger, prefix: "[" + p.Command + "] "})
+	if err != nil {
 		return nil, fmt.Errorf("start %s: %w", p.Command, err)
 	}
 	c := newConn(newStdioConnParams{cmd: cmd, stdin: stdin, stdout: stdout, logger: p.Logger})
+	c.stderr = stderr
 	c.command = p
 	if p.Clock != nil {
 		c.clock = p.Clock
 	}
 	go c.readLoop(ctx)
 	return c, nil
+}
+
+type stderrCopy struct {
+	pipe *os.File
+	done chan struct{}
+}
+
+func startCopyingStderr(cmd *exec.Cmd, log io.Writer) (*stderrCopy, error) {
+	pipe, processEnd, err := os.Pipe()
+	if err != nil {
+		return nil, fmt.Errorf("stderr pipe: %w", err)
+	}
+	cmd.Stderr = processEnd
+	err = startWithReadableStderr(cmd, pipe)
+	processEnd.Close() //nolint:errcheck // only the process writes to it
+	if err != nil {
+		pipe.Close() //nolint:errcheck // nothing was written to it
+		return nil, err
+	}
+	stderr := &stderrCopy{pipe: pipe, done: make(chan struct{})}
+	go func() {
+		defer close(stderr.done)
+		io.Copy(log, pipe) //nolint:errcheck // the process's logs are best effort
+	}()
+	return stderr, nil
 }
 
 func cmdPipes(cmd *exec.Cmd) (io.WriteCloser, io.ReadCloser, error) {
@@ -138,15 +162,64 @@ func (c *StdioConnection) Close() error {
 }
 
 func (c *StdioConnection) shutdownProcess() error {
-	c.shutdownOnce.Do(func() {
-		c.stdin.Close() //nolint:errcheck // child termination and Wait below own subprocess cleanup
-		if c.cmd.Process != nil {
-			//nolint:errcheck // an exited child may reject Kill; Wait observes its exit status.
-			c.cmd.Process.Kill()
-		}
-		c.waitErr = c.cmd.Wait()
-	})
+	c.shutdownOnce.Do(func() { c.waitErr = c.endProcess() })
 	return c.waitErr
+}
+
+const (
+	silentExitGrace    = 2 * time.Second
+	installFinishLimit = 5 * time.Minute
+	stderrDrainLimit   = 500 * time.Millisecond
+)
+
+var errStillRunning = errors.New("it didn't exit when mini closed its stdin")
+
+func (c *StdioConnection) endProcess() error {
+	c.stdin.Close() //nolint:errcheck // waiting for the process below decides how it ended
+	if c.cmd.Process == nil {
+		return nil
+	}
+	exited := make(chan error, 1)
+	go func() { exited <- c.awaitExit() }()
+	if c.sawMCPMessage.Load() {
+		return c.kill(exited)
+	}
+	// A silent npx may still be installing the server. Killed now it leaves a broken install that every later start
+	// fails on; on SIGTERM it undoes the install, and the next start does it again.
+	select {
+	case err := <-exited:
+		return err
+	case <-c.clock.After(silentExitGrace):
+		c.cmd.Process.Signal(syscall.SIGTERM) //nolint:errcheck // killAfter ends a process this can't, as on Windows
+		go c.killAfter(installFinishLimit, exited)
+		return errStillRunning
+	}
+}
+
+func (c *StdioConnection) kill(exited <-chan error) error {
+	c.cmd.Process.Kill() //nolint:errcheck // an exited child may reject Kill; Wait observes its exit status.
+	return <-exited
+}
+
+func (c *StdioConnection) killAfter(limit time.Duration, exited <-chan error) {
+	select {
+	case <-exited:
+	case <-c.clock.After(limit):
+		c.kill(exited) //nolint:errcheck // Close has returned, so nobody reads how it ended
+	}
+}
+
+func (c *StdioConnection) awaitExit() error {
+	err := c.cmd.Wait()
+	// Kill reaches only the server's own process. A child it started (sh -c, npx) can hold stderr open for as long as
+	// it runs.
+	select {
+	case <-c.stderr.done:
+	case <-c.clock.After(stderrDrainLimit):
+	}
+	c.stderr.pipe.Close() //nolint:errcheck // it was only read
+	<-c.stderr.done
+	return err
 }
 
 func (c *StdioConnection) closeDone() {

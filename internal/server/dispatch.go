@@ -82,7 +82,7 @@ func (s *Server) getOrDialSessionConn(
 	if conn := session.Conn(upstream); conn != nil {
 		return conn, nil
 	}
-	conn, _, err := upstream.open(ctx)
+	conn, _, err := upstream.open(ctx, upstream.cfg)
 	if err != nil {
 		return nil, err
 	}

@@ -106,32 +106,6 @@ func TestIntegrationStdioEnvironment_helper(t *testing.T) {
 	os.Exit(0)
 }
 
-func TestIntegrationStdioConnection_aFailedHandshakeReturnsWhenAChildOfTheServerHoldsStderr(t *testing.T) {
-	t.Parallel()
-	if _, err := exec.LookPath("sh"); err != nil {
-		t.Skip("needs sh")
-	}
-	// The server never answers, and its background sleep holds stderr open after the server is killed.
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-	returned := testutil.RunInBackground(func() error {
-		_, err := NewStdioConnection(ctx, StdioCommand{
-			Command: "sh",
-			Args:    []string{"-c", "sleep 10 & sleep 60"},
-			Logger:  slog.New(slog.NewTextHandler(io.Discard, nil)),
-		})
-		return err
-	})
-	select {
-	case err := <-returned:
-		if err == nil {
-			t.Error("a server that never answers completed the handshake")
-		}
-	case <-time.After(time.Second + stdioWaitDelay + 5*time.Second):
-		t.Fatal("still waiting for the server's child, which holds its stderr")
-	}
-}
-
 func TestIntegrationStdioCallReturnsAtItsDeadlineWhenTheServerStopsReadingStdin(t *testing.T) {
 	t.Parallel()
 	if _, err := exec.LookPath("sh"); err != nil {
@@ -144,6 +118,7 @@ func TestIntegrationStdioCallReturnsAtItsDeadlineWhenTheServerStopsReadingStdin(
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { conn.Close() })
+	conn.sawMCPMessage.Store(true)
 	stdin := &writeStartSignal{pipe: conn.stdin, started: make(chan struct{})}
 	conn.stdin = stdin
 	fake := clock.NewFake()
@@ -207,26 +182,155 @@ func TestIntegrationStartSubprocess_prefixesUpstreamStderr(t *testing.T) {
 	}
 }
 
-func TestIntegrationStdioClose_killsTheUpstreamOnceAndRepeatsItsResult(t *testing.T) {
+func TestIntegrationStdioClose_killsAServerThatSpokeMCPAtOnceAndRepeatsItsResult(t *testing.T) {
 	t.Parallel()
-	if _, err := exec.LookPath("sleep"); err != nil {
-		t.Skip("needs sleep")
+	answersOnceThenIgnoresStdin := `read -r _; echo '{"jsonrpc":"2.0","id":1,"result":{}}'; exec sleep 30`
+	conn := startShell(t, shellParams{script: answersOnceThenIgnoresStdin})
+	if _, err := conn.Call(t.Context(), "ping", nil); err != nil {
+		t.Fatal(err)
+	}
+	// The clock never advances, so a Close that gives the server time to finish hangs here.
+	closed := testutil.RunInBackground(conn.Close)
+	first := testutil.WaitForReceive(t, closed, "Close to kill an upstream that ignores stdin EOF")
+	if second := conn.Close(); first == nil || fmt.Sprint(second) != fmt.Sprint(first) {
+		t.Fatalf("Close = %v, then %v; want the kill reported both times", first, second)
+	}
+	if !conn.isClosed() {
+		t.Fatal("closed connection still reports healthy")
+	}
+}
+
+func TestIntegrationStdioClose_letsASilentServerFinishOnceItsStdinCloses(t *testing.T) {
+	t.Parallel()
+	conn := startShell(t, shellParams{script: "cat >/dev/null; exit 0"})
+	closed := testutil.RunInBackground(conn.Close)
+	if err := testutil.WaitForReceive(t, closed, "the silent server to finish"); err != nil {
+		t.Fatalf("Close = %v, want the server's own successful exit", err)
+	}
+}
+
+func TestIntegrationStdioClose_terminatesASilentServerThatIgnoresItsClosedStdin(t *testing.T) {
+	t.Parallel()
+	fake := clock.NewFake()
+	conn := startShell(t, shellParams{script: "exec sleep 60", clock: fake})
+	closed := testutil.RunInBackground(conn.Close)
+	waitForTimers(t, fake, 1)
+	fake.Advance(silentExitGrace)
+	testutil.WaitForReceive(t, closed, "Close to stop waiting")
+	// The clock stays short of installFinishLimit, so only SIGTERM can end the server.
+	testutil.WaitForReceive(t, conn.stderr.done, "the server to be terminated")
+}
+
+func TestIntegrationStdioClose_killsASilentServerStillRunningAtTheLimit(t *testing.T) {
+	t.Parallel()
+	fake := clock.NewFake()
+	logs := &gatedLog{writing: make(chan struct{}, 1), release: make(chan struct{})}
+	close(logs.release)
+	ignoresTermination := "trap '' TERM; echo ready >&2; exec sleep 60"
+	conn := startShell(t, shellParams{script: ignoresTermination, clock: fake, logs: logs})
+	testutil.WaitForReceive(t, logs.writing, "the server to ignore SIGTERM")
+	closed := testutil.RunInBackground(conn.Close)
+	waitForTimers(t, fake, 1)
+	fake.Advance(silentExitGrace)
+	if err := testutil.WaitForReceive(t, closed, "Close to stop waiting"); !errors.Is(err, errStillRunning) {
+		t.Fatalf("Close = %v, want errStillRunning", err)
+	}
+	waitForTimers(t, fake, 1)
+	fake.Advance(installFinishLimit - time.Second)
+	waitForTimers(t, fake, 1)
+	fake.Advance(time.Second)
+	testutil.WaitForReceive(t, conn.stderr.done, "the server to be killed at the limit")
+}
+
+func TestIntegrationStdioServer_canStillWriteToStderrOnceMinisEndIsGone(t *testing.T) {
+	t.Parallel()
+	conn := startShell(t, shellParams{script: "cat >/dev/null; echo warning >&2"})
+	conn.stderr.pipe.Close()
+	testutil.WaitForReceive(t, conn.stderr.done, "mini to stop reading stderr")
+	closed := testutil.RunInBackground(conn.Close)
+	if err := testutil.WaitForReceive(t, closed, "the server to exit"); err != nil {
+		t.Fatalf("server exit = %v, want its write to stderr to succeed", err)
+	}
+}
+
+func TestIntegrationStdioClose_returnsWhenAChildOfTheServerHoldsStderr(t *testing.T) {
+	t.Parallel()
+	fake := clock.NewFake()
+	answersOnceBesideAChild := `read -r _; sleep 10 & echo '{"jsonrpc":"2.0","id":1,"result":{}}'; exec sleep 30`
+	conn := startShell(t, shellParams{script: answersOnceBesideAChild, clock: fake})
+	if _, err := conn.Call(t.Context(), "ping", nil); err != nil {
+		t.Fatal(err)
+	}
+	closed := testutil.RunInBackground(conn.Close)
+	waitForTimers(t, fake, 1)
+	fake.Advance(stderrDrainLimit)
+	testutil.WaitForReceive(t, closed, "Close to stop reading the stderr the server's child holds")
+}
+
+func TestIntegrationStdioClose_logsWhatTheServerWroteAsItExited(t *testing.T) {
+	t.Parallel()
+	fake := clock.NewFake()
+	logs := &gatedLog{writing: make(chan struct{}, 2), release: make(chan struct{})}
+	conn := startShell(t, shellParams{script: "echo first >&2; cat >/dev/null; echo last >&2", clock: fake, logs: logs})
+	release := sync.OnceFunc(func() { close(logs.release) })
+	t.Cleanup(release) // or a failure here would leave the cleanup's Close waiting for the log
+	testutil.WaitForReceive(t, logs.writing, "the first line")
+	closed := testutil.RunInBackground(conn.Close)
+	waitForTimers(t, fake, 2) // Close's, then the one for the rest of stderr once the server has exited
+	release()
+	testutil.WaitForReceive(t, closed, "Close")
+	if want := []string{"[sh] first", "[sh] last"}; !slices.Equal(logs.msgs, want) {
+		t.Fatalf("logged %q, want %q", logs.msgs, want)
+	}
+}
+
+type gatedLog struct {
+	logSink
+	writing chan struct{}
+	release chan struct{}
+}
+
+func (g *gatedLog) Handle(ctx context.Context, r slog.Record) error {
+	g.writing <- struct{}{}
+	<-g.release
+	return g.logSink.Handle(ctx, r)
+}
+
+type shellParams struct {
+	script string
+	logs   slog.Handler
+	clock  clock.Clock
+}
+
+func startShell(t *testing.T, p shellParams) *StdioConnection {
+	t.Helper()
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("needs sh")
+	}
+	if p.logs == nil {
+		p.logs = slog.DiscardHandler
+	}
+	if p.clock == nil {
+		p.clock = clock.NewFake()
 	}
 	conn, err := startSubprocess(context.Background(), StdioCommand{
-		Command: "sleep",
-		Args:    []string{"30"},
-		Logger:  slog.New(slog.DiscardHandler),
+		Command: "sh", Args: []string{"-c", p.script}, Logger: slog.New(p.logs), Clock: p.clock,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { conn.Close() }) //nolint:errcheck // only reaps the child if the test fails first.
-	closed := testutil.RunInBackground(conn.Close)
-	first := testutil.WaitForReceive(t, closed, "Close to kill an upstream that ignores stdin EOF")
-	if second := conn.Close(); fmt.Sprint(second) != fmt.Sprint(first) {
-		t.Fatalf("second Close = %v, want the first result %v", second, first)
-	}
-	if !conn.isClosed() {
-		t.Fatal("closed connection still reports healthy")
+	t.Cleanup(func() {
+		conn.cmd.Process.Kill()
+		conn.Close()
+	})
+	return conn
+}
+
+func waitForTimers(t *testing.T, fake *clock.Fake, n int) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if err := fake.BlockUntilContext(ctx, n); err != nil {
+		t.Fatal("mini isn't waiting for the server:", err)
 	}
 }

@@ -215,8 +215,13 @@ mini supports both eras on each side:
   `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name` headers, and `Mcp-Param-*` headers for
   annotated arguments); anything else gets the `initialize` handshake at the negotiated legacy
   version. Stdio upstreams get the same probe. One that rejects `server/discover` as an unknown
-  method gets `initialize`; one that doesn't answer within 5 seconds, or exits during setup, is
+  method gets `initialize`; one that doesn't answer within 5 seconds gets it on the
+  same process, since `npx` may still be downloading the server. One that exits during setup is
   restarted once and gets `initialize`.
+- **Slow first starts.** The daemon gives a command server's shared connection 5 minutes when it
+  sets no `handshake_timeout`. Closing a command server that never sent an MCP message closes
+  its stdin and, 2 seconds later, sends it SIGTERM, so `npx` can undo an unfinished install that a
+  kill would leave broken. mini kills it if both still run 5 minutes later.
 - **Input requests.** A modern upstream can answer `tools/call` with
   `resultType: "input_required"`. mini passes it unchanged to a modern agent, and
   forwards the agent's retry with its answers. Legacy agents and `mini call` get a
