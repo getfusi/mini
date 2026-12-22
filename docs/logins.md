@@ -40,18 +40,19 @@ Without a terminal, ask your agent to log you in to the server. mini gives it a 
 
 ## Tokens and API keys
 
-For a server from the catalog, `mini init` writes where to get a token and the lines to uncomment. GitHub's file, for example:
+Some servers, such as GitHub, don't let mini log in for you. They need a token that you create on the provider's site. When a server needs one, `mini init`, `mini add`, `mini status` and the server's page say so, and `mini ls` shows `needs-token`.
 
-```yaml
-# Create a token at https://github.com/settings/personal-access-tokens, then uncomment:
-# headers:
-#     Authorization: Bearer <your token>
+1. **Create the token.** For GitHub, go to [github.com/settings/personal-access-tokens](https://github.com/settings/personal-access-tokens). Give the token access to the repositories and permissions your tools need: a token with too little access connects, but its calls fail.
+2. **Open the server's file** in a text editor. The message that sent you here says where it is, such as `~/.mini/servers/github.yaml`.
+3. **Add the token.** Put these lines at the top of the file, with your token in place of `<your token>`:
 
-transport: http
-url: https://api.githubcopilot.com/mcp/
-```
+   ```yaml
+   headers:
+       Authorization: Bearer <your token>
+   ```
 
-Create the token, uncomment the lines and replace `<your token>`. Give the token access to the repositories and permissions your tools need: a token with too little access connects, but its calls fail.
+   If you added the server with `mini init`, the lines may already be there, each starting with `#`. Remove the `#` and the space after it, then put in your token.
+4. **Save the file.** If mini is running, it connects within a few seconds. Run `mini status` to check.
 
 You can keep the token out of the file by naming an environment variable instead:
 

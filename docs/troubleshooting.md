@@ -24,20 +24,35 @@ After you upgrade mini, the next agent chat replaces an older mini that's still 
 
 ## Upgrade from v0.1
 
-Some settings have new names in v0.2, and mini doesn't change your files for you. Look for the old names in every file in `~/.mini/servers/`, even if you never edited one: mini v0.1 wrote some of them itself, for example when you added GitHub or disabled a tool on the config page.
+Some settings have new names in v0.2. mini doesn't change your files for you, and it refuses a file that still has an old name. Look in `~/.mini/config.yaml` and in every file in `~/.mini/servers/`, even if you never edited one: mini v0.1 wrote some of these settings itself, for example when you added GitHub or turned off a tool on the config page.
+
+In `~/.mini/config.yaml`:
+
+| Old setting | New setting |
+|---|---|
+| `default_string_limit` | `default_text_limit` |
+| `disable_auth_browser_open` | `disable_login_browser_open` |
+
+If you leave an old name in this file, mini ignores the whole file and uses its default settings.
+
+In each server's file:
 
 | Old setting | New setting |
 |---|---|
 | `hidden: [delete_file]` under `permissions` | `delete_file: disabled` under `permissions.tools` |
-| `new_tools: hidden` | `new_tools: disabled` |
 | `visible: [list_issues]` under `permissions` | `list_issues: enabled` under `permissions.tools` |
+| `new_tools: hidden` | `new_tools: disabled` |
 | `string_limits` | `text_limits` |
 | `array_limits` | `list_limits` |
-| `default_string_limit` in `~/.mini/config.yaml` | `default_text_limit` |
+| `max_pending_requests` | Delete it. mini no longer has this limit. |
 
-[Configuring mini](configuration.md#disable-a-tool) shows the new lines in place. Until you change a file, a server with the old `permissions` doesn't connect, and one with the old limits connects without any of its trimming rules. mini ignores `default_string_limit`, with a warning.
+Until you fix the file, a server with an old `permissions` setting or `max_pending_requests` doesn't connect. One with the old limits connects, but without any of its trimming rules. [Configuring mini](configuration.md#disable-a-tool) shows the new settings in place.
 
-Run `mini daemon restart` when you're done, then `mini ls SERVER` for each server you changed. It prints a warning or an error if an old name is left in that server's file.
+When you're done:
+
+1. Run `mini daemon restart`.
+2. Run `mini status`. It says if `config.yaml` still has a problem.
+3. Run `mini ls SERVER` for each server. It prints a warning or an error if that server's file still has an old name.
 
 To log in to a server, `mini auth` is now `mini login`.
 
@@ -59,16 +74,19 @@ Your agent sees tools named `SERVER__TOOL`, such as `github__list_issues`.
 
 ## Common errors
 
-- **`needs a login`**, **`NAME is not logged in`** or **`needs a new login`**: run `mini login NAME`. If the server uses a token instead, as GitHub does, add the token to its file. See [Tokens and API keys](logins.md#tokens-and-api-keys).
+- **`needs a login`**, **`NAME is not logged in`** or **`needs a new login`**: run `mini login NAME`.
 - **`turned mini away (401)`**: the server refused the token in its file. Replace it with a working one.
 - **`NAME isn't set where mini runs`**: a variable the server file uses isn't set for mini. Set it, then run `mini daemon restart` from that terminal.
 - **`${NAME} isn't expanded`**: variables only work in `headers`, `env`, `auth.token` and `auth.client_secret`.
 - **`didn't finish within tool_timeout`**: the tool took longer than the limit, 55 seconds unless you changed it. Set a longer `tool_timeout`, such as `tool_timeout: 5m`, in the server's file.
 - **`servers/NAME.yml is ignored`**: rename the file so it ends in `.yaml`.
-- **`mini ignores NAME`**: the file has a setting mini doesn't know, often a typo. Fix its name or delete the line. The rest of the file still applies.
-- **`isn't a setting; rename it to permissions`** or **`move it under permissions`**: mini doesn't load the file, because a tool you meant to turn off could stay on. Fix the line it names.
-- **`permissions takes only new_tools and tools`**, **`new_tools is "hidden"`** or **`unknown projection option`**: the server's file has a misspelled setting or one from v0.1. See [Upgrade from v0.1](#upgrade-from-v01).
-- **`NAME needs a token`** or **`NAME doesn't let mini log in by itself`**: [add a token](logins.md#tokens-and-api-keys) to the server's file if the provider offers one, or use [your own OAuth app](logins.md#your-own-oauth-app).
+- **`unknown setting on line 3`**: the file has a setting mini doesn't know, often a typo or a name from v0.1. Fix that line or delete it. Until you do, mini doesn't use a server's file at all, and for `config.yaml` it uses its default settings. After you fix `config.yaml`, run `mini daemon restart`.
+- **`permissions takes only new_tools and tools`** or **`new_tools is "hidden"`**: the server's file has a misspelled setting or one from v0.1, and mini doesn't use the file until you fix it. See [Upgrade from v0.1](#upgrade-from-v01).
+- **`unknown projection option`**: a trimming rule has a misspelled name or one from v0.1. The server works, but without its trimming rules. The message lists the names you can use.
+- **`it didn't start within handshake_timeout`**: the server's command took too long to start. Run the command in a terminal to see why. If it's only slow, set a longer limit, such as `handshake_timeout: 3m`, in the server's file.
+- **`hasn't connected yet; mini keeps trying`**: wait a minute, then run `mini status` again. The first start of a server that runs with a command like `npx` can be slow, because it downloads the server. `mini ls` waits only 15 seconds, and so does `mini status` when mini isn't running for your agents, so a slow server can look broken there.
+- **`NAME needs a token`**: logging in doesn't work for this server. Create a token and [add it to the server's file](logins.md#tokens-and-api-keys). `mini ls` shows this as `needs-token`.
+- **`NAME doesn't let mini log in by itself`**: [add a token](logins.md#tokens-and-api-keys) if the provider offers one, or use [your own OAuth app](logins.md#your-own-oauth-app).
 - **A call fails with 403 or 404**: the token lacks access to that repository or resource.
 
 Errors, the log and `mini status` show a URL with only its scheme, host and path, for example `https://mcp.example.com/mcp`. mini drops the query and any username or password, since they can hold an API key. That includes URLs inside an upstream server's own error messages. To see the full URL, look in the server's file.

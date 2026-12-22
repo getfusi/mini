@@ -1,6 +1,14 @@
 // The JSON the Go handlers send and accept, held to internal/configui/testdata/wire by wire.test.ts.
 
-export const STATES = ["logging_in", "connecting", "ready", "needs_login", "failed", "disabled"] as const;
+export const STATES = [
+  "logging_in",
+  "connecting",
+  "ready",
+  "needs_login",
+  "needs_token",
+  "failed",
+  "disabled",
+] as const;
 export type State = (typeof STATES)[number];
 
 export const COMMAND_PROBLEMS = ["missing", "not_on_path", "not_executable"] as const;

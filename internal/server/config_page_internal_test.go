@@ -74,6 +74,9 @@ func TestConfigPageBackend_showsEachServerInTheStateItIsIn(t *testing.T) {
 		"needs a login": {setUp: func(_ *testing.T, srv *Server) {
 			srv.recordFailure(connectingServer(srv), needsLoginStatus{})
 		}, want: wantView{state: configui.StateNeedsLogin}},
+		"needs a token": {setUp: func(_ *testing.T, srv *Server) {
+			srv.recordFailure(connectingServer(srv), needsTokenStatus{})
+		}, want: wantView{state: configui.StateNeedsToken}},
 		"needs an environment variable": {setUp: func(_ *testing.T, srv *Server) {
 			srv.recordFailure(connectingServer(srv), needsEnvStatus{envVars: []string{"API_KEY"}})
 		}, want: wantView{state: configui.StateFailed, missingEnv: []string{"API_KEY"}}},
@@ -90,7 +93,7 @@ func TestConfigPageBackend_showsEachServerInTheStateItIsIn(t *testing.T) {
 			})
 		}, want: wantView{state: configui.StateDisabled}},
 		"file half-written": {setUp: func(t *testing.T, srv *Server) {
-			writeServerFile(t, srv, "name: svc\n")
+			writeServerFile(t, srv, "transport: http\n")
 		}, want: wantView{state: configui.StateFailed, unreadable: true}},
 		"file not YAML": {setUp: func(t *testing.T, srv *Server) {
 			writeServerFile(t, srv, "{{{ not yaml")

@@ -21,11 +21,16 @@ func injectAuth(headers map[string]string, auth *AuthConfig) {
 	if token == "" {
 		return
 	}
-	if auth.Type == AuthTypeAPIKey {
-		headers[auth.HeaderName()] = token
-		return
+	name := auth.HeaderName()
+	for key := range headers {
+		if strings.EqualFold(key, name) {
+			delete(headers, key)
+		}
 	}
-	headers[auth.HeaderName()] = "Bearer " + token
+	if auth.Type != AuthTypeAPIKey {
+		token = "Bearer " + token
+	}
+	headers[name] = token
 }
 
 func (sc ServerConfig) HasStaticAuthHeader() bool {

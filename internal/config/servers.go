@@ -35,7 +35,7 @@ func LoadServers(configDir string) (Servers, error) {
 		if kept, dup := first[strings.ToLower(name)]; dup {
 			servers.Broken = append(
 				servers.Broken,
-				SourceError{Path: path, ServerName: name, Err: errCaseDuplicate(kept)},
+				SourceError{Path: path, ServerName: name, Err: errCaseDuplicate(path, kept)},
 			)
 			continue
 		}
@@ -69,8 +69,12 @@ func strayYMLFiles(ymlPaths []string, first map[string]string) []SourceError {
 	return stray
 }
 
-func errCaseDuplicate(kept string) error {
-	return fmt.Errorf("not loaded: its name matches %s in any case; delete or rename one of the two files", kept)
+func errCaseDuplicate(path, kept string) error {
+	return fmt.Errorf(
+		"%s: not loaded: its name matches %s in any case; delete or rename one of the two files",
+		path,
+		kept,
+	)
 }
 
 func ServerDirFiles(configDir string) ([]string, error) {

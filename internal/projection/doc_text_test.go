@@ -172,7 +172,8 @@ func keptRunes(t *testing.T, summary any, dotted string) int {
 	if !ok {
 		t.Fatalf("%q is %T, want a string", dotted, summary)
 	}
-	return utf8.RuneCountInString(text)
+	kept, _, _ := strings.Cut(text, " [mini cut")
+	return utf8.RuneCountInString(kept)
 }
 
 func childAt(t *testing.T, value any, segment string) any {

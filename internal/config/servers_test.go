@@ -89,7 +89,7 @@ func TestLoadServers(t *testing.T) {
 		{
 			name: "inline projections reached through a merge key apply",
 			files: map[string]string{
-				"servers/merged.yaml": "base: &base\n  projections:\n    t:\n      include_only: [merged]\n<<: *base\ncommand: echo\n",
+				"servers/merged.yaml": "<<:\n  projections:\n    t:\n      include_only: [merged]\ncommand: echo\n",
 			},
 			wantLoaded: []string{"merged"},
 			check: func(t *testing.T, servers config.Servers) {
@@ -101,7 +101,7 @@ func TestLoadServers(t *testing.T) {
 		{
 			name: "projection options merge with explicit fields taking precedence",
 			files: map[string]string{
-				"servers/svc.yaml": "command: echo\nbase: &base\n  include_only: [inherited]\n  exclude: [removed]\nprojections:\n  t:\n    <<: *base\n    include_only: [explicit]\n",
+				"servers/svc.yaml": "command: echo\nprojections:\n  base: &base\n    include_only: [inherited]\n    exclude: [removed]\n  t:\n    <<: *base\n    include_only: [explicit]\n",
 			},
 			wantLoaded: []string{"svc"},
 			check: func(t *testing.T, servers config.Servers) {
@@ -119,7 +119,7 @@ func TestLoadServers(t *testing.T) {
 		{
 			name: "malformed inherited projection block remains a projection error",
 			files: map[string]string{
-				"servers/svc.yaml": "base: &base\n  projections: {t: {include_only: 5}}\n<<: *base\ncommand: echo\n",
+				"servers/svc.yaml": "<<:\n  projections: {t: {include_only: 5}}\ncommand: echo\n",
 			},
 			wantLoaded: []string{"svc"},
 			check:      wantUnprojected("svc", "svc.yaml"),
@@ -140,7 +140,7 @@ func TestLoadServers(t *testing.T) {
 		{
 			name: "direct projections replace inherited projections during load",
 			files: map[string]string{
-				"servers/svc.yaml": "base: &base\n  projections: {t: {include_only: [merged]}, u: {include_only: [merged]}}\nprojections: {t: {include_only: [own]}}\n<<: *base\ncommand: echo\n",
+				"servers/svc.yaml": "<<:\n  projections: {t: {include_only: [merged]}, u: {include_only: [merged]}}\nprojections: {t: {include_only: [own]}}\ncommand: echo\n",
 			},
 			wantLoaded: []string{"svc"},
 			check: func(t *testing.T, servers config.Servers) {
@@ -192,7 +192,7 @@ func TestLoadServers_projectionOptionErrorNamesToolAndDiscardsSiblingRules(t *te
 	testutil.WriteFile(
 		t,
 		filepath.Join(dir, "servers/svc.yaml"),
-		"command: echo\nbase: &base\n  passthrough: [cursor]\nprojections:\n  good: {include_only: [id]}\n  bad:\n    <<: *base\n",
+		"command: echo\nprojections:\n  good: {include_only: [id]}\n  bad:\n    <<: {passthrough: [cursor]}\n",
 	)
 
 	servers := mustLoadServers(t, dir)
@@ -409,7 +409,11 @@ func TestLoadServers_twoFilesDifferingOnlyInCase_loadsTheFirstAndReportsTheOther
 	if len(servers.Broken) != 1 || servers.Broken[0].ServerName != "github" {
 		t.Fatalf("Broken = %+v; want github reported as a duplicate", servers.Broken)
 	}
-	testutil.ErrorContains(t, servers.Broken[0].Err, "matches GitHub.yaml in any case")
+	testutil.ErrorContains(
+		t,
+		servers.Broken[0].Err,
+		"github.yaml: not loaded: its name matches GitHub.yaml in any case",
+	)
 }
 
 func TestLoadServers_aYMLServerFile_isReportedAsIgnoredWithoutAffectingYAMLServers(t *testing.T) {

@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.2.0 — unreleased
+
+**Before you upgrade:** some settings have new names. mini doesn't convert your old files, and it now refuses settings it doesn't know, so change the old names first. [Upgrade from v0.1](docs/troubleshooting.md#upgrade-from-v01) shows how.
+
+- **Renamed settings** — `permissions.hidden` and `visible` are now one line per tool, such as `delete_file: disabled` under `permissions.tools`. `string_limits`, `array_limits` and `default_string_limit` are now `text_limits`, `list_limits` and `default_text_limit`.
+- **Misspelled settings are refused** — mini names the line to fix instead of ignoring it. A running server keeps its previous settings meanwhile. A mistake in `config.yaml` makes mini use its default settings, and one in a trimming rule turns off only that server's trimming.
+- **Your agent can set up a server with you** — ask it which tools to keep and what to trim, or copy the prompt from the server's page. `mini call --projection` tries a trimming rule without saving it.
+- **Long documents stay whole** — a result's one long text keeps up to 25,000 characters instead of 2,000. Where mini does cut text, a mark such as `[mini cut 2969 chars]` shows it.
+- **Clearer logins** — `mini auth` is now `mini login`, and your agent can start a login too. When a server such as GitHub needs a token instead, mini says so and links to the steps.
+- **More time for slow servers** — a server that has to download first gets up to 1 minute to start, and a tool call gets 55 seconds instead of 30. `handshake_timeout` and `tool_timeout` change these limits.
+- **Removed** — `mini completion`, and the `--from-*` options of `mini add`. To import servers, use `mini init --from`.
+
 ## v0.1.1 — 2026-12-07
 
 - **Straight to a server's tools after signing in** — when `mini init` runs a login, the browser lands on that server's tools. The page says the server is connected at once and shows a loading card while its tools are listed, then fades the tools card in.

@@ -136,13 +136,15 @@ func (sc *ServerConfig) checkNetworkCap(path string, network time.Duration) erro
 
 type serverFields ServerConfig
 
+type serverFile struct {
+	serverFields `yaml:",inline"`
+	Projections  yaml.Node `yaml:"projections"`
+}
+
 // UnmarshalYAML records a mistake in projections in ProjectionsErr instead of returning it, so it
 // costs the server only its projections.
 func (sc *ServerConfig) UnmarshalYAML(value *yaml.Node) error {
-	var file struct {
-		serverFields `yaml:",inline"`
-		Projections  yaml.Node `yaml:"projections"`
-	}
+	var file serverFile
 	if err := value.Decode(&file); err != nil {
 		return err
 	}
@@ -223,6 +225,9 @@ func decodeServerFile(path, name string, data []byte) (*ServerConfig, error) {
 	var s ServerConfig
 	if err := yaml.Unmarshal(data, &s); err != nil {
 		return nil, parseFailure(path, err)
+	}
+	if err := refuseUnknownSettings(data, &serverFile{}); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	s.Name = name
 	if s.ProjectionsErr != nil {

@@ -126,7 +126,7 @@ permissions:
 
 ## 6. Check that it worked
 
-**Terminal:** always check, because mini ignores most misspelled settings and tool names in the file without an error. mini picks up the file in about 5 seconds, with no restart.
+**Terminal:** always check, because mini accepts a misspelled tool name without an error. An unknown setting makes mini refuse the whole file, a mistake under `projections` drops only that server's trimming rules, and `mini status` says what to fix. mini picks up the file in about 5 seconds, with no restart.
 
 ```bash
 mini ls S        # the tools that are off are gone, and the last line counts them

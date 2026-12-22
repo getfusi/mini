@@ -143,7 +143,7 @@ mini works with any MCP server, and ships with [extra trimming rules](internal/d
 - **Turning tools off:** switch a tool to Disabled or back to Enabled, then Apply. mini saves the change to `servers/github.yaml`, and your agents' tool list changes right away, with no reconnect.
 - **Trying a tool:** expand it, open Try it, fill in the arguments and Run it to see what your agent would get back, and how many tokens mini saved.
 - **Getting help from your agent:** copy the prompt on the page into your agent. It helps you choose which tools to keep and what to trim.
-- **When something's wrong:** if the server is still connecting, needs a login, or can't start, the page says so and what to do.
+- **When something's wrong:** if the server is still connecting, needs a login or a token, or can't start, the page says so and what to do.
 
 The page is private to you: it runs on `127.0.0.1` and opens with a one-time link.
 

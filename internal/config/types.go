@@ -233,7 +233,7 @@ type ServerConfig struct {
 	// HandshakeTimeout is the deadline for each handshake with this upstream, at startup, on
 	// reconnect and for per-session dials: subprocess spawn (stdio) or initialize (HTTP) through
 	// the first tools/list.
-	// Default "30s", "0" = no deadline.
+	// Default "30s", or "1m" when mini connects a command server in the background. "0" = no deadline.
 	HandshakeTimeout string `yaml:"handshake_timeout,omitempty"`
 
 	// DisableRetryOnRateLimit disables mini's automatic 429/503 retry for this server.

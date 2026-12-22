@@ -8,7 +8,11 @@ There are three ways to make changes:
 - **Your agent.** Ask it to help you configure a server in mini. Agents that load skills from MCP servers get mini's guide for this on their own. For any other agent, copy the prompt from the config page, or paste in the link to [the guide](https://mini.getfusi.com/docs/configure-server.md).
 - **The server files.** Each server has a file, `~/.mini/servers/SERVER.yaml`, that you can edit in any text editor. The file name must end in `.yaml`. mini ignores a `.yml` file, and `mini status` tells you to rename it.
 
-mini picks up changes to server files within a few seconds, with no restart. If you misspell a setting, mini ignores it and tells you, on the server's page and when you run `mini ls SERVER`. A mistake in `permissions` is stricter: mini doesn't load the file until you fix it.
+mini picks up changes to server files within a few seconds, with no restart.
+
+Check your spelling. If a server's file has a setting mini doesn't know, mini refuses the whole file. A server that's already running keeps its previous settings until you fix the file or restart mini. Any other server stays off until you fix it. A mistake under `projections` affects only that server's trimming rules, and the server still works.
+
+To check a file, run `mini ls SERVER`. It names the line or the setting to fix.
 
 ```
 ~/.mini/
@@ -114,7 +118,7 @@ projections:
       body: 0           # a single issue's body, however long
 ```
 
-A text that mini cuts ends with a mark, like `[mini cut the remaining 2969 characters]`, which comes on top of the cap. The result also gets a `__mini` note that says what was cut, and your agent can fetch the rest with `read`. mini skips a cut that would save less than the note costs, so a trimmed result is never longer than the original.
+A text that mini cuts ends with a mark, like `[mini cut 2969 chars]`, which comes on top of the cap. The result also gets a `__mini` note that says what was cut, and your agent can fetch the rest with `read`. mini skips a cut that would save less than the note costs, so a trimmed result is never longer than the original.
 
 `list_limits` keeps the first items of a list, the same way:
 
@@ -149,7 +153,7 @@ response_format: json        # json, or toon for a more compact text format
 log_level: info              # debug, info, warn or error
 ```
 
-Changes to `config.yaml` take effect after `mini daemon restart`.
+Changes to `config.yaml` take effect after `mini daemon restart`. If the file has a setting mini doesn't know, mini ignores the whole file and uses its default settings. `mini status` then says so and names the line.
 
 ## Trimming rules
 
@@ -161,6 +165,7 @@ Changes to `config.yaml` take effect after `mini daemon restart`.
 | `list_limits` | Keeps the first items of lists with this name. `default` applies to every list. |
 | `strip_markup: true` | Strips HTML and Markdown from every string. |
 | `format` | `json` or `toon` for this tool, overriding `response_format`. |
+| `alias` | Shows the tool to your agents under another name. In your terminal and the server file, keep using its original name. |
 
 Other settings in a server file:
 
@@ -168,6 +173,7 @@ Other settings in a server file:
 |---|---|
 | `enabled: false` | Turns the server off without removing it. |
 | `tool_timeout: 5m` | How long one tool call may take, such as `90s` or `5m`. The default is 55 seconds. `0` removes the limit. |
+| `handshake_timeout: 3m` | How long mini waits for the server to start and connect. The default is 30 seconds, or 1 minute when mini starts a local command in the background, since the first start may have to download it. `0` removes the limit. |
 | `permissions.tools` | `enabled` or `disabled` for each tool, by name. |
 | `permissions.new_tools: disabled` | Keeps tools without a line under `permissions.tools` disabled, including ones the server adds later. |
 

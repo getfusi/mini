@@ -129,9 +129,9 @@ Errors, logs, `mini status` and the config page show a server or OAuth URL as `t
 `mini config SERVER` opens a page for one server, served by the daemon:
 
 - It listens on `127.0.0.1` on a random port, only while a link or session is live, and closes the port once the last one expires.
-- The link carries a one-time token in its fragment. The token works once, within a minute, and is exchanged for a bearer that the page keeps in the tab's `sessionStorage`; the page then drops the token from its address bar. A session lasts an hour after the user's last action, and never more than 8 hours.
+- The link carries a one-time token in its fragment. The token works once, within 10 minutes, and is exchanged for a bearer that the page keeps in the tab's `sessionStorage`; the page then drops the token from its address bar. A session lasts an hour after the user's last action, and never more than 8 hours.
 - Every request must name the page's own `Host`, carry no `Origin` other than the page's, and post only `application/json`. That rejects DNS rebinding, cross-site requests and form posts from other sites open in the same browser. The page sends a strict `Content-Security-Policy`, `Referrer-Policy: no-referrer` and `X-Content-Type-Options: nosniff`.
-- A session can list, hide, show and run only the servers its link was opened for. Running a tool uses the user's credentials, so the bearer is as sensitive as the user's tokens.
+- A session can list, enable, disable and run only the servers its link was opened for. Running a tool uses the user's credentials, so the bearer is as sensitive as the user's tokens.
 
 ### Opening the browser
 

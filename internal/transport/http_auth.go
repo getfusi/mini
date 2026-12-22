@@ -45,7 +45,7 @@ func isUnauthorized(err error) bool {
 	return errors.As(err, &uerr)
 }
 
-// ErrReauthRequired marks failures that only `mini login <server>` can fix.
+// ErrReauthRequired marks failures that retrying can't fix: the user has to log in again or add a token.
 var ErrReauthRequired = errors.New("login required")
 
 // ReauthorizationError wraps cause with the remedy users should run.

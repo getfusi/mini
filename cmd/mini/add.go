@@ -232,6 +232,10 @@ func connectAndAuthorizeIfNeeded(configDir, name string, out io.Writer) {
 	if !sc.UsesOAuthLogin() {
 		return
 	}
+	if ops.NeedsToken(sc) {
+		printNotice(out, "%s\n", ops.TokenStep(name, config.ServerPath(configDir, name)))
+		return
+	}
 	authorizeServer(authorizeParams{configDir: configDir, name: name, sc: sc, out: out})
 }
 

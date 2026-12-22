@@ -68,6 +68,9 @@ func (s *Server) statusReport() map[string]any {
 	if msg := s.settingsProblem(); msg != "" {
 		report["settings_error"] = msg
 	}
+	if servers, err := config.LoadServers(s.configDir); err == nil && servers.HasProblems() {
+		report["source_errors"] = sourceErrorTexts(servers.Problems())
+	}
 	return report
 }
 

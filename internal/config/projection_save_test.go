@@ -17,7 +17,6 @@ func TestEditServerFile_changesOnlyWhatDiffersFromTheFile(t *testing.T) {
 command: mini
 
 env: ["TOKEN=${TOKEN}"]
-custom: keep
 permissions:
   tools: {drop: disabled}   # too risky
 projections:
@@ -48,7 +47,7 @@ projections:
 		t.Errorf("the save changed settings outside first:\nbefore %+v\nafter  %+v", before, after)
 	}
 	data := string(testutil.ReadFile(t, path))
-	for _, kept := range []string{"# work token, not personal", "custom: keep", "# too risky", "# keep ids", "include_only: [id]"} {
+	for _, kept := range []string{"# work token, not personal", "# too risky", "# keep ids", "include_only: [id]"} {
 		if !strings.Contains(data, kept) {
 			t.Errorf("saved file lost %q:\n%s", kept, data)
 		}
@@ -91,13 +90,13 @@ func TestEditServerFile_rules(t *testing.T) {
 		},
 		{
 			name:      "projections written as an alias of this rule alone become a block of their own",
-			file:      "command: mini\nrules: &rules {first: {exclude: [secret]}}\nprojections: *rules\n",
+			file:      "command: mini\n<<: {projections: &rules {first: {exclude: [secret]}}}\nprojections: *rules\n",
 			requested: &ProjectionConfig{IncludeOnly: []string{"id"}},
 			want:      map[string]*ProjectionConfig{"first": {IncludeOnly: []string{"id"}}},
 		},
 		{
 			name:      "a rule merged into projections is replaced by one of its own",
-			file:      "command: mini\nrules: &rules\n  first: {alias: public_first, exclude: [secret]}\nprojections:\n  <<: *rules\n",
+			file:      "command: mini\nprojections:\n  <<: {first: {alias: public_first, exclude: [secret]}}\n",
 			requested: &ProjectionConfig{Exclude: []string{"hidden"}},
 			want:      map[string]*ProjectionConfig{"first": {Exclude: []string{"hidden"}}},
 		},
@@ -136,11 +135,11 @@ func TestEditServerFile_refusesFilesItCannotEditSafely(t *testing.T) {
 		{name: "a malformed trailing document", file: "command: mini\n---\nprivate: [broken\n"},
 		{
 			name: "projections inherited through a merge key",
-			file: "base: &base\n  projections: {other: {exclude: [secret]}}\n<<: *base\ncommand: mini\n",
+			file: "<<: {projections: {other: {exclude: [secret]}}}\ncommand: mini\n",
 		},
 		{
 			name: "projections written as an alias that also holds other rules",
-			file: "command: mini\nrules: &rules {first: {exclude: [secret]}, other: {exclude: [private]}}\nprojections: *rules\n",
+			file: "command: mini\n<<: {projections: &rules {first: {exclude: [secret]}, other: {exclude: [private]}}}\nprojections: *rules\n",
 		},
 		{
 			name: "a rule another tool shares through an anchor",
@@ -149,7 +148,7 @@ func TestEditServerFile_refusesFilesItCannotEditSafely(t *testing.T) {
 		{
 			name:     "a deletion that would expose an inherited rule",
 			deleting: true,
-			file:     "command: mini\nbase: &base\n  projections: {first: {exclude: [inherited]}}\n<<: *base\nprojections: {first: {exclude: [direct]}}\n",
+			file:     "command: mini\n<<: {projections: {first: {exclude: [inherited]}}}\nprojections: {first: {exclude: [direct]}}\n",
 		},
 	}
 	for _, tc := range cases {

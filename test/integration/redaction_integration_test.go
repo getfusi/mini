@@ -92,12 +92,19 @@ func TestIntegrationRedaction_connectFailure_showsNoCredentials(t *testing.T) {
 	out := redactionDaemon(t, config.ServerConfig{URL: credentialedURL(closed, "/mcp")})
 
 	agent := connect(t, out.cfg)
-	out.add("config status", configStatus(agent))
+	var status string
+	waitFor(t, "config status to say why the server is down", func() bool {
+		status = configStatus(agent)
+		return strings.Contains(status, "Nothing is answering at")
+	})
+	out.add("config status", status)
+	toolError, _ := agent.execToolAllowError("svc", "get_item", nil)
+	out.add("tool_error", toolError)
 	out.cli("status")
 	out.cli("ls", "svc")
 
-	if !strings.Contains(strings.Join(out.seen, "\n"), "127.0.0.1") {
-		t.Fatalf("no output named the server, so the connect failure was never shown: %q", out.seen)
+	if !strings.Contains(toolError, closed) {
+		t.Fatalf("tool_error = %q, want it to name the server that is down", toolError)
 	}
 	out.assertNoCredentials()
 }
@@ -280,17 +287,32 @@ func TestIntegrationRedaction_tokenRefreshFailure_showsNoCredentials(t *testing.
 
 func TestIntegrationRedaction_malformedServerFile_showsNoCredentials(t *testing.T) {
 	t.Parallel()
+	for name, tc := range map[string]struct{ settings, wantError string }{
+		"an unquoted * starts an alias, and yaml's error repeats its whole name": {
+			"headers:\n  Authorization: *" + credentialSentinel + "\n", "unknown anchor",
+		},
+		"a missing space makes the token part of a setting's name": {
+			"auth: {type: bearer, token:" + credentialSentinel + "}\n", "unknown setting on line 2",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			checkBrokenServerFileShowsNoCredentials(t, tc.settings, tc.wantError)
+		})
+	}
+}
+
+func checkBrokenServerFileShowsNoCredentials(t *testing.T, settings, wantError string) {
+	t.Helper()
 	srv := mcptest.NewHTTP(t, mcptest.Upstream{Tools: []mcptest.Tool{{Name: "get_item"}}})
 	out := redactionDaemon(t, config.ServerConfig{URL: srv.URL + "/mcp"})
 	waitForDaemonServersConnected(t, out.cfg)
 	agent := connect(t, out.cfg)
 	page := openSvcConfigPage(t, out.cfg)
 
-	// An unquoted * starts an alias, and yaml's error repeats its whole name.
-	testutil.WriteFile(t, config.ServerPath(out.cfg, "svc"),
-		"url: "+srv.URL+"/mcp\nheaders:\n  Authorization: *"+credentialSentinel+"\n")
+	testutil.WriteFile(t, config.ServerPath(out.cfg, "svc"), "url: "+srv.URL+"/mcp\n"+settings)
 	waitFor(t, "the daemon to log the broken file", func() bool {
-		return strings.Contains(out.daemonOut.String(), "unknown anchor")
+		return strings.Contains(out.daemonOut.String(), wantError)
 	})
 	for _, action := range []string{"get_config", "update_config", "reload", "status"} {
 		args := map[string]any{"action": action}
@@ -312,9 +334,11 @@ func TestIntegrationRedaction_malformedServerFile_showsNoCredentials(t *testing.
 	out.add("config page Apply", string(applied))
 	out.cli("status")
 	out.cli("ls", "svc")
+	out.cli("test")
+	out.cli("call", "svc", "get_item", "{}")
 
-	if !strings.Contains(string(applied), "unknown anchor") {
-		t.Fatalf("Apply = %s, want it to say the file doesn't parse", applied)
+	if !strings.Contains(string(applied), wantError) {
+		t.Fatalf("Apply = %s, want it to say %q", applied, wantError)
 	}
 	out.assertNoCredentials()
 }

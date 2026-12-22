@@ -1,10 +1,15 @@
 package config
 
 import (
+	"bytes"
+	"cmp"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 
@@ -52,6 +57,9 @@ func loadMainConfig(dir string) (*Config, error) {
 	path := MainConfigPath(dir)
 	if parseErr := yaml.Unmarshal(data, cfg); parseErr != nil {
 		return nil, fmt.Errorf("parse config %s: %w", path, parseErr)
+	}
+	if unknownErr := refuseUnknownSettings(data, &Config{}); unknownErr != nil {
+		return nil, fmt.Errorf("%s: %w", path, unknownErr)
 	}
 	responseDir, err := expandEnvValue("response_dir", cfg.ResponseDir, os.LookupEnv)
 	if err != nil {
@@ -111,4 +119,34 @@ func DefaultConfigDir() (string, error) {
 		return "", fmt.Errorf("resolve user home directory: %w", err)
 	}
 	return filepath.Join(home, ".mini"), nil
+}
+
+var unknownFieldLine = regexp.MustCompile(`^line (\d+): field `)
+
+func refuseUnknownSettings(data []byte, known any) error {
+	decoder := yaml.NewDecoder(bytes.NewReader(data))
+	decoder.KnownFields(true)
+	var failure *yaml.TypeError
+	// data already decodes into known, so strict decoding can only add unknown settings.
+	if !errors.As(decoder.Decode(known), &failure) {
+		return nil
+	}
+	var lines []string
+	for _, text := range failure.Errors {
+		if found := unknownFieldLine.FindStringSubmatch(text); found != nil {
+			lines = append(lines, found[1])
+		}
+	}
+	// Give the line, not the key, because YAML reads a token as a key in {token:abc}.
+	return fmt.Errorf("unknown setting on %s; fix the spelling or delete it", listLines(lines))
+}
+
+func listLines(lines []string) string {
+	slices.SortFunc(lines, func(a, b string) int { return cmp.Or(len(a)-len(b), strings.Compare(a, b)) })
+	lines = slices.Compact(lines)
+	last := len(lines) - 1
+	if last < 1 {
+		return "line " + strings.Join(lines, "")
+	}
+	return "lines " + strings.Join(lines[:last], ", ") + " and " + lines[last]
 }

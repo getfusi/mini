@@ -68,7 +68,7 @@ github  http       ok                                                       41
 linear  http       error: linear is not logged in; run `mini login linear`  -
 ```
 
-Every server should say `ok`. If one doesn't, its error says what to do. See [Troubleshooting](troubleshooting.md) if your agent doesn't show mini's tools.
+Every server should say `ok`. If one doesn't, its error says what to do. A server that runs as a command on your computer, such as one that starts with `npx`, may need up to a minute the first time, while it downloads. See [Troubleshooting](troubleshooting.md) if your agent doesn't show mini's tools.
 
 ## Next
 

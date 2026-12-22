@@ -29,6 +29,7 @@ const (
 	StateConnecting State = "connecting"
 	StateReady      State = "ready"
 	StateNeedsLogin State = "needs_login"
+	StateNeedsToken State = "needs_token"
 	StateFailed     State = "failed"
 	StateDisabled   State = "disabled"
 )

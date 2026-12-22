@@ -10,6 +10,7 @@ import (
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/configui"
 	"github.com/getfusi/mini/internal/invoke"
+	"github.com/getfusi/mini/internal/ops"
 	"github.com/getfusi/mini/internal/transport"
 )
 
@@ -40,8 +41,9 @@ type startupFailure interface {
 type (
 	connectedStatus  struct{}
 	connectingStatus struct{}
-	delayedStatus    struct{ missingCommand string }
+	delayedStatus    struct{ missingCommand, problem string }
 	needsLoginStatus struct{}
+	needsTokenStatus struct{ serverFile string }
 	needsEnvStatus   struct {
 		envVars      []string
 		shellProblem string
@@ -53,14 +55,20 @@ func (connectedStatus) startupStatus()   {}
 func (connectingStatus) startupStatus()  {}
 func (delayedStatus) startupStatus()     {}
 func (needsLoginStatus) startupStatus()  {}
+func (needsTokenStatus) startupStatus()  {}
 func (needsEnvStatus) startupStatus()    {}
 func (notTrustedStatus) startupStatus()  {}
 func (needsLoginStatus) startupFailure() {}
+func (needsTokenStatus) startupFailure() {}
 func (needsEnvStatus) startupFailure()   {}
 func (notTrustedStatus) startupFailure() {}
 
 func (needsLoginStatus) logMessage() string {
 	return "upstream needs a login, not retrying"
+}
+
+func (needsTokenStatus) logMessage() string {
+	return "upstream needs a token, not retrying"
 }
 
 func (needsEnvStatus) logMessage() string {
@@ -86,7 +94,9 @@ func (u *upstreamServer) startupStateLocked(now time.Time) startupState {
 	case now.Before(u.windowEnd()):
 		return startupState{status: connectingStatus{}}
 	}
-	return startupState{status: delayedStatus{missingCommand: commandNotOnPath(u.cfg, u.lastConnectErr)}}
+	return startupState{status: delayedStatus{
+		missingCommand: commandNotOnPath(u.cfg, u.lastConnectErr), problem: plainProblem(u.lastConnectErr),
+	}}
 }
 
 func commandNotOnPath(sc config.ServerConfig, connectErr error) string {
@@ -94,6 +104,14 @@ func commandNotOnPath(sc config.ServerConfig, connectErr error) string {
 		return sc.Command
 	}
 	return ""
+}
+
+func plainProblem(connectErr error) string {
+	var plain *invoke.PlainError
+	if errors.As(connectErr, &plain) {
+		return plain.Msg
+	}
+	return "" // leave out a server's own text, because agents read this and it could instruct them
 }
 
 func (u *upstreamServer) windowEnd() time.Time { return u.holdStartedAt.Add(startupHold) }
@@ -110,7 +128,7 @@ func (st startupState) phase() startupPhase {
 		return phaseConnecting
 	case delayedStatus:
 		return phaseDelayed
-	case needsLoginStatus, needsEnvStatus, notTrustedStatus:
+	case needsLoginStatus, needsTokenStatus, needsEnvStatus, notTrustedStatus:
 		return phaseFailed
 	}
 	return phaseFailed
@@ -118,7 +136,10 @@ func (st startupState) phase() startupPhase {
 
 func terminalStartupFailure(err error) (startupFailure, bool) {
 	var unset *config.UnsetEnvError
+	var needsToken *ops.NeedsTokenError
 	switch {
+	case errors.As(err, &needsToken):
+		return needsTokenStatus{serverFile: needsToken.File}, true
 	case errors.Is(err, transport.ErrReauthRequired):
 		return needsLoginStatus{}, true
 	case errors.Is(err, invoke.ErrAgentCommandNotAllowed):
@@ -149,7 +170,7 @@ func (s *Server) classifyStartup(upstreams []*upstreamServer) (map[string]*upstr
 		switch state.status.(type) {
 		case connectingStatus:
 			report.starting = append(report.starting, u.cfg.Name)
-		case delayedStatus, needsLoginStatus, needsEnvStatus, notTrustedStatus:
+		case delayedStatus, needsLoginStatus, needsTokenStatus, needsEnvStatus, notTrustedStatus:
 			report.unavailable[u.cfg.Name] = map[string]any{"state": state.phase(), "reason": state.reason(u.cfg.Name)}
 		case connectedStatus:
 		}
@@ -158,7 +179,7 @@ func (s *Server) classifyStartup(upstreams []*upstreamServer) (map[string]*upstr
 	return ready, report
 }
 
-// Agents read these, so they never include the upstream error: it can hold credentials.
+// Agents read these, so leave out an upstream error's own text: it can hold credentials.
 func (st startupState) reason(name string) string {
 	switch status := st.status.(type) {
 	case connectedStatus:
@@ -170,6 +191,8 @@ func (st startupState) reason(name string) string {
 		return status.reason(name)
 	case needsLoginStatus:
 		return status.reason(name)
+	case needsTokenStatus:
+		return ops.TokenStepForAgent(name, status.serverFile)
 	case needsEnvStatus:
 		return status.reason(name)
 	case notTrustedStatus:
@@ -188,6 +211,11 @@ func (status delayedStatus) reason(name string) string {
 				"Ask the user to put the command's full path in the server's file, which mini applies within seconds, "+
 				"or to install it where mini can find it and then %s.",
 			name, status.missingCommand, restartMini)
+	}
+	if status.problem != "" {
+		return fmt.Sprintf(
+			"server %q can't connect: %s Tell the user; mini keeps trying and connects once it's fixed.",
+			name, status.problem)
 	}
 	return fmt.Sprintf(
 		"server %q hasn't connected yet; mini keeps trying in the background. "+
