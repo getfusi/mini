@@ -60,7 +60,9 @@ test("a failed Apply keeps the changes and shows why", async () => {
   api.queue("/api/apply", apiError(409, "conflict", "mini won't rewrite linear.yaml"));
   await user.click(toolSwitch("get_team"));
   await user.click(applyButton());
-  expect((await screen.findByRole("alert")).textContent).toBe("mini won't rewrite linear.yaml");
+  await screen.findByRole("alert");
+  await pollNow(api);
+  expect(screen.getByRole("alert").textContent).toBe("mini won't rewrite linear.yaml");
   expect(toolSwitch("get_team").getAttribute("aria-checked")).toBe("false");
   expect(applyButton()).toBeTruthy();
 });
@@ -104,6 +106,25 @@ test("Apply waits while the saved settings changed outside the page, until the u
   expect(screen.getByText("Now disabled:").textContent).toBe("Now disabled: get_team");
   expect(screen.getByText("Now enabled:").textContent).toBe("Now enabled: save_issue");
   expect(applyButton()).toHaveProperty("disabled", false);
+});
+
+test("a save refused for a mistake in the file says so until it's fixed, and keeps the staged change", async () => {
+  const { api, user } = await openUnfoldedList(linear());
+  await user.click(toolSwitch("get_team"));
+  api.view = { ...linear(), config_problem: { detail: "bad tool_timeout", uses_previous: true } };
+  api.queue("/api/apply", apiError(422, "file_has_mistake", "Fix linear.yaml first; nothing was saved."));
+  await user.click(applyButton());
+  expect((await screen.findByRole("alert")).textContent).toBe("Fix linear.yaml first; nothing was saved.");
+  await pollNow(api);
+  expect(screen.getByRole("alert")).toBeTruthy();
+
+  api.view = linear();
+  await pollNow(api);
+
+  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  expect(toolSwitch("get_team").getAttribute("aria-checked")).toBe("false");
+  await user.click(applyButton());
+  await screen.findByText("Saved. Agents see the change now.");
 });
 
 test("Discard drops every staged change", async () => {

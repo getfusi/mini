@@ -162,7 +162,11 @@ export function changedUnderneath(before: Permissions, after: Permissions): bool
   return newTools !== null || tools.length > 0;
 }
 
-export type Phase = { kind: "idle" } | { kind: "applying" } | { kind: "saved" } | { kind: "failed"; message: Message };
+export type Phase =
+  | { kind: "idle" }
+  | { kind: "applying" }
+  | { kind: "saved" }
+  | { kind: "failed"; message: Message; untilFileFixed?: boolean };
 
 export interface EditorState {
   edits: Edits;
@@ -194,13 +198,15 @@ type EditAction =
 
 type DiscardAction = { type: "discard" };
 
+type FailedAction = { type: "failed"; message: Message; untilFileFixed?: boolean };
+
 export type EditorAction =
   | EditAction
   | DiscardAction
   | { type: "offered"; server: ServerView }
   | { type: "review"; server: ServerView }
   | { type: "applying" | "applied" | "settled" | "refused" }
-  | { type: "failed"; message: Message };
+  | FailedAction;
 
 // A reducer, so each action starts from the latest state however quickly actions arrive.
 export function editor(state: EditorState, action: EditorAction): EditorState {
@@ -223,10 +229,14 @@ export function editor(state: EditorState, action: EditorAction): EditorState {
     case "settled":
       return state.phase.kind === "saved" ? { ...state, phase: IDLE } : state;
     case "failed":
-      return { ...state, phase: { kind: "failed", message: action.message } };
+      return { ...state, phase: failedPhase(action) };
     default:
       return state;
   }
+}
+
+function failedPhase({ type: kind, ...failure }: FailedAction): Phase {
+  return { kind, ...failure };
 }
 
 function edited(state: EditorState, action: EditAction | DiscardAction): EditorState {
@@ -244,8 +254,10 @@ function editsAfter(edits: Edits, action: EditAction): Edits {
 // A server that isn't ready lists no tools, which says nothing about which ones went away.
 function offered(state: EditorState, server: ServerView): EditorState {
   if (server.state !== "ready") return state;
+  const fixed = state.phase.kind === "failed" && state.phase.untilFileFixed && !server.config_problem;
+  const current = fixed ? { ...state, phase: IDLE } : state;
   const { edits, dropped } = withoutVanishedTools(server, state.edits);
-  return dropped.length > 0 ? { ...state, edits, dropped } : state;
+  return dropped.length > 0 ? { ...current, edits, dropped } : current;
 }
 
 function withEdits(state: EditorState, server: ServerView, edits: Edits): EditorState {
