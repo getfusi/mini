@@ -56,8 +56,7 @@ func (s *Server) handleProxyCall(ctx context.Context, call toolCallRequest, sess
 }
 
 func (s *Server) lookupCallTarget(server, tool string) (*upstreamServer, *registry.ToolEntry, error) {
-	// Before the permission check: a server replaced after this refuses the call, so it can't reach a replacement
-	// that has the tool disabled.
+	// Before the permission check, so the call can't reach a replacement that has the tool disabled.
 	upstream, upstreamErr := s.getUpstream(server)
 	entry, err := s.lookupTool(server, tool)
 	if err != nil {

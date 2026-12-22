@@ -50,9 +50,9 @@ func TestReplace_underAFreeName_leavesALoginStartedForItRunning(t *testing.T) {
 
 func TestProxyCall_whenTheServerIsReplacedMidCall_reachesNeitherServer(t *testing.T) {
 	for _, tc := range []struct {
-		name     string
-		mode     config.SessionMode
-		clockUse int // which reading of the clock the replacement happens at
+		name               string
+		mode               config.SessionMode
+		replaceOnClockRead int
 	}{
 		{"shared, while the tool is looked up", config.SessionModeShared, 1},
 		{"per_session, while the tool is looked up", config.SessionModePerSession, 1},
@@ -81,7 +81,7 @@ func TestProxyCall_whenTheServerIsReplacedMidCall_reachesNeitherServer(t *testin
 			session := newSession(srv.clock)
 			defer session.Close()
 			var replacement *transport.FakeConnection
-			hooked.onUse(tc.clockUse, func() { replacement = start() })
+			hooked.onUse(tc.replaceOnClockRead, func() { replacement = start() })
 
 			result, err := srv.handleProxyCall(t.Context(), toolCallRequest{Name: "svc__delete"}, session)
 			if err != nil {

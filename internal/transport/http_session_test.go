@@ -68,6 +68,7 @@ func TestHTTPSession_400ToAToolCall_isResentOnlyWhenItSaysTheSessionIsUnknown(t 
 	}{
 		{"Python SDK's unknown session", "Bad Request: No valid session ID provided", 2},
 		{"TypeScript SDK's unknown session", rpcError("null", "Bad Request: Server not initialized"), 2},
+		{"an unknown session, with a trailing newline", "Invalid session ID\n", 2},
 		{"plain text about the arguments", "title is required", 1},
 		{"JSON that isn't JSON-RPC", `{"error":"title is required"}`, 1},
 		{"a tool's own text about a session", "Session not found in the calendar, created a new one", 1},
@@ -100,6 +101,22 @@ func TestHTTPSession_400ToAToolCall_isResentOnlyWhenItSaysTheSessionIsUnknown(t 
 				t.Errorf("call = %v, want the server's own 400", err)
 			}
 		})
+	}
+}
+
+func TestHTTPSession_unclear400ToAToolsList_isResentInANewSession(t *testing.T) {
+	m := newSessionFake()
+	srv := testutil.Serve(t, func(w http.ResponseWriter, r *http.Request) {
+		if peekRPCMethod(r) == "tools/list" && r.Header.Get("Mcp-Session-Id") == "s1" {
+			http.Error(w, "stale connection", http.StatusBadRequest)
+			return
+		}
+		m.handle(w, r)
+	})
+	conn := mustLegacyHTTPConn(t, HTTPConnectionConfig{URL: srv.URL})
+
+	if _, err := conn.Call(t.Context(), "tools/list", nil); err != nil {
+		t.Errorf("tools/list = %v, want success in a new session", err)
 	}
 }
 

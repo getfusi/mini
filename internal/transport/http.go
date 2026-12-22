@@ -45,7 +45,7 @@ type HTTPConnection struct {
 
 // SessionExpiredError is a 404 to a session-bearing request, which MCP Streamable HTTP §Session Management answers
 // with re-initialize. A 400 that doesn't answer the request is treated the same, because some servers answer a session
-// they no longer know with 400. A tools/call is sent again only when the 400 names the session as the problem.
+// they no longer know with 400.
 type SessionExpiredError struct {
 	SessionID  string
 	BadRequest *HTTPStatusError
