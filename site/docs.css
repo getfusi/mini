@@ -38,7 +38,7 @@
 .prose p, .prose ul, .prose ol, .prose table, .prose blockquote { margin: 14px 0 0; }
 .prose ul, .prose ol { padding-left: 24px; }
 .prose li + li { margin-top: 6px; }
-.prose li > pre { margin-top: 10px; }
+.prose li > pre, .prose li > .code-block { margin-top: 10px; }
 .prose blockquote { padding: 10px 16px; border-left: 3px solid var(--primary); border-radius: 0 10px 10px 0; background: var(--surface); }
 .prose h2 + p, .prose h3 + p { margin-top: 0; }
 .table-scroll { margin: 14px 0 0; overflow-x: auto; }
@@ -48,6 +48,9 @@
 /* The site's code background is the page's own color in dark, so docs code sits on the surface instead. */
 .prose pre { border: 1px solid var(--line); background: var(--surface); }
 .prose pre code { font-size: 13.5px; }
+.code-block { display: flex; align-items: flex-start; margin-top: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.prose .code-block pre { flex: 1; min-width: 0; margin: 0; border: 0; background: none; }
+.code-block .copy { margin: 5px; }
 .prose :not(pre) > code { border: 1px solid var(--line); background: var(--surface); }
 .prose td code { white-space: nowrap; }
 .prose :target { scroll-margin-top: 16px; }
@@ -108,4 +111,8 @@
   .prose { padding: 0; }
   .prose td code { white-space: normal; overflow-wrap: anywhere; }
   .prose h1 { font-size: 32px; }
+}
+@media (max-width: 640px) {
+  .code-block { flex-wrap: wrap; justify-content: flex-end; }
+  .prose .code-block pre { flex-basis: 100%; }
 }

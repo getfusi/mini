@@ -1,5 +1,5 @@
 // docsgen renders the public docs (docs/*.md and their sections) into mini.getfusi.com/docs/ at build
-// time, so the site serves plain HTML with no script. It also gives the home page its shared header
+// time, so the pages read in full without script. It also gives the home page its shared header
 // and footer, and writes the 404 page, sitemap.xml and robots.txt. It is its own module so mini's
 // binary doesn't carry a Markdown renderer.
 //
