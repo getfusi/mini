@@ -20,6 +20,20 @@ func (e *HTTPStatusError) Error() string {
 	return fmt.Sprintf("http %s: status %d: %s", e.Method, e.StatusCode, e.Body)
 }
 
+// Compares the whole message, because a tool that has already run can mention a session in its own 400.
+func (e *HTTPStatusError) saysSessionUnknown() bool {
+	message := e.Body
+	if e.RPC != nil {
+		message = e.RPC.Message
+	}
+	switch strings.TrimPrefix(strings.ToLower(strings.TrimSpace(message)), "bad request: ") {
+	case "no valid session id provided", "no valid session id", "invalid or missing session id",
+		"invalid session id", "session not found", "server not initialized":
+		return true
+	}
+	return false
+}
+
 func (c *HTTPConnection) parsePostBody(body []byte, requestID any) (json.RawMessage, error) {
 	messages, err := splitHTTPMessages(body)
 	if err != nil {

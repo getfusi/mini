@@ -45,7 +45,7 @@ type HTTPConnection struct {
 
 // SessionExpiredError is a 404 to a session-bearing request, which MCP Streamable HTTP §Session Management answers
 // with re-initialize. A 400 that doesn't answer the request is treated the same, because some servers answer a session
-// they no longer know with 400.
+// they no longer know with 400. A tools/call is sent again only when the 400 names the session as the problem.
 type SessionExpiredError struct {
 	SessionID  string
 	BadRequest *HTTPStatusError
@@ -63,6 +63,10 @@ func (e *SessionExpiredError) Unwrap() error {
 		return nil
 	}
 	return e.BadRequest
+}
+
+func (e *SessionExpiredError) safeToResend() bool {
+	return e.BadRequest == nil || e.BadRequest.Method != "tools/call" || e.BadRequest.saysSessionUnknown()
 }
 
 // UnauthorizedError carries the WWW-Authenticate header from a 401 response so callers

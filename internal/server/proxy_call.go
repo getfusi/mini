@@ -32,7 +32,7 @@ func (s *Server) handleProxyCall(ctx context.Context, call toolCallRequest, sess
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", errInvalidParams, err)
 	}
-	entry, err := s.lookupTool(server, tool)
+	upstream, entry, err := s.lookupCallTarget(server, tool)
 	if notReady := (errServerNotReady{}); errors.As(err, &notReady) {
 		return notReady.env, nil
 	}
@@ -44,6 +44,7 @@ func (s *Server) handleProxyCall(ctx context.Context, call toolCallRequest, sess
 		return nil, err
 	}
 	return s.proxyCallUpstream(ctx, proxyCallParams{
+		Upstream: upstream,
 		Server:   server,
 		Tool:     entry.ToolName.UpstreamName,
 		Params:   req.Args,
@@ -52,6 +53,17 @@ func (s *Server) handleProxyCall(ctx context.Context, call toolCallRequest, sess
 		Controls: req.Controls,
 		MRTR:     call.mrtr(),
 	})
+}
+
+func (s *Server) lookupCallTarget(server, tool string) (*upstreamServer, *registry.ToolEntry, error) {
+	// Before the permission check: a server replaced after this refuses the call, so it can't reach a replacement
+	// that has the tool disabled.
+	upstream, upstreamErr := s.getUpstream(server)
+	entry, err := s.lookupTool(server, tool)
+	if err != nil {
+		return nil, nil, err
+	}
+	return upstream, entry, upstreamErr
 }
 
 type proxyRequest struct {
@@ -145,6 +157,7 @@ func rejectUnknownControls(value any) error {
 }
 
 type proxyCallParams struct {
+	Upstream *upstreamServer
 	Server   string
 	Tool     string
 	Params   map[string]any
@@ -155,13 +168,9 @@ type proxyCallParams struct {
 }
 
 func (s *Server) proxyCallUpstream(ctx context.Context, p proxyCallParams) (any, error) {
-	upstream, err := s.getUpstream(p.Server)
-	if err != nil {
-		return nil, err
-	}
 	raw, latencyMs, toolErr := s.dispatchRaw(
 		ctx,
-		dispatchParams{Upstream: upstream, Tool: p.Tool, Args: p.Params, Session: p.Session, MRTR: p.MRTR},
+		dispatchParams{Upstream: p.Upstream, Tool: p.Tool, Args: p.Params, Session: p.Session, MRTR: p.MRTR},
 	)
 	raw = resultForClient(raw, p.MRTR)
 	if errors.Is(toolErr, invoke.ErrInputRequired) && p.MRTR != nil {
@@ -172,7 +181,7 @@ func (s *Server) proxyCallUpstream(ctx context.Context, p proxyCallParams) (any,
 		p.Session.recordCall(latencyMs, 0, true)
 		return proxyToolFailure(p, raw, toolErr)
 	}
-	return s.proxyRespond(proxyReply{Call: p, Upstream: upstream, Raw: raw, LatencyMs: latencyMs})
+	return s.proxyRespond(proxyReply{Call: p, Raw: raw, LatencyMs: latencyMs})
 }
 
 func (s *Server) proxyRespond(reply proxyReply) (any, error) {
@@ -182,13 +191,12 @@ func (s *Server) proxyRespond(reply proxyReply) (any, error) {
 		return nil, err
 	}
 	saved := int64(response.EstimateTokensRaw(reply.Raw) - response.EstimateTokensRaw(out))
-	reply.Upstream.recordTokensSaved(reply.Call.Session, reply.LatencyMs, saved)
+	reply.Call.Upstream.recordTokensSaved(reply.Call.Session, reply.LatencyMs, saved)
 	return upstreamResult(out), nil
 }
 
 type proxyReply struct {
 	Call      proxyCallParams
-	Upstream  *upstreamServer
 	Raw       json.RawMessage
 	LatencyMs int64
 	ProjCfg   *config.ProjectionConfig
