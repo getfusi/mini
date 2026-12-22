@@ -10,8 +10,7 @@ When `mini init` finishes, it lists each server that still needs a step:
 | Line | What to do |
 |---|---|
 | needs a login | Run `mini login NAME`. |
-| needs a token or key | Add a token to the server's file. See [Tokens and API keys](#tokens-and-api-keys). |
-| needs your own OAuth app | Register an app with the provider. See [Your own OAuth app](#your-own-oauth-app). |
+| needs a token or key | Add a token to the server's file. See [Tokens and API keys](#tokens-and-api-keys). If the provider offers only OAuth apps, see [Your own OAuth app](#your-own-oauth-app). |
 | needs VAR, which isn't set | The server's file uses `${VAR}`. Export it and run `mini daemon restart`, or write its value into the file. |
 | turned mini away (401) | The server refused the token in its file. Replace it with a working one. |
 
@@ -21,7 +20,7 @@ When `mini init` finishes, it lists each server that still needs a step:
 mini login linear
 ```
 
-mini opens your browser on the provider's login page, and prints the link in case the browser doesn't open. After you approve, the browser comes back to mini on `http://localhost:6464/callback`, then the terminal prints `logged in to linear` and the browser opens linear's page in mini, which says it's connected and how many of its tools are enabled; press Review there to choose which ones your agents see. If mini isn't running yet, `mini login` starts it, as an agent would. mini waits 15 minutes for you to finish. If that runs out, it says so and prints the command to try again. Logins come back on the same port, so starting another cancels one still waiting, and its terminal says so.
+mini opens your browser on the provider's login page, and prints the link in case the browser doesn't open. After you approve, the browser comes back to mini on `http://localhost:6464/callback` (port 3118 for Slack), then the terminal prints `logged in to linear` and the browser opens linear's page in mini, which says it's connected and how many of its tools are enabled; press Review there to choose which ones your agents see. If mini isn't running yet, `mini login` starts it, as an agent would. mini waits 15 minutes for you to finish. If that runs out, it says so and prints the command to try again. Logins come back on the same port, so starting another cancels one still waiting, and its terminal says so.
 
 `mini add` and `mini init` start the same login for a server that needs one, and the browser lands on the server's page the same way. `mini init` saves the servers it adds when it finishes, except one you log in to, which it saves as the login starts so that mini can run the login and show the server's page. If you quit init, it keeps those servers whose login finished and removes the rest. If mini can't start, the login still works, but the browser stops on the login page.
 
@@ -96,21 +95,23 @@ You can also write the token into the file directly. mini writes server files re
 
 ## Your own OAuth app
 
-A few providers don't let mini register itself. Their file from `mini init` holds placeholder credentials and a comment with setup steps:
+A few providers don't let mini register itself. mini's catalog doesn't include them, but you can add one with `mini add NAME --no-connect --url URL` and use an app you create with the provider:
 
 1. In the provider's developer settings, create an OAuth app with the redirect URI `http://localhost:6464/callback`, exactly. If the provider offers an app type for MCP clients, pick it, and enable the scopes its MCP guide lists.
-2. In the server's file, uncomment the `auth:` block and fill in the client ID and, if the app has one, the client secret and the issuer:
+2. In the server's file, add an `auth:` block with the client ID and, if the app has one, the client secret and the issuer:
 
    ```yaml
    auth:
        type: oauth2
        issuer: <authorization server issuer>
        client_id: 1209876543210
-       client_secret: ${ASANA_CLIENT_SECRET}
+       client_secret: ${ACME_CLIENT_SECRET}
    ```
 
    The issuer must match the provider's authorization server exactly, including any path or trailing slash. An app without a client secret can leave it out: mini logs in where the server's login runs, shows that site when the login starts, and from then on refuses a login run anywhere else.
 3. Run `mini login NAME`.
+
+When `mini init` imports a server from Claude Code that uses your own app, it keeps the client ID and port. Claude Code doesn't store the secret where mini can read it, so if the app has one, add `client_secret` and `issuer` yourself.
 
 If port 6464 is taken, set `auth.callback_port` to another port and register that one in the redirect URI instead. If the provider rejects the redirect URI, compare it with the `redirect_uri` in the link `mini login` prints.
 

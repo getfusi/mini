@@ -46,7 +46,7 @@
 
 <sub>An illustration of mini's GitHub settings, not a measurement.</sub>
 
-When mini cuts text, the result says what it cut, and the agent can fetch the rest with mini's `read` tool. Full responses are stored for a while so the agent doesn't have to repeat the request. Small cuts that wouldn't pay for that note aren't made. Excluding a field saves tokens; it doesn't hide data from your agent. To keep a tool's data from your agents, disable the tool.
+When mini cuts text, the result says what it cut, and the agent can fetch the rest with mini's `read` tool. Full responses are stored for a while so the agent doesn't have to repeat the request. Small cuts that wouldn't pay for that note aren't made. Excluding a field saves tokens; it doesn't hide data from your agent. To keep a tool's data from your agents, disable the tool, and block mini's `config` tool in your agent's settings so the agent can't turn it back on.
 
 The full docs are on [mini.getfusi.com/docs](https://mini.getfusi.com/docs/), and in [docs/](docs/) here.
 
@@ -133,7 +133,7 @@ mini add atlassian --url https://mcp.atlassian.com/v2/mcp
 
 To skip the `mini init` questions, use `mini init --import` (every agent found), `mini init --from cursor` (one agent or config file), or `mini init --add linear,sentry` (catalog servers). These leave logins and agent configs alone and print what's left to do.
 
-mini ships with default projections for popular tools including GitHub, Slack, Linear and Atlassian. You can see all [the bundled settings here](internal/defaults/projections/).
+mini ships with default projections for GitHub, Atlassian, Dropbox and Notion. Every other server gets mini's default text limits. You can see [the bundled settings here](internal/defaults/projections/).
 
 ## See and manage a server's tools
 
@@ -142,6 +142,7 @@ mini ships with default projections for popular tools including GitHub, Slack, L
 - **After a login:** the page says the server is connected, then sums up its tools by kind, with the list folded behind Review. `mini config` shows the list straight away. Either way, each kind starts folded; click its heading to open it.
 - **Turning tools off:** switch a tool to Disabled or back to Enabled, then Apply. mini saves the change to `servers/github.yaml`, and your agents' tool list changes right away, with no reconnect.
 - **Trying a tool:** expand it, fill in its arguments and Run it to see what your agent would get back, and how many tokens mini saved.
+- **Getting help from your agent:** copy the prompt on the page into your agent. It helps you choose which tools to keep and what to trim.
 - **When something's wrong:** if the server is still connecting, needs a login, or can't start, the page says so and what to do.
 
 The page is private to you: it runs on `127.0.0.1` and opens with a one-time link.
@@ -181,7 +182,7 @@ auth:
   token: "${GITHUB_TOKEN}"
 projections:
   list_issues:
-    string_limits:
+    text_limits:
       body: 1500     # cap each issue body at 1,500 chars
 ```
 

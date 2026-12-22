@@ -26,7 +26,7 @@ After you upgrade mini, the next agent chat replaces an older mini that's still 
 
 `mini login` waits 15 minutes for the browser to come back. If it runs out, the terminal says so and prints the command to run again, such as `mini login linear`. The browser shows its own error page then, because mini has stopped listening.
 
-If the browser page says the login link is old, it came from an earlier attempt. Run `mini login NAME` again and use the new page.
+If the browser says the page is from an earlier or different login, use the newest login tab, or run `mini login NAME` again.
 
 ## Your agent doesn't see mini's tools
 
@@ -40,10 +40,12 @@ Your agent sees tools named `SERVER__TOOL`, such as `github__list_issues`.
 
 ## Common errors
 
-- **`needs a login`**, **`NAME is not logged in`** or **`needs a new login`**: run `mini login NAME`.
-- **`unauthorized`**: the server rejected the token in its file, or the file has none. See [Tokens and API keys](logins.md#tokens-and-api-keys).
+- **`needs a login`**, **`NAME is not logged in`** or **`needs a new login`**: run `mini login NAME`. If the server uses a token instead, as GitHub does, add the token to its file. See [Tokens and API keys](logins.md#tokens-and-api-keys).
+- **`turned mini away (401)`**: the server refused the token in its file. Replace it with a working one.
 - **`NAME isn't set where mini runs`**: a variable the server file uses isn't set for mini. Set it, then run `mini daemon restart` from that terminal.
 - **`${NAME} isn't expanded`**: variables only work in `headers`, `env`, `auth.token` and `auth.client_secret`.
+- **`didn't finish within tool_timeout`**: the tool took longer than the limit, 55 seconds unless you changed it. Set a longer `tool_timeout`, such as `tool_timeout: 5m`, in the server's file.
+- **`servers/NAME.yml is ignored`**: rename the file so it ends in `.yaml`.
 - **`no client_id configured and server provides no registration endpoint`**: the provider doesn't let mini register itself. Use a token if it offers one, or [your own OAuth app](logins.md#your-own-oauth-app).
 - **A call fails with 403 or 404**: the token lacks access to that repository or resource.
 

@@ -39,11 +39,11 @@ mini writes logins and the files it creates so only your user can read them. The
 
 - Agents reach mini through a socket only your user can open, and each connection proves itself with a token mini keeps in `~/.mini`.
 - The config page runs on `127.0.0.1` and opens with a one-time link.
-- During a browser login, mini listens on `localhost:6464` until the provider sends you back, or for 15 minutes.
+- During a browser login, mini listens on `localhost:6464` (3118 for Slack) until the provider sends you back, or for 15 minutes.
 
 ## What your agents can change
 
-Your agents can use mini's `config` tool to change a tool's trimming rule, or to add and remove servers. A server an agent adds is marked `agent_added: true` in its file and gets stricter checks: mini won't connect it to private network addresses, won't run a local command for it unless you allow that, and won't take a login, headers or environment variables from the agent. To stop agents changing your servers, block the `config` tool in your agent's permission settings.
+Your agents can use mini's `config` tool to turn a server's tools on or off, change how results are trimmed, start a login, and add or remove servers. A server an agent adds is marked `agent_added: true` in its file and gets stricter checks: mini won't connect it to private network addresses, won't run a local command for it unless you allow that, and won't take login settings, headers or environment variables from the agent. To stop agents changing your servers or turning tools back on, block the `config` tool in your agent's permission settings.
 
 Disabling a tool keeps it out of your agents' tool lists, and calls to it fail. For every other tool, your agent's own approval settings decide what runs without asking.
 

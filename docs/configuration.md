@@ -1,11 +1,12 @@
 # Configuring mini
 
-You choose what reaches your agents: which fields each tool's results keep, how long text may run, and which tools your agents see at all. mini comes with settings for GitHub, Slack, Linear and Atlassian to start from, and you can change any of them.
+You choose what reaches your agents: which fields each tool's results keep, how long text may run, and which tools your agents see at all. mini comes with settings for GitHub, Atlassian, Dropbox and Notion to start from, and you can change any of them.
 
-There are two ways to make changes:
+There are three ways to make changes:
 
 - **The config page.** Run `mini config SERVER` to see a server's tools in your browser, turn them on or off, and try a call.
-- **The server files.** Each server has a file, `~/.mini/servers/SERVER.yaml`, that you can edit in any text editor.
+- **Your agent.** Ask it to help you configure a server in mini. Agents that load skills from MCP servers get mini's guide for this on their own. For any other agent, copy the prompt from the config page, or paste in the link to [the guide](https://mini.getfusi.com/docs/configure-server.md).
+- **The server files.** Each server has a file, `~/.mini/servers/SERVER.yaml`, that you can edit in any text editor. The file name must end in `.yaml`; mini ignores a `.yml` file, and `mini status` tells you to rename it.
 
 mini picks up changes to server files within a few seconds, with no restart.
 
@@ -16,6 +17,8 @@ mini picks up changes to server files within a few seconds, with no restart.
   internal/                # logins, stored results and logs, managed by mini
 ```
 
+Capital letters don't matter in server names: `mini ls GitHub` and `mini ls github` list the same tools.
+
 ## See what a tool sends back
 
 ```bash
@@ -24,7 +27,7 @@ mini config github
 
 This opens GitHub's page in your browser. It lists every tool with its description and arguments, and a filter narrows a long list. Expand a tool, fill in its arguments and press Run to see the result your agent would get, and roughly how many tokens it takes with and without mini's trimming.
 
-From the terminal, `mini call` shows the same result, and `-r` shows the server's untrimmed result:
+From the terminal, `mini call` shows the trimmed result and what was cut, and `-r` shows the server's untrimmed result:
 
 ```bash
 mini call github list_issues '{"owner":"golang","repo":"go","perPage":3}'
@@ -45,7 +48,7 @@ permissions:
   hidden: [delete_file, merge_pull_request]
 ```
 
-Your agents never see a disabled tool, and a call to one fails. For the tools they do see, your agent's own approval settings still decide what runs without asking.
+Your agents never see a disabled tool, and a call to one fails. An agent can turn tools on and off too, with mini's `config` tool. To prevent that, block `config` in your agent's permission settings. For enabled tools, your agent's own approval settings still decide what runs without asking.
 
 ## Keep new tools off until you enable them
 
@@ -81,53 +84,64 @@ A path starts at the top of the result. `[]` steps into every item of a list, so
 A dropped field is left out of the result. When the result gets a `__mini` note, the note lists the field and `read` can fetch it.
 
 > [!NOTE]
-> Dropping saves tokens; it doesn't keep data from your agent. To do that, disable the tool.
+> Dropping saves tokens; it doesn't keep data from your agent. To do that, [disable the tool](#disable-a-tool).
 
 To keep only some fields instead, use `include_only`. It keeps the listed top-level fields, or each item's fields when the result is a list:
 
 ```yaml
 projections:
-  list_issues:
+  list_pull_requests:
     include_only: [number, title, state, labels, updated_at]
 ```
 
 ## Cap long text
 
-Every string is capped at 2,000 characters unless a rule says otherwise, except the one long text block or file in a tool's answer, which is capped at 25,000. `string_limits` sets a cap for any field with that name, at any depth:
+When a result has one long text, such as a page, a file or a single issue, mini keeps up to 25,000 characters of it. mini cuts any other text at 2,000 characters: text inside a list, or each text when a result has several long ones.
+
+`text_limits` sets your own cap for any field with that name, at any depth:
 
 ```yaml
 projections:
   list_issues:
-    string_limits:
+    text_limits:
       body: 1500        # each issue's body in a list
   issue_read:
-    string_limits:
-      body: 25000       # a single issue's body; 0 means no cap
+    text_limits:
+      body: 0           # a single issue's body, however long
 ```
 
 When mini cuts text, the result says so in a `__mini` note, and your agent can fetch the rest with `read`. mini skips a cut that would save less than the note costs, so a trimmed result is never longer than the original.
 
-`array_limits` keeps the first items of a list, the same way:
+`list_limits` keeps the first items of a list, the same way:
 
 ```yaml
 projections:
   list_issues:
-    array_limits:
+    list_limits:
       labels: 5         # the first 5 labels of each issue
 ```
 
+## Try a rule before you save it
+
+`mini call --projection` uses a rule for one call and saves nothing. Write the rule as JSON:
+
+```bash
+mini call github list_issues '{"owner":"golang","repo":"go","perPage":3}' --projection '{"text_limits":{"body":500}}'
+```
+
+It replaces the tool's saved rule for that call, so include the parts of the saved rule you want to keep.
+
 ## Change the defaults
 
-A rule under `"*"` applies to every tool on that server. Settings in `~/.mini/config.yaml` apply to every server:
+A rule under `"*"` applies to every tool on that server that has no rule of its own. Settings in `~/.mini/config.yaml` apply to every server:
 
 ```yaml
 # ~/.mini/config.yaml
-default_string_limit: 2000   # cap for every string; 0 means no cap
+default_text_limit: 2000     # cap for text; 0 means no caps at all, except your own rules
+doc_text_limit: 25000        # cap for a result's one long text; 0 means it gets default_text_limit
 response_format: json        # json, or toon for a more compact text format
 log_level: info              # debug, info, warn or error
 ```
-
-The one long text block or file in a tool's answer gets 25,000 characters instead of `default_string_limit`.
 
 Changes to `config.yaml` take effect after `mini daemon restart`.
 
@@ -137,8 +151,8 @@ Changes to `config.yaml` take effect after `mini daemon restart`.
 |---|---|
 | `exclude` | Removes fields by path. |
 | `include_only` | Keeps only these top-level fields, or each item's fields in a list. |
-| `string_limits` | Caps text in fields with this name, at any depth. `0` means no cap. |
-| `array_limits` | Keeps the first items of lists with this name. `default` applies to every list. |
+| `text_limits` | Caps text in fields with this name, at any depth. `0` means no cap. |
+| `list_limits` | Keeps the first items of lists with this name. `default` applies to every list. |
 | `strip_markup: true` | Strips HTML and Markdown from every string. |
 | `format` | `json` or `toon` for this tool, overriding `response_format`. |
 
@@ -147,7 +161,7 @@ Other settings in a server file:
 | Setting | What it does |
 |---|---|
 | `enabled: false` | Turns the server off without removing it. |
-| `tool_timeout: 5m` | How long a call may take. The default is 55 seconds. `0` removes the limit. |
+| `tool_timeout: 5m` | How long one tool call may take, such as `90s` or `5m`. The default is 55 seconds. `0` removes the limit. |
 | `permissions.hidden` | Tools disabled for your agents. |
 | `permissions.new_tools: hidden` | Keeps tools the server adds later disabled; list the enabled tools under `permissions.visible`. |
 
@@ -163,9 +177,11 @@ A trimmed result carries a `__mini` note with a `file` and the paths that were c
     "msg": "Response filtered, some fields were excluded or truncated, use read(<file>, <jq filter>) to fetch full values.",
     "file": "1794658721344",
     "excluded": [".structuredContent | .[].user.avatar_url"],
-    "truncated": [{ "path": ".structuredContent | .[1].body", "chars": 1933 }]
+    "truncated": [{ "path": ".structuredContent | .[].body", "at": [0, 2], "chars": 7012 }]
   }
 }
 ```
 
-Your agent calls `read` with that `file` and a listed path to get the full value. mini keeps full results in `~/.mini/internal/responses/` for a day (`response_ttl` in `config.yaml`), and deletes the oldest first once they pass 500 MB (`response_disk_budget_mb`). A result mini didn't change has no note and isn't stored.
+Here mini shortened `body` in two items of the list. `at` says which, counting from 0, and `chars` is how many characters it cut in total. For a shortened list, `items` says how many items it left out.
+
+Your agent calls `read` with that `file` and a listed path to get the full value. For one item, it puts the item's number in the path, as in `.[2].body`. mini keeps full results in `~/.mini/internal/responses/` for a day (`response_ttl` in `config.yaml`), and deletes the oldest first once they pass 500 MB (`response_disk_budget_mb`). A result mini didn't change has no note and isn't stored.
