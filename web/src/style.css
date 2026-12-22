@@ -772,7 +772,7 @@ pre {
 }
 
 .configure-prompt {
-  margin-top: 24px;
+  margin-top: 36px;
   color: var(--muted);
   font-size: 14px;
 }

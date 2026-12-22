@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from "@testing-library/preact";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/preact";
 import { expect, onTestFinished, test, vi } from "vitest";
 import type { ServerView } from "../api/types.ts";
 import { readyServer } from "../testing/fake_api.ts";
@@ -193,13 +193,18 @@ test("a staged change survives a refresh that fails and a reconnect that lists n
 const CONFIGURE_LINEAR = "Help me configure linear in mini. Follow https://mini.getfusi.com/docs/configure-server.md";
 
 test("the copy button puts the server's configure prompt on the clipboard, says so, then goes back", async () => {
-  const { user } = renderApp(linear());
-  const button = await screen.findByRole("button", { name: "Copy prompt" });
-  await user.click(button);
+  useFakeClock();
+  renderApp(linear());
+  let button!: HTMLElement;
+  await untilShown(() => (button = screen.getByRole("button", { name: "Copy prompt" })));
+  fireEvent.click(button);
+  await untilShown(() => expect(button.textContent).toBe("Copied"));
   expect(await navigator.clipboard.readText()).toBe(CONFIGURE_LINEAR);
-  await waitFor(() => expect(button.textContent).toBe("Copied"));
   expect(screen.getByText("Copied", { ignore: "button" }).getAttribute("aria-live")).toBe("polite");
-  await waitFor(() => expect(button.textContent).toBe("Copy"), { timeout: 3000 });
+  await advance(1999);
+  expect(button.textContent).toBe("Copied");
+  await advance(1);
+  expect(button.textContent).toBe("Copy");
 });
 
 test("a refused copy leaves the prompt on the page and says how to copy it by hand", async () => {
