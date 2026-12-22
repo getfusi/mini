@@ -19,6 +19,9 @@ type SourceError struct {
 	Path       string
 	ServerName string
 	Err        error
+	// Rule and Line locate a mistake in projections; either may be unknown.
+	Rule string
+	Line int
 }
 
 // LoadServers fails only when it can't list the server files: an empty result must mean no servers,

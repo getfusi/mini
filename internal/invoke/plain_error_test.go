@@ -75,6 +75,11 @@ func TestPlainConnectError_commonFailures_readAsOneSentenceWithTheURL(t *testing
 			"5xx", &transport.HTTPStatusError{Method: "initialize", StatusCode: 502},
 			serverURL + " had a problem on its side (502). Try again later.",
 		},
+		{
+			"5xx on a later page of the tool list",
+			fmt.Errorf("%w: page 2: %w", transport.ErrToolListCutShort, &transport.HTTPStatusError{StatusCode: 502}),
+			"Couldn't get the full tool list. " + serverURL + " had a problem on its side (502). Try again later.",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			chain := fmt.Errorf("list tools from example: http server/discover: %w", tc.err)

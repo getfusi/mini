@@ -247,6 +247,47 @@ test("after a sign-in the configure prompt comes with the tools, once the greeti
   expect(screen.getByRole("button", { name: "Copy prompt" })).toBeTruthy();
 });
 
+test("a trimming-rules mistake shows until it's fixed, and its details stay open when the page refreshes", async () => {
+  const config_problem = {
+    only_trimming_rules: true,
+    rule: "list_issues",
+    detail: "projection list_issues: bad format",
+  };
+  const { api, user } = renderApp(linear({ config_problem }));
+  expect(await screen.findByText("invalid config")).toBeTruthy();
+  await user.click(screen.getByText("Show details"));
+  api.queue("/api/server", linear({ config_problem: { ...config_problem, detail: "still wrong" } }));
+  await pollNow(api);
+  const detail = await screen.findByText(/still wrong/);
+  expect(detail.closest("details")?.open).toBe(true);
+  api.queue("/api/server", linear());
+  await pollNow(api);
+  expect(await screen.findByText("ready")).toBeTruthy();
+  expect(screen.queryByText("Show details")).toBeNull();
+});
+
+test("a server that isn't connected shows its trimming-rules mistake under its own status", async () => {
+  renderApp(linear({ state: "failed", config_problem: { only_trimming_rules: true, detail: "bad format" } }));
+  expect(await screen.findByText("failed")).toBeTruthy();
+  expect(screen.getByText(/^linear's trimming rules have a mistake/)).toBeTruthy();
+});
+
+test("after a sign-in, a mistake in the settings file shows above the tools card", async () => {
+  openedFrom("linear", { signIn: true });
+  renderApp(linear({ config_problem: { detail: "bad format", uses_previous: true } }));
+  await finishGreeting();
+  const problem = await screen.findByText(/^linear's settings file has a mistake/);
+  const card = screen.getByRole("region", { name: "Configure tools" });
+  expect(problem.compareDocumentPosition(card)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+});
+
+test("a rejected login shows above a mistake in the settings file, since it's what stops agents' calls", async () => {
+  renderApp(linear({ login_revoked: true, config_problem: { detail: "bad format", uses_previous: true } }));
+  const login = await screen.findByText(/^linear needs a new login/);
+  const problem = screen.getByText(/^linear's settings file has a mistake/);
+  expect(login.compareDocumentPosition(problem)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+});
+
 function useFakeClock(): void {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   onTestFinished(() => {

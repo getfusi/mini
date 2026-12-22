@@ -275,7 +275,7 @@ func checkHTTPCompletedAttempt(t *testing.T, outcome string) {
 		_ = json.NewDecoder(r.Body).Decode(&req)
 		requests <- capturedCancellationRequest{Request: req}
 		if req.Method == "tools/call" && outcome == "backoff" {
-			w.WriteHeader(http.StatusServiceUnavailable)
+			w.WriteHeader(http.StatusTooManyRequests)
 			return
 		}
 		if req.Method == "tools/call" && outcome == "rpc-error" {

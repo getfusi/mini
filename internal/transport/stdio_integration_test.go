@@ -106,6 +106,8 @@ func TestIntegrationStdioEnvironment_helper(t *testing.T) {
 	os.Exit(0)
 }
 
+const ignoresTermination = "trap '' TERM; echo ready >&2; exec sleep 60"
+
 const answersOnceThenIgnoresStdin = `read -r _; echo '{"jsonrpc":"2.0","id":1,"result":{}}'; exec sleep 30`
 
 func TestIntegrationStdioCallReturnsAtItsDeadlineWhenTheServerStopsReadingStdin(t *testing.T) {
@@ -215,13 +217,12 @@ func TestIntegrationStdioClose_terminatesASilentServerThatIgnoresItsClosedStdin(
 	testutil.WaitForReceive(t, conn.stderr.done, "the server to be terminated")
 }
 
-func TestIntegrationStdioClose_killsASilentServerStillRunningAtTheLimit(t *testing.T) {
+func TestIntegrationStdioClose_whileMiniKeepsRunningKillsASilentServerAtTheLimit(t *testing.T) {
 	t.Parallel()
 	fake := clock.NewFake()
 	logs := &gatedLog{writing: make(chan struct{}, 1), release: make(chan struct{})}
 	close(logs.release)
-	ignoresTermination := "trap '' TERM; echo ready >&2; exec sleep 60"
-	conn := startShell(t, shellParams{script: ignoresTermination, clock: fake, logs: logs})
+	conn := startShell(t, shellParams{script: ignoresTermination, clock: fake, logs: logs, longLived: true})
 	testutil.WaitForReceive(t, logs.writing, "the server to ignore SIGTERM")
 	closed := testutil.RunInBackground(conn.Close)
 	waitForTimers(t, fake, 1)
@@ -232,6 +233,29 @@ func TestIntegrationStdioClose_killsASilentServerStillRunningAtTheLimit(t *testi
 	waitForTimers(t, fake, 1)
 	fake.Advance(installFinishLimit)
 	testutil.WaitForReceive(t, conn.stderr.done, "the server to be killed at the limit")
+}
+
+func TestIntegrationStdioClose_inAOneShotCommandReturnsOnlyOnceASilentServerIsKilled(t *testing.T) {
+	t.Parallel()
+	fake := clock.NewFake()
+	logs := &gatedLog{writing: make(chan struct{}, 1), release: make(chan struct{})}
+	close(logs.release)
+	conn := startShell(t, shellParams{script: ignoresTermination, clock: fake, logs: logs})
+	testutil.WaitForReceive(t, logs.writing, "the server to ignore SIGTERM")
+	closed := testutil.RunInBackground(conn.Close)
+	waitForTimers(t, fake, 1)
+	fake.Advance(silentExitGrace)
+	waitForTimers(t, fake, 1)
+	select {
+	case <-closed:
+		t.Fatal("Close returned while the server was still running")
+	default:
+	}
+	fake.Advance(oneShotFinishLimit)
+	testutil.WaitForReceive(t, closed, "Close to kill the server")
+	if conn.cmd.ProcessState == nil {
+		t.Fatal("Close returned before the server was reaped")
+	}
 }
 
 func TestIntegrationStdioServer_canStillWriteToStderrOnceMinisEndIsGone(t *testing.T) {
@@ -292,6 +316,8 @@ type shellParams struct {
 	script string
 	logs   slog.Handler
 	clock  clock.Clock
+
+	longLived bool
 }
 
 func startShell(t *testing.T, p shellParams) *StdioConnection {
@@ -306,7 +332,7 @@ func startShell(t *testing.T, p shellParams) *StdioConnection {
 		p.clock = clock.NewFake()
 	}
 	conn, err := startSubprocess(context.Background(), StdioCommand{
-		Command: "sh", Args: []string{"-c", p.script}, Logger: slog.New(p.logs), Clock: p.clock,
+		Command: "sh", Args: []string{"-c", p.script}, Logger: slog.New(p.logs), Clock: p.clock, LongLived: p.longLived,
 	})
 	if err != nil {
 		t.Fatal(err)

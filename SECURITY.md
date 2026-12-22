@@ -74,7 +74,7 @@ HTTP header values containing CR, LF, or NUL characters are rejected by Go's `ne
 
 ### Local connections
 
-Agents connect to mini over stdio. The shared daemon listens on a Unix socket inside the private config directory. Its only TCP port is the config page's, on `127.0.0.1`, and only while a page link or session is live (see [Config page](#config-page)).
+Agents connect to mini over stdio. The shared daemon listens on a Unix socket in a directory only the current user can open (see [Daemon](#daemon)). Its only TCP port is the config page's, on `127.0.0.1`, and only while a page link or session is live (see [Config page](#config-page)).
 
 ### Session ID
 
@@ -143,7 +143,9 @@ OAuth logins return to `http://localhost:<port>/callback` ([RFC 8252](https://ww
 
 ## Daemon
 
-The daemon listens on `~/.mini/internal/daemon/daemon.sock`. The config directory is restricted to the current user, the socket is set to `0600`, and every request also needs the bearer token stored in `daemon.token`. Liveness is verified with an HTTP health check over the socket; a stale socket left by an unclean exit is reclaimed only after that check fails.
+The daemon listens on `~/.mini/internal/daemon/daemon.sock`. Each time it starts, the daemon restricts `internal/daemon/` to the current user (`0700`). The socket is set to `0600`, and every request also needs the bearer token stored in `daemon.token`. Liveness is verified with an HTTP health check over the socket; a stale socket left by an unclean exit is reclaimed only after that check fails.
+
+mini creates the config directory as `0700`, but doesn't change the permissions of one that already exists. If other users can read your `~/.mini`, they may be able to read a `config.yaml` or server file you created yourself, and any token in it. `chmod 700 ~/.mini` closes it to them.
 
 The daemon HTTP server sets `ReadHeaderTimeout: 5s` to prevent slowloris-style attacks. No `WriteTimeout` is set because per-call tool timeouts are enforced via `context.WithTimeout` — a fixed write timeout would silently truncate responses for tools with long but legitimate timeouts.
 

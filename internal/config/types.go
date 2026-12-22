@@ -236,8 +236,9 @@ type ServerConfig struct {
 	// Default "30s", or "1m" when mini connects a command server in the background. "0" = no deadline.
 	HandshakeTimeout string `yaml:"handshake_timeout,omitempty"`
 
-	// DisableRetryOnRateLimit disables mini's automatic 429/503 retry for this server.
-	// When true, rate-limit errors are returned immediately to the agent.
+	// DisableRetryOnRateLimit disables mini's automatic retry after a 429, and after a 503 to tool
+	// discovery, for this server. A tool call that gets a 503 is never retried.
+	// When true, these errors are returned immediately to the agent.
 	// Default false: mini retries with Retry-After back-off, hiding transient limits.
 	DisableRetryOnRateLimit bool `yaml:"disable_retry_on_rate_limit,omitempty"`
 

@@ -121,6 +121,9 @@ func (c *HTTPConnection) withSessionRecovery(
 		return result, err
 	}
 	c.compareAndResetSession(expiredErr.SessionID)
+	if !expiredErr.safeToResend() {
+		return nil, err
+	}
 	if _, initErr := c.ensureReady(ctx); initErr != nil {
 		return nil, initErr
 	}

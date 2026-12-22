@@ -326,19 +326,21 @@ func checkBrokenServerFileShowsNoCredentials(t *testing.T, settings, wantError s
 			"name": "config", "arguments": args,
 		})))
 	}
-	var applied json.RawMessage
+	var applied, shown json.RawMessage
 	page.do(pageRequest{
 		method: http.MethodPost, path: "/api/apply",
 		body: `{"tools":{"get_item":"disabled"},"loaded":{"new_tools":"enabled","tools":{}}}`,
 	}, &applied)
+	page.do(pageRequest{method: http.MethodGet, path: "/api/server"}, &shown)
 	out.add("config page Apply", string(applied))
+	out.add("config page", string(shown))
 	out.cli("status")
 	out.cli("ls", "svc")
 	out.cli("test")
 	out.cli("call", "svc", "get_item", "{}")
 
-	if !strings.Contains(string(applied), wantError) {
-		t.Fatalf("Apply = %s, want it to say %q", applied, wantError)
+	if !strings.Contains(string(shown), wantError) {
+		t.Fatalf("config page = %s, want it to say %q", shown, wantError)
 	}
 	out.assertNoCredentials()
 }

@@ -10,7 +10,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/getfusi/mini/internal/clock"
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/server"
 	"github.com/getfusi/mini/internal/testutil"
@@ -61,6 +63,28 @@ func TestProxy_MiniRead_InvalidFilterReturnsError(t *testing.T) {
 
 	if !rejected(resp) {
 		t.Errorf("expected error for invalid jq filter, got: %v", resp)
+	}
+}
+
+func TestRead_AFilterThatNeverEnds_IsStoppedAndAsksForASimplerOne(t *testing.T) {
+	cfg := configWithTempResponses(t)
+	testutil.WriteFile(t, filepath.Join(cfg.ResponseDir, "1750466675123.json"), `{"ok":true}`)
+	fc := clock.NewFake()
+	srv := newTestServer(t, server.Params{Config: cfg, Clock: fc})
+	var resp map[string]any
+	read := testutil.RunInBackground(func() error {
+		resp = serve(t, srv, callTool("read", map[string]any{"file": "1750466675123", "filter": "def f: f; f"}))
+		return nil
+	})
+	if err := fc.BlockUntilContext(t.Context(), responseCleanupTimer+1); err != nil {
+		t.Fatal("the filter never got a time limit:", err)
+	}
+
+	fc.Advance(5 * time.Second)
+
+	testutil.WaitForReceive(t, read, "read to stop the filter")
+	if text, _ := json.Marshal(resp); !rejected(resp) || !strings.Contains(string(text), "use a simpler filter") {
+		t.Errorf("read = %s, want an error that asks for a simpler filter", text)
 	}
 }
 

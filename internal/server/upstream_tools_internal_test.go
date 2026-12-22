@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -16,6 +17,9 @@ import (
 
 	"github.com/getfusi/mini/internal/clock"
 	"github.com/getfusi/mini/internal/config"
+	"github.com/getfusi/mini/internal/config/configtest"
+	"github.com/getfusi/mini/internal/configui"
+	"github.com/getfusi/mini/internal/mcptest"
 	"github.com/getfusi/mini/internal/transport"
 )
 
@@ -362,4 +366,112 @@ func TestReapplyAliases_duringARefreshPublish_doesNotRace(t *testing.T) {
 	})
 
 	wg.Wait() // the race detector fails the test on an unsynchronized read of the tool list
+}
+
+func TestToolsOnAPageThatFailedToRefreshStayDisabled(t *testing.T) {
+	s := newInternalTestServer(t)
+	sc := config.ServerConfig{
+		Name: "svc", Transport: "http", URL: upstreamFailingSecondPage(t, 2).URL,
+		Permissions: &config.PermissionsConfig{NewTools: config.PermissionDisabled},
+	}
+	configtest.WriteServer(t, s.configDir, sc)
+	if err := s.AddUpstream(t.Context(), sc); err != nil {
+		t.Fatal(err)
+	}
+	u := s.upstreams.get("svc")
+	u.refresher.request()
+	s.waitForUpstreamGoroutines()
+
+	_, err := configPageBackend{s}.ApplyPermissions("svc", configui.ApplyRequest{
+		Loaded: sc.Permissions, NewTools: config.PermissionEnabled,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.refresher.request()
+	s.waitForUpstreamGoroutines()
+
+	if !u.offers("second") {
+		t.Fatal("the refresh that worked didn't bring back the second page")
+	}
+	if _, err := s.lookupTool("svc", "second"); err == nil {
+		t.Error("enabling new tools turned on a tool the server already had")
+	}
+}
+
+func upstreamFailingSecondPage(t *testing.T, failingListing int32) *mcptest.Server {
+	var requests atomic.Int32
+	return mcptest.NewHTTP(t, mcptest.Upstream{
+		Methods: map[string]mcptest.Method{"tools/list": func(mcptest.Request) mcptest.Reply {
+			n := requests.Add(1)
+			switch {
+			case n%2 == 1:
+				return mcptest.Reply{
+					Result: map[string]any{"tools": []mcptest.Tool{{Name: "first"}}, "nextCursor": "2"},
+				}
+			case n == 2*failingListing:
+				return mcptest.Reply{Error: &mcptest.Error{Code: -32603, Message: "database is down"}}
+			}
+			return mcptest.Reply{Result: map[string]any{"tools": []mcptest.Tool{{Name: "second"}}}}
+		}},
+	})
+}
+
+func TestAListThatRepeatsACursorIsFetchedOncePerRead(t *testing.T) {
+	s := newInternalTestServer(t)
+	var pagingWorks atomic.Bool
+	upstream := mcptest.NewHTTP(t, mcptest.Upstream{
+		Methods: map[string]mcptest.Method{"tools/list": func(mcptest.Request) mcptest.Reply {
+			if pagingWorks.Load() {
+				return mcptest.Reply{Result: map[string]any{"tools": []mcptest.Tool{{Name: "first"}, {Name: "second"}}}}
+			}
+			return mcptest.Reply{Result: map[string]any{"tools": []mcptest.Tool{{Name: "first"}}, "nextCursor": "2"}}
+		}},
+	})
+	if err := s.AddUpstream(
+		t.Context(),
+		config.ServerConfig{Name: "svc", Transport: "http", URL: upstream.URL},
+	); err != nil {
+		t.Fatal(err)
+	}
+	agent := readyAgentStream(s)
+
+	const pagesPerFetch = 2
+	for reads := 1; reads <= 3; reads++ {
+		if got := readToolsList(s); !strings.Contains(got, "svc__first") {
+			t.Fatalf("tools/list = %s, want the tools the server gave", got)
+		}
+		s.waitForUpstreamGoroutines()
+		if got, want := upstream.Count("tools/list"), pagesPerFetch*(1+reads); got != want {
+			t.Fatalf("after %d reads the server got %d page requests, want %d: one fetch per read", reads, got, want)
+		}
+	}
+	if got := receiveCount(agent); got != 0 {
+		t.Errorf("fetching the same list again told agents %d times that it changed, want none", got)
+	}
+	pagingWorks.Store(true)
+	if got := readToolsList(s); !strings.Contains(got, "svc__second") {
+		t.Errorf("tools/list once paging works = %s, want the tool that was missing", got)
+	}
+}
+
+func TestStartup_aFailedToolsPageIsReportedAndRetried(t *testing.T) {
+	s, fc := newToolListTestServer(t)
+	s.start(config.ServerConfig{Name: "svc", Transport: "http", URL: upstreamFailingSecondPage(t, 1).URL})
+
+	failed := waitForPageView(t, s, func(v configui.ServerView) bool { return v.LastError != "" })
+	if want := "list tools from svc: couldn't get the full tool list: page 2: "; failed.State != configui.StateConnecting ||
+		!strings.HasPrefix(failed.LastError, want) ||
+		!strings.Contains(failed.LastError, "database is down") {
+		t.Errorf("after page 2 failed: %+v; want connecting, with an error starting %q", failed, want)
+	}
+	if err := fc.BlockUntilContext(t.Context(), 1); err != nil {
+		t.Fatal(err)
+	}
+	fc.Advance(time.Second)
+	s.WaitForOpenLoops()
+
+	if got := registeredToolNames(s); !slices.Equal(got, []string{"svc.first", "svc.second"}) {
+		t.Errorf("tools after the retry = %v, want both pages", got)
+	}
 }

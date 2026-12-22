@@ -10,9 +10,11 @@ There are three ways to make changes:
 
 mini picks up changes to server files within a few seconds, with no restart.
 
-Check your spelling. If a server's file has a setting mini doesn't know, mini refuses the whole file. A server that's already running keeps its previous settings until you fix the file or restart mini. Any other server stays off until you fix it. A mistake under `projections` affects only that server's trimming rules, and the server still works.
+Check your spelling. If a server's file has a mistake, such as a setting mini doesn't know, mini refuses the whole file. A server that's already running keeps its previous settings until you fix the file or restart mini. Any other server stays off until you fix it. A mistake under `projections` affects only that server's trimming rules, and the server still works.
 
-To check a file, run `mini ls SERVER`. It names the line or the setting to fix.
+While a running server's file has a mistake, its page says `invalid config` and what to fix. The page shows the tool settings in use, and can't save changes until you fix the file.
+
+To check your files, run `mini status`. It names the line or the setting to fix in each one. If the mistake is in a trimming rule, run `mini test` to see what's wrong with it.
 
 ```
 ~/.mini/

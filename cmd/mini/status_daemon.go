@@ -89,7 +89,7 @@ func printDaemonStatus(p daemonStatusParams) (bool, error) {
 	}
 	anyFailed := len(p.Servers.Broken) > 0
 	for _, sc := range p.Servers.Loaded {
-		row := daemonStatusRow(sc, p.Report)
+		row := withProjectionsProblem(daemonStatusRow(sc, p.Report))
 		if err := printStatusRow(w, row); err != nil {
 			return anyFailed, err
 		}

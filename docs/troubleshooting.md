@@ -6,7 +6,7 @@ Start with:
 mini status
 ```
 
-It shows `ok` or the error for each server, with what to do. When mini is running for your agents, this is what they see. Otherwise it checks each server from your terminal, and says so.
+It shows `ok`, a warning or an error for each server, with what to do. When mini is running for your agents, this is what they see. Otherwise it checks each server from your terminal, and says so.
 
 ## Restart mini
 
@@ -51,8 +51,8 @@ Until you fix the file, a server with an old `permissions` setting or `max_pendi
 When you're done:
 
 1. Run `mini daemon restart`.
-2. Run `mini status`. It says if `config.yaml` still has a problem.
-3. Run `mini ls SERVER` for each server. It prints a warning or an error if that server's file still has an old name.
+2. Run `mini status`. It names each file that still has an old name, with the line or the setting to fix.
+3. Fix those and run `mini status` again, until no file has a problem. It may show only one mistake per file at a time.
 
 To log in to a server, `mini auth` is now `mini login`.
 
@@ -80,9 +80,10 @@ Your agent sees tools named `SERVER__TOOL`, such as `github__list_issues`.
 - **`${NAME} isn't expanded`**: variables only work in `headers`, `env`, `auth.token` and `auth.client_secret`.
 - **`didn't finish within tool_timeout`**: the tool took longer than the limit, 55 seconds unless you changed it. Set a longer `tool_timeout`, such as `tool_timeout: 5m`, in the server's file.
 - **`servers/NAME.yml is ignored`**: rename the file so it ends in `.yaml`.
-- **`unknown setting on line 3`**: the file has a setting mini doesn't know, often a typo or a name from v0.1. Fix that line or delete it. Until you do, mini doesn't use a server's file at all, and for `config.yaml` it uses its default settings. After you fix `config.yaml`, run `mini daemon restart`.
+- **`unknown setting on line 3`**: the file has a setting mini doesn't know, often a typo or a name from v0.1. Fix that line or delete it. Until you do, a server that's already running keeps its previous settings, even though `mini status` shows the error, and any other server stays off. For `config.yaml`, mini uses its default settings; after you fix it, run `mini daemon restart`.
+- **`invalid config`** on a server's page: the server's file has a mistake. The page names the file to fix, and Show details says what's wrong. The server's tools still work meanwhile.
 - **`permissions takes only new_tools and tools`** or **`new_tools is "hidden"`**: the server's file has a misspelled setting or one from v0.1, and mini doesn't use the file until you fix it. See [Upgrade from v0.1](#upgrade-from-v01).
-- **`unknown projection option`**: a trimming rule has a misspelled name or one from v0.1. The server works, but without its trimming rules. The message lists the names you can use.
+- **A warning about trimming rules** in `mini status`: a rule has a misspelled name, one from v0.1, or a value of the wrong kind. The warning names the rule and usually its line, and `mini test` says what's wrong with it. The server's tools still work, but without its trimming rules, or with the previous ones if mini had already loaded them.
 - **`it didn't start within handshake_timeout`**: the server's command took too long to start. Run the command in a terminal to see why. If it's only slow, set a longer limit, such as `handshake_timeout: 3m`, in the server's file.
 - **`hasn't connected yet; mini keeps trying`**: wait a minute, then run `mini status` again. The first start of a server that runs with a command like `npx` can be slow, because it downloads the server. `mini ls` waits only 15 seconds, and so does `mini status` when mini isn't running for your agents, so a slow server can look broken there.
 - **`NAME needs a token`**: logging in doesn't work for this server. Create a token and [add it to the server's file](logins.md#tokens-and-api-keys). `mini ls` shows this as `needs-token`.
