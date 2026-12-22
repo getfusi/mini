@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 )
 
 const bugFixPipelineTask = "Find the highest-priority open bug in Jira, look it up in Sentry for error details, fix it in the codebase, and open a GitHub pull request referencing the Jira ticket."
@@ -22,7 +21,7 @@ func RunBugfixEval(ctx context.Context, r *Runner, env *Env) (EvalResult, []erro
 	result, err := r.RunEval(ctx, evalCtx{Env: env, Params: EvalParams{
 		Servers:      servers,
 		AllowedTools: "Read,Edit,Write",
-		WorkSrcDir:   bugfixTestdataDir(),
+		WorkSrcDir:   filepath.Join(r.RepoRoot, "evals", "testdata", "bugfix"),
 	}, Task: bugFixPipelineTask})
 	if err != nil {
 		return EvalResult{}, []error{err}
@@ -81,9 +80,4 @@ func verifyBugFix(workDir string) error {
 		return nil
 	}
 	return fmt.Errorf("auth/middleware.go does not appear to include an algorithm validation fix")
-}
-
-func bugfixTestdataDir() string {
-	_, thisFile, _, _ := runtime.Caller(0)
-	return filepath.Join(filepath.Dir(thisFile), "testdata", "bugfix")
 }
