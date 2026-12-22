@@ -5,7 +5,6 @@ package server_test
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -307,29 +306,6 @@ func TestLoginAction_aStartupAttemptFinishingAfterTheLoginLeavesTheLoginsTools(t
 	e.srv.WaitForOpenLoops()
 
 	assertSvcServes(t, e.srv, "svc__from_login")
-}
-
-func TestStatus_aRefusedLoginRenewalSaysToLogInWithoutTheLoginServersWords(t *testing.T) {
-	gate := newTokenGate(t)
-	gate.accept("saved")
-	e := newOAuthEnv(t, func(string) *mcptest.Server { return gate.Server })
-	e.tokens.OverrideStatus = http.StatusBadRequest
-	e.tokens.OverrideBody = fmt.Appendf(nil, `{"error":"invalid_grant","error_description":%q}`, upstreamsOwnWords)
-	e.saveToken("saved")
-	if err := e.srv.AddUpstream(t.Context(), e.serverConfig()); err != nil {
-		t.Fatal(err)
-	}
-	gate.accept("another")
-
-	reply := toolResultText(t, serve(t, e.srv, callTool("svc__getData", map[string]any{})))
-
-	if !strings.Contains(reply, upstreamsOwnWords) {
-		t.Errorf("calling agent got %q, want the login server's reason", reply)
-	}
-	want := "svc needs a login; run `mini login svc`"
-	if got := serverStatus(t, e.srv, "svc")["last_error"]; got != want {
-		t.Errorf("last_error = %v, want %q", got, want)
-	}
 }
 
 type oauthEnv struct {

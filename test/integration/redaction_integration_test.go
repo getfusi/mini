@@ -289,7 +289,7 @@ func TestIntegrationRedaction_malformedServerFile_showsNoCredentials(t *testing.
 	t.Parallel()
 	for name, tc := range map[string]struct{ settings, wantError string }{
 		"an unquoted * starts an alias, and yaml's error repeats its whole name": {
-			"headers:\n  Authorization: *" + credentialSentinel + "\n", "unknown anchor",
+			"headers:\n  Authorization: *" + credentialSentinel + "\n", "put quotes around a value that starts with a symbol",
 		},
 		"a missing space makes the token part of a setting's name": {
 			"auth: {type: bearer, token:" + credentialSentinel + "}\n", "unknown setting on line 2",
@@ -302,7 +302,7 @@ func TestIntegrationRedaction_malformedServerFile_showsNoCredentials(t *testing.
 			"auth.header must be only a header's name",
 		},
 		"a missing space makes the token part of a key that is there twice": {
-			strings.Repeat("? headers:"+credentialSentinel+"\n", 2), "mapping key already defined at line 2",
+			strings.Repeat("? headers:"+credentialSentinel+"\n", 2), "line 3 repeats a setting from line 2",
 		},
 		"a missing space makes the token part of a permission's tool name": {
 			"permissions: {tools: {get_item:" + credentialSentinel + "}}\n", "each line under tools must be",

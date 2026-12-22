@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -56,7 +57,7 @@ func loadMainConfig(dir string) (*Config, error) {
 	}
 	path := MainConfigPath(dir)
 	if parseErr := yaml.Unmarshal(data, cfg); parseErr != nil {
-		return nil, fmt.Errorf("parse config %s: %w", path, parseErr)
+		return nil, fmt.Errorf("%s: %w", path, plainYAMLError(parseErr, data))
 	}
 	if unknownErr := refuseUnknownSettings(data, &Config{}); unknownErr != nil {
 		return nil, fmt.Errorf("%s: %w", path, unknownErr)
@@ -149,4 +150,83 @@ func listLines(lines []string) string {
 		return "line " + strings.Join(lines, "")
 	}
 	return "lines " + strings.Join(lines[:last], ", ") + " and " + lines[last]
+}
+
+const writeEachSetting = "write each setting as a name, a colon, a space and a value"
+
+// plainYAMLError never repeats the parser's text, because it can quote a token. Other errors stay as they are.
+func plainYAMLError(err error, data []byte) error {
+	var misfits *yaml.TypeError
+	if errors.As(err, &misfits) {
+		return errors.New(misfitMessage(misfits.Errors[0]))
+	}
+	if text, ok := strings.CutPrefix(err.Error(), "yaml: "); ok {
+		return errors.New(syntaxMessage(text, data))
+	}
+	return err
+}
+
+var (
+	repeatedSetting = regexp.MustCompile(`^line (\d+): mapping key .* already defined at line (\d+)$`)
+	wrongValue      = regexp.MustCompile(`(?s)^line (\d+): cannot unmarshal (\S*).* into (.+)$`)
+	syntaxErrorLine = regexp.MustCompile(`^line (\d+): `)
+)
+
+func misfitMessage(text string) string {
+	if found := repeatedSetting.FindStringSubmatch(text); found != nil {
+		return fmt.Sprintf("line %s repeats a setting from line %s; delete one", found[1], found[2])
+	}
+	found := wrongValue.FindStringSubmatch(text)
+	if found == nil {
+		return "mistake in the file; " + writeEachSetting
+	}
+	line, got, want := found[1], found[2], found[3]
+	switch {
+	case strings.HasPrefix(want, "[]"):
+		return fmt.Sprintf("line %s must be a list, like [a, b]", line)
+	case got == "!!seq":
+		return fmt.Sprintf("line %s can't be a list; %s", line, writeEachSetting)
+	case got == "!!map", want == "bool", want == "int":
+		return fmt.Sprintf("the value on line %s isn't one this setting takes; fix it or delete the setting", line)
+	}
+	return fmt.Sprintf("mistake on or near line %s; %s", line, writeEachSetting)
+}
+
+func syntaxMessage(text string, data []byte) string {
+	line := 1 // the parser gives no line for a mistake on the first one
+	found := syntaxErrorLine.FindStringSubmatch(text)
+	if found != nil {
+		line, _ = strconv.Atoi(found[1]) //nolint:errcheck // the pattern matches only digits
+	}
+	if strings.Contains(text, "did not find expected") {
+		line++ // the parser counts these from 0
+	}
+	if tab := tabIndentedLine(text, data, line); tab > 0 {
+		return fmt.Sprintf("line %d is indented with a tab; use spaces", tab)
+	}
+	hint := "check its spaces, and put quotes around a value that starts with a symbol"
+	switch {
+	case strings.Contains(text, "expected ':'"), strings.Contains(text, "mapping values are not allowed"):
+		hint = writeEachSetting
+	case strings.Contains(text, "expected ',' or"), strings.Contains(text, "unexpected end of stream"):
+		hint = "check for a missing quote, comma, ] or }"
+	case found == nil:
+		return "mistake in the file; " + hint
+	}
+	return fmt.Sprintf("mistake on or near line %d; %s", line, hint)
+}
+
+// tabIndentedLine is 0 when no tab caused the error: a value that starts with @ gives the same one as a tab.
+func tabIndentedLine(text string, data []byte, from int) int {
+	atTab, afterFrom := strings.Contains(text, "cannot start any token"), strings.Contains(text, "tab character")
+	if !atTab && !afterFrom {
+		return 0
+	}
+	for i, line := range strings.Split(string(data), "\n") {
+		indent := line[:len(line)-len(strings.TrimLeft(line, " \t"))]
+		if strings.Contains(indent, "\t") && (i+1 == from || afterFrom && i+1 > from) {
+			return i + 1
+		}
+	}
+	return 0
 }

@@ -204,7 +204,7 @@ func TestValidateServerFile_allowsUndefinedSecretsAndRejectsInvalidConfig(t *tes
 			name: "inline projection of the wrong type",
 			path: "servers/svc.yaml",
 			data: "command: mcp\nprojections:\n  t:\n    include_only: 5\n",
-			want: "cannot unmarshal",
+			want: "projection t: line 4 must be a list, like [a, b]",
 		},
 	}
 	for _, tc := range cases {

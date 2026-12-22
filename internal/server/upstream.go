@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 
 	"github.com/getfusi/mini/internal/clock"
@@ -86,12 +85,12 @@ func (u *upstreamServer) callTool(
 	raw, err := conn.Call(ctx, "tools/call", params)
 	u.totalLatencyMs.Add(u.clock.Since(start).Milliseconds())
 	if err != nil {
-		u.recordError(err)
+		u.recordCallError(err)
 		return nil, err
 	}
 	toolErr := invoke.CheckResult(raw)
 	if toolErr != nil && !errors.Is(toolErr, invoke.ErrInputRequired) {
-		u.recordError(toolErr)
+		u.recordError(toolErr.Error())
 	}
 	return raw, toolErr
 }
@@ -102,32 +101,17 @@ func (u *upstreamServer) currentConn() transport.Connection {
 	return u.conn
 }
 
-// Never returns err's own text: every agent reads the status, and err can quote what the server sent one of them.
-func (u *upstreamServer) statusErrorText(err error) string {
-	var httpStatus *transport.HTTPStatusError
-	var unauthorized *transport.UnauthorizedError
-	switch {
-	case errors.Is(err, transport.ErrReauthRequired):
-		return fmt.Sprintf("%s needs a login; run `mini login %s`", u.cfg.Name, u.cfg.Name)
-	case errors.As(err, &unauthorized):
-		return "the server answered with HTTP status 401"
-	case errors.As(err, &httpStatus):
-		return fmt.Sprintf("the server answered with HTTP status %d", httpStatus.StatusCode)
-	case errors.Is(err, context.DeadlineExceeded):
-		return "the call timed out"
-	case errors.Is(err, context.Canceled):
-		return "the call was cancelled"
-	case transport.IsConnectionError(err) && errors.Is(err, syscall.ECONNREFUSED):
-		return "the server refused the connection"
-	case transport.IsConnectionError(err):
-		return "the connection to the server closed or failed"
-	}
-	return "the call failed; only the agent that made it got the error text"
+func (u *upstreamServer) recordCallError(err error) {
+	u.recordError(transport.RedactedError(err).Error())
 }
 
-func (u *upstreamServer) recordError(err error) {
+const maxErrMsgBytes = 512
+
+func (u *upstreamServer) recordError(msg string) {
 	u.errs.Add(1)
-	msg := u.statusErrorText(err)
+	if len(msg) > maxErrMsgBytes {
+		msg = msg[:maxErrMsgBytes] + "…"
+	}
 	u.lastErrMsg.Store(&msg)
 }
 

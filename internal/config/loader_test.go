@@ -394,7 +394,7 @@ func TestValidateServerFile_aTokenTypedInTheWrongPlaceIsNotRepeated(t *testing.T
 	cases := map[string]struct{ settings, want string }{
 		"in header names": {
 			"headers:\n  X-Good: a\n  X-Bad:SECRET: b\n  Y-Bad:SECRET: c\n  X Api Key: d\n",
-			"parse " + path + ": invalid header name on lines 4, 5 and 6; use a name like X-API-Key, then a colon and a space",
+			path + ": invalid header name on lines 4, 5 and 6; use a name like X-API-Key, then a colon and a space",
 		},
 		"in auth.header": {
 			"auth: {type: apikey, header: 'X-Key: SECRET', token: x}\n",
@@ -402,7 +402,7 @@ func TestValidateServerFile_aTokenTypedInTheWrongPlaceIsNotRepeated(t *testing.T
 		},
 		"in a key that is there twice": {
 			"headers: {X-Key:SECRET, X-Key:SECRET}\n",
-			"parse " + path + ": yaml: unmarshal errors:\n  line 2: mapping key already defined at line 2",
+			path + ": line 2 repeats a setting from line 2; delete one",
 		},
 		"in new_tools": {
 			"permissions: {new_tools: SECRET}\n",
@@ -422,7 +422,7 @@ func TestValidateServerFile_aTokenTypedInTheWrongPlaceIsNotRepeated(t *testing.T
 		},
 		"in a projection option": {
 			"projections: {get: {exclude:SECRET}}\n",
-			"parse " + path + ": projection get: unknown projection option on line 2; options are alias, exclude,",
+			path + ": projection get: unknown projection option on line 2; options are alias, exclude,",
 		},
 	}
 	for name, tc := range cases {
@@ -430,6 +430,58 @@ func TestValidateServerFile_aTokenTypedInTheWrongPlaceIsNotRepeated(t *testing.T
 			err := config.ValidateServerFile(path, []byte("url: https://x.test\n"+tc.settings))
 			if err == nil || !strings.HasPrefix(err.Error(), tc.want) || strings.Contains(err.Error(), "SECRET") {
 				t.Errorf("error = %v, want it to start with %q and not hold SECRET", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestValidateServerFile_mistakesInHowItIsWrittenSayHowToFixThem(t *testing.T) {
+	const (
+		path        = "/cfg/servers/svc.yaml"
+		eachSetting = "; write each setting as a name, a colon, a space and a value"
+		unclosed    = "; check for a missing quote, comma, ] or }"
+		spacing     = "; check its spaces, and put quotes around a value that starts with a symbol"
+	)
+	cases := map[string]struct{ settings, want string }{
+		"no space, alone": {"headers:\n  Auth:SECRET\n", "mistake on or near line 3" + eachSetting},
+		"no space, before a line": {
+			"headers:\n  Auth:SECRET\n  X: a\n",
+			"mistake on or near line 4" + eachSetting,
+		},
+		"no space, after a line": {
+			"headers:\n  X: a\n  Auth:SECRET\n",
+			"mistake on or near line 4" + eachSetting,
+		},
+		"= for a colon":        {"headers:\n  Auth=SECRET\n", "mistake on or near line 3" + eachSetting},
+		"a list of settings":   {"headers:\n  - Auth: SECRET\n", "line 3 can't be a list" + eachSetting},
+		"one value for a list": {"args: SECRET\n", "line 2 must be a list, like [a, b]"},
+		"a word for true or false": {
+			"enabled: SECRET\n",
+			"the value on line 2 isn't one this setting takes; fix it or delete the setting",
+		},
+		"a setting twice": {
+			"tool_timeout: 5s\ntool_timeout: 9s\n",
+			"line 3 repeats a setting from line 2; delete one",
+		},
+		"an unclosed [": {
+			"args: [a, SECRET\ntool_timeout: 5s\n",
+			"mistake on or near line 2" + unclosed,
+		},
+		"an unclosed quote": {"headers:\n  Auth: \"SECRET\n", "mistake on or near line 3" + unclosed},
+		"a tab":             {"headers:\n\tAuth: SECRET\n", "line 3 is indented with a tab; use spaces"},
+		"a tab the parser finds early": {
+			"headers:\n  X: a\n\tAuth: SECRET\n",
+			"line 4 is indented with a tab; use spaces",
+		},
+		"a value that starts with @": {"args: @SECRET\n\t\n", "mistake on or near line 2" + spacing},
+		"a value that starts with *": {"tool_timeout: *SECRET\n", "mistake in the file" + spacing},
+		"uneven indentation":         {"headers:\n    X: a\n  Auth: SECRET\n", "mistake on or near line 4" + spacing},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			err := config.ValidateServerFile(path, []byte("command: echo\n"+tc.settings))
+			if want := path + ": " + tc.want; err == nil || err.Error() != want {
+				t.Errorf("error = %v, want %q", err, want)
 			}
 		})
 	}

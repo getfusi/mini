@@ -206,7 +206,7 @@ func TestConfigPageBackend_describesAMistakeInTheServersFileAndWhatStillApplies(
 			want: &configui.ConfigProblem{
 				OnlyTrimmingRules: true,
 				Rule:              "getData",
-				Detail:            `parse svc.yaml: projection getData: format: invalid response format "https://h/p": must be "json" or "toon"`,
+				Detail:            `svc.yaml: projection getData: format: invalid response format "https://h/p": must be "json" or "toon"`,
 			},
 		},
 		"trimming rules, with the previous ones in use; a secret typed as a value stays hidden": {
@@ -215,7 +215,7 @@ func TestConfigPageBackend_describesAMistakeInTheServersFileAndWhatStillApplies(
 				OnlyTrimmingRules: true,
 				Rule:              "getData",
 				UsesPrevious:      true,
-				Detail:            "parse svc.yaml: projection getData: yaml: unmarshal errors:\n  line 2: cannot unmarshal !!str into []string",
+				Detail:            "svc.yaml: projection getData: line 2 must be a list, like [a, b]",
 			},
 		},
 		"another setting": {
