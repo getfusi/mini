@@ -69,7 +69,7 @@ func TestStringTruncation(t *testing.T) {
 	)
 	m := result.Summary.(map[string]any)
 
-	want := strings.Repeat("x", 100) + " [mini cut the remaining 1900 characters]"
+	want := strings.Repeat("x", 100) + " [mini cut 1900 chars]"
 	if m["body"] != want {
 		t.Errorf("body = %q, want %q", m["body"], want)
 	}
@@ -102,7 +102,7 @@ func TestStringTruncation_CJKTruncatesAtRuneCount(t *testing.T) {
 		projection.Params{Value: value, Config: nil, Defaults: &projection.Defaults{TextLimit: 500}},
 	)
 	m := result.Summary.(map[string]any)
-	want := strings.Repeat("中", 500) + " [mini cut the remaining 500 characters]"
+	want := strings.Repeat("中", 500) + " [mini cut 500 chars]"
 	if m["body"] != want {
 		t.Errorf("body = %q, want %q", m["body"], want)
 	}
@@ -124,7 +124,7 @@ func TestStringTruncation_neverMakesATextLonger(t *testing.T) {
 }
 
 func TestStringTruncation_marksOnlyWhatMiniCut(t *testing.T) {
-	const mark = " [mini cut the remaining 400 characters]"
+	const mark = " [mini cut 400 chars]"
 	for _, tc := range []struct {
 		name string
 		text string
@@ -207,7 +207,7 @@ func TestNamedTextLimit(t *testing.T) {
 
 	// "word word ... word" with limit 50: truncateAtBoundary finds space at [49] → 49 chars kept.
 	// long = 20 "word"s with 19 spaces = 99 chars total; removed = 99 - 49 = 50.
-	wantBody := strings.TrimSpace(strings.Repeat("word ", 10)) + " [mini cut the remaining 50 characters]"
+	wantBody := strings.TrimSpace(strings.Repeat("word ", 10)) + " [mini cut 50 chars]"
 	if m["body"].(string) != wantBody {
 		t.Errorf("body = %q, want %q", m["body"], wantBody)
 	}
@@ -261,7 +261,7 @@ func TestArrayElementOmissionPath(t *testing.T) {
 	if !reflect.DeepEqual(result.Truncated, want) {
 		t.Errorf("truncated = %v, want %v", result.Truncated, want)
 	}
-	marked := strings.Repeat("x", 100) + " [mini cut the remaining 400 characters]"
+	marked := strings.Repeat("x", 100) + " [mini cut 400 chars]"
 	if wantItems := []any{marked, marked, "short"}; !reflect.DeepEqual(result.Summary, wantItems) {
 		t.Errorf("items = %q, want %q", result.Summary, wantItems)
 	}

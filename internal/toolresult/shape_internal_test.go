@@ -78,7 +78,7 @@ func truncatedChars(path string, n int) projection.Truncation {
 }
 
 func cutText(kept string, missing int) string {
-	return fmt.Sprintf("%s [mini cut the remaining %d characters]", kept, missing)
+	return fmt.Sprintf("%s [mini cut %d chars]", kept, missing)
 }
 
 func truncatedItems(path string, n int) projection.Truncation {

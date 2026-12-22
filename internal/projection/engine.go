@@ -30,7 +30,7 @@ type Result struct {
 const maxProjectedNesting = 128
 
 // Without a mark, agents take a cut text for the whole one and tell the user that the rest doesn't exist.
-const cutMarkFormat = " [mini cut the remaining %d characters]"
+const cutMarkFormat = " [mini cut %d chars]"
 
 type projCtx struct {
 	cfg         *effectiveConfig
