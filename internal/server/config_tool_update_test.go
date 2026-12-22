@@ -128,7 +128,7 @@ func TestUpdateConfig_keepsAnEditMadeByHandSinceTheAgentRead(t *testing.T) {
 }
 
 func TestUpdateConfig_aRequestWithOneMistakeSavesNothing(t *testing.T) {
-	// Each request also makes a valid change, which must not be saved either.
+	// Each request also makes a valid change, to show that it isn't saved either.
 	cases := map[string]struct{ fields, want string }{
 		"misspelled tool": {
 			`"tools":{"list_isues":{"permission":"disabled"},"list_issues":{"permission":"disabled"}}`,

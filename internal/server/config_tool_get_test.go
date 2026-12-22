@@ -33,7 +33,6 @@ type toolSettings struct {
 	Projection *config.ProjectionConfig `json:"projection"`
 }
 
-// tracker is a connected server named tracker, driven by one agent session.
 type tracker struct {
 	t    *testing.T
 	srv  *server.Server
@@ -69,7 +68,6 @@ func newTracker(t *testing.T, fileYAML string) tracker {
 	return tr
 }
 
-// newDisconnectedTracker waits for a login, so mini has never seen its tools.
 func newDisconnectedTracker(t *testing.T, settingsYAML string) tracker {
 	t.Helper()
 	upstream := httptest.NewServer(http.HandlerFunc(requireBearer))
@@ -87,7 +85,6 @@ func newDisconnectedTracker(t *testing.T, settingsYAML string) tracker {
 	return tr
 }
 
-// trackersOf gives the same settings to a server whose tools mini knows and to one it hasn't connected to.
 func trackersOf(settingsYAML string) map[string]func(*testing.T) tracker {
 	return map[string]func(*testing.T) tracker{
 		"connected":    func(t *testing.T) tracker { return newTracker(t, "command: fake\n"+settingsYAML) },

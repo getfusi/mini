@@ -8,7 +8,6 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// editProjections returns the projections the file should then load with.
 func editProjections(
 	root *yaml.Node,
 	saved, changes map[string]*ProjectionConfig,
@@ -25,7 +24,7 @@ func editProjections(
 		if err != nil {
 			return nil, err
 		}
-		// An equal rule keeps its node and comments, unless its anchor could go with another rule in the same save.
+		// Write out an equal rule that uses an alias, because the same save may replace the rule its anchor is on.
 		if !sameRule(written, saved[tool]) || hasAlias(projectionNode(root, tool)) {
 			setProjectionNode(root, tool, node)
 			want[tool] = written
@@ -34,12 +33,12 @@ func editProjections(
 	return want, nil
 }
 
-// encodeRule returns the rule as the file will hold it too: written YAML leaves out empty lists and maps.
 func encodeRule(rule *ProjectionConfig) (*yaml.Node, *ProjectionConfig, error) {
 	var node yaml.Node
 	if err := node.Encode(rule); err != nil {
 		return nil, nil, err
 	}
+	// Read it back, because written YAML leaves out empty lists and maps.
 	var written *ProjectionConfig
 	err := node.Decode(&written)
 	return &node, written, err

@@ -9,10 +9,9 @@ import (
 	"github.com/getfusi/mini/internal/registry"
 )
 
-// toolNames translates between the names agents use for one server's tools and the server's own.
 type toolNames struct {
 	server string
-	// known is false until the server has listed its tools; until then, tools holds the ones its file names.
+	// Until the server has listed its tools, known is false and tools holds the ones its file names.
 	known bool
 	tools []*registry.ToolEntry
 }
@@ -57,7 +56,6 @@ func (n toolNames) upstreamNames() []string {
 	return names
 }
 
-// find takes either of a tool's names. An alias never matches another tool's name: the registry drops one that would.
 func (n toolNames) find(name string) *registry.ToolEntry {
 	i := slices.IndexFunc(n.tools, func(e *registry.ToolEntry) bool {
 		return e.ToolName.Name() == name || e.ToolName.UpstreamName == name
@@ -81,7 +79,6 @@ func (n toolNames) agentName(tool string) string {
 	return tool
 }
 
-// resolve returns the server's own name for a tool, and whether tools has it.
 func (n toolNames) resolve(requested string) (tool string, found bool) {
 	candidates := n.withoutPrefix(requested)
 	for _, c := range candidates {
@@ -92,10 +89,10 @@ func (n toolNames) resolve(requested string) (tool string, found bool) {
 	return candidates[len(candidates)-1], false
 }
 
-// withoutPrefix tries the name as written first, because get_config's names can themselves start with the prefix.
 func (n toolNames) withoutPrefix(name string) []string {
 	prefix := n.server + "__"
 	if tool, ok := strings.CutPrefix(name, prefix); ok {
+		// Try name first, because a tool's own name can start with the prefix.
 		return []string{name, tool}
 	}
 	// some clients add their own prefix: mcp__mini__linear__list_issues

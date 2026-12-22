@@ -7,8 +7,7 @@ import (
 	"github.com/getfusi/mini/internal/config"
 )
 
-// serverSettings lists what agents may read of a server's file. The rest, such as its URL, headers and env, can hold
-// secrets.
+// serverSettings leaves out the rest of a server's file, because its URL, headers and env can hold secrets.
 type serverSettings struct {
 	Server             string                              `json:"server"`
 	NewTools           toolPermission                      `json:"new_tools,omitempty"`

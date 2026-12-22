@@ -112,8 +112,7 @@ func writeTestServerConfig(t *testing.T, srv *server.Server, sc config.ServerCon
 	configtest.WriteServer(t, srv.ConfigDir(), withFakeCommand(sc))
 }
 
-// withFakeCommand makes a server its file can hold: one without url or command doesn't load. A test that connects a
-// fake must use the same config, or mini sees an edited file and replaces the connection.
+// A test that connects a fake must save the same config, or mini sees an edited file and replaces the connection.
 func withFakeCommand(sc config.ServerConfig) config.ServerConfig {
 	if sc.Command == "" && sc.URL == "" {
 		sc.Command = "fake-upstream"

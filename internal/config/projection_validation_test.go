@@ -90,7 +90,6 @@ func TestValidateProjectionRefusesListPathsWhereAPlainFieldNameGoes(t *testing.T
 			t.Errorf("a path in %s = %v, want an error naming the option", option, err)
 		}
 	}
-	// Microsoft's APIs name top-level fields like this one, and include_only matches it whole.
 	dotted := &config.ProjectionConfig{IncludeOnly: []string{"value", "@odata.nextLink"}}
 	if err := config.ValidateProjection(dotted); err != nil {
 		t.Errorf("a field name with a dot = %v, want it accepted", err)

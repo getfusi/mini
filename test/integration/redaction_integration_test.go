@@ -286,7 +286,7 @@ func TestIntegrationRedaction_malformedServerFile_showsNoCredentials(t *testing.
 	agent := connect(t, out.cfg)
 	page := openSvcConfigPage(t, out.cfg)
 
-	// yaml quotes this token whole: an unquoted * starts an alias, and it names one it can't find.
+	// An unquoted * starts an alias, and yaml's error repeats its whole name.
 	testutil.WriteFile(t, config.ServerPath(out.cfg, "svc"),
 		"url: "+srv.URL+"/mcp\nheaders:\n  Authorization: *"+credentialSentinel+"\n")
 	waitFor(t, "the daemon to log the broken file", func() bool {

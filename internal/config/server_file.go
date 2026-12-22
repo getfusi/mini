@@ -205,10 +205,10 @@ func decodeServerFile(path, name string, data []byte) (*ServerConfig, error) {
 	return &s, nil
 }
 
-// yaml quotes the offending value as `value` and an anchor's name as 'name'. Either can be a header's token.
+// yaml's errors repeat the offending value or anchor name, which can be a header's token.
 var quotedInYAMLError = regexp.MustCompile("(?s) `.*?`( into | as a )|(anchor) '[^']*'")
 
-// yaml reads a value that starts with ! as a tag and repeats it. Its own tags stay, since they say what the value was.
+// yaml takes a value that starts with ! for a tag, so an unknown tag can be a token too.
 var tagInYAMLError = regexp.MustCompile(
 	`(?s)cannot unmarshal(?:( !!(?:str|int|float|bool|null|seq|map|timestamp|binary|merge))| !.*?) into `,
 )

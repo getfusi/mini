@@ -49,9 +49,8 @@ func CreateServerFileData(configDir, name string, data []byte) (string, error) {
 }
 
 type ServerFileChange struct {
-	// Permissions nil keeps the file's.
 	Permissions *PermissionsConfig
-	// Projections holds each tool's new rule; nil removes it. Tools left out keep theirs.
+	// A nil rule removes the tool's.
 	Projections map[string]*ProjectionConfig
 }
 
@@ -59,9 +58,8 @@ var errSharedSettings = errors.New(
 	"these settings can't be changed on their own, because the file uses a YAML anchor or merge key",
 )
 
-// EditServerFile saves what change returns for the file's current settings, all of it or nothing, and returns the file
-// as saved: current itself when nothing changed. Other values and comments stay; an edited file's layout is re-encoded.
-// change runs again if the file changes meanwhile, so it must not have side effects.
+// EditServerFile returns the settings as saved, which is current itself when nothing changed. change runs again if the
+// file changes meanwhile, so it must not have side effects.
 func EditServerFile(
 	configDir, name string, change func(current *ServerConfig) (ServerFileChange, error),
 ) (*ServerConfig, error) {
@@ -113,7 +111,6 @@ func (c ServerFileChange) apply(path string, data []byte, current *ServerConfig)
 	return edited, saved, nil
 }
 
-// edit changes only the nodes whose settings differ and returns the settings the file should then load as.
 func (c ServerFileChange) edit(root *yaml.Node, current *ServerConfig) (*ServerConfig, error) {
 	want := *current
 	if c.Permissions != nil && !samePermissions(current.Permissions, c.Permissions) {

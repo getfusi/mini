@@ -15,8 +15,7 @@ type toolTarget struct {
 	toolChange
 	requested string
 	tool      string
-	// found is whether toolNames has the tool: see toolNames.known.
-	found bool
+	found     bool
 }
 
 func (s *Server) updateConfig(session *Session, p configureParams) (any, error) {
@@ -39,8 +38,7 @@ type updateReply struct {
 }
 
 func (s *Server) tryProjections(session *Session, r updateRequest) (any, error) {
-	// The rules are the running ones and a file that doesn't load is ignored, so a trial works while the file is broken.
-	file, _ := config.ReadUnexpandedServer(s.configDir, r.server) //nolint:errcheck // See above.
+	file, _ := config.ReadUnexpandedServer(s.configDir, r.server) //nolint:errcheck // Trials work while it's broken.
 	file.Projections = s.projections.snapshot(r.server)
 	names := s.toolNames(r.server, &file)
 	targets, err := r.targets(names)
@@ -62,7 +60,6 @@ func (s *Server) tryProjections(session *Session, r updateRequest) (any, error) 
 	}}, nil
 }
 
-// savedUpdate holds the file's settings before and after; they are the same pointer when nothing changed.
 type savedUpdate struct {
 	request       updateRequest
 	targets       []toolTarget
@@ -100,7 +97,6 @@ func (u savedUpdate) endTrials(session *Session) {
 	}
 }
 
-// describeUpdate shows the settings the request's tools have now, whether or not it changed them.
 func (n toolNames) describeUpdate(u savedUpdate) updateReply {
 	tools := make(map[string]toolSettings, len(u.targets))
 	for _, t := range u.targets {
@@ -203,6 +199,7 @@ func (t toolTarget) check(names toolNames, file *config.ServerConfig) error {
 		return t.checkAnyTool(file)
 	}
 	if names.known {
+		// What the file still holds for a tool the server dropped can be cleared.
 		if t.found || (t.addsNothing(file) && !names.hasInAnotherCase(t.tool)) {
 			return nil
 		}
@@ -225,7 +222,6 @@ func (t toolTarget) checkAnyTool(file *config.ServerConfig) error {
 	return nil
 }
 
-// addsNothing lets a request repeat or remove what the file still holds for a tool the server no longer lists.
 func (t toolTarget) addsNothing(file *config.ServerConfig) bool {
 	if t.setsProjection && (t.projection != nil || file.Projections[t.tool] == nil) {
 		return false
@@ -233,18 +229,16 @@ func (t toolTarget) addsNothing(file *config.ServerConfig) bool {
 	return (t.setsProjection || t.permission != "") && (t.permission == "" || file.Permissions.Lists(t.tool))
 }
 
-// newAlias is empty when the tool keeps the alias the file has, so get_config's answer can always be sent back, and
-// when the alias is the tool's own name, which works like none.
 func (t toolTarget) newAlias(file *config.ServerConfig) string {
 	saved := file.Projections[t.tool]
 	rule := t.rule(saved)
+	// A clash already in the file must not stop get_config's answer from being sent back.
 	if rule == nil || rule.Alias == t.tool || (saved != nil && saved.Alias == rule.Alias) {
 		return ""
 	}
 	return rule.Alias
 }
 
-// checkNewAliases refuses an alias that the registry would drop once the file holds all of the request's changes.
 func (n toolNames) checkNewAliases(
 	targets []toolTarget, file *config.ServerConfig, changes map[string]*config.ProjectionConfig,
 ) error {

@@ -40,8 +40,7 @@ func (p toolPermission) newTools() config.NewTools {
 }
 
 type updateRequest struct {
-	server string
-	// newTools and each tool's permission are empty when the request leaves them out.
+	server      string
 	newTools    toolPermission
 	tools       map[string]toolChange
 	sessionOnly bool
@@ -50,23 +49,21 @@ type updateRequest struct {
 type toolChange struct {
 	permission     toolPermission
 	setsProjection bool
-	// projection nil removes the rule, alias included.
-	projection *config.ProjectionConfig
-	setsAlias  bool
+	projection     *config.ProjectionConfig
+	setsAlias      bool
 }
 
-// rule keeps the saved alias when the request leaves it out, so changing what is trimmed doesn't rename the tool.
 func (c toolChange) rule(saved *config.ProjectionConfig) *config.ProjectionConfig {
 	if c.projection == nil || c.setsAlias || saved == nil {
 		return c.projection
 	}
+	// Keep the alias, so that changing what is trimmed doesn't rename the tool.
 	rule := *c.projection
 	rule.Alias = saved.Alias
 	return &rule
 }
 
 func parseUpdateRequest(raw json.RawMessage) (updateRequest, error) {
-	// configureParams already holds server.
 	fields, err := decodeFields(raw, "update_config", "action", "server", "tools", "new_tools", "session_only")
 	if err != nil {
 		return updateRequest{}, err
@@ -205,12 +202,12 @@ func decodeFields(raw json.RawMessage, where string, known ...string) (map[strin
 	return fields, nil
 }
 
-// decodeField leaves value alone when the field is absent, and refuses null, which json.Unmarshal would ignore.
 func decodeField(fields map[string]json.RawMessage, name string, value any) error {
 	raw, sent := fields[name]
 	if !sent {
 		return nil
 	}
+	// json.Unmarshal ignores null.
 	if string(raw) == "null" {
 		return errors.New(name + " is null")
 	}

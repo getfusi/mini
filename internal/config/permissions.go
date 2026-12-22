@@ -92,15 +92,12 @@ func (p *PermissionsConfig) Listed() []string {
 func (p *PermissionsConfig) Lists(tool string) bool { return containsFold(p.Listed(), tool) }
 
 type PermissionsUpdate struct {
-	// NewTools empty keeps the mode.
-	NewTools NewTools
-	// Hidden says which tools to hide (true) or show (false); the others keep their state.
-	Hidden map[string]bool
-	// ServerTools is every tool the server lists. A new mode reads its list from them.
+	NewTools    NewTools
+	Hidden      map[string]bool
 	ServerTools []string
 }
 
-// Updated keeps the mode unless u changes it, and then lists the tools that would otherwise change state with it.
+// Updated leaves every tool u.Hidden doesn't name in the state it had, even when the mode changes.
 func (p *PermissionsConfig) Updated(u PermissionsUpdate) PermissionsConfig {
 	mode, listed := p.NewToolsMode(), p.Listed()
 	if u.NewTools != "" && u.NewTools != mode {
