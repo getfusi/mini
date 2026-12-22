@@ -133,6 +133,8 @@ func (u *upstreamServer) describeForConfigPage(view *configui.ServerView, now ti
 		describeConnectError(view, u.cfg, u.lastConnectErr)
 	case needsLoginStatus:
 		view.State = configui.StateNeedsLogin
+	case needsTokenStatus:
+		view.State = configui.StateNeedsToken
 	case needsEnvStatus:
 		view.State, view.MissingEnv, view.ShellProfileError = configui.StateFailed, status.envVars, status.shellProblem
 		view.UnsetEnvRemedy = config.UnsetEnvRemedy(status.envVars, view.ConfigFile)

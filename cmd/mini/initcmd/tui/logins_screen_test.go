@@ -67,13 +67,13 @@ func TestLoginsScreen_listsOnlyLoginRowsAndListsTheByHandServersWithWhatTheyRequ
 		initcmd.ServerStatus{Name: "files", Readiness: initcmd.NeedsEnvState{}},
 	)
 	s := checks.screen()
-	s.resize(120, 30)
+	s.resize(200, 30)
 	showScreen(s)
 	want := "> linear  press enter to log in" + oneLoginLeft + "\n\n" +
 		"These servers don't offer a browser login, so each needs a token or key in its file:\n" +
-		"  github  needs a token or key: follow the comment at the top of ~/.mini/servers/github.yaml\n" +
+		"  github  needs a token or key: add it to ~/.mini/servers/github.yaml as https://mini.getfusi.com/docs/logins/#tokens-and-api-keys shows\n" +
 		"  asana   needs your own OAuth app: follow the comment at the top of ~/.mini/servers/asana.yaml\n" +
-		"  files   needs a token or key: follow the comment at the top of ~/.mini/servers/files.yaml\n\n  Continue"
+		"  files   needs a token or key: add it to ~/.mini/servers/files.yaml as https://mini.getfusi.com/docs/logins/#tokens-and-api-keys shows\n\n  Continue"
 	if text := loginsText(s); text != want {
 		t.Errorf("screen:\n%s\nwant:\n%s", text, want)
 	}
@@ -142,14 +142,14 @@ func TestLoginsScreen_byHandServersAreListedBelowTheLoginRowsAndAreNotRows(t *te
 			"one",
 			[]string{"github"},
 			"This server doesn't offer a browser login, so it needs a token or key in its file:\n" +
-				"  github  needs a token or key: follow the comment at the top of ~/.mini/servers/github.yaml",
+				"  github  needs a token or key: add it to ~/.mini/servers/github.yaml as https://mini.getfusi.com/docs/logins/#tokens-and-api-keys shows",
 		},
 		{
 			"two",
 			[]string{"github", "asana"},
 			"These servers don't offer a browser login, so each needs a token or key in its file:\n" +
-				"  github  needs a token or key: follow the comment at the top of ~/.mini/servers/github.yaml\n" +
-				"  asana   needs a token or key: follow the comment at the top of ~/.mini/servers/asana.yaml",
+				"  github  needs a token or key: add it to ~/.mini/servers/github.yaml as https://mini.getfusi.com/docs/logins/#tokens-and-api-keys shows\n" +
+				"  asana   needs a token or key: add it to ~/.mini/servers/asana.yaml as https://mini.getfusi.com/docs/logins/#tokens-and-api-keys shows",
 		},
 	}
 	for _, tc := range cases {
@@ -184,7 +184,7 @@ func TestLoginsScreen_onlyByHandServersLeaveAHeadingAndTheListWithContinue(t *te
 	s.resize(200, 30)
 	a := framed(s, false)
 	want := "This server doesn't offer a browser login, so it needs a token or key in its file:\n" +
-		"  github  needs a token or key: follow the comment at the top of ~/.mini/servers/github.yaml\n\n> Continue"
+		"  github  needs a token or key: add it to ~/.mini/servers/github.yaml as https://mini.getfusi.com/docs/logins/#tokens-and-api-keys shows\n\n> Continue"
 	if text := framedText(a); text != want {
 		t.Errorf("screen:\n%s\nwant:\n%s", text, want)
 	}

@@ -17,7 +17,6 @@ func TestDaemonServerStatus_saysWhatTheRunningMiniNeeds(t *testing.T) {
 	const file = "/home/u/.mini/servers/svc.yaml"
 	cases := []struct {
 		name       string
-		url        string
 		view       configui.ServerView
 		want       []string
 		wantFailed bool
@@ -66,9 +65,8 @@ func TestDaemonServerStatus_saysWhatTheRunningMiniNeeds(t *testing.T) {
 			wantFailed: true,
 		},
 		{
-			name:       "needs a token, since GitHub doesn't let mini log in by itself",
-			url:        "https://api.githubcopilot.com/mcp/",
-			view:       configui.ServerView{State: configui.StateNeedsLogin, ConfigFile: file},
+			name:       "needs a token, which a login can't replace",
+			view:       configui.ServerView{State: configui.StateNeedsToken, ConfigFile: file},
 			want:       []string{"svc needs a token; add it to " + file},
 			wantFailed: true,
 		},
@@ -92,7 +90,7 @@ func TestDaemonServerStatus_saysWhatTheRunningMiniNeeds(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			tc.view.Name = "svc"
 			row := daemonStatusRow(
-				config.ServerConfig{Name: "svc", URL: tc.url},
+				config.ServerConfig{Name: "svc"},
 				configui.StatusReport{Servers: []configui.ServerView{tc.view}},
 			)
 			for _, want := range tc.want {

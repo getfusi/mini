@@ -191,6 +191,7 @@ a.kind-count {
 }
 .state-failed,
 .state-needs_login,
+.state-needs_token,
 .state-cant_start {
   color: var(--danger);
 }
@@ -215,6 +216,7 @@ a.kind-count {
 }
 .notice-failed,
 .notice-needs_login,
+.notice-needs_token,
 .notice-cant_start {
   border-color: var(--danger);
   background: var(--danger-soft);

@@ -387,6 +387,23 @@ func TestConnectAndAuthorizeIfNeeded_onlyStaticAuthSkipsLogin(t *testing.T) {
 	}
 }
 
+func TestConnectAndAuthorizeIfNeeded_gitHubGoesStraightToAddingAToken(t *testing.T) {
+	dir := t.TempDir()
+	configtest.WriteServer(t, dir, config.ServerConfig{
+		Name: "github", Transport: "http", URL: "https://api.githubcopilot.com/mcp/",
+		Auth: &config.AuthConfig{Type: config.AuthTypeOAuth2},
+	})
+	var out bytes.Buffer
+
+	connectAndAuthorizeIfNeeded(dir, "github", &out)
+
+	want := "github needs a token; add it to " + config.ServerPath(dir, "github") +
+		" as https://mini.getfusi.com/docs/logins/#tokens-and-api-keys shows\n"
+	if out.String() != want {
+		t.Errorf("output = %q, want only %q", out.String(), want)
+	}
+}
+
 func TestRunRemove(t *testing.T) {
 	t.Run("removes existing server", func(t *testing.T) {
 		dir := t.TempDir()

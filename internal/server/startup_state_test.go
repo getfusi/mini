@@ -70,6 +70,13 @@ func httpServer(name, url string) config.ServerConfig {
 	return config.ServerConfig{Name: name, Transport: "http", URL: url}
 }
 
+// gitHubWithoutToken fails for its missing login before mini sends anything, so tests using it stay offline.
+func gitHubWithoutToken(name string) config.ServerConfig {
+	sc := httpServer(name, "https://api.githubcopilot.com/mcp/")
+	sc.Auth = &config.AuthConfig{Type: config.AuthTypeOAuth2}
+	return sc
+}
+
 func alwaysFailingUpstream(t *testing.T) (url string) {
 	t.Helper()
 	ts, _ := upstreamFailingFirst(t, 1<<30, pingHandler())
@@ -157,6 +164,11 @@ func TestConfigStatus_aFailureARetryCantFixIsReportedWithItsRemedy(t *testing.T)
 			name:       "needs a login",
 			server:     httpServer("svc", needsLogin.URL),
 			wantReason: []string{`action "login"`},
+		},
+		{
+			name:       "needs a token, since GitHub doesn't let mini log in by itself",
+			server:     gitHubWithoutToken("svc"),
+			wantReason: []string{"Ask the user to add one to ", "/servers/svc.yaml", "Never ask for the token in chat"},
 		},
 		{
 			name: "environment variables unset",

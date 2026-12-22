@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/getfusi/mini/internal/config"
+	"github.com/getfusi/mini/internal/ops"
 	"github.com/getfusi/mini/internal/transport"
 )
 
@@ -75,7 +76,10 @@ func probeListedServer(ctx context.Context, probe probeFunc, sc config.ServerCon
 
 func connectionState(sc config.ServerConfig, err error) string {
 	var unauthorized *transport.UnauthorizedError
+	var needsToken *ops.NeedsTokenError
 	switch {
+	case errors.As(err, &needsToken):
+		return "needs-token"
 	case errors.Is(err, transport.ErrReauthRequired):
 		return "needs-login"
 	case errors.As(err, &unauthorized) && sendsOwnCredential(sc):
