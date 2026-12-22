@@ -412,8 +412,11 @@ func TestProjectionReload_setProjectionFinalValuePersistedAndSurvivesReload(t *t
 		fields := []string{"b", "a", "b", "a"}
 		for _, f := range fields {
 			serve(t, e.srv, callTool("config", map[string]any{
-				"action": "set_projection", "server": "svc", "tool": "getData",
-				"projection": map[string]any{"include_only": []string{f}},
+				"action": "update_config",
+				"server": "svc",
+				"tools": map[string]any{
+					"getData": map[string]any{"projection": map[string]any{"include_only": []string{f}}},
+				},
 			}))
 		}
 	}()

@@ -10,12 +10,11 @@ import (
 )
 
 type configureParams struct {
-	Action      string                   `json:"action"`
-	ServerName  string                   `json:"server"`
-	Tool        string                   `json:"tool"`
-	Projection  *config.ProjectionConfig `json:"projection"`
-	ServerCfg   *config.ServerConfig     `json:"config"`
-	SessionOnly bool                     `json:"session_only"`
+	Action     string               `json:"action"`
+	ServerName string               `json:"server"`
+	Tool       string               `json:"tool"`
+	ServerCfg  *config.ServerConfig `json:"config"`
+	raw        json.RawMessage
 }
 
 func (s *Server) handleConfigure(ctx context.Context, raw json.RawMessage, session *Session) (any, error) {
@@ -23,6 +22,7 @@ func (s *Server) handleConfigure(ctx context.Context, raw json.RawMessage, sessi
 	if err := json.Unmarshal(raw, &p); err != nil {
 		return nil, fmt.Errorf("invalid params: %w", err)
 	}
+	p.raw = raw
 	result, err := s.dispatchConfigureAction(ctx, p, session)
 	s.notifyIfToolsChanged()
 	return result, err
@@ -32,10 +32,10 @@ func (s *Server) dispatchConfigureAction(ctx context.Context, p configureParams,
 	switch p.Action {
 	case "status":
 		return s.statusReport(), nil
-	case "get_projection":
-		return s.getProjection(session, p)
-	case "set_projection":
-		return s.setProjection(session, p)
+	case "get_config":
+		return s.getConfig(session, p)
+	case "update_config":
+		return s.updateConfig(session, p.raw)
 	case "reload":
 		return s.reloadServerFiles()
 	case "add_server":

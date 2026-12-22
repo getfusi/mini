@@ -118,10 +118,15 @@ func (s *Server) anyOpening() bool {
 
 func (s *Server) WaitForLogins() { s.logins.wait() }
 
+func (s *Server) isUpstreamConnected(name string) bool {
+	u := s.upstreams.get(name)
+	return u != nil && u.currentConn() != nil
+}
+
 func (s *Server) ConfigDir() string { return s.configDir }
 
 func (s *Server) LiveProjection(server, tool string) *config.ProjectionConfig {
-	return s.projections.exactRule(server, tool)
+	return s.projections.snapshot(server)[tool]
 }
 
 const ConfigPollInterval = configPollInterval

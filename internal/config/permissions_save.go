@@ -7,8 +7,6 @@ import (
 	"slices"
 
 	"gopkg.in/yaml.v3"
-
-	"github.com/getfusi/mini/internal/fileio"
 )
 
 type SavePermissionsParams struct {
@@ -34,17 +32,16 @@ func SaveServerPermissions(p SavePermissionsParams) (PermissionsConfig, error) {
 	if err != nil {
 		return PermissionsConfig{}, err
 	}
-	path, err := existingServerPath(p.ConfigDir, p.ServerName)
-	if err != nil {
-		return PermissionsConfig{}, err
-	}
 	loaded, err := savedPermissions(p.Loaded.NewTools, p.Loaded.Listed)
 	if err != nil {
 		return PermissionsConfig{}, err
 	}
-	_, err = fileio.EditFile(fileio.EditParams{Path: path, Edit: func(data []byte) ([]byte, error) {
-		return permissionsEdit{path: path, want: want, loaded: loaded}.apply(data)
-	}})
+	_, err = EditServerFile(p.ConfigDir, p.ServerName, func(current *ServerConfig) (ServerFileChange, error) {
+		if !sameToolsIgnoringOrderAndCase(current.Permissions, loaded) {
+			return ServerFileChange{}, ErrPermissionsChanged
+		}
+		return ServerFileChange{Permissions: &want}, nil
+	})
 	if err != nil {
 		return PermissionsConfig{}, err
 	}
@@ -63,18 +60,14 @@ func savedPermissions(mode NewTools, listed []string) (PermissionsConfig, error)
 }
 
 type permissionsEdit struct {
-	path   string
-	want   PermissionsConfig
-	loaded PermissionsConfig
+	path string
+	want PermissionsConfig
 }
 
 func (e permissionsEdit) apply(data []byte) ([]byte, error) {
 	before, doc, err := parseEditableServerFile(e.path, data)
 	if err != nil {
 		return nil, err
-	}
-	if !sameToolsIgnoringOrderAndCase(before.Permissions, e.loaded) {
-		return nil, ErrPermissionsChanged
 	}
 	if samePermissions(before.Permissions, e.want) {
 		return data, nil

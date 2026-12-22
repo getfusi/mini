@@ -162,16 +162,19 @@ func TestAlias_sessionSetProjectionStoresUnderRealName(t *testing.T) {
 	srv.AddConnection(context.Background(), config.ServerConfig{Name: "gh", Projections: proj}, fake)
 
 	resp := serve(t, srv, callTool("config", map[string]any{
-		"action": "set_projection", "server": "gh", "tool": "list_prs",
-		"projection":   map[string]any{"exclude": []string{"secret"}},
+		"action": "update_config",
+		"server": "gh",
+		"tools": map[string]any{
+			"list_prs": map[string]any{"projection": map[string]any{"exclude": []string{"secret"}}},
+		},
 		"session_only": true,
 	}))
 	text := toolResultText(t, resp)
 	if strings.Contains(text, "error") {
-		t.Fatalf("set_projection failed: %s", text)
+		t.Fatalf("update_config failed: %s", text)
 	}
 	if !strings.Contains(text, `"ok":true`) {
-		t.Errorf("expected ok=true from set_projection, got: %s", text)
+		t.Errorf("expected ok=true from update_config, got: %s", text)
 	}
 }
 
@@ -194,11 +197,11 @@ func TestAlias_serverSetProjectionTakesEffect(t *testing.T) {
 	srv.AddConnection(context.Background(), sc, fake)
 
 	configResp := serve(t, srv, callTool("config", map[string]any{
-		"action": "set_projection", "server": "gh", "tool": "get_pr",
-		"projection": map[string]any{"exclude": []string{"secret"}},
+		"action": "update_config", "server": "gh",
+		"tools": map[string]any{"get_pr": map[string]any{"projection": map[string]any{"exclude": []string{"secret"}}}},
 	}))
 	if configText := toolResultText(t, configResp); strings.Contains(configText, "error") {
-		t.Fatalf("set_projection failed: %s", configText)
+		t.Fatalf("update_config failed: %s", configText)
 	}
 
 	resp := serve(t, srv, callTool("gh__get_pr", map[string]any{}))
@@ -215,16 +218,19 @@ func TestAlias_setProjectionResponseEchoesAlias(t *testing.T) {
 	srv.AddConnection(context.Background(), config.ServerConfig{Name: "svc", Projections: proj}, fake)
 
 	resp := serve(t, srv, callTool("config", map[string]any{
-		"action": "set_projection", "server": "svc", "tool": "aliased_tool",
-		"projection":   map[string]any{"exclude": []string{"x"}},
+		"action": "update_config",
+		"server": "svc",
+		"tools": map[string]any{
+			"aliased_tool": map[string]any{"projection": map[string]any{"exclude": []string{"x"}}},
+		},
 		"session_only": true,
 	}))
 	text := toolResultText(t, resp)
 	if !strings.Contains(text, "aliased_tool") {
-		t.Errorf("set_projection response should echo alias name, got: %s", text)
+		t.Errorf("update_config response should echo alias name, got: %s", text)
 	}
 	if strings.Contains(text, "real_tool") {
-		t.Errorf("set_projection response should not expose real tool name, got: %s", text)
+		t.Errorf("update_config response should not expose real tool name, got: %s", text)
 	}
 }
 
@@ -311,11 +317,11 @@ func TestAlias_setProjectionPreservesAliasOnReload(t *testing.T) {
 	srv.AddConnection(context.Background(), sc, fake)
 
 	resp := serve(t, srv, callTool("config", map[string]any{
-		"action": "set_projection", "server": "gh", "tool": "pr",
-		"projection": map[string]any{"exclude": []string{"body"}},
+		"action": "update_config", "server": "gh",
+		"tools": map[string]any{"pr": map[string]any{"projection": map[string]any{"exclude": []string{"body"}}}},
 	}))
 	if text := toolResultText(t, resp); strings.Contains(text, "error") {
-		t.Fatalf("set_projection failed: %s", text)
+		t.Fatalf("update_config failed: %s", text)
 	}
 	if live := srv.LiveProjection("gh", "get_pr"); live == nil || live.Alias != "pr" || len(live.Exclude) != 1 {
 		t.Errorf("live rule = %+v, want the saved rule with its alias kept", live)
@@ -325,9 +331,9 @@ func TestAlias_setProjectionPreservesAliasOnReload(t *testing.T) {
 
 	names := listNames(t, srv)
 	if !names["gh__pr"] {
-		t.Errorf("alias should survive set_projection+reload, got: %v", names)
+		t.Errorf("alias should survive update_config+reload, got: %v", names)
 	}
 	if names["gh__get_pr"] {
-		t.Errorf("real name should not reappear after set_projection+reload, got: %v", names)
+		t.Errorf("real name should not reappear after update_config+reload, got: %v", names)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -44,6 +45,60 @@ func CreateServerFileData(configDir, name string, data []byte) (string, error) {
 		return "", fmt.Errorf("write %s: %w", path, err)
 	}
 	return path, nil
+}
+
+type ServerFileChange struct {
+	// Permissions nil keeps the file's.
+	Permissions *PermissionsConfig
+	// Projections holds each tool's new rule; nil removes it. Tools left out keep theirs.
+	Projections map[string]*ProjectionConfig
+}
+
+// EditServerFile saves what change returns for the file's current settings, all of it or nothing, and returns the file
+// as saved. Other values and comments stay; an edited file's layout is re-encoded. change runs again if the file
+// changes meanwhile, so it must not have side effects.
+func EditServerFile(
+	configDir, name string, change func(current *ServerConfig) (ServerFileChange, error),
+) (*ServerConfig, error) {
+	path, err := existingServerPath(configDir, name)
+	if err != nil {
+		return nil, err
+	}
+	var saved *ServerConfig
+	_, err = fileio.EditFile(fileio.EditParams{Path: path, Edit: func(data []byte) ([]byte, error) {
+		current, _, parseErr := parseEditableServerFile(path, data)
+		if parseErr != nil {
+			return nil, parseErr
+		}
+		c, changeErr := change(current)
+		if changeErr != nil {
+			return nil, changeErr
+		}
+		edited, after, editErr := c.apply(path, data)
+		saved = after
+		return edited, editErr
+	}})
+	if err != nil {
+		return nil, err
+	}
+	return saved, nil
+}
+
+func (c ServerFileChange) apply(path string, data []byte) ([]byte, *ServerConfig, error) {
+	var err error
+	if c.Permissions != nil {
+		if data, err = (permissionsEdit{path: path, want: *c.Permissions}).apply(data); err != nil {
+			return nil, nil, err
+		}
+	}
+	for _, tool := range slices.Sorted(maps.Keys(c.Projections)) {
+		edit := projectionEdit{path: path, tool: tool, requested: c.Projections[tool]}
+		if data, err = edit.apply(data); err != nil {
+			return nil, nil, err
+		}
+	}
+	saved, err := parseValidServerFile(path, data)
+	return data, saved, err
 }
 
 // ReplaceServerKey sets a top-level key of a server file, or removes it when value is nil. The result

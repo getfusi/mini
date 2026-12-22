@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 )
@@ -86,6 +87,42 @@ func (p *PermissionsConfig) Listed() []string {
 		return p.Visible
 	}
 	return p.Hidden
+}
+
+func (p *PermissionsConfig) Lists(tool string) bool { return containsFold(p.Listed(), tool) }
+
+type PermissionsUpdate struct {
+	// NewTools empty keeps the mode.
+	NewTools NewTools
+	// Hidden says which tools to hide (true) or show (false); the others keep their state.
+	Hidden map[string]bool
+	// ServerTools is every tool the server lists. A new mode reads its list from them.
+	ServerTools []string
+}
+
+// Updated keeps the mode unless u changes it, and then lists the tools that would otherwise change state with it.
+func (p *PermissionsConfig) Updated(u PermissionsUpdate) PermissionsConfig {
+	mode, listed := p.NewToolsMode(), p.Listed()
+	if u.NewTools != "" && u.NewTools != mode {
+		mode = u.NewTools
+		listed = slices.DeleteFunc(slices.Clone(u.ServerTools), func(tool string) bool {
+			return p.Hides(tool) == (mode == NewToolsHidden)
+		})
+	}
+	for _, tool := range slices.Sorted(maps.Keys(u.Hidden)) {
+		wantListed := u.Hidden[tool] == (mode == NewToolsVisible)
+		switch {
+		case wantListed == containsFold(listed, tool):
+		case wantListed:
+			listed = unionFold(listed, []string{tool})
+		default:
+			listed = subtractFold(listed, []string{tool})
+		}
+	}
+	if mode == NewToolsHidden {
+		return PermissionsConfig{NewTools: mode, Visible: listed}
+	}
+	return PermissionsConfig{Hidden: listed}
 }
 
 func (p *PermissionsConfig) validate() error {

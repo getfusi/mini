@@ -136,6 +136,16 @@ func (u *upstreamServer) storeToolList(toolList transport.ToolList) {
 	u.refresher.published(toolList.Freshness)
 }
 
+// listedTools reports known false until the server's first tool list; a lost connection keeps the last one.
+func (u *upstreamServer) listedTools() (names []string, known bool) {
+	u.mu.RLock()
+	defer u.mu.RUnlock()
+	for _, def := range u.toolDefs {
+		names = append(names, def.Name)
+	}
+	return names, u.conn != nil || u.toolDefs != nil
+}
+
 func (u *upstreamServer) offers(tool string) bool {
 	u.mu.RLock()
 	defer u.mu.RUnlock()

@@ -489,11 +489,10 @@ func (c *mcpClient) setProjection(p setProjectionParams) {
 	c.mustCall("tools/call", map[string]any{
 		"name": "config",
 		"arguments": map[string]any{
-			"action":       "set_projection",
+			"action":       "update_config",
 			"server":       p.Server,
-			"tool":         p.Tool,
 			"session_only": p.SessionOnly,
-			"projection":   p.Projection,
+			"tools":        map[string]any{p.Tool: map[string]any{"projection": p.Projection}},
 		},
 	})
 }

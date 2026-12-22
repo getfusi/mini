@@ -59,13 +59,12 @@ func TestPathTraversal_setProjection_rejected(t *testing.T) {
 	badNames := []string{"../evil", "../../etc", "bad/name", "bad name", ""}
 	for _, name := range badNames {
 		resp := serve(t, srv, callTool("config", map[string]any{
-			"action":     "set_projection",
-			"server":     name,
-			"tool":       "mytool",
-			"projection": map[string]any{},
+			"action": "update_config",
+			"server": name,
+			"tools":  map[string]any{"mytool": map[string]any{"projection": map[string]any{}}},
 		}))
 		text := toolResultText(t, resp)
-		if !strings.Contains(text, "invalid") && !strings.Contains(text, "required") {
+		if !strings.Contains(text, "invalid") && !strings.Contains(text, "needs server") {
 			t.Errorf("expected rejection for server name %q, got: %s", name, text)
 		}
 	}

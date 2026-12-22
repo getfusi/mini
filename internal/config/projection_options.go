@@ -66,3 +66,25 @@ func rejectUnknownProjectionOptions(keys []string) error {
 	}
 	return nil
 }
+
+// Equal ignores whether an empty list or map is written out.
+func (p *ProjectionConfig) Equal(other *ProjectionConfig) bool {
+	if p == nil || other == nil {
+		return p == other
+	}
+	return reflect.DeepEqual(p.withoutEmptyOptions(), other.withoutEmptyOptions())
+}
+
+func (p ProjectionConfig) withoutEmptyOptions() ProjectionConfig {
+	for _, names := range []*[]string{&p.IncludeOnly, &p.Exclude} {
+		if len(*names) == 0 {
+			*names = nil
+		}
+	}
+	for _, limits := range []*map[string]int{&p.ArrayLimits, &p.StringLimits} {
+		if len(*limits) == 0 {
+			*limits = nil
+		}
+	}
+	return p
+}

@@ -4,6 +4,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -85,14 +86,14 @@ func TestRemoveServerFromAgent_aSetProjectionOfTheNameWaitsUntilTheRemoveFinishe
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_, err := srv.setServerProjection(configureParams{
-			ServerName: "svc", Tool: "ping", Projection: &config.ProjectionConfig{Alias: "check"},
-		})
+		_, err := srv.updateConfig(newSession(srv.clock), json.RawMessage(
+			`{"server":"svc","tools":{"ping":{"projection":{"alias":"check"}}}}`,
+		))
 		set <- err
 	}()
 	waitUntil(
 		t,
-		"set_projection waits for svc or finishes",
+		"update_config waits for svc or finishes",
 		func() bool { return srv.NameLockCallers("svc") == 2 || isClosed(done) },
 	)
 	setFinishedMidRemove := isClosed(done)
@@ -101,10 +102,10 @@ func TestRemoveServerFromAgent_aSetProjectionOfTheNameWaitsUntilTheRemoveFinishe
 	<-done
 
 	if setFinishedMidRemove {
-		t.Error("set_projection of svc ran while remove_server of svc was still in progress")
+		t.Error("update_config of svc ran while remove_server of svc was still in progress")
 	}
 	if err := <-set; err == nil {
-		t.Error("set_projection of a removed svc succeeded, want an error: the file is gone")
+		t.Error("update_config of a removed svc succeeded, want an error: the file is gone")
 	}
 	if srv.projections.has("svc") {
 		t.Errorf("svc has live rules %v after its remove", srv.projections.snapshot("svc"))

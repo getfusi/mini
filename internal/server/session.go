@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"log/slog"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -109,6 +110,18 @@ func (s *Session) Projection(toolFullName string) *config.ProjectionConfig {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.projections[toolFullName]
+}
+
+func (s *Session) serverProjections(server string) map[string]*config.ProjectionConfig {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	rules := make(map[string]*config.ProjectionConfig)
+	for fullName, rule := range s.projections {
+		if tool, ok := strings.CutPrefix(fullName, toolFullName(server, "")); ok && rule != nil {
+			rules[tool] = rule
+		}
+	}
+	return rules
 }
 
 func (s *Session) Conn(upstream *upstreamServer) transport.Connection {

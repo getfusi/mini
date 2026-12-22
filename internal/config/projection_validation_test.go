@@ -2,6 +2,7 @@ package config_test
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/getfusi/mini/internal/config"
@@ -72,5 +73,26 @@ func TestParseExcludePathExplainsEachRejection(t *testing.T) {
 				t.Fatalf("ParseExcludePath(%q) = %v, %v; want error %q", rule, steps, err, want)
 			}
 		})
+	}
+}
+
+func TestValidateProjectionRefusesListPathsWhereAPlainFieldNameGoes(t *testing.T) {
+	refused := map[string]config.ProjectionConfig{
+		"include_only":  {IncludeOnly: []string{"issues[].title"}},
+		"string_limits": {StringLimits: map[string]int{"issues[].body": 5}},
+		"array_limits":  {ArrayLimits: map[string]int{"labels[]": 5}},
+	}
+	for option, rule := range refused {
+		if err := config.ValidateProjection(
+			&rule,
+		); err == nil ||
+			!strings.HasPrefix(err.Error(), option+" takes a plain") {
+			t.Errorf("a path in %s = %v, want an error naming the option", option, err)
+		}
+	}
+	// Microsoft's APIs name top-level fields like this one, and include_only matches it whole.
+	dotted := &config.ProjectionConfig{IncludeOnly: []string{"value", "@odata.nextLink"}}
+	if err := config.ValidateProjection(dotted); err != nil {
+		t.Errorf("a field name with a dot = %v, want it accepted", err)
 	}
 }

@@ -191,7 +191,7 @@ func (sc ServerConfig) MarshalYAML() (any, error) {
 func decodeServerFile(path, name string, data []byte) (*ServerConfig, error) {
 	var s ServerConfig
 	if err := yaml.Unmarshal(data, &s); err != nil {
-		return nil, fmt.Errorf("parse %s: %w", path, err)
+		return nil, &parseError{path: path, err: err}
 	}
 	s.Name = name
 	if s.ProjectionsErr != nil {
@@ -202,6 +202,24 @@ func decodeServerFile(path, name string, data []byte) (*ServerConfig, error) {
 		}
 	}
 	return &s, nil
+}
+
+type parseError struct {
+	path string
+	err  error
+}
+
+func (e *parseError) Error() string { return fmt.Sprintf("parse %s: %v", e.path, e.err) }
+func (e *parseError) Unwrap() error { return e.err }
+
+// SafeLoadError drops yaml's message from a server file's load error, because it can quote the offending value, which
+// may be a header token.
+func SafeLoadError(err error) error {
+	var parse *parseError
+	if errors.As(err, &parse) {
+		return errors.New(parse.path + " does not parse")
+	}
+	return err
 }
 
 // ReadUnexpandedServer reads a server file as written, before ${VAR} expansion.
@@ -216,8 +234,7 @@ func ReadUnexpandedServer(configDir, name string) (ServerConfig, error) {
 	}
 	sc, err := decodeServerFile(path, serverNameFromPath(path), data)
 	if err != nil {
-		// yaml errors can quote the offending value, which may be a header token.
-		return ServerConfig{}, errors.New(path + " does not parse")
+		return ServerConfig{}, SafeLoadError(err)
 	}
 	return *sc, nil
 }

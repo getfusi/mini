@@ -74,7 +74,11 @@ func toolNames(tools []map[string]any) []string {
 func addEdgeConn(params addConnectionParams) {
 	params.T.Helper()
 	writeTestServerConfig(params.T, params.Server, params.Config)
-	if err := params.Server.AddConnection(context.Background(), params.Config, params.Connection); err != nil {
+	if err := params.Server.AddConnection(
+		context.Background(),
+		withFakeCommand(params.Config),
+		params.Connection,
+	); err != nil {
 		params.T.Fatalf("AddConnection %s: %v", params.Config.Name, err)
 	}
 }
@@ -142,8 +146,12 @@ func setGetDataProjection(id int, sessionOnly bool) map[string]any {
 		"method":  "tools/call",
 		"params": map[string]any{
 			"name": "config", "arguments": map[string]any{
-				"action": "set_projection", "server": "svc", "tool": "getData", "session_only": sessionOnly,
-				"projection": map[string]any{"include_only": []string{"b"}},
+				"action":       "update_config",
+				"server":       "svc",
+				"session_only": sessionOnly,
+				"tools": map[string]any{
+					"getData": map[string]any{"projection": map[string]any{"include_only": []string{"b"}}},
+				},
 			},
 		},
 	}

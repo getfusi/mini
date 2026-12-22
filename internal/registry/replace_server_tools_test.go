@@ -19,14 +19,14 @@ func TestReplaceServer_removesStaleHiddenTools(t *testing.T) {
 		Perm: &config.PermissionsConfig{Hidden: []string{"secret"}},
 	})
 	reg.AddServer(registry.ServerParams{Name: "other", Defs: defs("untouched")})
-	if _, ok := reg.LookupWithHidden("svc.secret"); !ok {
+	if len(reg.ServerTools("svc")) != 2 {
 		t.Fatal("hidden tool was not registered before replacement")
 	}
 
 	reg.ReplaceServer(registry.ServerParams{Name: "svc", Defs: defs("visible")})
 
-	if _, ok := reg.LookupWithHidden("svc.secret"); ok {
-		t.Fatal("removed hidden tool remained in LookupWithHidden")
+	if names := fullNames(reg.ServerTools("svc")); !slices.Equal(names, []string{"svc.visible"}) {
+		t.Fatalf("ServerTools = %v after the hidden tool was removed, want only svc.visible", names)
 	}
 	if names := fullNames(reg.AllFull()); !slices.Equal(names, []string{"other.untouched", "svc.visible"}) {
 		t.Fatalf("AllFull = %v", names)
