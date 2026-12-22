@@ -35,7 +35,7 @@ Some settings have new names in v0.2, and mini doesn't change your files for you
 | `array_limits` | `list_limits` |
 | `default_string_limit` in `~/.mini/config.yaml` | `default_text_limit` |
 
-[Configuring mini](configuration.md#disable-a-tool) shows the new lines in place. Until you change a file, a server with the old `permissions` doesn't connect, and one with the old limits connects without any of its trimming rules. mini ignores `default_string_limit`.
+[Configuring mini](configuration.md#disable-a-tool) shows the new lines in place. Until you change a file, a server with the old `permissions` doesn't connect, and one with the old limits connects without any of its trimming rules. mini ignores `default_string_limit`, with a warning.
 
 Run `mini daemon restart` when you're done, then `mini ls SERVER` for each server you changed. It prints a warning or an error if an old name is left in that server's file.
 
@@ -65,6 +65,8 @@ Your agent sees tools named `SERVER__TOOL`, such as `github__list_issues`.
 - **`${NAME} isn't expanded`**: variables only work in `headers`, `env`, `auth.token` and `auth.client_secret`.
 - **`didn't finish within tool_timeout`**: the tool took longer than the limit, 55 seconds unless you changed it. Set a longer `tool_timeout`, such as `tool_timeout: 5m`, in the server's file.
 - **`servers/NAME.yml is ignored`**: rename the file so it ends in `.yaml`.
+- **`mini ignores NAME`**: the file has a setting mini doesn't know, often a typo. Fix its name or delete the line. The rest of the file still applies.
+- **`isn't a setting; rename it to permissions`** or **`move it under permissions`**: mini doesn't load the file, because a tool you meant to turn off could stay on. Fix the line it names.
 - **`permissions takes only new_tools and tools`**, **`new_tools is "hidden"`** or **`unknown projection option`**: the server's file has a misspelled setting or one from v0.1. See [Upgrade from v0.1](#upgrade-from-v01).
 - **`NAME needs a token`** or **`NAME doesn't let mini log in by itself`**: [add a token](logins.md#tokens-and-api-keys) to the server's file if the provider offers one, or use [your own OAuth app](logins.md#your-own-oauth-app).
 - **A call fails with 403 or 404**: the token lacks access to that repository or resource.

@@ -46,7 +46,7 @@
 
 <sub>An illustration of mini's GitHub settings, not a measurement.</sub>
 
-When mini cuts text, the result says what it cut, and the agent can fetch the rest with mini's `read` tool. Full responses are stored for a while so the agent doesn't have to repeat the request. Small cuts that wouldn't pay for that note aren't made. Excluding a field saves tokens, but it doesn't hide data from your agent. To keep a tool's data from your agents, disable the tool, and block mini's `config` tool in your agent's settings so the agent can't turn it back on.
+When mini cuts a long text, a mark shows where, and the agent can fetch the rest with mini's `read` tool. Full responses are stored for a while so the agent doesn't have to repeat the request. Small cuts that wouldn't pay for that note aren't made. Excluding a field saves tokens, but it doesn't hide data from your agent. To keep a tool's data from your agents, disable the tool, and block mini's `config` tool in your agent's settings so the agent can't turn it back on.
 
 The full docs are on [mini.getfusi.com/docs](https://mini.getfusi.com/docs/), and in [docs/](docs/) here.
 

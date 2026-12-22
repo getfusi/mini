@@ -8,7 +8,7 @@ There are three ways to make changes:
 - **Your agent.** Ask it to help you configure a server in mini. Agents that load skills from MCP servers get mini's guide for this on their own. For any other agent, copy the prompt from the config page, or paste in the link to [the guide](https://mini.getfusi.com/docs/configure-server.md).
 - **The server files.** Each server has a file, `~/.mini/servers/SERVER.yaml`, that you can edit in any text editor. The file name must end in `.yaml`. mini ignores a `.yml` file, and `mini status` tells you to rename it.
 
-mini picks up changes to server files within a few seconds, with no restart.
+mini picks up changes to server files within a few seconds, with no restart. If you misspell a setting, mini ignores it and tells you, on the server's page and when you run `mini ls SERVER`. A mistake in `permissions` is stricter: mini doesn't load the file until you fix it.
 
 ```
 ~/.mini/
@@ -114,7 +114,7 @@ projections:
       body: 0           # a single issue's body, however long
 ```
 
-When mini cuts text, the result says so in a `__mini` note, and your agent can fetch the rest with `read`. mini skips a cut that would save less than the note costs, so a trimmed result is never longer than the original.
+A text that mini cuts ends with a mark, like `[mini cut the remaining 2969 characters]`, which comes on top of the cap. The result also gets a `__mini` note that says what was cut, and your agent can fetch the rest with `read`. mini skips a cut that would save less than the note costs, so a trimmed result is never longer than the original.
 
 `list_limits` keeps the first items of a list, the same way:
 

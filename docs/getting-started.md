@@ -48,7 +48,7 @@ Start a new chat in your agent, so it loads mini, and ask for something a server
 
 > List the five most recent pull requests in golang/go.
 
-Your agent sees each server's tools under mini, named like `github__list_pull_requests`. A call that mini trimmed ends with a short `__mini` note that says what it cut. Your agent can ask mini's `read` tool for the rest.
+Your agent sees each server's tools under mini, named like `github__list_pull_requests`. A long text that mini cut ends with a mark, and the result has a short `__mini` note that says what was cut. Your agent can ask mini's `read` tool for the rest.
 
 You can also call a tool from your terminal, without an agent:
 
