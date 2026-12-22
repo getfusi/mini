@@ -6,7 +6,7 @@ There are three ways to make changes:
 
 - **The config page.** Run `mini config SERVER` to see a server's tools in your browser, turn them on or off, and try a call.
 - **Your agent.** Ask it to help you configure a server in mini. Agents that load skills from MCP servers get mini's guide for this on their own. For any other agent, copy the prompt from the config page, or paste in the link to [the guide](https://mini.getfusi.com/docs/configure-server.md).
-- **The server files.** Each server has a file, `~/.mini/servers/SERVER.yaml`, that you can edit in any text editor. The file name must end in `.yaml`; mini ignores a `.yml` file, and `mini status` tells you to rename it.
+- **The server files.** Each server has a file, `~/.mini/servers/SERVER.yaml`, that you can edit in any text editor. The file name must end in `.yaml`. mini ignores a `.yml` file, and `mini status` tells you to rename it.
 
 mini picks up changes to server files within a few seconds, with no restart.
 
@@ -25,7 +25,7 @@ Capital letters don't matter in server names: `mini ls GitHub` and `mini ls gith
 mini config github
 ```
 
-This opens GitHub's page in your browser. It lists every tool with its description and arguments, and a filter narrows a long list. Expand a tool, fill in its arguments and press Run to see the result your agent would get, and roughly how many tokens it takes with and without mini's trimming.
+This opens GitHub's page in your browser. It lists every tool with its description and arguments, and a filter narrows a long list. Expand a tool, open Try it, fill in the arguments and press Run to see the result your agent would get, and roughly how many tokens it takes with and without mini's trimming.
 
 From the terminal, `mini call` shows the trimmed result and what was cut, and `-r` shows the server's untrimmed result:
 
@@ -40,12 +40,14 @@ The page runs on `127.0.0.1` and opens with a one-time link, so only you can use
 
 On the config page, switch a tool to Disabled, then Apply. Your agents' tool lists change right away, without reconnecting. Switching it back to Enabled brings it back. The page groups tools by what the server says they do: Read only, Makes changes, Destructive, and Not labelled for tools it says nothing about. To turn off a whole group, such as every destructive tool, click its Disable all, then Apply. These groups come from hints the server gives, which aren't guarantees.
 
-In the server file, list the tools under `permissions.hidden`:
+In the server file, set the tool to `disabled` under `permissions.tools`:
 
 ```yaml
 # ~/.mini/servers/github.yaml
 permissions:
-  hidden: [delete_file, merge_pull_request]
+  tools:
+    delete_file: disabled
+    merge_pull_request: disabled
 ```
 
 Your agents never see a disabled tool, and a call to one fails. An agent can turn tools on and off too, with mini's `config` tool. To prevent that, block `config` in your agent's permission settings. For enabled tools, your agent's own approval settings still decide what runs without asking.
@@ -54,12 +56,14 @@ Your agents never see a disabled tool, and a call to one fails. An agent can tur
 
 Servers add tools over time, and by default mini enables each new one. To keep a server's new tools disabled until you choose them, turn off "Automatically enable new tools" at the top of its tool list on the config page, then Apply. Which tools are enabled doesn't change; from then on, a tool the server adds stays disabled until you enable it there.
 
-In the server file, this lists the enabled tools instead of the disabled ones:
+In the server file, set `new_tools: disabled` and give each tool that stays on a line. A tool without a line is off:
 
 ```yaml
 permissions:
-  new_tools: hidden
-  visible: [list_issues, get_issue]
+  new_tools: disabled
+  tools:
+    list_issues: enabled
+    issue_read: enabled
 ```
 
 A tool the server no longer offers stays in the file, so it keeps its setting if the server brings it back. The config page names those tools under the list, and Remove from configuration takes them out.
@@ -84,7 +88,7 @@ A path starts at the top of the result. `[]` steps into every item of a list, so
 A dropped field is left out of the result. When the result gets a `__mini` note, the note lists the field and `read` can fetch it.
 
 > [!NOTE]
-> Dropping saves tokens; it doesn't keep data from your agent. To do that, [disable the tool](#disable-a-tool).
+> Dropping saves tokens, but it doesn't keep data from your agent. To do that, [disable the tool](#disable-a-tool).
 
 To keep only some fields instead, use `include_only`. It keeps the listed top-level fields, or each item's fields when the result is a list:
 
@@ -131,14 +135,16 @@ mini call github list_issues '{"owner":"golang","repo":"go","perPage":3}' --proj
 
 It replaces the tool's saved rule for that call, so include the parts of the saved rule you want to keep.
 
+Without a terminal, ask your agent to try a rule in your current chat before it saves anything. Its `config` tool can do that.
+
 ## Change the defaults
 
 A rule under `"*"` applies to every tool on that server that has no rule of its own. Settings in `~/.mini/config.yaml` apply to every server:
 
 ```yaml
 # ~/.mini/config.yaml
-default_text_limit: 2000     # cap for text; 0 means no caps at all, except your own rules
-doc_text_limit: 25000        # cap for a result's one long text; 0 means it gets default_text_limit
+default_text_limit: 2000     # cap for text. 0 means no caps at all, except your own rules
+doc_text_limit: 25000        # cap for a result's one long text. 0 means it gets default_text_limit
 response_format: json        # json, or toon for a more compact text format
 log_level: info              # debug, info, warn or error
 ```
@@ -162,8 +168,8 @@ Other settings in a server file:
 |---|---|
 | `enabled: false` | Turns the server off without removing it. |
 | `tool_timeout: 5m` | How long one tool call may take, such as `90s` or `5m`. The default is 55 seconds. `0` removes the limit. |
-| `permissions.hidden` | Tools disabled for your agents. |
-| `permissions.new_tools: hidden` | Keeps tools the server adds later disabled; list the enabled tools under `permissions.visible`. |
+| `permissions.tools` | `enabled` or `disabled` for each tool, by name. |
+| `permissions.new_tools: disabled` | Keeps tools without a line under `permissions.tools` disabled, including ones the server adds later. |
 
 When you add a server mini recognizes, such as GitHub, it copies its starting settings into the server's file, where you can change or delete them. They're all in [mini's source](https://github.com/getfusi/mini/tree/main/internal/defaults/projections).
 

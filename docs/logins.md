@@ -20,7 +20,7 @@ When `mini init` finishes, it lists each server that still needs a step:
 mini login linear
 ```
 
-mini opens your browser on the provider's login page, and prints the link in case the browser doesn't open. After you approve, the browser comes back to mini on `http://localhost:6464/callback` (port 3118 for Slack), then the terminal prints `logged in to linear` and the browser opens linear's page in mini, which says it's connected and how many of its tools are enabled; press Review there to choose which ones your agents see. If mini isn't running yet, `mini login` starts it, as an agent would. mini waits 15 minutes for you to finish. If that runs out, it says so and prints the command to try again. Logins come back on the same port, so starting another cancels one still waiting, and its terminal says so.
+mini opens your browser on the provider's login page, and prints the link in case the browser doesn't open. After you approve, the browser comes back to mini on `http://localhost:6464/callback` (port 3118 for Slack), then the terminal prints `logged in to linear` and the browser opens linear's page in mini, which says it's connected and how many of its tools are enabled. Press Review there to choose which ones your agents see. If mini isn't running yet, `mini login` starts it, as an agent would. mini waits 15 minutes for you to finish. If that runs out, it says so and prints the command to try again. Logins come back on the same port, so starting another cancels one still waiting, and its terminal says so.
 
 `mini add` and `mini init` start the same login for a server that needs one, and the browser lands on the server's page the same way. `mini init` saves the servers it adds when it finishes, except one you log in to, which it saves as the login starts so that mini can run the login and show the server's page. If you quit init, it keeps those servers whose login finished and removes the rest. If mini can't start, the login still works, but the browser stops on the login page.
 
@@ -35,6 +35,8 @@ Run `mini login NAME` again when:
 - you changed the server's URL or OAuth settings. mini stops using a login made for different settings.
 
 Then retry the call. mini doesn't repeat a failed call by itself.
+
+Without a terminal, ask your agent to log you in to the server. mini gives it a link for you to open in a browser on the same computer.
 
 ## Tokens and API keys
 

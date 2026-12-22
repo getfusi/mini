@@ -6,7 +6,7 @@ Start with:
 mini status
 ```
 
-It connects to each server and shows `ok` or the error, with what to do. It runs in your terminal's environment, so a server can be `ok` here and still fail for an agent whose mini started without a variable. See [Restart mini](#restart-mini).
+It shows `ok` or the error for each server, with what to do. When mini is running for your agents, this is what they see. Otherwise it checks each server from your terminal, and says so.
 
 ## Restart mini
 
@@ -21,6 +21,25 @@ mini daemon stop      # stop it; the next agent starts it again
 Restart after you change an environment variable a server uses, change `config.yaml`, or install a command a server runs. Your agents stay connected. Changes to server files don't need a restart.
 
 After you upgrade mini, the next agent chat replaces an older mini that's still running.
+
+## Upgrade from v0.1
+
+Some settings have new names in v0.2, and mini doesn't change your files for you. Look for the old names in every file in `~/.mini/servers/`, even if you never edited one: mini v0.1 wrote some of them itself, for example when you added GitHub or disabled a tool on the config page.
+
+| Old setting | New setting |
+|---|---|
+| `hidden: [delete_file]` under `permissions` | `delete_file: disabled` under `permissions.tools` |
+| `new_tools: hidden` | `new_tools: disabled` |
+| `visible: [list_issues]` under `permissions` | `list_issues: enabled` under `permissions.tools` |
+| `string_limits` | `text_limits` |
+| `array_limits` | `list_limits` |
+| `default_string_limit` in `~/.mini/config.yaml` | `default_text_limit` |
+
+[Configuring mini](configuration.md#disable-a-tool) shows the new lines in place. Until you change a file, a server with the old `permissions` doesn't connect, and one with the old limits connects without any of its trimming rules. mini ignores `default_string_limit`.
+
+Run `mini daemon restart` when you're done, then `mini ls SERVER` for each server you changed. It prints a warning or an error if an old name is left in that server's file.
+
+To log in to a server, `mini auth` is now `mini login`.
 
 ## A login timed out
 
@@ -46,6 +65,7 @@ Your agent sees tools named `SERVER__TOOL`, such as `github__list_issues`.
 - **`${NAME} isn't expanded`**: variables only work in `headers`, `env`, `auth.token` and `auth.client_secret`.
 - **`didn't finish within tool_timeout`**: the tool took longer than the limit, 55 seconds unless you changed it. Set a longer `tool_timeout`, such as `tool_timeout: 5m`, in the server's file.
 - **`servers/NAME.yml is ignored`**: rename the file so it ends in `.yaml`.
+- **`permissions takes only new_tools and tools`**, **`new_tools is "hidden"`** or **`unknown projection option`**: the server's file has a misspelled setting or one from v0.1. See [Upgrade from v0.1](#upgrade-from-v01).
 - **`NAME needs a token`** or **`NAME doesn't let mini log in by itself`**: [add a token](logins.md#tokens-and-api-keys) to the server's file if the provider offers one, or use [your own OAuth app](logins.md#your-own-oauth-app).
 - **A call fails with 403 or 404**: the token lacks access to that repository or resource.
 
