@@ -5,7 +5,6 @@ package provider_test
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -229,88 +228,42 @@ func TestRegistryLoginRevoked_answersAtOnceWhileARefreshWaitsOnTheTokenEndpoint(
 	}
 }
 
-func TestRefreshAuthorization_aRefreshTokenAnotherProcessRenewedWith_takesUpItsLogin(t *testing.T) {
-	endpoint := newRotatingTokenEndpoint(t)
-	params := provider.Params{
-		AuthConfig: &config.AuthConfig{Type: config.AuthTypeOAuth2, ClientID: "cid", TokenURL: endpoint.url},
-		ConfigDir:  t.TempDir(), ServerName: "srv", ServerURL: testServerURL,
-	}
+func TestRefreshAuthorization_rejectedAfterExternalRenewal_adoptsSavedLogin(t *testing.T) {
+	params, received, unblock := rejectingRefresh(t)
 	saveLoginFor(t, params, storedToken(time.Time{}))
-	daemon, cli := provider.NewRegistry(), provider.NewRegistry()
-	t.Cleanup(daemon.Close)
-	t.Cleanup(cli.Close)
-	renewed := make(chan error, 2)
-	for _, registry := range []*provider.Registry{daemon, cli} {
-		p, err := registry.GetOrCreate(params)
-		if err != nil {
-			t.Fatal(err)
-		}
-		go func() {
-			_, err := p.RefreshAuthorization(context.Background(), "Bearer stored-access")
-			renewed <- err
-		}()
+	reg := provider.NewRegistry()
+	t.Cleanup(reg.Close)
+	p, err := reg.GetOrCreate(params)
+	if err != nil {
+		t.Fatal(err)
 	}
-
-	testutil.WaitForReceive(t, endpoint.arrived, "the first renewal to reach the token endpoint")
-	testutil.WaitForReceive(t, endpoint.arrived, "the second renewal to reach the token endpoint")
-	endpoint.release[0]()
-	first := testutil.WaitForReceive(t, renewed, "the first renewal to end")
-	endpoint.release[1]()
-	second := testutil.WaitForReceive(t, renewed, "the second renewal to end")
-
-	if first != nil || second != nil {
-		t.Fatalf("renewals = %v, %v; want both to end with the rotated login", first, second)
+	done := refreshStoredLogin(t.Context(), p)
+	testutil.WaitForReceive(t, received, "refresh to reach the provider")
+	saveLoginFor(t, params, &oauth2.Token{AccessToken: "other-access", RefreshToken: "other-refresh"})
+	unblock()
+	result := testutil.WaitForReceive(t, done, "refresh to end")
+	if result.err != nil || result.header != "Bearer other-access" {
+		t.Fatalf("refresh = %+v, want the externally renewed login", result)
 	}
-	if daemon.LoginRevoked("srv") || cli.LoginRevoked("srv") {
-		t.Error("a process whose old refresh token was refused marked the login revoked, though the other renewed it")
+	if reg.LoginRevoked("srv") {
+		t.Error("refusal of the old token marked the new login revoked")
 	}
 }
 
-// rotatingTokenEndpoint refuses the refresh token it replaced.
-type rotatingTokenEndpoint struct {
-	url     string
-	arrived chan struct{}
-	release [2]func()
-}
-
-func newRotatingTokenEndpoint(t *testing.T) *rotatingTokenEndpoint {
+func rejectingRefresh(t *testing.T) (provider.Params, <-chan struct{}, func()) {
 	t.Helper()
-	gates := [2]chan struct{}{make(chan struct{}), make(chan struct{})}
-	e := &rotatingTokenEndpoint{
-		arrived: make(chan struct{}, len(gates)),
-		release: [2]func(){sync.OnceFunc(func() { close(gates[0]) }), sync.OnceFunc(func() { close(gates[1]) })},
-	}
-	var mu sync.Mutex
-	var requests int
-	current := "stored-refresh"
+	received, release := make(chan struct{}, 1), make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		turn := requests
-		requests++
-		mu.Unlock()
-		if turn < len(gates) {
-			e.arrived <- struct{}{}
-			<-gates[turn]
-		}
-		mu.Lock()
-		defer mu.Unlock()
-		if r.FormValue("refresh_token") != current {
-			testutil.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_grant"})
-			return
-		}
-		current = fmt.Sprintf("refresh-%d", turn)
-		testutil.WriteJSON(w, http.StatusOK, map[string]any{
-			"access_token": fmt.Sprintf(
-				"access-%d",
-				turn,
-			),
-			"refresh_token": current,
-			"token_type":    "Bearer",
-			"expires_in":    3600,
-		})
+		received <- struct{}{}
+		<-release
+		testutil.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_grant"})
 	}))
 	t.Cleanup(srv.Close)
-	t.Cleanup(func() { e.release[0](); e.release[1]() })
-	e.url = srv.URL + "/token"
-	return e
+	unblock := sync.OnceFunc(func() { close(release) })
+	t.Cleanup(unblock)
+	params := provider.Params{
+		AuthConfig: &config.AuthConfig{Type: config.AuthTypeOAuth2, ClientID: "cid", TokenURL: srv.URL},
+		ConfigDir:  t.TempDir(), ServerName: "srv", ServerURL: testServerURL,
+	}
+	return params, received, unblock
 }

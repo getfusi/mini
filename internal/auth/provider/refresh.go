@@ -58,12 +58,32 @@ func (p *tokenProvider) proactiveRefreshLocked() error {
 }
 
 func (p *tokenProvider) refreshLocked(stillNeeded func() bool) error {
+	refreshCtx, cancel := context.WithTimeout(p.lifetime, refreshTimeout)
+	defer cancel()
+	lock, lockErr := p.lockRefresh(refreshCtx)
+	if lockErr == nil {
+		defer lock.file.Close() //nolint:errcheck // No data was written; closing releases the OS lock.
+	}
 	if err := p.syncWithSavedLoginLocked(); err != nil {
 		return err
 	}
 	if !stillNeeded() {
 		return nil
 	}
+	if err := p.checkRefreshTokenLocked(); err != nil {
+		return err
+	}
+	if lockErr != nil {
+		return fmt.Errorf("%s: %w: %w", p.server.Name, ErrTransientRefresh, lockErr)
+	}
+	// The other process may have spent the token even if it couldn't save the response.
+	if lock.waited {
+		return fmt.Errorf("%s: %w: another process did not save a usable login", p.server.Name, ErrTransientRefresh)
+	}
+	return p.rotateTokenLocked(refreshCtx)
+}
+
+func (p *tokenProvider) checkRefreshTokenLocked() error {
 	token := p.login.Token
 	if token.RefreshToken == "" {
 		return p.remedyError(fmt.Errorf("no refresh token stored for %s", p.server.Name))
@@ -71,10 +91,12 @@ func (p *tokenProvider) refreshLocked(stillNeeded func() bool) error {
 	if token.RefreshToken == p.deadRefreshToken {
 		return p.deadRefreshErr
 	}
-	refreshCtx, cancel := context.WithTimeout(p.lifetime, refreshTimeout)
-	defer cancel()
+	return nil
+}
+
+func (p *tokenProvider) rotateTokenLocked(refreshCtx context.Context) error {
 	login := *p.login
-	login.Token = withoutAccessToken(token)
+	login.Token = withoutAccessToken(login.Token)
 	refreshed, err := auth.Refresh(refreshCtx, auth.RefreshParams{Server: p.server, Login: &login})
 	if err != nil {
 		return p.refreshFailureLocked(err)

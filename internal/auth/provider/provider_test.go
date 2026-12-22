@@ -74,15 +74,18 @@ func TestRefreshAuthorization_tokenEndpoint503_returnsTransientError(t *testing.
 
 func TestRefreshAuthorization_saveFails_keepsRotatedTokenInMemory(t *testing.T) {
 	f := newProviderFixture(t, providerSetup{Token: storedToken(time.Time{})})
+	received, release := f.endpoint.HoldNextRequest()
+	t.Cleanup(release)
+	done := refreshStoredLogin(t.Context(), f.provider)
+	testutil.WaitForReceive(t, received, "token refresh before making the directory read-only")
 	internal := f.dir + "/internal"
 	if err := os.Chmod(internal, 0o500); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.Chmod(internal, 0o700) }) //nolint:errcheck
 
-	if _, err := f.provider.RefreshAuthorization(context.Background(), "Bearer stored-access"); err != nil {
-		t.Fatalf("refresh must succeed despite persist failure: %v", err)
-	}
+	release()
+	checkRenewed(t, done)
 	got, err := f.provider.Authorization(context.Background())
 	if err != nil {
 		t.Fatalf("Authorization after persist failure: %v", err)
@@ -324,6 +327,7 @@ func TestRefreshAuthorization_invalidGrant_returnsReauthRemedy(t *testing.T) {
 func TestRefreshAuthorization_noRefreshToken_returnsReauthWithoutNetwork(t *testing.T) {
 	tokenWithNoRefresh := &oauth2.Token{AccessToken: "stored-access"}
 	f := newProviderFixture(t, providerSetup{Token: tokenWithNoRefresh})
+	makeInternalReadOnly(t, f.dir)
 	_, err := f.provider.RefreshAuthorization(context.Background(), "Bearer stored-access")
 	if !errors.Is(err, transport.ErrReauthRequired) {
 		t.Errorf("no-refresh-token must be ErrReauthRequired, got: %v", err)
