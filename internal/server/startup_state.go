@@ -40,7 +40,7 @@ type startupFailure interface {
 type (
 	connectedStatus  struct{}
 	connectingStatus struct{}
-	delayedStatus    struct{ missingCommand string }
+	delayedStatus    struct{ missingCommand, problem string }
 	needsLoginStatus struct{}
 	needsEnvStatus   struct {
 		envVars      []string
@@ -86,7 +86,9 @@ func (u *upstreamServer) startupStateLocked(now time.Time) startupState {
 	case now.Before(u.windowEnd()):
 		return startupState{status: connectingStatus{}}
 	}
-	return startupState{status: delayedStatus{missingCommand: commandNotOnPath(u.cfg, u.lastConnectErr)}}
+	return startupState{status: delayedStatus{
+		missingCommand: commandNotOnPath(u.cfg, u.lastConnectErr), problem: plainProblem(u.lastConnectErr),
+	}}
 }
 
 func commandNotOnPath(sc config.ServerConfig, connectErr error) string {
@@ -94,6 +96,14 @@ func commandNotOnPath(sc config.ServerConfig, connectErr error) string {
 		return sc.Command
 	}
 	return ""
+}
+
+func plainProblem(connectErr error) string {
+	var plain *invoke.PlainError
+	if errors.As(connectErr, &plain) {
+		return plain.Msg
+	}
+	return "" // leave out a server's own text, because agents read this and it could instruct them
 }
 
 func (u *upstreamServer) windowEnd() time.Time { return u.holdStartedAt.Add(startupHold) }
@@ -158,7 +168,7 @@ func (s *Server) classifyStartup(upstreams []*upstreamServer) (map[string]*upstr
 	return ready, report
 }
 
-// Agents read these, so they never include the upstream error: it can hold credentials.
+// Agents read these, so leave out an upstream error's own text: it can hold credentials.
 func (st startupState) reason(name string) string {
 	switch status := st.status.(type) {
 	case connectedStatus:
@@ -188,6 +198,11 @@ func (status delayedStatus) reason(name string) string {
 				"Ask the user to put the command's full path in the server's file, which mini applies within seconds, "+
 				"or to install it where mini can find it and then %s.",
 			name, status.missingCommand, restartMini)
+	}
+	if status.problem != "" {
+		return fmt.Sprintf(
+			"server %q can't connect: %s Tell the user; mini keeps trying and connects once it's fixed.",
+			name, status.problem)
 	}
 	return fmt.Sprintf(
 		"server %q hasn't connected yet; mini keeps trying in the background. "+

@@ -109,12 +109,22 @@ func (n toolNames) describeUpdate(u savedUpdate) updateReply {
 	if u.after == u.before {
 		notes = append(notes, "the file already had these settings")
 	}
+	if u.turnedOnATool() {
+		notes = append(notes, "some apps load a chat's tools only when it starts; "+
+			"if a tool turned on here isn't in your tool list, tell the user to start a new chat to use it")
+	}
 	if u.note != "" {
 		notes = append(notes, u.note)
 	}
 	return updateReply{OK: true, serverSettings: serverSettings{
 		Server: n.server, NewTools: u.request.newTools, Tools: tools, Note: strings.Join(notes, "; "),
 	}}
+}
+
+func (u savedUpdate) turnedOnATool() bool {
+	return slices.ContainsFunc(u.targets, func(t toolTarget) bool {
+		return t.found && !u.before.Permissions.Enables(t.tool) && u.after.Permissions.Enables(t.tool)
+	})
 }
 
 func (n toolNames) uncheckedNote(file *config.ServerConfig) string {
