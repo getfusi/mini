@@ -136,6 +136,16 @@ func (u *upstreamServer) storeToolList(toolList transport.ToolList) {
 	u.refresher.published(toolList.Freshness)
 }
 
+func (u *upstreamServer) listedTools(reg *registry.Registry) (tools []*registry.ToolEntry, known bool) {
+	u.mu.RLock()
+	defer u.mu.RUnlock()
+	if u.group.Stopped() || (u.conn == nil && u.toolDefs == nil) {
+		return nil, false
+	}
+	// Read it under u.mu, because replacing u stops it under u.mu and then empties the registry.
+	return reg.ServerTools(u.cfg.Name), true
+}
+
 func (u *upstreamServer) offers(tool string) bool {
 	u.mu.RLock()
 	defer u.mu.RUnlock()

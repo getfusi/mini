@@ -1,6 +1,6 @@
 import type { ServerView } from "../api/types.ts";
 import { SECTIONS } from "./listing.ts";
-import { absentNames, savedNewTools } from "./permission_edits.ts";
+import { absentNames, absentPermission } from "./permission_edits.ts";
 import { serverTools, type ToolKind } from "./tools.ts";
 import { plural } from "./util.ts";
 
@@ -37,7 +37,7 @@ export function toolSummary(server: ServerView, { total, on }: EnabledCount = to
 export function absentSummary(server: ServerView): string {
   const n = absentNames(server).length;
   if (n === 0) return "";
-  const state = savedNewTools(server) === "hidden" ? "enabled" : "disabled";
+  const state = absentPermission(server);
   const outcome = state === "enabled" ? "be enabled" : "stay disabled";
   return (
     `${n} ${state} ${plural(n, "tool")} ${plural(n, "isn't", "aren't")} offered by ${server.name} right now. ` +

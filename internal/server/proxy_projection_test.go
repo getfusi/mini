@@ -12,11 +12,11 @@ import (
 	"github.com/getfusi/mini/internal/server"
 )
 
-func newProxyHarnessWithSecretTool(t *testing.T, stringLimit int) *proxyHarness {
+func newProxyHarnessWithSecretTool(t *testing.T, textLimit int) *proxyHarness {
 	t.Helper()
 	cfg := config.DefaultConfig()
-	if stringLimit > 0 {
-		cfg.DefaultStringLimit = stringLimit
+	if textLimit > 0 {
+		cfg.DefaultTextLimit = textLimit
 	}
 	h := newProxyHarness(t, newTestServer(t, server.Params{Config: cfg}))
 	h.addUpstream("svc", textResult(`{"id":1,"secret":"hidden","body":"`+strings.Repeat("x", 80)+`"}`), "get_item")
@@ -43,11 +43,11 @@ func TestProxy_RawProjection_BypassesConfiguredExclusion(t *testing.T) {
 	}
 }
 
-func TestProxy_RawProjection_BypassesGlobalStringLimit(t *testing.T) {
+func TestProxy_RawProjection_BypassesGlobalTextLimit(t *testing.T) {
 	h := newProxyHarnessWithSecretTool(t, 10)
 
 	if text := h.callText("svc__get_item", rawProjection); !strings.Contains(text, strings.Repeat("x", 80)) {
-		t.Errorf("raw projection must bypass global DefaultStringLimit, got: %s", text)
+		t.Errorf("raw projection must bypass global DefaultTextLimit, got: %s", text)
 	}
 }
 
@@ -156,7 +156,7 @@ func TestProxy_ToonFormat_UntrimmedObjectTextBecomesOneToonBlock(t *testing.T) {
 func TestProxy_ToonFormat_TrimmedArrayKeepsJSONNoticeBlock(t *testing.T) {
 	h := newProxyHarness(t, newProxyToonServer(t, nil))
 	h.addUpstream("svc", textResult(`[{"id":1,"secret":"x"},{"id":2,"secret":"`+bulk+`"}]`), "list_users")
-	h.setProjection("svc", "list_users", map[string]any{"array_limits": map[string]int{"default": 1}})
+	h.setProjection("svc", "list_users", map[string]any{"list_limits": map[string]int{"default": 1}})
 
 	texts := contentTexts(h.call("svc__list_users", nil))
 

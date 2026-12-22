@@ -37,7 +37,7 @@ function toolView(tool: Tool, server: string): ToolView {
     kind: toolKind(annotations),
     inputSchema: tool.inputSchema,
     outputSchema: tool.outputSchema,
-    enabled: !tool.hidden,
+    enabled: tool.permission === "enabled",
   };
 }
 

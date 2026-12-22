@@ -6,8 +6,8 @@ export type State = (typeof STATES)[number];
 export const COMMAND_PROBLEMS = ["missing", "not_on_path", "not_executable"] as const;
 export type CommandProblem = (typeof COMMAND_PROBLEMS)[number];
 
-export const NEW_TOOLS_MODES = ["visible", "hidden"] as const;
-export type NewToolsMode = (typeof NEW_TOOLS_MODES)[number];
+export const PERMISSIONS = ["enabled", "disabled"] as const;
+export type Permission = (typeof PERMISSIONS)[number];
 
 export interface Session {
   bearer: string;
@@ -15,11 +15,14 @@ export interface Session {
 }
 
 export interface Permissions {
-  new_tools: NewToolsMode;
-  listed: string[];
+  new_tools: Permission;
+  tools: Record<string, Permission>;
 }
 
-export interface ApplyRequest extends Permissions {
+export interface ApplyRequest {
+  new_tools?: Permission;
+  tools: Record<string, Permission>;
+  remove: string[];
   loaded: Permissions;
 }
 
@@ -31,10 +34,10 @@ export interface Tool {
   annotations?: unknown;
   inputSchema?: unknown;
   outputSchema?: unknown;
-  hidden: boolean;
+  permission: Permission;
 }
 
-export interface ServerView extends Permissions {
+export interface ServerView {
   name: string;
   state: State;
   host?: string;
@@ -45,6 +48,7 @@ export interface ServerView extends Permissions {
   shell_profile_error?: string;
   untrusted?: boolean;
   unreadable?: boolean;
+  permissions: Permissions;
   last_error?: string;
   command?: string;
   command_problem?: CommandProblem;

@@ -213,7 +213,7 @@ type ProbeParams struct {
 }
 
 // Probe opens the server as the daemon would, then closes it. It returns the number of tools an
-// agent would see, so hidden and duplicate tools don't count.
+// agent would see, so disabled and duplicate tools don't count.
 func Probe(ctx context.Context, p ProbeParams) (int, error) {
 	providers := p.ProviderRegistry
 	if providers == nil {
@@ -227,10 +227,10 @@ func Probe(ctx context.Context, p ProbeParams) (int, error) {
 		return 0, err
 	}
 	conn.Close() //nolint:errcheck // Cleanup can't change the probe's answer.
-	return visibleToolCount(p.Server, tools), nil
+	return enabledToolCount(p.Server, tools), nil
 }
 
-func visibleToolCount(sc config.ServerConfig, tools transport.ToolList) int {
+func enabledToolCount(sc config.ServerConfig, tools transport.ToolList) int {
 	reg := registry.New()
 	reg.AddServer(registry.ServerParams{
 		Name: sc.Name, Defs: tools.Tools, Perm: sc.Permissions,

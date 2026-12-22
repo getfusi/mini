@@ -3,6 +3,8 @@ package config
 import (
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 )
 
@@ -113,6 +115,25 @@ func ValidateProjection(p *ProjectionConfig) error {
 	for _, path := range p.Exclude {
 		if _, err := ParseExcludePath(path); err != nil {
 			return err
+		}
+	}
+	return checkPlainFieldNames(p)
+}
+
+func checkPlainFieldNames(p *ProjectionConfig) error {
+	fields := []struct {
+		option string
+		names  []string
+	}{
+		{"include_only", p.IncludeOnly},
+		{"text_limits", slices.Sorted(maps.Keys(p.TextLimits))},
+		{"list_limits", slices.Sorted(maps.Keys(p.ListLimits))},
+	}
+	for _, f := range fields {
+		for _, name := range f.names {
+			if strings.Contains(name, "[]") {
+				return fmt.Errorf("%s takes a plain field name such as body, not the path %q", f.option, name)
+			}
 		}
 	}
 	return nil

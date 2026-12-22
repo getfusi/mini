@@ -229,7 +229,7 @@ func TestIntegrationLifecycle_disabledServerNotLoaded(t *testing.T) {
 	if !isErr {
 		t.Error("call to disabled server should return error")
 	}
-	if strings.Contains(client.listTools(), "disabled") {
+	if strings.Contains(client.listTools(), "disabled__") {
 		t.Error("disabled server tools should not appear in list")
 	}
 }

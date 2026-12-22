@@ -59,19 +59,19 @@ type sizingWriter struct{}
 
 func (sizingWriter) WriteRaw([]byte) (string, error) { return "20060102150405000", nil }
 
-// withoutCuts applies everything in the rule but its string and array limits: exclusions and markup
+// withoutCuts applies everything in the rule but its text and list limits: exclusions and markup
 // stripping only remove, so the result needs no notice and can't grow.
 func withoutCuts(p ShapeParams) (Shaped, error) {
 	var cfg *config.ProjectionConfig
 	if p.Projection != nil {
 		uncut := *p.Projection
-		uncut.StringLimits, uncut.ArrayLimits = nil, nil
+		uncut.TextLimits, uncut.ListLimits = nil, nil
 		cfg = &uncut
 	}
 	defaults := projection.Defaults{}
 	if p.Defaults != nil {
 		defaults = *p.Defaults
-		defaults.StringLimit = 0
+		defaults.TextLimit = 0
 	}
 	unchanged := Shaped{Raw: p.Raw, noticeBlock: -1}
 	doc, ok := parseResultDoc(p.Raw)

@@ -69,20 +69,20 @@ func TestNotification_toolsChangedAfterSetProjectionChangesAnAlias(t *testing.T)
 			msgs := serveAll(t, srv,
 				notification("notifications/initialized", nil),
 				callTool("config", map[string]any{
-					"action": "set_projection", "server": "svc", "tool": tc.tool,
-					"projection": map[string]any{"alias": tc.alias},
+					"action": "update_config", "server": "svc",
+					"tools": map[string]any{tc.tool: map[string]any{"projection": map[string]any{"alias": tc.alias}}},
 				}),
 			)
 
 			if n := countMethod(msgs, "notifications/tools/list_changed"); n != 1 {
 				t.Errorf(
-					"set_projection of an alias sent %d notifications/tools/list_changed, want 1; got: %v",
+					"update_config of an alias sent %d notifications/tools/list_changed, want 1; got: %v",
 					n,
 					msgs,
 				)
 			}
-			if got := setProjectionReplyTool(t, msgs); got != "svc."+tc.wantName {
-				t.Errorf("set_projection replied tool %q, want the name agents now see, svc.%s", got, tc.wantName)
+			if got := savedToolName(t, msgs); got != tc.wantName {
+				t.Errorf("update_config replied tool %q, want the name agents now see, %s", got, tc.wantName)
 			}
 			assertCallSuccess(
 				assertCallSuccessParams{T: t, Server: srv, ServerName: "svc", ToolName: tc.wantName, WantSuccess: true},
@@ -91,20 +91,22 @@ func TestNotification_toolsChangedAfterSetProjectionChangesAnAlias(t *testing.T)
 	}
 }
 
-func setProjectionReplyTool(t *testing.T, msgs []map[string]any) string {
+func savedToolName(t *testing.T, msgs []map[string]any) string {
 	t.Helper()
 	for _, m := range msgs {
 		result, _ := m["result"].(map[string]any)
 		if _, isCall := result["content"]; !isCall {
 			continue
 		}
-		var reply struct{ Tool string }
+		var reply serverSettings
 		if err := json.Unmarshal([]byte(toolResultText(t, m)), &reply); err != nil {
-			t.Fatalf("set_projection reply is not JSON: %v", err)
+			t.Fatalf("update_config reply is not JSON: %v", err)
 		}
-		return reply.Tool
+		for name := range reply.Tools {
+			return name
+		}
 	}
-	t.Fatalf("no set_projection reply in %v", msgs)
+	t.Fatalf("no update_config reply in %v", msgs)
 	return ""
 }
 
@@ -133,15 +135,14 @@ func TestNotification_noNotificationWhenSetProjectionOnlyChangesTrimming(t *test
 	msgs := serveAll(t, srv,
 		notification("notifications/initialized", nil),
 		callTool("config", map[string]any{
-			"action":     "set_projection",
-			"server":     "svc",
-			"tool":       "ping",
-			"projection": map[string]any{"exclude": []string{"x"}},
+			"action": "update_config",
+			"server": "svc",
+			"tools":  map[string]any{"ping": map[string]any{"projection": map[string]any{"exclude": []string{"x"}}}},
 		}),
 	)
 
 	if n := countMethod(msgs, "notifications/tools/list_changed"); n != 0 {
-		t.Errorf("a set_projection that only trims output sent %d notifications/tools/list_changed, want 0", n)
+		t.Errorf("a update_config that only trims output sent %d notifications/tools/list_changed, want 0", n)
 	}
 }
 

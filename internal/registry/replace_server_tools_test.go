@@ -11,24 +11,24 @@ import (
 	"github.com/getfusi/mini/internal/registry"
 )
 
-func TestReplaceServer_removesStaleHiddenTools(t *testing.T) {
+func TestReplaceServer_removesStaleDisabledTools(t *testing.T) {
 	reg := registry.New()
 	reg.AddServer(registry.ServerParams{
 		Name: "svc",
-		Defs: defs("visible", "secret"),
-		Perm: &config.PermissionsConfig{Hidden: []string{"secret"}},
+		Defs: defs("enabled", "secret"),
+		Perm: &config.PermissionsConfig{Tools: map[string]config.Permission{"secret": "disabled"}},
 	})
 	reg.AddServer(registry.ServerParams{Name: "other", Defs: defs("untouched")})
-	if _, ok := reg.LookupWithHidden("svc.secret"); !ok {
-		t.Fatal("hidden tool was not registered before replacement")
+	if len(reg.ServerTools("svc")) != 2 {
+		t.Fatal("disabled tool was not registered before replacement")
 	}
 
-	reg.ReplaceServer(registry.ServerParams{Name: "svc", Defs: defs("visible")})
+	reg.ReplaceServer(registry.ServerParams{Name: "svc", Defs: defs("enabled")})
 
-	if _, ok := reg.LookupWithHidden("svc.secret"); ok {
-		t.Fatal("removed hidden tool remained in LookupWithHidden")
+	if names := fullNames(reg.ServerTools("svc")); !slices.Equal(names, []string{"svc.enabled"}) {
+		t.Fatalf("ServerTools = %v after the disabled tool was removed, want only svc.enabled", names)
 	}
-	if names := fullNames(reg.AllFull()); !slices.Equal(names, []string{"other.untouched", "svc.visible"}) {
+	if names := fullNames(reg.AllFull()); !slices.Equal(names, []string{"other.untouched", "svc.enabled"}) {
 		t.Fatalf("AllFull = %v", names)
 	}
 	if _, err := reg.Lookup("other.untouched"); err != nil {
@@ -122,8 +122,8 @@ func fullNames(entries []*registry.ToolEntry) []string {
 }
 
 func TestReplaceServer_reportsAListChangeOnlyForWhatAgentsSee(t *testing.T) {
-	hideSecret := &config.PermissionsConfig{Hidden: []string{"secret"}}
-	listed := registry.ServerParams{Name: "svc", Defs: defs("ping", "secret"), Perm: hideSecret}
+	disableSecret := &config.PermissionsConfig{Tools: map[string]config.Permission{"secret": "disabled"}}
+	listed := registry.ServerParams{Name: "svc", Defs: defs("ping", "secret"), Perm: disableSecret}
 	replaceWithEdited := func(edit func(p *registry.ServerParams)) func(*registry.Registry) {
 		return func(reg *registry.Registry) {
 			p := listed
@@ -147,11 +147,13 @@ func TestReplaceServer_reportsAListChangeOnlyForWhatAgentsSee(t *testing.T) {
 		"an annotation": {change: replaceWithEdited(func(p *registry.ServerParams) {
 			p.Defs[0].Annotations = json.RawMessage(`{"readOnlyHint":true}`)
 		}), want: true},
-		"a hidden tool's definition": {change: replaceWithEdited(func(p *registry.ServerParams) {
+		"a disabled tool's definition": {change: replaceWithEdited(func(p *registry.ServerParams) {
 			p.Defs[1].Description = "new"
 		}), want: false},
-		"a tool becoming hidden": {change: replaceWithEdited(func(p *registry.ServerParams) {
-			p.Perm = &config.PermissionsConfig{Hidden: []string{"ping", "secret"}}
+		"a tool becoming disabled": {change: replaceWithEdited(func(p *registry.ServerParams) {
+			p.Perm = &config.PermissionsConfig{
+				Tools: map[string]config.Permission{"ping": "disabled", "secret": "disabled"},
+			}
 		}), want: true},
 		"removing a server with listed tools": {
 			change: func(reg *registry.Registry) { reg.RemoveServer("svc") },
@@ -161,8 +163,8 @@ func TestReplaceServer_reportsAListChangeOnlyForWhatAgentsSee(t *testing.T) {
 			reg.AddServer(registry.ServerParams{Name: "other", Defs: defs("pong")})
 		}, want: true},
 		"adding a server with no listed tools": {change: func(reg *registry.Registry) {
-			hidePong := &config.PermissionsConfig{Hidden: []string{"pong"}}
-			reg.AddServer(registry.ServerParams{Name: "other", Defs: defs("pong"), Perm: hidePong})
+			disablePong := &config.PermissionsConfig{Tools: map[string]config.Permission{"pong": "disabled"}}
+			reg.AddServer(registry.ServerParams{Name: "other", Defs: defs("pong"), Perm: disablePong})
 		}, want: false},
 		"removing an unknown server": {
 			change: func(reg *registry.Registry) { reg.RemoveServer("other") },

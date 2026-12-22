@@ -98,7 +98,7 @@ func TestRunPrepareLogin(t *testing.T) {
 		setup, run := startWithNotesAndLinear(t)
 		run.PrepareLogin("notes")
 		edited := string(testutil.ReadFile(t, config.ServerPath(setup.ConfigDir, "notes"))) +
-			"permissions:\n  hidden: [delete_note]\n"
+			"permissions:\n  tools: {delete_note: disabled}\n"
 		testutil.WriteFile(t, config.ServerPath(setup.ConfigDir, "notes"), edited)
 		run.Save()
 
@@ -109,7 +109,7 @@ func TestRunPrepareLogin(t *testing.T) {
 		}
 		got := string(testutil.ReadFile(t, config.ServerPath(setup.ConfigDir, "notes")))
 		if !strings.Contains(got, "delete_note") {
-			t.Errorf("notes.yaml after Finish =\n%s\nwant the tool hidden on its page kept", got)
+			t.Errorf("notes.yaml after Finish =\n%s\nwant the tool disabled on its page kept", got)
 		}
 	})
 

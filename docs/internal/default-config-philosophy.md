@@ -4,13 +4,14 @@ This document explains the principles behind mini's bundled projection configs. 
 
 ---
 
-## Tool visibility
+## Tool permissions
 
-mini ships no visibility defaults: every upstream tool is visible. Approval is the client's job, and mini passes each tool's `readOnlyHint` and `destructiveHint` through unchanged so the client can use them. Users who want a tool hidden list it in their own server file:
+mini ships no permission defaults: every upstream tool is enabled. Approval is the client's job, and mini passes each tool's `readOnlyHint` and `destructiveHint` through unchanged so the client can use them. Users who want a tool disabled say so in their own server file:
 
 ```yaml
 permissions:
-  hidden: [delete_file]
+  tools:
+    delete_file: disabled
 ```
 
 ---
@@ -41,7 +42,7 @@ Every excluded field that matched is listed in the response's `__mini` notice. W
 
 **List operations** (returning many items): these responses can contain dozens of objects, so excludes save the most here. Keep what an agent needs to pick an item without fetching it individually.
 
-**Get/detail operations** (single resource): minimal projection with generous `string_limits`. Don't use `include_only`; it's too easy to drop a field the agent needs.
+**Get/detail operations** (single resource): minimal projection with generous `text_limits`. Don't use `include_only`; it's too easy to drop a field the agent needs.
 
 **Write/mutate operations** (create, update, delete): the response typically confirms what was done, including the created resource. Projection needs are minimal — the response is usually already compact, and the agent needs the identifier (id, number, sha, html_url) to reference what it just created. Apply the same rules as get operations.
 
@@ -53,7 +54,7 @@ Bundled defaults preserve returned collections, including labels, code matches, 
 
 String limits should be **liberal**. The purpose is to prevent runaway responses (multi-megabyte issue bodies, enormous diffs), not to aggressively compress content. Cutting a body at 300 chars is too short — the agent may not have enough context and will make a second API call anyway, costing more tokens overall.
 
-Every string without a limit is capped by the global `default_string_limit` (2000 chars). A tool rule exists to raise that where content is longer, or to set a deliberate value; don't add a rule that only tightens short fields.
+Every string without a limit is capped by the global `default_text_limit` (2000 chars). A tool rule exists to raise that where content is longer, or to set a deliberate value; don't add a rule that only tightens short fields.
 
 Rough guidance:
 - **Content of one item in a list** (issue body, comment, commit message): no rule; the default applies, and the agent opens the item when it needs the rest
@@ -66,7 +67,7 @@ These are starting points, not rules. If a field is important and the limit is c
 
 **`include_only`** keeps only the listed top-level fields. Use it on a list operation only when you can name everything an agent needs; a missed field is silently gone.
 
-**`exclude`** uses exact dotted object paths relative to the response document root. `user.avatar_url` removes that field while retaining the user object and its other fields; `description` removes only a root-level description. It does not match repository descriptions nested under a pull request. Never exclude content fields (`body`, `description`, `message`); cap them with `string_limits`.
+**`exclude`** uses exact dotted object paths relative to the response document root. `user.avatar_url` removes that field while retaining the user object and its other fields; `description` removes only a root-level description. It does not match repository descriptions nested under a pull request. Never exclude content fields (`body`, `description`, `message`); cap them with `text_limits`.
 
 See [Exclude paths](#exclude-paths) for stepping into array items with `[]`. Keep an array when its items contain useful context; do not remove it just to discard metadata on each item.
 
@@ -110,7 +111,7 @@ When an agent creates a PR, posts a comment, or pushes files, the response typic
 1. Fetch live raw responses for each tool: `mini call -r <server> <tool>`
 2. For each proposed exclusion, identify the tool-specific workflow reason it is almost never useful during a typical month of development; do not infer that from a field name or a null sample.
 3. Use `include_only` only for list operations, and only when you can name everything an agent needs
-4. Set string limits generously, using the guidance above
+4. Set text limits generously, using the guidance above
 5. For each tool, justify API URL, URL template or node ID exclusions against the workflow and the information retained
 6. Use `strip_markup: true` on a specific tool only if the response embeds raw HTML that adds no value
 
@@ -122,6 +123,6 @@ Inspect live payloads to confirm actual response shapes and add regression check
 
 ## Overriding defaults
 
-Use the MCP `config` tool with `action: get_projection` to read a tool's current rule, then `action: set_projection` to replace it mid-session, or edit `projections:` in `~/.mini/servers/<server>.yaml` directly.
+Use the MCP `config` tool with `action: get_config` to read a server's current rules, then `action: update_config` to replace one mid-session, or edit `projections:` in `~/.mini/servers/<server>.yaml` directly.
 
 Bundled projections are only applied when `mini add` first installs the server and the user has not set projections. They are never re-applied on subsequent runs.

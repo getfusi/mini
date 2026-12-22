@@ -11,10 +11,12 @@
   "shell_profile_error": "couldn't run zsh",
   "untrusted": true,
   "unreadable": true,
-  "new_tools": "hidden",
-  "listed": [
-    "list_issues"
-  ],
+  "permissions": {
+    "new_tools": "disabled",
+    "tools": {
+      "list_issues": "enabled"
+    }
+  },
   "last_error": "connection refused",
   "command": "linear-mcp",
   "command_problem": "not_on_path",
@@ -33,7 +35,7 @@
       "outputSchema": {
         "type": "object"
       },
-      "hidden": true
+      "permission": "enabled"
     }
   ],
   "tool_count": 1

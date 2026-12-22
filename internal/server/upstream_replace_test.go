@@ -186,8 +186,8 @@ func TestAddConnection_reAddWithStaleProjections_keepsLiveSetProjection(t *testi
 	}
 
 	serve(t, srv, callTool("config", map[string]any{
-		"action": "set_projection", "server": "svc", "tool": "getData",
-		"projection": map[string]any{"include_only": []string{"a"}},
+		"action": "update_config", "server": "svc",
+		"tools": map[string]any{"getData": map[string]any{"projection": map[string]any{"include_only": []string{"a"}}}},
 	}))
 
 	newFake := fakeConn("getData")

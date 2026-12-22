@@ -4,6 +4,7 @@ package server
 
 import (
 	"errors"
+	"maps"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -141,22 +142,26 @@ func addConnectedServer(t *testing.T, srv *Server, cfg config.ServerConfig) {
 	}
 }
 
-func TestConfigPageBackend_listsAReadyServersToolsWithHiddenOnesMarked(t *testing.T) {
+func TestConfigPageBackend_listsAReadyServersToolsWithTheirPermissions(t *testing.T) {
 	srv := newInternalTestServer(t)
 	addConnectedServer(
 		t,
 		srv,
-		config.ServerConfig{Name: "svc", Permissions: &config.PermissionsConfig{Hidden: []string{"drop"}}},
+		config.ServerConfig{
+			Name:        "svc",
+			Permissions: &config.PermissionsConfig{Tools: map[string]config.Permission{"drop": "disabled"}},
+		},
 	)
 
 	view, err := configPageBackend{srv}.Server("svc")
 
-	hidden := map[string]bool{}
+	got := map[string]config.Permission{}
 	for _, tool := range view.Tools {
-		hidden[tool.Name] = tool.Hidden
+		got[tool.Name] = tool.Permission
 	}
-	if err != nil || view.State != configui.StateReady || len(hidden) != 2 || !hidden["drop"] || hidden["getData"] {
-		t.Errorf("Server(svc) = %+v, %v; want ready with getData shown and drop hidden", view, err)
+	want := map[string]config.Permission{"getData": "enabled", "drop": "disabled"}
+	if err != nil || view.State != configui.StateReady || !maps.Equal(got, want) {
+		t.Errorf("Server(svc) = %+v, %v; want ready with getData enabled and drop disabled", view, err)
 	}
 }
 
@@ -200,9 +205,10 @@ func TestConfigPageBackend_aServerWithNoFileAndNothingRunningIsUnknown(t *testin
 	srv := newInternalTestServer(t)
 
 	_, err := configPageBackend{srv}.Server("gone")
+	_, applyErr := configPageBackend{srv}.ApplyPermissions("gone", configui.ApplyRequest{Loaded: nothingDisabled})
 
-	if !errors.Is(err, configui.ErrUnknownServer) {
-		t.Errorf("Server(gone) = %v, want ErrUnknownServer", err)
+	if !errors.Is(err, configui.ErrUnknownServer) || !errors.Is(applyErr, configui.ErrUnknownServer) {
+		t.Errorf("Server(gone) = %v, and Apply = %v; want ErrUnknownServer from both", err, applyErr)
 	}
 }
 
@@ -321,61 +327,64 @@ func TestConfigPageBackend_aCommandNotOnMinisPathSaysToInstallItOrNameItsPath(t 
 	}
 }
 
-func TestConfigPageBackend_applyHidesForAgentsBeforeItRepliesWithoutAReconnect(t *testing.T) {
+func TestConfigPageBackend_applyDisablesForAgentsBeforeItRepliesWithoutAReconnect(t *testing.T) {
 	srv := newInternalTestServer(t)
-	sc := config.ServerConfig{Name: "svc", Command: testutil.Binary(t, "ECHOMCP_BIN")}
+	sc := config.ServerConfig{
+		Name: "svc", Command: testutil.Binary(t, "ECHOMCP_BIN"),
+		Permissions: &config.PermissionsConfig{Tools: map[string]config.Permission{"retired": "disabled"}},
+	}
 	configtest.WriteServer(t, srv.configDir, sc)
 	srv.start(sc)
 	srv.WaitForOpenLoops()
 	running := srv.upstreams.get("svc")
 
-	view, err := configPageBackend{srv}.ApplyVisibility("svc", configui.ApplyRequest{
-		Permissions: configui.Permissions{NewTools: configui.NewToolsVisible, Listed: []string{"echo", "gone"}},
-		Loaded:      nothingHidden,
+	view, err := configPageBackend{srv}.ApplyPermissions("svc", configui.ApplyRequest{
+		Tools: map[string]config.Permission{"echo": "disabled"}, Remove: []string{"retired"}, Loaded: sc.Permissions,
 	})
 
 	if err != nil || srv.ToolCount("svc") != 0 || srv.upstreams.get("svc") != running {
-		t.Fatalf("after Apply: %v, %d tools for agents, reconnected %v; want echo hidden in place",
+		t.Fatalf("after Apply: %v, %d tools for agents, reconnected %v; want echo disabled in place",
 			err, srv.ToolCount("svc"), srv.upstreams.get("svc") != running)
 	}
-	if !slices.Equal(view.Listed, []string{"echo", "gone"}) || len(view.Tools) != 1 || !view.Tools[0].Hidden {
-		t.Errorf("view after Apply = %+v; want the saved list, gone included, and echo marked hidden", view)
+	if view.Permissions.Enables("echo") || len(view.Tools) != 1 || view.Tools[0].Permission != "disabled" {
+		t.Errorf("view after Apply = %+v; want echo disabled in the saved permissions and in the tool list", view)
+	}
+	if view.Permissions.Lists("retired") {
+		t.Errorf("saved permissions = %+v, want retired's line removed", view.Permissions)
 	}
 }
 
-func TestConfigPageBackend_applyingAnAllowListHidesEveryToolItLeavesOut(t *testing.T) {
+func TestConfigPageBackend_switchingNewToolsOffKeepsTodaysToolsEnabled(t *testing.T) {
 	srv := newInternalTestServer(t)
 	sc := config.ServerConfig{Name: "svc", Command: testutil.Binary(t, "ECHOMCP_BIN")}
 	configtest.WriteServer(t, srv.configDir, sc)
 	srv.start(sc)
 	srv.WaitForOpenLoops()
 
-	view, err := configPageBackend{srv}.ApplyVisibility("svc", configui.ApplyRequest{
-		Permissions: configui.Permissions{NewTools: configui.NewToolsHidden, Listed: []string{"gone"}},
-		Loaded:      nothingHidden,
+	view, err := configPageBackend{srv}.ApplyPermissions("svc", configui.ApplyRequest{
+		NewTools: "disabled", Loaded: nothingDisabled,
 	})
 
-	if err != nil || srv.ToolCount("svc") != 0 {
-		t.Fatalf("after applying new_tools: hidden listing only gone: %v, %d tools for agents; want none", err,
+	if err != nil || srv.ToolCount("svc") != 1 {
+		t.Fatalf("after switching new tools off: %v, %d tools for agents; want echo kept", err,
 			srv.ToolCount("svc"))
 	}
-	if view.NewTools != configui.NewToolsHidden || !slices.Equal(view.Listed, []string{"gone"}) ||
-		len(view.Tools) != 1 || !view.Tools[0].Hidden {
-		t.Errorf("view after Apply = %+v; want new_tools hidden, listed [gone], and echo marked hidden", view)
+	if view.Permissions.NewTools != "disabled" || view.Permissions.Tools["echo"] != "enabled" ||
+		len(view.Tools) != 1 || view.Tools[0].Permission != "enabled" {
+		t.Errorf("view after Apply = %+v; want new_tools disabled and a line that keeps echo enabled", view)
 	}
 }
 
-var nothingHidden = configui.Permissions{NewTools: configui.NewToolsVisible, Listed: []string{}}
+var nothingDisabled = &config.PermissionsConfig{}
 
 func TestConfigPageBackend_applyRefusesWhenTheFileChangedAfterThePageLoaded(t *testing.T) {
 	srv := newInternalTestServer(t)
-	writeServerFile(t, srv, "command: mini\npermissions:\n  hidden: [a]\n")
+	writeServerFile(t, srv, "command: mini\npermissions:\n  tools: {a: disabled}\n")
 	path := config.ServerPath(srv.configDir, "svc")
 	before := string(testutil.ReadFile(t, path))
 
-	_, err := configPageBackend{srv}.ApplyVisibility("svc", configui.ApplyRequest{
-		Permissions: configui.Permissions{NewTools: configui.NewToolsVisible, Listed: []string{"b"}},
-		Loaded:      nothingHidden,
+	_, err := configPageBackend{srv}.ApplyPermissions("svc", configui.ApplyRequest{
+		Tools: map[string]config.Permission{"b": "disabled"}, Loaded: nothingDisabled,
 	})
 
 	if !errors.Is(err, configui.ErrChangedSinceLoad) {
@@ -388,15 +397,16 @@ func TestConfigPageBackend_applyRefusesWhenTheFileChangedAfterThePageLoaded(t *t
 
 func TestConfigPageBackend_applyToAFileMiniCantRewriteNamesTheFile(t *testing.T) {
 	srv := newInternalTestServer(t)
-	writeServerFile(t, srv, "command: mini\npermissions:\n  hidden: &names [a]\nargs: *names\n")
+	startListing(srv, config.ServerConfig{Name: "svc", Command: "run"}, "b")
+	writeServerFile(t, srv, "command: mini\npermissions:\n  tools: &tools {a: disabled}\nheaders: *tools\n")
 
 	_, err := configPageBackend{
 		srv,
-	}.ApplyVisibility(
+	}.ApplyPermissions(
 		"svc",
 		configui.ApplyRequest{
-			Permissions: configui.Permissions{NewTools: configui.NewToolsVisible, Listed: []string{"b"}},
-			Loaded:      configui.Permissions{NewTools: configui.NewToolsVisible, Listed: []string{"a"}},
+			Tools:  map[string]config.Permission{"b": "disabled"},
+			Loaded: &config.PermissionsConfig{Tools: map[string]config.Permission{"A": "disabled"}},
 		},
 	)
 
@@ -413,15 +423,31 @@ func TestConfigPageBackend_applyTellsAgentsTheToolsChangedBeforeItReplies(t *tes
 	startListing(srv, sc, "ping")
 	stream := readyAgentStream(srv)
 
-	_, err := configPageBackend{srv}.ApplyVisibility("svc", configui.ApplyRequest{
-		Permissions: configui.Permissions{NewTools: configui.NewToolsVisible, Listed: []string{"ping"}},
-		Loaded:      nothingHidden,
+	_, err := configPageBackend{srv}.ApplyPermissions("svc", configui.ApplyRequest{
+		Tools: map[string]config.Permission{"ping": "disabled"}, Loaded: nothingDisabled,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	if got := receiveCount(stream); got != 1 {
-		t.Errorf("hiding svc's only tool sent %d tools/list_changed by the time Apply replied, want 1", got)
+		t.Errorf("disabling svc's only tool sent %d tools/list_changed by the time Apply replied, want 1", got)
+	}
+}
+
+func TestConfigPageBackend_applyBeforeTheServerConnectsSavesNothing(t *testing.T) {
+	srv := newInternalTestServer(t)
+	writeServerFile(t, srv, "command: mini\n")
+
+	_, err := configPageBackend{
+		srv,
+	}.ApplyPermissions(
+		"svc",
+		configui.ApplyRequest{NewTools: "disabled", Loaded: nothingDisabled},
+	)
+
+	file := string(testutil.ReadFile(t, config.ServerPath(srv.configDir, "svc")))
+	if !errors.Is(err, configui.ErrNotConnected) || file != "command: mini\n" {
+		t.Errorf("Apply = %v, file %q; want it refused", err, file)
 	}
 }

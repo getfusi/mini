@@ -24,7 +24,10 @@ import (
 func previewServer(t *testing.T, conn transport.Connection) *Server {
 	t.Helper()
 	srv := newInternalTestServer(t)
-	sc := config.ServerConfig{Name: "svc", Permissions: &config.PermissionsConfig{Hidden: []string{"drop"}}}
+	sc := config.ServerConfig{
+		Name:        "svc",
+		Permissions: &config.PermissionsConfig{Tools: map[string]config.Permission{"drop": "disabled"}},
+	}
 	if err := srv.AddConnection(t.Context(), sc, conn); err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +38,7 @@ func TestConfigPageCall_sendsTheArgumentsAnAgentCallWould(t *testing.T) {
 	for _, tc := range []struct {
 		name, args, want string
 	}{
-		{name: "to a hidden tool", args: `{"id":"a-1","force":true}`, want: `{"force":true,"id":"a-1"}`},
+		{name: "to a disabled tool", args: `{"id":"a-1","force":true}`, want: `{"force":true,"id":"a-1"}`},
 		{name: "with an integer past float precision", args: `{"id":12345678901234567890}`, want: `{"id":12345678901234567890}`},
 		{name: "with none given", args: ``, want: `{}`},
 		{name: "without mini's own controls", args: `{"id":1,"__mini":{"projection":"raw"}}`, want: `{"id":1}`},
@@ -77,7 +80,10 @@ func TestConfigPageCall_aCutResultShowsTheNoticeButWritesNoFile(t *testing.T) {
 		},
 	}
 	srv := previewServer(t, conn)
-	srv.projections.set("svc", "getData", &config.ProjectionConfig{Exclude: []string{"secret"}})
+	srv.projections.setServer(
+		"svc",
+		map[string]*config.ProjectionConfig{"getData": {Exclude: []string{"secret"}}},
+	)
 
 	result, err := configPageBackend{srv}.Call(t.Context(), configui.CallRequest{Server: "svc", Tool: "getData"})
 

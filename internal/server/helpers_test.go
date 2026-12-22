@@ -74,7 +74,11 @@ func toolNames(tools []map[string]any) []string {
 func addEdgeConn(params addConnectionParams) {
 	params.T.Helper()
 	writeTestServerConfig(params.T, params.Server, params.Config)
-	if err := params.Server.AddConnection(context.Background(), params.Config, params.Connection); err != nil {
+	if err := params.Server.AddConnection(
+		context.Background(),
+		withFakeCommand(params.Config),
+		params.Connection,
+	); err != nil {
 		params.T.Fatalf("AddConnection %s: %v", params.Config.Name, err)
 	}
 }
@@ -133,20 +137,6 @@ func findTool(tools []map[string]any, name string) map[string]any {
 		}
 	}
 	return nil
-}
-
-func setGetDataProjection(id int, sessionOnly bool) map[string]any {
-	return map[string]any{
-		"jsonrpc": transport.JsonRPCVersion,
-		"id":      id,
-		"method":  "tools/call",
-		"params": map[string]any{
-			"name": "config", "arguments": map[string]any{
-				"action": "set_projection", "server": "svc", "tool": "getData", "session_only": sessionOnly,
-				"projection": map[string]any{"include_only": []string{"b"}},
-			},
-		},
-	}
 }
 
 func fakeConnWithError(name string) *transport.FakeConnection {

@@ -155,4 +155,4 @@ Config lives in `~/.mini/`: `config.yaml`, one `servers/<name>.yaml` per upstrea
 - Runtime `add_server` via MCP only allows HTTP transports; stdio opt-in via `dangerous_allow_runtime_stdio: true`
 - HTTP upstreams block redirects (session token exfiltration prevention)
 - Response bodies capped at 64MB; error bodies at 4KB
-- Hidden tools (`permissions.hidden`, or not visible under `new_tools: hidden`) are removed from discovery and fail as not found, over MCP and in the CLI. mini does no approval of its own: it passes `readOnlyHint` and `destructiveHint` through for the client to decide.
+- Disabled tools (`disabled` under `permissions.tools`, or without a line there under `new_tools: disabled`) are removed from discovery and fail as not found, over MCP and in the CLI. mini does no approval of its own: it passes `readOnlyHint` and `destructiveHint` through for the client to decide.

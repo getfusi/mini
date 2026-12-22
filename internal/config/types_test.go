@@ -18,7 +18,7 @@ func assertDefaultConfigFields(t *testing.T, cfg *config.Config) {
 		got  any
 		want any
 	}{
-		{"DefaultStringLimit", cfg.DefaultStringLimit, 2000},
+		{"DefaultTextLimit", cfg.DefaultTextLimit, 2000},
 		{"LogLevel", cfg.LogLevel, "info"},
 	}
 	for _, c := range checks {

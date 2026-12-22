@@ -15,7 +15,7 @@ import (
 type Registry struct {
 	mu             sync.RWMutex
 	tools          map[string]*ToolEntry
-	hidden         map[string]*ToolEntry // hidden tools (excluded from Lookup)
+	disabled       map[string]*ToolEntry
 	byServer       map[string][]*ToolEntry
 	listingChanged bool
 }
@@ -23,7 +23,7 @@ type Registry struct {
 func New() *Registry {
 	return &Registry{
 		tools:    make(map[string]*ToolEntry),
-		hidden:   make(map[string]*ToolEntry),
+		disabled: make(map[string]*ToolEntry),
 		byServer: make(map[string][]*ToolEntry),
 	}
 }
@@ -60,7 +60,7 @@ func (r *Registry) addServerLocked(p ServerParams) {
 			continue
 		}
 		seen[entry.FullName] = true
-		r.insertEntryLocked(p.Name, entry, p.Perm.Hides(def.Name))
+		r.insertEntryLocked(p.Name, entry, p.Perm.Enables(def.Name))
 	}
 }
 
@@ -89,21 +89,13 @@ func buildEntry(p entryParams) *ToolEntry {
 	}
 }
 
-func (r *Registry) insertEntryLocked(server string, entry *ToolEntry, hidden bool) {
-	if hidden {
-		r.hidden[entry.FullName] = entry
+func (r *Registry) insertEntryLocked(server string, entry *ToolEntry, enabled bool) {
+	if !enabled {
+		r.disabled[entry.FullName] = entry
 		return
 	}
 	r.tools[entry.FullName] = entry
 	r.byServer[server] = append(r.byServer[server], entry)
-}
-
-func (r *Registry) entryByFullNameLocked(fullName string) (*ToolEntry, bool) {
-	if e, ok := r.tools[fullName]; ok {
-		return e, true
-	}
-	e, ok := r.hidden[fullName]
-	return e, ok
 }
 
 func (r *Registry) RemoveServer(serverName string) {
@@ -118,9 +110,9 @@ func (r *Registry) removeServerLocked(serverName string) {
 	for _, e := range r.byServer[serverName] {
 		delete(r.tools, e.FullName)
 	}
-	for key, e := range r.hidden {
+	for key, e := range r.disabled {
 		if e.Server == serverName {
-			delete(r.hidden, key)
+			delete(r.disabled, key)
 		}
 	}
 	delete(r.byServer, serverName)
@@ -158,17 +150,6 @@ func (r *Registry) ConsumeListingChange() bool {
 	return changed
 }
 
-func (r *Registry) ListedToolName(server, upstreamTool string) (string, bool) {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	for _, e := range r.byServer[server] {
-		if e.ToolName.UpstreamName == upstreamTool {
-			return e.ToolName.Name(), true
-		}
-	}
-	return "", false
-}
-
 func (r *Registry) Lookup(fullName string) (*ToolEntry, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -180,10 +161,17 @@ func (r *Registry) Lookup(fullName string) (*ToolEntry, error) {
 	return e, nil
 }
 
-func (r *Registry) LookupWithHidden(fullName string) (*ToolEntry, bool) {
+// ServerTools returns every tool the server lists, disabled ones too.
+func (r *Registry) ServerTools(server string) []*ToolEntry {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	return r.entryByFullNameLocked(fullName)
+	entries := slices.Clone(r.byServer[server])
+	for _, e := range r.disabled {
+		if e.Server == server {
+			entries = append(entries, e)
+		}
+	}
+	return entries
 }
 
 func (r *Registry) AllFull() []*ToolEntry {

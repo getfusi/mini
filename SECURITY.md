@@ -30,7 +30,7 @@ The highest-risk MCP tool mini exposes to agents is `add_server` (via `config`),
 - `auth` — a crafted auth config with a malicious `token_url` would receive the PKCE `code` + `code_verifier` during an OAuth exchange, enough to mint a token on behalf of the user. Login setup must go through the CLI (`mini login`) where endpoints are user-verified.
 - `headers` — a crafted header map like `{"Authorization": "Bearer <stolen-token>"}` plus an attacker URL would silently forward the token on every subsequent call.
 - `env` — credentials injected as environment variables into a spawned command.
-- `projections` — `set_projection` is the one writer of projection rules.
+- `projections` and `permissions` — agents change these only through `update_config`.
 - timeouts — a handshake that never ends would hold the name's lock, and a zero tool timeout removes every call deadline.
 
 Headers, env and auth are the only server fields where `${VAR}` expands, so leaving them out also keeps an agent's server from reading the user's environment. A `${VAR}` in `url`, `command` or `args` fails to load, so `add_server` refuses it.
@@ -98,11 +98,13 @@ Response files written to `~/.mini/internal/responses/` use:
 The `read` tool (proxy mode) validates requested paths using `filepath.EvalSymlinks` before checking they are within the response directory. Symlinks inside the store that point outside it are rejected — a symlink escape would allow reading arbitrary files accessible to the process user.
 
 
-## Tool visibility and approval
+## Tool permissions and approval
 
-A tool listed under `permissions.hidden`, or missing from `permissions.visible` under `new_tools: hidden`, is left out of discovery, and calls to it fail as not found, over MCP and in `mini call`. The config page still lists hidden tools and can run them, on purpose: it is where the user decides what to hide.
+A tool that is `disabled` under `permissions.tools`, or has no line there under `new_tools: disabled`, is left out of discovery, and calls to it fail as not found, over MCP and in `mini call`. The config page still lists disabled tools and can run them, on purpose: it is where the user decides what to disable.
 
-mini does not approve calls. Over MCP it exposes upstream tools directly with their `readOnlyHint` and `destructiveHint` annotations, so use your MCP client's approval settings for writes. `mini call` runs any visible tool; gate it with your agent's shell permission rules.
+Agents can turn tools on and off too, through the `config` tool's `update_config`. So disabling a tool keeps agents from using it by accident; it doesn't stop an agent that sets out to turn it back on. To prevent that, block the `config` tool in the MCP client.
+
+mini does not approve calls. Over MCP it exposes upstream tools directly with their `readOnlyHint` and `destructiveHint` annotations, so use your MCP client's approval settings for writes. `mini call` runs any enabled tool; gate it with your agent's shell permission rules.
 
 
 ## OAuth security

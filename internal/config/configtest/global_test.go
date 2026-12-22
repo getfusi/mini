@@ -14,7 +14,7 @@ func TestWriteConfigPreservesDefaultsAndExplicitZeros(t *testing.T) {
 			want := config.DefaultConfig()
 			want.ResponseDir = t.TempDir()
 			if zeroLimits {
-				want.DefaultStringLimit = 0
+				want.DefaultTextLimit = 0
 				want.ResponseDiskBudgetMB = 0
 			}
 			WriteConfig(t, dir, want)

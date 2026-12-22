@@ -89,20 +89,20 @@ func (e codexMCPEntry) connection(name string) Server {
 }
 
 func codexToolLimits(enabled *[]string, disabled []string) *config.PermissionsConfig {
-	if enabled == nil {
-		if len(disabled) == 0 {
-			return nil
-		}
-		return &config.PermissionsConfig{Hidden: slices.Clone(disabled)}
+	if enabled == nil && len(disabled) == 0 {
+		return nil
 	}
-	hidden := config.PermissionsConfig{Hidden: disabled}
-	var visible []string
-	for _, tool := range *enabled {
-		if !hidden.Hides(tool) {
-			visible = append(visible, tool)
+	var limits config.PermissionsConfig
+	if enabled != nil {
+		limits.NewTools = config.PermissionDisabled
+		for _, tool := range *enabled {
+			limits.Set(tool, config.PermissionEnabled)
 		}
 	}
-	return &config.PermissionsConfig{NewTools: config.NewToolsHidden, Visible: visible}
+	for _, tool := range disabled {
+		limits.Set(tool, config.PermissionDisabled)
+	}
+	return &limits
 }
 
 func (e codexMCPEntry) headers() (map[string]string, map[string]string) {

@@ -6,16 +6,16 @@ import (
 )
 
 // Clients validate structuredContent against outputSchema, and these are the draft-04 to 2020-12
-// assertions a trimmed result can fail. Numbers are never changed. A string limit
+// assertions a trimmed result can fail. Numbers are never changed. A text limit
 // below an enum or const value is a known gap.
 var trimSensitiveKeywords = []string{
 	// excluded fields
 	"required", "dependentRequired", "dependencies", "minProperties",
 	// the added __mini key
 	"maxProperties",
-	// string limits and markup stripping
+	// text limits and markup stripping
 	"minLength", "pattern", "format",
-	// array limits
+	// list limits
 	"minItems", "contains", "minContains",
 	// items that differ only in a cut field or string become equal
 	"uniqueItems",

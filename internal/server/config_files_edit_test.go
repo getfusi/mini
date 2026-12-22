@@ -108,7 +108,7 @@ func TestServerReload_editsThatChangeNoSettings_keepTheConnection(t *testing.T) 
 	}
 }
 
-func TestServerReload_aMistypedProjection_keepsTheAliasAndAppliesTheEditedHidden(t *testing.T) {
+func TestServerReload_aMistypedProjection_keepsTheAliasAndAppliesTheEditedPermission(t *testing.T) {
 	e := newServerReloadEnv(t)
 	e.upstream = mcptest.NewHTTP(t, mcptest.Upstream{Tools: append(slices.Clone(pingTools), otherTools...)})
 	e.writeServer(config.ServerConfig{
@@ -122,12 +122,12 @@ func TestServerReload_aMistypedProjection_keepsTheAliasAndAppliesTheEditedHidden
 	}
 
 	testutil.WriteFile(t, e.serverPath("svc"), "transport: http\nurl: "+e.upstream.URL+
-		"\npermissions:\n  hidden: [pong]\nprojections:\n  ping:\n    include_only: 5\n")
+		"\npermissions:\n  tools: {pong: disabled}\nprojections:\n  ping:\n    include_only: 5\n")
 	e.advanceTick()
 
 	tools := toolsList(t, e.srv)
 	if containsName(tools, "svc__pong") {
-		t.Errorf("tools = %v, want svc__pong hidden by the edit", toolNames(tools))
+		t.Errorf("tools = %v, want svc__pong disabled by the edit", toolNames(tools))
 	}
 	if !containsName(tools, "svc__check") {
 		t.Errorf("tools = %v, want ping still listed under its alias svc__check", toolNames(tools))
@@ -310,7 +310,7 @@ func TestServerReload_anAliasSavedBeforeThePollerStarts_isAnnouncedByItsFirstPas
 	agent.waitForLine("notifications/tools/list_changed")
 }
 
-func TestServerReload_editedHidden_appliesWithoutAReconnect(t *testing.T) {
+func TestServerReload_editedPermissions_appliesWithoutAReconnect(t *testing.T) {
 	e := newServerReloadEnv(t)
 	e.upstream = mcptest.NewHTTP(t, mcptest.Upstream{Tools: append(pingTools, otherTools...)})
 	e.startWithServers("svc")
@@ -320,17 +320,17 @@ func TestServerReload_editedHidden_appliesWithoutAReconnect(t *testing.T) {
 		Name:        "svc",
 		Transport:   "http",
 		URL:         e.upstream.URL,
-		Permissions: &config.PermissionsConfig{Hidden: []string{"PING"}},
+		Permissions: &config.PermissionsConfig{Tools: map[string]config.Permission{"PING": "disabled"}},
 	})
 	e.advanceTick()
 
 	agent.waitForLine("notifications/tools/list_changed")
 	tools := toolsList(t, e.srv)
 	if containsName(tools, "svc__ping") || !containsName(tools, "svc__pong") {
-		t.Errorf("tools = %v, want svc__ping hidden and svc__pong still listed", toolNames(tools))
+		t.Errorf("tools = %v, want svc__ping disabled and svc__pong still listed", toolNames(tools))
 	}
 	if n := e.upstream.Count("initialize"); n != 1 || strings.Contains(e.logs.String(), reconnectedLog) {
-		t.Errorf("svc connected %d times, want once: hiding a tool needs no reconnect", n)
+		t.Errorf("svc connected %d times, want once: disabling a tool needs no reconnect", n)
 	}
 
 	e.writeServer(config.ServerConfig{Name: "svc", Transport: "http", URL: e.upstream.URL})
@@ -338,6 +338,6 @@ func TestServerReload_editedHidden_appliesWithoutAReconnect(t *testing.T) {
 
 	agent.waitForLine("notifications/tools/list_changed")
 	if tools := toolsList(t, e.srv); !containsName(tools, "svc__ping") {
-		t.Errorf("tools = %v after svc__ping was unhidden, want it back", toolNames(tools))
+		t.Errorf("tools = %v after svc__ping was enabled, want it back", toolNames(tools))
 	}
 }

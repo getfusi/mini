@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import type { ServerView } from "../api/types.ts";
+import type { Permission, ServerView } from "../api/types.ts";
 import { readyServer } from "../testing/fake_api.ts";
 import { absentSummary, configureLayout, toolCounts, toolSummary } from "./configure.ts";
 
@@ -14,7 +14,11 @@ type Kind = keyof typeof HINTS;
 const linear = (kinds: Kind[], disabled = 0, saved: Partial<ServerView> = {}): ServerView =>
   readyServer(
     "linear",
-    kinds.map((kind, i) => ({ name: `t${i}`, hidden: i < disabled, annotations: HINTS[kind] })),
+    kinds.map((kind, i) => ({
+      name: `t${i}`,
+      permission: i < disabled ? "disabled" : "enabled",
+      annotations: HINTS[kind],
+    })),
     saved,
   );
 const MIX: Kind[] = [
@@ -59,9 +63,16 @@ test("one helper counts the tools enabled, in all and of each kind", () => {
   });
 });
 
-test("the card says how many listed tools the server doesn't offer, and what happens if they come back", () => {
-  const withAbsent = (listed: string[], newTools: "visible" | "hidden" = "visible"): string =>
-    absentSummary(linear(["read"], 0, { new_tools: newTools, listed }));
+test("the card says how many saved tools the server doesn't offer, and what happens if they come back", () => {
+  const withAbsent = (names: string[], line: Permission = "disabled"): string =>
+    absentSummary(
+      linear(["read"], 0, {
+        permissions: {
+          new_tools: line === "disabled" ? "enabled" : "disabled",
+          tools: Object.fromEntries(names.map((name): [string, Permission] => [name, line])),
+        },
+      }),
+    );
   assert.equal(
     withAbsent(["gone", "old", "older"]),
     "3 disabled tools aren't offered by linear right now. They'll stay disabled if they come back.",
@@ -71,8 +82,8 @@ test("the card says how many listed tools the server doesn't offer, and what hap
     "1 disabled tool isn't offered by linear right now. It'll stay disabled if it comes back.",
   );
   assert.equal(
-    withAbsent(["t0", "gone", "old"], "hidden"),
+    withAbsent(["t0", "gone", "old"], "enabled"),
     "2 enabled tools aren't offered by linear right now. They'll be enabled if they come back.",
   );
-  assert.equal(withAbsent(["T0"]), "", "a listed name the server offers, in any case, isn't absent");
+  assert.equal(withAbsent(["T0"]), "", "a saved name the server offers, in any case, isn't absent");
 });

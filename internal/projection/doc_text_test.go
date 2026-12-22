@@ -11,7 +11,7 @@ import (
 	"github.com/getfusi/mini/internal/projection"
 )
 
-var docTextLimits = &projection.Defaults{StringLimit: 100, DocTextLimit: 1000}
+var docTextLimits = &projection.Defaults{TextLimit: 100, DocTextLimit: 1000}
 
 var longText = strings.Repeat("x", 5000)
 
@@ -25,7 +25,7 @@ func TestDocText_theNamedStringGetsTheDocTextLimit(t *testing.T) {
 		keptRunesAt map[string]int
 	}{
 		{
-			name:        "the named nested field gets the doc text limit and the other long field the string limit",
+			name:        "the named nested field gets the doc text limit and the other long field the text limit",
 			value:       map[string]any{"other": longText, "page": map[string]any{"id": "p1", "body": longText}},
 			docText:     []string{"page", "body"},
 			keptRunesAt: map[string]int{"page.body": 1000, "other": 100},
@@ -36,16 +36,16 @@ func TestDocText_theNamedStringGetsTheDocTextLimit(t *testing.T) {
 			keptRunesAt: map[string]int{"": 1000},
 		},
 		{
-			name:        "the named field's own string_limits entry wins",
+			name:        "the named field's own text_limits entry wins",
 			value:       map[string]any{"body": longText},
-			cfg:         &config.ProjectionConfig{StringLimits: map[string]int{"body": 50}},
+			cfg:         &config.ProjectionConfig{TextLimits: map[string]int{"body": 50}},
 			docText:     []string{"body"},
 			keptRunesAt: map[string]int{"body": 50},
 		},
 		{
-			name:        "a zero doc text limit leaves the named field at the string limit",
+			name:        "a zero doc text limit leaves the named field at the text limit",
 			value:       map[string]any{"body": longText},
-			defaults:    &projection.Defaults{StringLimit: 100, DocTextLimit: 0},
+			defaults:    &projection.Defaults{TextLimit: 100, DocTextLimit: 0},
 			docText:     []string{"body"},
 			keptRunesAt: map[string]int{"body": 100},
 		},
@@ -96,13 +96,13 @@ func TestDocText_longStringsOutsideListsFollowWhatProjectionKeeps(t *testing.T) 
 			want:  [][]string{{"body"}},
 		},
 		{
-			name:  "a field with its own string_limits entry still counts",
+			name:  "a field with its own text_limits entry still counts",
 			value: map[string]any{"body": longText},
-			cfg:   &config.ProjectionConfig{StringLimits: map[string]int{"body": 50}},
+			cfg:   &config.ProjectionConfig{TextLimits: map[string]int{"body": 50}},
 			want:  [][]string{{"body"}},
 		},
 		{
-			name: "markup that strips to under the string limit is left out",
+			name: "markup that strips to under the text limit is left out",
 			value: map[string]any{
 				"html": `<p>hi <img src="data:image/png;base64,` + strings.Repeat("A", 500) + `"></p>`,
 				"body": longText,
@@ -123,7 +123,7 @@ func TestDocText_longStringsOutsideListsFollowWhatProjectionKeeps(t *testing.T) 
 		{
 			name:     "a zero doc text limit records none",
 			value:    map[string]any{"body": longText},
-			defaults: &projection.Defaults{StringLimit: 100, DocTextLimit: 0},
+			defaults: &projection.Defaults{TextLimit: 100, DocTextLimit: 0},
 			want:     nil,
 		},
 	}

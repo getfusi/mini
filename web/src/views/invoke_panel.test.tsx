@@ -121,7 +121,7 @@ test("a fold reopened on a finished call opens itself, and one closed after it s
 });
 
 test("a tool disabled for agents runs as the user, and its result is what an agent would get", async () => {
-  const { user } = await openPanel({ name: "a", hidden: true, annotations: { readOnlyHint: true } });
+  const { user } = await openPanel({ name: "a", permission: "disabled", annotations: { readOnlyHint: true } });
   expect(screen.getByText("Disabled for agents: this runs as you.")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Run a" }));
   expect(await screen.findByRole("heading", { name: "What an agent would get if enabled" })).toBeTruthy();

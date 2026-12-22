@@ -30,7 +30,9 @@ func (h *proxyHarness) addUpstream(serverName, callToolResult string, tools ...s
 func (h *proxyHarness) setProjection(serverName, tool string, projection map[string]any) {
 	h.t.Helper()
 	successText(h.t, serve(h.t, h.srv, callTool("config", map[string]any{
-		"action": "set_projection", "server": serverName, "tool": tool, "projection": projection,
+		"action": "update_config",
+		"server": serverName,
+		"tools":  map[string]any{tool: map[string]any{"projection": projection}},
 	})))
 }
 
@@ -59,8 +61,8 @@ type httpSession struct {
 func (s *httpSession) setProjection(serverName, tool string, projection map[string]any) {
 	s.h.t.Helper()
 	successText(s.h.t, s.call("config", map[string]any{
-		"action": "set_projection", "server": serverName, "tool": tool,
-		"projection": projection, "session_only": true,
+		"action": "update_config", "server": serverName,
+		"tools": map[string]any{tool: map[string]any{"projection": projection}}, "session_only": true,
 	}))
 }
 

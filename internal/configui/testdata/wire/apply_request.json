@@ -1,10 +1,15 @@
 {
-  "new_tools": "hidden",
-  "listed": [
-    "list_issues"
+  "new_tools": "disabled",
+  "tools": {
+    "list_issues": "enabled"
+  },
+  "remove": [
+    "old_tool"
   ],
   "loaded": {
-    "new_tools": "visible",
-    "listed": []
+    "new_tools": "enabled",
+    "tools": {
+      "old_tool": "disabled"
+    }
   }
 }

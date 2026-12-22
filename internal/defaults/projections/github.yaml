@@ -100,7 +100,7 @@ list_pull_requests:
     - "[].user.avatar_url"
 
 pull_request_read:
-  string_limits:
+  text_limits:
     patch: 5000
   exclude:
     - "user.avatar_url"
@@ -122,7 +122,7 @@ actions_list:
     - "workflow_runs.workflow_runs[].triggering_actor.avatar_url"
 
 get_commit:
-  string_limits:
+  text_limits:
     patch: 5000
   exclude:
     - "author.avatar_url"

@@ -483,7 +483,7 @@ func TestLookupServer_tellsAMissingFileFromOneItCannotLookFor(t *testing.T) {
 func TestLoadServer_readsBackTheProjectionsAServerFileWasWrittenWith(t *testing.T) {
 	dir := t.TempDir()
 	written := config.ServerConfig{Name: "svc", Command: "echo", Projections: map[string]*config.ProjectionConfig{
-		"t": {IncludeOnly: []string{"id"}, ArrayLimits: map[string]int{"items": 5}},
+		"t": {IncludeOnly: []string{"id"}, ListLimits: map[string]int{"items": 5}},
 	}}
 	configtest.WriteServer(t, dir, written)
 

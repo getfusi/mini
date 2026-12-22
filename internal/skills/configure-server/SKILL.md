@@ -18,14 +18,14 @@ mini sits between the user's agents and the servers they connect. Help the user 
 ## First, check what you can do
 
 - **You can run commands and edit files:** follow the **Terminal** lines.
-- **You can't:** follow the **No terminal** lines. This is normal, so don't apologize. You trim with mini's `config` tool, and the user turns tools on and off on mini's page for the server. If it isn't open, `mini config S` in a terminal opens it.
+- **You can't:** follow the **No terminal** lines. This is normal, so don't apologize. You read and change the server's settings with mini's `config` tool.
 
 **Terminal:** if mini's entry in your MCP settings (such as `.mcp.json`, or `claude mcp get mini`) has `--config DIR`, add it to every `mini` command here. Read only that entry. If you can't find it and `mini ls` doesn't show S, though you have its tools, mini uses another folder: follow **No terminal**. The server's file is `DIR/servers/S.yaml`, or `~/.mini/servers/S.yaml` without it.
 
 ## 1. Find the server
 
 - **Terminal:** `mini ls` lists the servers and `mini ls S` lists one server's tools. If the server isn't ready, tell the user what `mini status` says about it. If it needs a login, `mini login S` opens one in their browser.
-- **No terminal:** look in your own tool list for names containing `S__`, such as `linear__list_issues`. The part after `S__` is the tool's own name. If you find none, call `config` with `{"action":"status"}` and tell the user the reason it gives. If it needs a login, offer to start one with `{"action":"login","server":"S"}` and give them the link it returns.
+- **No terminal:** call `config` with `{"action":"get_config","server":"S"}`. If you don't know S's exact name, leave `server` out and the error lists the names. It returns every tool, on or off, with its `permission`, `read_only` mark and trimming rule, `projection`. Note the answer so you can undo your changes. If S isn't connected, tell the user why: `{"action":"status"}` says. If S needs a login, offer to start one with `{"action":"login","server":"S"}` and give them the link it returns.
 
 ## 2. Learn how the user works
 
@@ -45,27 +45,27 @@ Background agents' calls count too, so numbers can look high. Then check which a
 
 ## 3. Agree on the tools
 
-Ask which they want: everything, only tools that look things up, or only the tools they need. Suggest a starting list from the counts if you have them. Then list exactly what stays on and what goes off, and get a yes.
+Ask which they want: everything, only tools that look things up, or only the tools they need. Suggest a starting list from the counts if you have them. Then list exactly what stays on and what goes off, counted from `mini ls S` or `get_config`, ask with it if tools added later stay off too, and get a yes first.
 
-- **Terminal:** trust only a `read-only` mark, which `mini ls S` shows under HINTS. Tell the user a tool without one may make changes.
-- **No terminal:** you can't see those marks. Sort the tools by name and description, say so, and have the user confirm on mini's page that the look-up tools they keep are under Read only.
-- Explain what off means: their agents can't see or use the tool until they turn it back on.
-- Unless they want everything, ask whether tools the server adds later should stay off too.
+- Trust only a read-only mark: `mini ls S` shows it under HINTS, and `get_config` as `"read_only": true`. Tell the user a tool without one may make changes.
+- Explain that agents can't see or use a tool that's off until the user turns it back on.
 
-**No terminal:** once they agree, have them turn the tools off right away on mini's page. They press Review if they see it, open each group, and switch the agreed tools to Disabled ("Disable all" does a whole group). To keep new tools off, they also turn off "Automatically enable new tools". Then they press Apply.
+**No terminal:** save it with one call, without `new_tools` if new tools should stay on:
+
+```json
+{"action":"update_config","server":"S","new_tools":"disabled","tools":{"create_issue":{"permission":"disabled"}}}
+```
 
 ## 4. Offer trimming
-
-**No terminal:** first call `{"action":"status"}`. If `projections` lists `*` for S, offer trimming only for tools it also lists by name: you can't read `*` to carry it over.
 
 Always offer trimming: "Want me to leave out parts of S's results that you never need, so they take up less of our conversation?" If not, go to step 5.
 
 Pick two or three read-only tools the user relies on, starting with the most used, preferably ones that return lists. Call them with small, real arguments, such as a project they use, but don't reuse any from past chats. Propose leaving out only what is almost never useful: avatar links, colors, internal IDs no tool accepts, link templates with `{placeholders}`. Keep main text, names, normal links and IDs, and any field that mattered in past chats.
 
-A rule looks like `{"exclude":["issues[].author.avatar_url"],"string_limits":{"body":500}}`:
+A rule looks like `{"exclude":["issues[].author.avatar_url"],"text_limits":{"body":500}}`:
 
 - `exclude` removes fields by path from the top of the result. `[]` means every item in a list.
-- `string_limits` shortens text, and `array_limits` keeps only the first items of a list. Both take a plain field name such as `body`, never a path. `0` in `string_limits` keeps the text whole. Without a rule, mini cuts text at about 2,000 characters, or 25,000 when the result is one long document.
+- `text_limits` shortens text, and `list_limits` keeps only the first items of a list. Both take a plain field name such as `body`, never a path. `0` in `text_limits` keeps the text whole. Without a rule, mini cuts text at about 2,000 characters, or 25,000 when the result is one long document.
 - `include_only` keeps only the top-level fields you name. A path gives an empty result.
 - A tool's rule replaces the server's `*` rule, which covers tools without their own. Carry over the parts of `*` that still matter.
 
@@ -87,9 +87,8 @@ mini call -j S T 'ARGS' --projection 'RULE' | jq -c .data | wc -c    # size with
 
 **No terminal:**
 
-1. Call `{"action":"get_projection","server":"S","tool":"T"}` and note the rule under `server`. Use the tool's own name, `list_issues`: `linear__list_issues` is accepted, but its rule never applies.
-2. Try the old rule plus your additions in this conversation only: `{"action":"set_projection","server":"S","tool":"T","projection":RULE,"session_only":true}`. Repeat the same call and check that only the fields you meant to remove are gone.
-3. End the trial: make that `config` call again with `session_only` but without `projection`. Otherwise the trial rule hides whether the saved one works.
+1. Start from the tool's `projection` in `get_config`, or the `*` rule if it has none. Add to it, without `alias`.
+2. Try it in this conversation only: `{"action":"update_config","server":"S","session_only":true,"tools":{"T":{"projection":RULE}}}`. Repeat the same call to T and check that only the fields you meant to remove are gone. If the user doesn't want it, send `"projection":null` the same way to end the trial.
 
 For each tool, show the user what goes, why, and the size before and after, then get a yes. Without a terminal, say that the sizes are rough.
 
@@ -105,27 +104,29 @@ Note what is there so you can undo it. Then change only those parts with a small
 
 ```yaml
 permissions:
-  hidden: [create_issue, delete_issue]     # these are off, new tools are on
+  tools:
+    create_issue: disabled     # new tools stay on
+    delete_issue: disabled
 projections:
   list_issues:
     exclude: ["issues[].author.avatar_url"]
 ```
 
-To keep new tools off as well, remove `hidden:`, which can't be combined with this, and list the tools that stay on:
+To keep new tools off as well, add `new_tools: disabled`. It turns off every tool without a line, so give each tool that stays on its own:
 
 ```yaml
 permissions:
-  new_tools: hidden
-  visible: [list_issues, get_issue]
+  new_tools: disabled
+  tools:
+    list_issues: enabled
+    get_issue: enabled
 ```
 
-**No terminal:** make the same `set_projection` call without `session_only`. It replaces the whole rule, so send the old one plus your additions.
+**No terminal:** make the same `update_config` call without `session_only`. That also ends the trial.
 
 ## 6. Check that it worked
 
-Always check, because mini ignores most misspelled settings and tool names without an error.
-
-**Terminal:** mini picks up the file in about 5 seconds, with no restart.
+**Terminal:** always check, because mini ignores most misspelled settings and tool names in the file without an error. mini picks up the file in about 5 seconds, with no restart.
 
 ```bash
 mini ls S        # the tools that are off are gone, and the last line counts them
@@ -135,10 +136,10 @@ mini call -j S T 'ARGS' | jq -c '{excluded, truncated}'    # same ARGS as in you
 
 `excluded` must list every field you removed, and `truncated` the text or lists you shortened. If one is missing, or a warning appears, fix the spelling and check again.
 
-**No terminal:** repeat the same call to the server's tool and check that the fields are gone. If they aren't, check the tool name. Remove a rule saved under a wrong name with `set_projection` for that name, without `projection`. For tools, `status` returns `tools`, the number left on. Compare the names with your own tool list.
+**No terminal:** `update_config` refuses what it doesn't know, and its reply shows the settings now, with a `note` if it couldn't check. Repeat the call to the server's tool and check the fields are gone. If a tool turned on doesn't appear, a new chat picks it up.
 
 ## 7. Tell the user how to undo it
 
-To turn a tool back on, they switch it to Enabled on mini's page and press Apply, or ask you if you can edit the server's file. Never tell them to edit it. To get left-out parts back, they ask you. You restore the rule you noted, or remove it if there was none: delete it from the file, or call `set_projection` without `projection`.
+They ask you to turn a tool back on or to bring back left-out parts, or switch the tool to Enabled on mini's page (`mini config S` opens it) and press Apply. Never tell them to edit the file. Turn a tool on only when they ask: change the file, or send `"permission":"enabled"`. To bring parts back, restore the rule you noted, or remove it if there was none: delete it from the file, or send `"projection":null`.
 
 When a trimmed result has a `__mini` note, you can still fetch what was cut: call mini's `read` tool with the note's `file`, and a path it lists as `filter`.

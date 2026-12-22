@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -75,12 +76,15 @@ func ProjectionFormat(p *ProjectionConfig) ResponseFormat {
 	return p.Format
 }
 
-// ProjectionForTool returns the tool's own rule in rules, else its "*" rule, or nil if neither is set.
+// AnyTool is the projections key for the rule of every tool without its own.
+const AnyTool = "*"
+
+// ProjectionForTool returns the tool's own rule in rules, else its AnyTool rule, or nil if neither is set.
 func ProjectionForTool(rules map[string]*ProjectionConfig, tool string) *ProjectionConfig {
 	if p := rules[tool]; p != nil {
 		return p
 	}
-	return rules["*"]
+	return rules[AnyTool]
 }
 
 // ValidResponseFormat reports whether format is a recognized response_format
@@ -98,13 +102,13 @@ func ValidResponseFormat(format ResponseFormat) error {
 
 // Config is the top-level mini configuration.
 type Config struct {
-	// DefaultStringLimit is the default max chars for string fields across all
-	// projections. 0 means no limit. Override per-field with string_limits in a
+	// DefaultTextLimit is the default max chars for string fields across all
+	// projections. 0 means no limit. Override per-field with text_limits in a
 	// projection config.
-	DefaultStringLimit int `yaml:"default_string_limit"`
+	DefaultTextLimit int `yaml:"default_text_limit"`
 
-	// DocTextLimit replaces default_string_limit for a result's one long text, so a fetched page or file
-	// isn't cut at default_string_limit. 0, or a value at or below default_string_limit, turns it off.
+	// DocTextLimit replaces default_text_limit for a result's one long text, so a fetched page or file
+	// isn't cut at default_text_limit. 0, or a value at or below default_text_limit, turns it off.
 	DocTextLimit int `yaml:"doc_text_limit"`
 
 	// ContentFields are field names that get HTML/MD stripped automatically
@@ -170,7 +174,7 @@ var DefaultContentFields = []string{
 
 func DefaultConfig() *Config {
 	return &Config{
-		DefaultStringLimit:   2000,
+		DefaultTextLimit:     2000,
 		DocTextLimit:         DefaultDocTextLimit,
 		AutoStripThreshold:   0,
 		ResponseTTL:          "24h",
@@ -335,20 +339,30 @@ func (a *AuthConfig) Clone() *AuthConfig {
 	return &cp
 }
 
-// PermissionsConfig hides the tools in Hidden by default; under NewToolsHidden it shows only the tools in
-// Visible, so a tool the server adds later stays hidden until it is listed.
 type PermissionsConfig struct {
-	NewTools NewTools `yaml:"new_tools,omitempty"`
-	Hidden   []string `yaml:"hidden,omitempty"`
-	Visible  []string `yaml:"visible,omitempty"`
+	// NewTools also covers every tool without a line in Tools.
+	NewTools Permission            `yaml:"new_tools,omitempty" json:"new_tools"`
+	Tools    map[string]Permission `yaml:"tools,omitempty"     json:"tools"`
 }
 
-type NewTools string
+type Permission string
 
 const (
-	NewToolsVisible NewTools = "visible"
-	NewToolsHidden  NewTools = "hidden"
+	PermissionEnabled  Permission = "enabled"
+	PermissionDisabled Permission = "disabled"
 )
+
+var KnownPermissions = []Permission{PermissionEnabled, PermissionDisabled}
+
+func (p Permission) Valid() bool { return slices.Contains(KnownPermissions, p) }
+
+func PermissionChoices() string {
+	names := make([]string, len(KnownPermissions))
+	for i, p := range KnownPermissions {
+		names[i] = string(p)
+	}
+	return strings.Join(names, " or ")
+}
 
 // ProjectionConfig defines how to trim tool responses.
 type ProjectionConfig struct {
@@ -356,10 +370,10 @@ type ProjectionConfig struct {
 	Alias       string         `yaml:"alias,omitempty"          json:"alias,omitempty"`
 	IncludeOnly []string       `yaml:"include_only,omitempty"   json:"include_only,omitempty"`
 	Exclude     []string       `yaml:"exclude,omitempty"        json:"exclude,omitempty"`
-	ArrayLimits map[string]int `yaml:"array_limits,omitempty"  json:"array_limits,omitempty"`
-	// StringLimits overrides the global DefaultStringLimit per field name.
+	ListLimits  map[string]int `yaml:"list_limits,omitempty"  json:"list_limits,omitempty"`
+	// TextLimits overrides the global DefaultTextLimit per field name.
 	// 0 disables truncation for that field (ignoring the global default).
-	StringLimits map[string]int `yaml:"string_limits,omitempty" json:"string_limits,omitempty"`
-	StripMarkup  bool           `yaml:"strip_markup,omitempty"   json:"strip_markup,omitempty"`
-	Format       ResponseFormat `yaml:"format,omitempty"         json:"format,omitempty"`
+	TextLimits  map[string]int `yaml:"text_limits,omitempty" json:"text_limits,omitempty"`
+	StripMarkup bool           `yaml:"strip_markup,omitempty"   json:"strip_markup,omitempty"`
+	Format      ResponseFormat `yaml:"format,omitempty"         json:"format,omitempty"`
 }

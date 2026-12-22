@@ -20,21 +20,24 @@ func callSetupWithPerms(t *testing.T, fixtures map[string]string, permissions *c
 func TestIntegrationCLICall_ToolMissingFromAllowList_NotFound(t *testing.T) {
 	t.Parallel()
 	cfg := callSetupWithPerms(t, map[string]string{"new_tool": `{"id":1}`},
-		&config.PermissionsConfig{NewTools: config.NewToolsHidden, Visible: []string{"other_tool"}})
+		&config.PermissionsConfig{NewTools: "disabled", Tools: map[string]config.Permission{"other_tool": "enabled"}})
 	_, stderr, code := runCLI(t, cfg, "call", "svc", "new_tool")
 	if code != 1 || !strings.Contains(stderr, "tool not found") {
-		t.Errorf("call to a tool missing from permissions.visible = exit %d, stderr %q; want 1 and tool not found",
-			code, stderr)
+		t.Errorf(
+			"call to a tool without a line under new_tools: disabled = exit %d, stderr %q; want 1 and tool not found",
+			code,
+			stderr,
+		)
 	}
 }
 
-func TestIntegrationCLICall_HiddenTool_NotFound(t *testing.T) {
+func TestIntegrationCLICall_DisabledTool_NotFound(t *testing.T) {
 	t.Parallel()
 	cfg := callSetupWithPerms(t, map[string]string{"secret_tool": `{"id":1}`},
-		&config.PermissionsConfig{Hidden: []string{"secret_tool"}})
+		&config.PermissionsConfig{Tools: map[string]config.Permission{"secret_tool": "disabled"}})
 	_, stderr, code := runCLI(t, cfg, "call", "svc", "secret_tool")
 	if code != 1 {
-		t.Errorf("hidden tool should exit 1, got %d", code)
+		t.Errorf("disabled tool should exit 1, got %d", code)
 	}
 	if !strings.Contains(stderr, "tool not found") {
 		t.Errorf("expected 'tool not found' in stderr, got: %s", stderr)

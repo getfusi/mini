@@ -12,7 +12,7 @@ func TestWriteProjectionsRoundTripsThroughLoader(t *testing.T) {
 	WriteServer(t, dir, config.ServerConfig{Name: "svc", Command: "echo"})
 	want := map[string]*config.ProjectionConfig{
 		"*":    {Exclude: []string{"secret"}},
-		"list": {IncludeOnly: []string{"title"}, StringLimits: map[string]int{"body": 0}},
+		"list": {IncludeOnly: []string{"title"}, TextLimits: map[string]int{"body": 0}},
 	}
 	WriteProjections(t, dir, ProjectionFile{ServerName: "svc", Tools: want})
 	if got := loadedProjections(t, dir); !reflect.DeepEqual(got, want) {

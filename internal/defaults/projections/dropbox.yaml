@@ -2,6 +2,6 @@
 # Each result can hold two long strings that are both the document, so each needs its own rule.
 
 run_file_content_extraction:
-  string_limits:
+  text_limits:
     markdown: 25000
     text: 25000

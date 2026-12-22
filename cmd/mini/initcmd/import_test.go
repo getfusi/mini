@@ -470,7 +470,10 @@ func TestPlanImport_aSecondConfigIsSuffixedFromItsOwnName(t *testing.T) {
 func TestPlanImport_aServerIsImportedOnceWithItsLoosestToolLimits(t *testing.T) {
 	full := agents.Server{Config: config.ServerConfig{Command: "files-server"}}
 	limited := full
-	limited.Config.Permissions = &config.PermissionsConfig{NewTools: config.NewToolsHidden, Visible: []string{"read"}}
+	limited.Config.Permissions = &config.PermissionsConfig{
+		NewTools: "disabled",
+		Tools:    map[string]config.Permission{"read": "enabled"},
+	}
 	plan := planFor([]agents.Agent{
 		agentWith("Codex", map[string]agents.Server{"files": limited, "fs": limited}),
 		agentWith("Claude Code", map[string]agents.Server{"files": full}),
@@ -492,9 +495,10 @@ func TestPlanImport_aServerIsImportedOnceWithItsLoosestToolLimits(t *testing.T) 
 	}
 }
 
-func TestPlanImport_anEntryHidingToolsMinisCopyShowsIsNamedNotImported(t *testing.T) {
+func TestPlanImport_anEntryDisablingToolsMinisCopyEnablesIsNamedNotImported(t *testing.T) {
 	limited := agents.Server{Config: config.ServerConfig{
-		Command: "files-server", Permissions: &config.PermissionsConfig{Hidden: []string{"delete"}},
+		Command:     "files-server",
+		Permissions: &config.PermissionsConfig{Tools: map[string]config.Permission{"delete": "disabled"}},
 	}}
 	plan := PlanImport(ImportParams{
 		Agents:   []agents.Agent{agentWith("Codex", map[string]agents.Server{"fs": limited})},
@@ -512,26 +516,29 @@ func TestPlanImport_anEntryHidingToolsMinisCopyShowsIsNamedNotImported(t *testin
 }
 
 func TestPlanImport_limitsNeitherOfWhichCoversTheOtherAreMerged(t *testing.T) {
-	hiding := func(tools ...string) agents.Server {
+	disabling := func(tools map[string]config.Permission) agents.Server {
 		return agents.Server{Config: config.ServerConfig{
-			Command: "files-server", Permissions: &config.PermissionsConfig{Hidden: tools},
+			Command: "files-server", Permissions: &config.PermissionsConfig{Tools: tools},
 		}}
 	}
 	plan := planFor(
 		[]agents.Agent{agentWith("Codex", map[string]agents.Server{
-			"files": hiding("a", "c"), "fs": hiding("b", "c"),
+			"files": disabling(map[string]config.Permission{"a": "disabled", "c": "disabled"}),
+			"fs":    disabling(map[string]config.Permission{"b": "disabled", "c": "disabled"}),
 		})},
 	)
 
-	if len(plan.Candidates) != 1 || !reflect.DeepEqual(plan.Candidates[0].Server.Permissions.Hidden, []string{"c"}) {
-		t.Errorf("candidates = %+v, want one files hiding only c: a and b are each shown by the other entry",
+	want := &config.PermissionsConfig{Tools: map[string]config.Permission{"c": "disabled"}}
+	if len(plan.Candidates) != 1 || !reflect.DeepEqual(plan.Candidates[0].Server.Permissions, want) {
+		t.Errorf("candidates = %+v, want one files disabling only c: a and b are each enabled by the other entry",
 			plan.Candidates)
 	}
 }
 
 func TestPlanImport_aSwitchedOffEntryDoesNotLoosenTheLimits(t *testing.T) {
 	limited := agents.Server{Config: config.ServerConfig{
-		Command: "files-server", Permissions: &config.PermissionsConfig{Hidden: []string{"delete"}},
+		Command:     "files-server",
+		Permissions: &config.PermissionsConfig{Tools: map[string]config.Permission{"delete": "disabled"}},
 	}}
 	full := switchedOff(agents.Server{Config: config.ServerConfig{Command: "files-server"}})
 	plan := planFor([]agents.Agent{
@@ -539,8 +546,8 @@ func TestPlanImport_aSwitchedOffEntryDoesNotLoosenTheLimits(t *testing.T) {
 		agentWith("Codex", map[string]agents.Server{"files": limited}),
 	})
 
-	if len(plan.Candidates) != 1 || !plan.Candidates[0].Server.Permissions.Hides("delete") {
-		t.Errorf("candidates = %+v, want files hiding delete, as its only switched-on entry does", plan.Candidates)
+	if len(plan.Candidates) != 1 || plan.Candidates[0].Server.Permissions.Enables("delete") {
+		t.Errorf("candidates = %+v, want files disabling delete, as its only switched-on entry does", plan.Candidates)
 	}
 }
 

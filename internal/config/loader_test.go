@@ -2,7 +2,6 @@ package config_test
 
 import (
 	"path/filepath"
-	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -257,11 +256,11 @@ func TestLoadServerConfig_withPermissions(t *testing.T) {
 	configtest.WriteServer(t, dir, config.ServerConfig{
 		Name:        "ci",
 		Command:     "mcp-ci",
-		Permissions: &config.PermissionsConfig{Hidden: []string{"internalDebug"}},
+		Permissions: &config.PermissionsConfig{Tools: map[string]config.Permission{"internalDebug": "disabled"}},
 	})
 	sc := mustLoadOneServer(t, dir)
-	if sc.Permissions == nil || !reflect.DeepEqual(sc.Permissions.Hidden, []string{"internalDebug"}) {
-		t.Errorf("loaded permissions = %+v, want hidden [internalDebug]", sc.Permissions)
+	if sc.Permissions.Enables("internalDebug") || !sc.Permissions.Enables("getBuild") {
+		t.Errorf("loaded permissions = %+v, want only internalDebug disabled", sc.Permissions)
 	}
 }
 

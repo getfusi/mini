@@ -50,7 +50,7 @@ test("disabling a tool and applying writes it to the server's file", async ({ pa
   await page.getByRole("button", { name: `Apply changes to ${SERVER}` }).click();
 
   await expect(page.getByRole("status")).toHaveText("Saved. Agents see the change now.");
-  expect(readFileSync(mini.serverFile, "utf8")).toMatch(/^permissions:\n\s+hidden:\n\s+- delete_note\n/m);
+  expect(readFileSync(mini.serverFile, "utf8")).toMatch(/^permissions:\n\s+tools:\n\s+delete_note: disabled\n/m);
   await expect(page.getByRole("switch", { name: "Enable delete_note" })).not.toBeChecked();
 });
 

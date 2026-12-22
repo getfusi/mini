@@ -17,14 +17,7 @@ func TestServerFile_aSavedProjectionKeepsTheLayoutMiniCreatedTheFileIn(t *testin
 		t.Fatal(err)
 	}
 
-	if _, saveErr := SaveServerProjection(
-		ServerProjectionParams{
-			ConfigDir:  dir,
-			ServerName: "svc",
-			Tool:       "list",
-			Projection: &ProjectionConfig{Exclude: []string{"secret"}},
-		},
-	); saveErr != nil {
+	if _, saveErr := saveProjection(dir, "list", &ProjectionConfig{Exclude: []string{"secret"}}); saveErr != nil {
 		t.Fatal(saveErr)
 	}
 
@@ -91,15 +84,13 @@ func TestPrependServerComment(t *testing.T) {
 		}
 		testutil.WriteFileBytes(t, ServerPath(dir, "svc"), data)
 
-		_, err = SaveServerProjection(ServerProjectionParams{
-			ConfigDir: dir, ServerName: "svc", Tool: "list", Projection: &ProjectionConfig{Exclude: []string{"x"}},
-		})
+		_, err = saveProjection(dir, "list", &ProjectionConfig{Exclude: []string{"x"}})
 
 		if got := string(
 			testutil.ReadFile(t, ServerPath(dir, "svc")),
 		); err != nil ||
 			!strings.HasPrefix(got, "# a hint\n") {
-			t.Errorf("after SaveServerProjection = %q, %v; want the hint kept at the top", got, err)
+			t.Errorf("after EditServerFile = %q, %v; want the hint kept at the top", got, err)
 		}
 	})
 }
