@@ -60,7 +60,13 @@ func TestLoadMainRefusesAConfigItCannotLoadInFull(t *testing.T) {
 			name:    "invalid YAML",
 			cfg:     nil,
 			rawYAML: "bad: [yaml\n",
-			wantErr: "config.yaml: mistake on or near line 2; check for a missing quote, comma, ] or }",
+			wantErr: "config.yaml: mistake on or before line 1; check for a missing or extra quote, comma, ] or }",
+		},
+		{
+			name:    "settings below an indented first one",
+			cfg:     nil,
+			rawYAML: "  doc_text_limit: 5\ndefault_text_limit: 50\n",
+			wantErr: "config.yaml: mini reads only the first part of this file;",
 		},
 		{name: "invalid response_format", cfg: badFormat, rawYAML: "", wantErr: "response_format"},
 		{name: "negative doc_text_limit", cfg: nil, rawYAML: "doc_text_limit: -1\n", wantErr: "doc_text_limit"},
@@ -109,7 +115,7 @@ func TestLoadMainOrDefaultsKeepsMiniRunningOnABrokenConfig(t *testing.T) {
 		t.Fatalf("LoadMainOrDefaults config = %#v, want the defaults", cfg)
 	}
 	if problem == nil || !strings.Contains(problem.Error(), path) ||
-		!strings.Contains(problem.Error(), "on or near line 2") {
+		!strings.Contains(problem.Error(), "on or before line 1") {
 		t.Fatalf("LoadMainOrDefaults problem = %v, want one naming %s and its line", problem, path)
 	}
 }

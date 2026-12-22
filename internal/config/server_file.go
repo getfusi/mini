@@ -280,7 +280,7 @@ func decodeServerFile(path, name string, data []byte) (*ServerConfig, error) {
 	if err := yaml.Unmarshal(data, &s); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, plainYAMLError(err, data))
 	}
-	if err := refuseUnknownSettings(data, &serverFile{}); err != nil {
+	if err := refuseUnusedSettings(data, &serverFile{}); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	s.Name = name

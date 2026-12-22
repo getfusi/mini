@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -59,7 +60,7 @@ func loadMainConfig(dir string) (*Config, error) {
 	if parseErr := yaml.Unmarshal(data, cfg); parseErr != nil {
 		return nil, fmt.Errorf("%s: %w", path, plainYAMLError(parseErr, data))
 	}
-	if unknownErr := refuseUnknownSettings(data, &Config{}); unknownErr != nil {
+	if unknownErr := refuseUnusedSettings(data, &Config{}); unknownErr != nil {
 		return nil, fmt.Errorf("%s: %w", path, unknownErr)
 	}
 	responseDir, err := expandEnvValue("response_dir", cfg.ResponseDir, os.LookupEnv)
@@ -124,13 +125,13 @@ func DefaultConfigDir() (string, error) {
 
 var unknownFieldLine = regexp.MustCompile(`^line (\d+): field `)
 
-func refuseUnknownSettings(data []byte, known any) error {
+func refuseUnusedSettings(data []byte, known any) error {
 	decoder := yaml.NewDecoder(bytes.NewReader(data))
 	decoder.KnownFields(true)
 	var failure *yaml.TypeError
 	// data already decodes into known, so strict decoding can only add unknown settings.
 	if !errors.As(decoder.Decode(known), &failure) {
-		return nil
+		return refuseMoreDocuments(decoder)
 	}
 	var lines []string
 	for _, text := range failure.Errors {
@@ -140,6 +141,22 @@ func refuseUnknownSettings(data []byte, known any) error {
 	}
 	// Give the line, not the key, because YAML reads a token as a key in {token:abc}.
 	return fmt.Errorf("unknown setting on %s; fix the spelling or delete it", listLines(lines))
+}
+
+// refuseMoreDocuments takes a decoder that has read the settings. Decoding stops at the end of a YAML document, which a
+// line indented less than the first setting also ends, so mini would run without the permissions below that line.
+func refuseMoreDocuments(decoder *yaml.Decoder) error {
+	for {
+		var ignored any
+		err := decoder.Decode(&ignored)
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil || ignored != nil {
+			return errors.New("mini reads only the first part of this file; " +
+				"start every top-level setting at the beginning of its line, and remove any --- or ... line")
+		}
+	}
 }
 
 func listLines(lines []string) string {
@@ -152,7 +169,17 @@ func listLines(lines []string) string {
 	return "lines " + strings.Join(lines[:last], ", ") + " and " + lines[last]
 }
 
-const writeEachSetting = "write each setting as a name, a colon, a space and a value"
+const (
+	eachSettingAdvice = "write each setting on its own line, like name: value, " +
+		"and indent the ones inside a group such as headers"
+	listAdvice  = "write each item on its own line after a dash, like - NAME=value"
+	colonAdvice = "check for a missing space after a colon, two settings on one line, extra indentation, " +
+		"or a value that needs quotes because it contains a colon"
+	backslashAdvice = `use single quotes, not double, around a value that contains a \`
+	lineUpAdvice    = "line up its settings, and check its quotes and dashes"
+	quotesAdvice    = "check for a missing or extra quote, comma, ] or }"
+	symbolAdvice    = "check its spaces, and put quotes around a value that starts with a symbol"
+)
 
 // plainYAMLError never repeats the parser's text, because it can quote a token. Other errors stay as they are.
 func plainYAMLError(err error, data []byte) error {
@@ -178,42 +205,73 @@ func misfitMessage(text string) string {
 	}
 	found := wrongValue.FindStringSubmatch(text)
 	if found == nil {
-		return "mistake in the file; " + writeEachSetting
+		return "mistake in the file; " + eachSettingAdvice
 	}
 	line, got, want := found[1], found[2], found[3]
 	switch {
 	case strings.HasPrefix(want, "[]"):
-		return fmt.Sprintf("line %s must be a list, like [a, b]", line)
+		return fmt.Sprintf("line %s must be a list; %s", line, listAdvice)
+	case want == "bool":
+		return fmt.Sprintf("line %s must be true or false", line)
+	case want == "int":
+		return fmt.Sprintf("line %s must be a whole number", line)
+	case got == "!!map", want == "string":
+		return fmt.Sprintf("line %s must be one value, not a list or a group of settings", line)
 	case got == "!!seq":
-		return fmt.Sprintf("line %s can't be a list; %s", line, writeEachSetting)
-	case got == "!!map", want == "bool", want == "int":
-		return fmt.Sprintf("the value on line %s isn't one this setting takes; fix it or delete the setting", line)
+		return fmt.Sprintf("line %s can't be a list; %s", line, eachSettingAdvice)
 	}
-	return fmt.Sprintf("mistake on or near line %s; %s", line, writeEachSetting)
+	return fmt.Sprintf("mistake on line %s; %s", line, eachSettingAdvice)
 }
 
+type syntaxMistake struct {
+	parserText *regexp.Regexp
+	where      string
+	advice     string
+}
+
+var syntaxMistakes = []syntaxMistake{
+	{regexp.MustCompile(`expected ':'`), "on", eachSettingAdvice},
+	{regexp.MustCompile(`^mapping values are not`), "on or above", colonAdvice},
+	{regexp.MustCompile(`^block sequence entries`), "on", listAdvice},
+	{regexp.MustCompile(`^found .*escape|hexdecimal`), "on", backslashAdvice},
+	{regexp.MustCompile(`unexpected end of stream`), "on or near", quotesAdvice},
+	{regexp.MustCompile(`expected ',' or|expected node content`), "around", quotesAdvice},
+	{regexp.MustCompile(`expected key|expected '-' indicator`), "in the group of settings around", lineUpAdvice},
+}
+
+var lineCountedFromZero = regexp.MustCompile(`expected (key|'-' indicator|',' or|node content)`)
+
 func syntaxMessage(text string, data []byte) string {
-	line := 1 // the parser gives no line for a mistake on the first one
+	line := 0 // the parser gives no line for a mistake on the first one
 	found := syntaxErrorLine.FindStringSubmatch(text)
 	if found != nil {
 		line, _ = strconv.Atoi(found[1]) //nolint:errcheck // the pattern matches only digits
+		text = strings.TrimPrefix(text, found[0])
 	}
-	if strings.Contains(text, "did not find expected") {
-		line++ // the parser counts these from 0
-	}
-	if tab := tabIndentedLine(text, data, line); tab > 0 {
+	if tab := tabIndentedLine(text, data, max(line, 1)); tab > 0 {
 		return fmt.Sprintf("line %d is indented with a tab; use spaces", tab)
 	}
-	hint := "check its spaces, and put quotes around a value that starts with a symbol"
-	switch {
-	case strings.Contains(text, "expected ':'"), strings.Contains(text, "mapping values are not allowed"):
-		hint = writeEachSetting
-	case strings.Contains(text, "expected ',' or"), strings.Contains(text, "unexpected end of stream"):
-		hint = "check for a missing quote, comma, ] or }"
-	case found == nil:
-		return "mistake in the file; " + hint
+	if lineCountedFromZero.MatchString(text) {
+		line++
 	}
-	return fmt.Sprintf("mistake on or near line %d; %s", line, hint)
+	for _, mistake := range syntaxMistakes {
+		if mistake.parserText.MatchString(text) {
+			return mistake.message(max(line, 1), data)
+		}
+	}
+	if found == nil {
+		return "mistake in the file; " + symbolAdvice
+	}
+	return fmt.Sprintf("mistake on or near line %d; %s", line, symbolAdvice)
+}
+
+func (m syntaxMistake) message(line int, data []byte) string {
+	where, last := m.where, strings.Count(strings.TrimRight(string(data), "\r\n"), "\n")+1
+	// The parser gives the end of the file for a quote or bracket opened on line 1 and never closed.
+	if line >= last && m.advice == quotesAdvice {
+		where, line = "on or before", last
+	}
+	return fmt.Sprintf("mistake %s line %d; %s", where, line, m.advice)
 }
 
 // tabIndentedLine is 0 when no tab caused the error: a value that starts with @ gives the same one as a tab.

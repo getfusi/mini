@@ -214,7 +214,7 @@ func TestConfigPageBackend_describesAMistakeInTheServersFileAndWhatStillApplies(
 				OnlyTrimmingRules: true,
 				Rule:              "getData",
 				UsesPrevious:      true,
-				Detail:            "svc.yaml: projection getData: line 2 must be a list, like [a, b]",
+				Detail:            "svc.yaml: projection getData: line 2 must be a list; write each item on its own line after a dash, like - NAME=value",
 			},
 		},
 		"another setting": {

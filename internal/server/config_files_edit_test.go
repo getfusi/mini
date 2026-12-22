@@ -163,6 +163,26 @@ func TestServerReload_aMistypedProjection_keepsTheAliasAndAppliesTheEditedPermis
 	}
 }
 
+func TestServerReload_permissionsMiniWouldIgnore_keepTheToolDisabled(t *testing.T) {
+	e := newServerReloadEnv(t)
+	e.upstream = mcptest.NewHTTP(t, mcptest.Upstream{Tools: append(slices.Clone(pingTools), otherTools...)})
+	settings := "url: " + e.upstream.URL + "\npermissions: {new_tools: disabled, tools: {pong: enabled}}\n"
+	testutil.WriteFile(t, e.serverPath("svc"), settings)
+	e.connectConfigured()
+	e.startPoller()
+
+	testutil.WriteFile(t, e.serverPath("svc"), "  "+settings)
+	e.advanceTick()
+
+	tools := toolsList(t, e.srv)
+	if containsName(tools, "svc__ping") || !containsName(tools, "svc__pong") {
+		t.Errorf("tools = %v, want svc__ping still disabled and svc__pong still listed", toolNames(tools))
+	}
+	if !strings.Contains(e.logs.String(), "mini reads only the first part of this file") {
+		t.Errorf("logs don't say why the edit was refused:\n%s", e.logs.String())
+	}
+}
+
 func TestServerReload_aHeaderFromTheEnvironment_isNotAnEdit(t *testing.T) {
 	t.Setenv("MINI_TEST_KEY", "from-env")
 	e := newServerReloadEnv(t)

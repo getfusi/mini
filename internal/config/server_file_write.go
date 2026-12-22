@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -172,12 +171,12 @@ func CommentLines(text string) string {
 
 func parseServerDocument(data []byte) (*yaml.Node, error) {
 	decoder := yaml.NewDecoder(bytes.NewReader(data))
-	var doc, extra yaml.Node
+	var doc yaml.Node
 	if err := decoder.Decode(&doc); err != nil {
 		return nil, err
 	}
-	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
-		return nil, errors.New("the server file holds more than one YAML document")
+	if err := refuseMoreDocuments(decoder); err != nil {
+		return nil, err
 	}
 	if len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {
 		return nil, errors.New("the server file is not a YAML mapping")
