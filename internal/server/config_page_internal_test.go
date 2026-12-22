@@ -194,19 +194,23 @@ func TestConfigPageBackend_namesAURLServersHostAloneAndNoHostForAStdioServer(t *
 
 func TestConfigPageBackend_saysWhichTrimmingRulesApplyWhenTheFilesFail(t *testing.T) {
 	previous := map[string]*config.ProjectionConfig{"getData": {Exclude: []string{"a"}}}
-	for want, live := range map[string]map[string]*config.ProjectionConfig{
-		"mini isn't using this server's trimming rules ":             nil,
-		"mini is still using this server's previous trimming rules ": previous,
-	} {
+	for usesPrevious, live := range map[bool]map[string]*config.ProjectionConfig{false: nil, true: previous} {
 		srv := newInternalTestServer(t)
 		srv.projections.setServer("svc", live)
-		writeServerFile(t, srv, "command: echomcp\nprojections: {getData: {include_only: 5}}\n")
+		writeServerFile(t, srv, "command: echomcp\nprojections: {getData: {exclude: ['https://me:secret@h/p?k=1']}}\n")
 
 		view, err := configPageBackend{srv}.Server("svc")
 
-		if err != nil || !strings.HasPrefix(view.TrimmingError, want) ||
-			!strings.Contains(view.TrimmingError, "projection getData: ") {
-			t.Errorf("TrimmingError = %q, %v; want it to start %q and name the bad rule", view.TrimmingError, err, want)
+		problem := view.TrimmingProblem
+		if err != nil || problem == nil {
+			t.Fatalf("Server(svc) = %+v, %v; want its trimming problem", view, err)
+		}
+		if problem.Rule != "getData" || problem.UsesPreviousRules != usesPrevious {
+			t.Errorf("problem = %+v; want rule getData and uses previous rules %t", problem, usesPrevious)
+		}
+		if !strings.Contains(problem.Detail, `invalid exclude path "https://h/p"`) ||
+			strings.Contains(problem.Detail, srv.configDir) {
+			t.Errorf("detail = %q; want the reason with the URL redacted, without the file's path", problem.Detail)
 		}
 	}
 }

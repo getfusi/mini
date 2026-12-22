@@ -471,15 +471,18 @@ func TestIntegrationCLI_status_aVariableThisTerminalLacks_saysHowToSupplyIt(t *t
 
 func TestIntegrationCLI_status_failsWhenAServersProjectionsFailToLoad(t *testing.T) {
 	t.Parallel()
+	const warning = "warning: trimming rules have a mistake; fix the get_item rule on line "
 	disabled := false
 	cases := map[string]struct {
 		enabled *bool
+		command string
 		daemon  bool
 		wantRow string
 	}{
-		"running server":  {wantRow: "ok, projections:"},
-		"running mini":    {daemon: true, wantRow: "ok, projections:"},
-		"disabled server": {enabled: &disabled, wantRow: "disabled, projections:"},
+		"running server":     {wantRow: "stdio      " + warning},
+		"running mini":       {daemon: true, wantRow: "stdio      " + warning},
+		"disabled server":    {enabled: &disabled, wantRow: "disabled; " + warning},
+		"unreachable server": {command: "/no/such/server", wantRow: "no such file or directory; " + warning},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -493,6 +496,9 @@ func TestIntegrationCLI_status_failsWhenAServersProjectionsFailToLoad(t *testing
 					Enabled:    tc.enabled,
 				},
 			)
+			if tc.command != "" {
+				configtest.WriteServer(t, cfg, config.ServerConfig{Name: "svc", Command: tc.command})
+			}
 			writeInvalidProjection(t, cfg, "svc")
 			if tc.daemon {
 				startDaemon(t, cfg)

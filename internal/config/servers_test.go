@@ -204,6 +204,13 @@ func TestLoadServers_projectionOptionErrorNamesToolAndDiscardsSiblingRules(t *te
 		!strings.Contains(sc.ProjectionsErr.Err.Error(), `"passthrough"`) {
 		t.Errorf("ProjectionsErr = %v, want offending tool and inherited option", sc.ProjectionsErr.Err)
 	}
+	if sc.ProjectionsErr.Rule != "bad" || sc.ProjectionsErr.Line != 7 {
+		t.Errorf(
+			"mistake in rule %q on line %d, want bad on line 7, where its settings start",
+			sc.ProjectionsErr.Rule,
+			sc.ProjectionsErr.Line,
+		)
+	}
 	if !servers.IsEnabled("svc") || len(servers.BrokenProjections()) != 1 {
 		t.Errorf("server state = %+v, want enabled server and one projection failure", servers)
 	}

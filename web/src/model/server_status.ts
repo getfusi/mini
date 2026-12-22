@@ -1,8 +1,14 @@
-import { COMMAND_PROBLEMS, type CommandProblem, type ServerView, type State } from "../api/types.ts";
+import {
+  COMMAND_PROBLEMS,
+  type CommandProblem,
+  type ServerView,
+  type State,
+  type TrimmingProblem,
+} from "../api/types.ts";
 import { code, link, message, partsFromBackticks, type Message, type MessagePart } from "./message.ts";
 import { isArray, text } from "./util.ts";
 
-export type StatusKind = State | "cant_start";
+export type StatusKind = State | "cant_start" | "invalid_config";
 
 export interface ServerStatus {
   kind: StatusKind;
@@ -12,6 +18,7 @@ export interface ServerStatus {
 const STATE_LABELS: Record<StatusKind, string> = {
   logging_in: "logging in",
   ready: "ready",
+  invalid_config: "invalid config",
   connecting: "connecting",
   cant_start: "can't start",
   needs_login: "needs login",
@@ -69,7 +76,9 @@ export function serverStatus(server: ServerView): ServerStatus {
 
 function readyStatus(server: ServerView): ServerStatus {
   const { name } = server;
-  if (server.login_revoked !== true) return { kind: "ready", message: message([]) };
+  if (server.login_revoked !== true) {
+    return { kind: server.trimming_problem ? "invalid_config" : "ready", message: message([]) };
+  }
   return {
     kind: "needs_login",
     message: message(
@@ -149,6 +158,19 @@ function missingEnvMessage(server: ServerView, missing: string[]): Message {
   ];
   if (shellProblem) parts.push(` mini couldn't read your shell profile: ${shellProblem}.`);
   return message(parts);
+}
+
+export function trimmingMessage(server: ServerView, { rule, uses_previous_rules }: TrimmingProblem): Message {
+  const outcome = uses_previous_rules ? "is still using the previous ones" : "isn't using them";
+  const toolsWork = serverStatus(server).kind === "invalid_config" ? " Its tools still work." : "";
+  const file = text(server.config_file).split(/[\\/]/).at(-1);
+  return message([
+    `${server.name}'s trimming rules have a mistake, so mini ${outcome}.${toolsWork} Fix `,
+    ...(rule ? ["the ", code(rule), " rule"] : ["them"]),
+    " in ",
+    file ? code(file) : serverFile(server),
+    ".",
+  ]);
 }
 
 function serverFile(server: ServerView): string {

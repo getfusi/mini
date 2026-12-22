@@ -247,18 +247,26 @@ test("after a sign-in the configure prompt comes with the tools, once the greeti
   expect(screen.getByRole("button", { name: "Copy prompt" })).toBeTruthy();
 });
 
-test.each<ServerView["state"]>(["ready", "failed"])(
-  "a %s server whose trimming rules have a mistake says so until it's fixed",
-  async (state) => {
-    const problem =
-      "mini isn't using this server's trimming rules until you fix this: projection list_issues: bad format";
-    const { api } = renderApp(linear({ state, trimming_error: problem }));
-    expect(await screen.findByText(problem)).toBeTruthy();
-    api.queue("/api/server", linear({ state }));
-    await pollNow(api);
-    await waitFor(() => expect(screen.queryByText(problem)).toBeNull());
-  },
-);
+test("a trimming-rules mistake shows until it's fixed, and its details stay open when the page refreshes", async () => {
+  const trimming_problem = { rule: "list_issues", detail: "projection list_issues: bad format" };
+  const { api, user } = renderApp(linear({ trimming_problem }));
+  expect(await screen.findByText("invalid config")).toBeTruthy();
+  await user.click(screen.getByText("Show details"));
+  api.queue("/api/server", linear({ trimming_problem: { ...trimming_problem, detail: "still wrong" } }));
+  await pollNow(api);
+  const detail = await screen.findByText(/still wrong/);
+  expect(detail.closest("details")?.open).toBe(true);
+  api.queue("/api/server", linear());
+  await pollNow(api);
+  expect(await screen.findByText("ready")).toBeTruthy();
+  expect(screen.queryByText("Show details")).toBeNull();
+});
+
+test("a server that isn't connected shows its trimming-rules mistake under its own status", async () => {
+  renderApp(linear({ state: "failed", trimming_problem: { detail: "bad format" } }));
+  expect(await screen.findByText("failed")).toBeTruthy();
+  expect(screen.getByText(/^linear's trimming rules have a mistake/)).toBeTruthy();
+});
 
 function useFakeClock(): void {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });

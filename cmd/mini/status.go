@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strconv"
 	"text/tabwriter"
 	"time"
@@ -187,11 +188,24 @@ type statusRow struct {
 }
 
 func withProjectionsProblem(row statusRow) statusRow {
-	if row.config.ProjectionsErr != nil {
-		row.status += ", " + singleLine(projectionsError(row.config))
-		row.failed = true
+	if row.config.ProjectionsErr == nil {
+		return row
 	}
+	warning := "warning: " + projectionsRemedy(*row.config.ProjectionsErr)
+	if row.status != "ok" {
+		warning = row.status + "; " + warning
+	}
+	row.status, row.failed = warning, true
 	return row
+}
+
+func projectionsRemedy(se config.SourceError) string {
+	fix := "them"
+	if se.Rule != "" {
+		fix = "the " + se.Rule + " rule"
+	}
+	return singleLine(fmt.Errorf("trimming rules have a mistake; fix %s on line %d of %s (details: `mini config %s`)",
+		fix, se.Line, filepath.Base(se.Path), se.ServerName))
 }
 
 func probeStatus(ctx context.Context, probe probeFunc, sc config.ServerConfig) statusRow {

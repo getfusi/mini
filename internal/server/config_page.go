@@ -82,17 +82,13 @@ func (s *Server) describeSavedSettings(view *configui.ServerView) {
 	for i := range view.Tools {
 		view.Tools[i].Permission = sc.Permissions.For(view.Tools[i].Name)
 	}
-	if sc.ProjectionsErr != nil {
-		view.TrimmingError = s.trimmingError(sc.Name, sc.ProjectionsErr.Err)
+	if se := sc.ProjectionsErr; se != nil {
+		view.TrimmingProblem = &configui.TrimmingProblem{
+			Rule:              transport.RedactURLs(se.Rule),
+			Detail:            transport.RedactURLs(se.Reason),
+			UsesPreviousRules: s.projections.has(sc.Name),
+		}
 	}
-}
-
-func (s *Server) trimmingError(name string, err error) string {
-	outcome := "mini isn't using this server's trimming rules"
-	if s.projections.has(name) {
-		outcome = "mini is still using this server's previous trimming rules"
-	}
-	return outcome + " until you fix this: " + transport.RedactedError(err).Error()
 }
 
 func (s *Server) configPageAfterLogin(name string) func() string {

@@ -1,6 +1,6 @@
 import type { ServerView } from "../api/types.ts";
 import { refreshMessage } from "../model/error_copy.ts";
-import { serverStatus, stateLabel } from "../model/server_status.ts";
+import { serverStatus, stateLabel, trimmingMessage } from "../model/server_status.ts";
 import { MessageBody } from "./text.tsx";
 
 export function StatusNotice({ server }: { readonly server: ServerView }) {
@@ -13,11 +13,18 @@ export function StatusNotice({ server }: { readonly server: ServerView }) {
 }
 
 export function TrimmingNotice({ server }: { readonly server: ServerView }) {
-  if (!server.trimming_error) return null;
+  const problem = server.trimming_problem;
+  if (!problem) return null;
   return (
-    <p class="notice notice-failed" role="status">
-      {server.trimming_error}
-    </p>
+    <div class="notice notice-warning">
+      <div role="status">
+        <MessageBody message={trimmingMessage(server, problem)} />
+      </div>
+      <details>
+        <summary>Show details</summary>
+        <pre>{[server.config_file, problem.detail].filter(Boolean).join("\n")}</pre>
+      </details>
+    </div>
   );
 }
 

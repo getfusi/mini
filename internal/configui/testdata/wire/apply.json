@@ -11,7 +11,11 @@
   "shell_profile_error": "couldn't run zsh",
   "untrusted": true,
   "unreadable": true,
-  "trimming_error": "mini isn't using this server's trimming rules until you fix this: bad format",
+  "trimming_problem": {
+    "rule": "list_issues",
+    "detail": "projection list_issues: bad format",
+    "uses_previous_rules": true
+  },
   "permissions": {
     "new_tools": "disabled",
     "tools": {
