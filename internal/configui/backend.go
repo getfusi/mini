@@ -49,6 +49,7 @@ type ServerView struct {
 	ShellProfileError string                   `json:"shell_profile_error,omitempty"`
 	Untrusted         bool                     `json:"untrusted,omitempty"`
 	Unreadable        bool                     `json:"unreadable,omitempty"`
+	TrimmingError     string                   `json:"trimming_error,omitempty"`
 	Permissions       config.PermissionsConfig `json:"permissions"`
 	// LastError is the last failed connect's own text, the one place an upstream's words reach the
 	// page: mini has no code for every way a connect can fail.

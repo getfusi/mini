@@ -12,6 +12,15 @@ export function StatusNotice({ server }: { readonly server: ServerView }) {
   );
 }
 
+export function TrimmingNotice({ server }: { readonly server: ServerView }) {
+  if (!server.trimming_error) return null;
+  return (
+    <p class="notice notice-failed" role="status">
+      {server.trimming_error}
+    </p>
+  );
+}
+
 export interface RefreshNoticeProps {
   readonly name: string;
   readonly error: unknown;

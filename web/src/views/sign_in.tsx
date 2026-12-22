@@ -3,7 +3,7 @@ import { useRef } from "preact/hooks";
 import type { ServerView } from "../api/types.ts";
 import { useGreetingEndFallbacks, type ToolsAfterGreeting } from "../hooks/page.ts";
 import { serverStatus } from "../model/server_status.ts";
-import { ServerHeader, StatusNotice } from "./server_status.tsx";
+import { ServerHeader, StatusNotice, TrimmingNotice } from "./server_status.tsx";
 
 interface SignInStatusProps {
   readonly tone: "success" | "danger";
@@ -92,6 +92,7 @@ export function NotReady({ name, server, signedIn }: NotReadyProps) {
           <StatusNotice server={server} />
         </>
       )}
+      <TrimmingNotice server={server} />
     </section>
   );
 }

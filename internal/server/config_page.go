@@ -22,7 +22,7 @@ func (b configPageBackend) Server(name string) (configui.ServerView, error) {
 	if !known {
 		return configui.ServerView{}, configui.ErrUnknownServer
 	}
-	b.s.markSavedPermissions(&view)
+	b.s.describeSavedSettings(&view)
 	return view, nil
 }
 
@@ -70,7 +70,7 @@ func (s *Server) savePermissions(name string, req configui.ApplyRequest) error {
 	return fmt.Errorf("%w %s: %w", configui.ErrCannotSave, config.ServerPath(s.configDir, name), err)
 }
 
-func (s *Server) markSavedPermissions(view *configui.ServerView) {
+func (s *Server) describeSavedSettings(view *configui.ServerView) {
 	// Read the file, not what is applied now, because the file is what Apply changes.
 	sc, found, err := config.LookupServer(s.configDir, view.Name)
 	if err != nil || !found {
@@ -82,6 +82,17 @@ func (s *Server) markSavedPermissions(view *configui.ServerView) {
 	for i := range view.Tools {
 		view.Tools[i].Permission = sc.Permissions.For(view.Tools[i].Name)
 	}
+	if sc.ProjectionsErr != nil {
+		view.TrimmingError = s.trimmingError(sc.Name, sc.ProjectionsErr.Err)
+	}
+}
+
+func (s *Server) trimmingError(name string, err error) string {
+	outcome := "mini isn't using this server's trimming rules"
+	if s.projections.has(name) {
+		outcome = "mini is still using this server's previous trimming rules"
+	}
+	return outcome + " until you fix this: " + transport.RedactedError(err).Error()
 }
 
 func (s *Server) configPageAfterLogin(name string) func() string {

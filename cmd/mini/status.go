@@ -142,7 +142,7 @@ func printStatusTable(p statusTableParams) (bool, error) {
 	}
 	anyFailed := len(p.Servers.Broken) > 0
 	rows := probeConcurrently(p.Servers.Loaded, func(sc config.ServerConfig) statusRow {
-		return probeStatus(p.Context, p.Probe, sc)
+		return withProjectionsProblem(probeStatus(p.Context, p.Probe, sc))
 	})
 	for _, row := range rows {
 		if err := printStatusRow(w, row); err != nil {
@@ -179,13 +179,6 @@ func printBrokenServerRows(w io.Writer, broken []config.SourceError) error {
 	return nil
 }
 
-func projectionsNote(sc config.ServerConfig) string {
-	if sc.ProjectionsErr == nil {
-		return ""
-	}
-	return ", " + singleLine(projectionsError(sc))
-}
-
 type statusRow struct {
 	config config.ServerConfig
 	status string
@@ -193,8 +186,16 @@ type statusRow struct {
 	failed bool
 }
 
+func withProjectionsProblem(row statusRow) statusRow {
+	if row.config.ProjectionsErr != nil {
+		row.status += ", " + singleLine(projectionsError(row.config))
+		row.failed = true
+	}
+	return row
+}
+
 func probeStatus(ctx context.Context, probe probeFunc, sc config.ServerConfig) statusRow {
-	row := statusRow{config: sc, status: "disabled" + projectionsNote(sc), tools: "-", failed: sc.ProjectionsErr != nil}
+	row := statusRow{config: sc, status: "disabled", tools: "-"}
 	if !sc.IsEnabled() {
 		return row
 	}
@@ -203,7 +204,7 @@ func probeStatus(ctx context.Context, probe probeFunc, sc config.ServerConfig) s
 		row.status, row.failed = "error: "+singleLine(err), true
 		return row
 	}
-	row.status = "ok" + projectionsNote(sc)
+	row.status = "ok"
 	row.tools = strconv.Itoa(tools)
 	return row
 }

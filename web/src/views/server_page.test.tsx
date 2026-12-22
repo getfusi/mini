@@ -247,6 +247,19 @@ test("after a sign-in the configure prompt comes with the tools, once the greeti
   expect(screen.getByRole("button", { name: "Copy prompt" })).toBeTruthy();
 });
 
+test.each<ServerView["state"]>(["ready", "failed"])(
+  "a %s server whose trimming rules have a mistake says so until it's fixed",
+  async (state) => {
+    const problem =
+      "mini isn't using this server's trimming rules until you fix this: projection list_issues: bad format";
+    const { api } = renderApp(linear({ state, trimming_error: problem }));
+    expect(await screen.findByText(problem)).toBeTruthy();
+    api.queue("/api/server", linear({ state }));
+    await pollNow(api);
+    await waitFor(() => expect(screen.queryByText(problem)).toBeNull());
+  },
+);
+
 function useFakeClock(): void {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   onTestFinished(() => {

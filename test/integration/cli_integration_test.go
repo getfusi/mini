@@ -474,14 +474,16 @@ func TestIntegrationCLI_status_failsWhenAServersProjectionsFailToLoad(t *testing
 	disabled := false
 	cases := map[string]struct {
 		enabled *bool
+		daemon  bool
 		wantRow string
 	}{
 		"running server":  {wantRow: "ok, projections:"},
+		"running mini":    {daemon: true, wantRow: "ok, projections:"},
 		"disabled server": {enabled: &disabled, wantRow: "disabled, projections:"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			cfg := t.TempDir()
+			cfg := shortConfigDir(t)
 			writeFakeServer(
 				t,
 				cfg,
@@ -492,10 +494,15 @@ func TestIntegrationCLI_status_failsWhenAServersProjectionsFailToLoad(t *testing
 				},
 			)
 			writeInvalidProjection(t, cfg, "svc")
+			if tc.daemon {
+				startDaemon(t, cfg)
+				waitForDaemonServersConnected(t, cfg)
+			}
 
 			stdout, _, code := runCLI(t, cfg, "status")
 
-			if code == 0 || !strings.Contains(stdout, tc.wantRow) {
+			fromDaemon := strings.Contains(stdout, "from the running mini")
+			if code == 0 || !strings.Contains(stdout, tc.wantRow) || fromDaemon != tc.daemon {
 				t.Errorf("status = exit %d, stdout %q; want non-zero and a row with %q", code, stdout, tc.wantRow)
 			}
 		})

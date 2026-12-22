@@ -64,6 +64,7 @@ func fullView() ServerView {
 		Name: "linear", State: StateConnecting, Host: "mcp.linear.app", ConfigFile: "/home/u/.mini/servers/linear.yaml",
 		Retrying: true, MissingEnv: []string{"LINEAR_KEY"}, UnsetEnvRemedy: "export `LINEAR_KEY`",
 		ShellProfileError: "couldn't run zsh", Untrusted: true, Unreadable: true,
+		TrimmingError: "mini isn't using this server's trimming rules until you fix this: bad format",
 		Permissions: config.PermissionsConfig{
 			NewTools: "disabled", Tools: map[string]config.Permission{"list_issues": "enabled"},
 		},

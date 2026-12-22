@@ -56,6 +56,7 @@ export interface ServerView {
   shell_profile_error?: string;
   untrusted?: boolean;
   unreadable?: boolean;
+  trimming_error?: string;
   permissions: Permissions;
   last_error?: string;
   command?: string;

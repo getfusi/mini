@@ -192,6 +192,25 @@ func TestConfigPageBackend_namesAURLServersHostAloneAndNoHostForAStdioServer(t *
 	}
 }
 
+func TestConfigPageBackend_saysWhichTrimmingRulesApplyWhenTheFilesFail(t *testing.T) {
+	previous := map[string]*config.ProjectionConfig{"getData": {Exclude: []string{"a"}}}
+	for want, live := range map[string]map[string]*config.ProjectionConfig{
+		"mini isn't using this server's trimming rules ":             nil,
+		"mini is still using this server's previous trimming rules ": previous,
+	} {
+		srv := newInternalTestServer(t)
+		srv.projections.setServer("svc", live)
+		writeServerFile(t, srv, "command: echomcp\nprojections: {getData: {include_only: 5}}\n")
+
+		view, err := configPageBackend{srv}.Server("svc")
+
+		if err != nil || !strings.HasPrefix(view.TrimmingError, want) ||
+			!strings.Contains(view.TrimmingError, "projection getData: ") {
+			t.Errorf("TrimmingError = %q, %v; want it to start %q and name the bad rule", view.TrimmingError, err, want)
+		}
+	}
+}
+
 func TestConfigPageBackend_namesTheHostWhileALoginIsInTheBrowser(t *testing.T) {
 	srv := newInternalTestServer(t)
 	connectingServer(srv)
