@@ -1,9 +1,5 @@
 # Philosophy: docs/internal/default-config-philosophy.md
-# Each result holds one whole document.
-
-get_file_content:
-  string_limits:
-    content: 25000
+# Each result can hold two long strings that are both the document, so each needs its own rule.
 
 run_file_content_extraction:
   string_limits:
