@@ -3,6 +3,7 @@
 package server
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -12,6 +13,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"os/exec"
 	"slices"
 	"strings"
 	"testing"
@@ -316,4 +318,41 @@ func TestHandshakeTimeout_onlyACommandServerNoAgentWaitsForGetsTimeToDownload(t 
 			}
 		})
 	}
+}
+
+func TestOpenUpstream_returnsWhileASilentServerStillFinishesItsInstall(t *testing.T) {
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("needs sh")
+	}
+	srv, fc := newRetryTestServer(t)
+	logs, logWriter := io.Pipe()
+	srv.logger = slog.New(slog.NewTextHandler(logWriter, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	deadline, stop := context.WithTimeout(t.Context(), 10*time.Second)
+	defer stop()
+	ctx, cancel := context.WithCancel(deadline)
+	defer cancel()
+	opened := testutil.RunInBackground(func() error {
+		defer logWriter.Close()
+		_, _, err := srv.openUpstream(ctx, config.ServerConfig{
+			Name: "svc", Command: "sh", Args: []string{"-c", "trap '' TERM; echo ready >&2; exec sleep 30"},
+			HandshakeTimeout: "0",
+		})
+		return err
+	})
+	if _, err := bufio.NewReader(logs).ReadString('\n'); err != nil {
+		t.Fatal("the server never ignored SIGTERM:", err)
+	}
+	logs.Close()
+	advanceOnceAwaited := func(d time.Duration) {
+		if err := fc.BlockUntilContext(deadline, 1); err != nil {
+			t.Fatal(err)
+		}
+		fc.Advance(d)
+	}
+	advanceOnceAwaited(5 * time.Second) // the protocol probe
+	cancel()
+	advanceOnceAwaited(2 * time.Second) // the wait for the server to exit once its stdin closed
+
+	testutil.WaitForReceive(t, opened, "the connect to fail without waiting for the server to stop")
+	advanceOnceAwaited(time.Hour) // past the limit, so mini kills the server
 }

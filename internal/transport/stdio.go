@@ -48,6 +48,8 @@ type StdioCommand struct {
 	Env     []string
 	Logger  *slog.Logger
 	Clock   clock.Clock
+	// LongLived means mini keeps running after Close, so a silent server gets installFinishLimit to stop.
+	LongLived bool
 }
 
 func NewStdioConnection(ctx context.Context, p StdioCommand) (*StdioConnection, error) {
@@ -169,6 +171,7 @@ func (c *StdioConnection) shutdownProcess() error {
 const (
 	silentExitGrace    = 2 * time.Second
 	installFinishLimit = 5 * time.Minute
+	oneShotFinishLimit = 5 * time.Second
 	stderrDrainLimit   = 500 * time.Millisecond
 )
 
@@ -191,7 +194,11 @@ func (c *StdioConnection) endProcess() error {
 		return err
 	case <-c.clock.After(silentExitGrace):
 		c.cmd.Process.Signal(syscall.SIGTERM) //nolint:errcheck // Windows has no SIGTERM; killAfter ends it there
-		go c.killAfter(installFinishLimit, exited)
+		if c.command.LongLived {
+			go c.killAfter(installFinishLimit, exited)
+		} else {
+			c.killAfter(oneShotFinishLimit, exited) // a goroutine would end with the command and never kill
+		}
 		return errStillRunning
 	}
 }
@@ -205,7 +212,7 @@ func (c *StdioConnection) killAfter(limit time.Duration, exited <-chan error) {
 	select {
 	case <-exited:
 	case <-c.clock.After(limit):
-		c.kill(exited) //nolint:errcheck // Close has returned, so nobody reads how it ended
+		c.kill(exited) //nolint:errcheck // Close reports errStillRunning, not how it ended
 	}
 }
 

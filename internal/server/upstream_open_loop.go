@@ -192,6 +192,6 @@ func (s *Server) openUpstream(
 ) (transport.Connection, transport.ToolList, error) {
 	return invoke.Open(ctx, invoke.OpenParams{DialParams: invoke.DialParams{
 		Logger: s.logger, Config: s.cfg, Server: sc, Clock: s.clock,
-		ConfigDir: s.configDir, ProviderRegistry: s.providerRegistry,
+		ConfigDir: s.configDir, ProviderRegistry: s.providerRegistry, LongLived: true,
 	}})
 }
