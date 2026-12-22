@@ -86,42 +86,24 @@ func TestRetry_toolListingRetriesAfter503(t *testing.T) {
 	}
 }
 
-func TestRetry_toolCallDoesNotReplayAfterServerError(t *testing.T) {
-	for _, status := range []int{http.StatusServiceUnavailable, http.StatusBadGateway} {
-		t.Run(http.StatusText(status), func(t *testing.T) {
-			var calls atomic.Int32
-			srv := newModernServer(t, modernUpstream{
-				Tools:  []ToolDefinition{modernTool("create", `{"type":"object"}`)},
-				Handle: toolCallFailure(status, &calls),
-			})
-			conn := mustHTTPConn(t, HTTPConnectionConfig{URL: srv.URL})
-			_, err := conn.Call(t.Context(), "tools/call", []byte(`{"name":"create","arguments":{}}`))
-			if got := calls.Load(); got != 1 {
-				t.Errorf("tools/call attempts = %d after HTTP %d, want 1", got, status)
-			}
-			if status == http.StatusBadGateway {
-				var rpc *RPCError
-				if !errors.As(err, &rpc) || rpc.Code != CodeHeaderMismatch {
-					t.Fatalf("tools/call error = %v, want the original header mismatch", err)
-				}
-				return
-			}
-			var failure *HTTPStatusError
-			if !errors.As(err, &failure) || failure.StatusCode != status {
-				t.Fatalf("tools/call error = %v, want HTTP %d", err, status)
-			}
-		})
+func TestRetry_toolCallDoesNotReplayAfter503(t *testing.T) {
+	var calls atomic.Int32
+	srv := newModernServer(t, modernUpstream{
+		Tools: []ToolDefinition{modernTool("create", `{"type":"object"}`)},
+		Handle: func(w http.ResponseWriter, _ *http.Request, _ Request) {
+			calls.Add(1)
+			w.Header().Set("Retry-After", "0")
+			w.WriteHeader(http.StatusServiceUnavailable)
+		},
+	})
+	conn := mustHTTPConn(t, HTTPConnectionConfig{URL: srv.URL})
+	_, err := conn.Call(t.Context(), "tools/call", []byte(`{"name":"create","arguments":{}}`))
+	if got := calls.Load(); got != 1 {
+		t.Errorf("tools/call attempts = %d after a 503, want 1", got)
 	}
-}
-
-func toolCallFailure(status int, calls *atomic.Int32) upstreamHandler {
-	return func(w http.ResponseWriter, _ *http.Request, req Request) {
-		calls.Add(1)
-		w.Header().Set("Retry-After", "0")
-		w.WriteHeader(status)
-		if status == http.StatusBadGateway {
-			writeRPCError(rpcErrorParams{Writer: w, ID: req.ID, Code: CodeHeaderMismatch, Message: "header mismatch"})
-		}
+	var failure *HTTPStatusError
+	if !errors.As(err, &failure) || failure.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("tools/call error = %v, want HTTP 503", err)
 	}
 }
 

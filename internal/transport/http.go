@@ -91,7 +91,8 @@ type HTTPConnectionConfig struct {
 	Client  *http.Client
 	// ClientTimeout caps each request, reading its reply included. Zero means no cap: each request's context bounds it.
 	ClientTimeout time.Duration
-	// DisableRetryOnRateLimit returns 429 and 503 responses to the caller instead of retrying them.
+	// DisableRetryOnRateLimit returns a 429, or a 503 to anything but tools/call, to the caller instead of
+	// retrying it. A 503 to tools/call is never retried.
 	DisableRetryOnRateLimit bool
 	// BlockPrivateIPs re-checks resolved IPs at dial time, against DNS rebinding. Ignored when Client is set.
 	BlockPrivateIPs bool
