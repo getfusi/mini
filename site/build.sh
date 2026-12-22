@@ -1,7 +1,8 @@
 #!/bin/sh
 # Assembles the mini.getfusi.com site into one directory. The catalog, OAuth
-# client metadata, install script, configure-server skill, images and font are copied from where the
-# binary and the README use them, so the site never holds a second copy.
+# client metadata, install script, configure-server skill, images and font are
+# copied from where the binary and the README use them, so the site never holds
+# a second copy.
 set -eu
 
 out=${1:?usage: site/build.sh OUT_DIR}

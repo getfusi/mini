@@ -19,7 +19,6 @@ var files embed.FS
 type Skill struct {
 	Name        string
 	Description string
-	Body        string
 	// Frontmatter holds every field of the SKILL.md header, because the MCP skills extension lists them unchanged.
 	Frontmatter map[string]any
 	Source      []byte
@@ -51,16 +50,12 @@ func All() ([]Skill, error) {
 }
 
 func GetByURI(uri string) (skill Skill, found bool, err error) {
-	return find(func(s Skill) bool { return s.URI() == uri })
-}
-
-func find(match func(Skill) bool) (Skill, bool, error) {
 	all, err := All()
 	if err != nil {
 		return Skill{}, false, err
 	}
 	for _, candidate := range all {
-		if match(candidate) {
+		if candidate.URI() == uri {
 			return candidate, true, nil
 		}
 	}
@@ -77,7 +72,7 @@ func load(dir string) (Skill, error) {
 	if err != nil {
 		return Skill{}, err
 	}
-	head, body, ok := strings.Cut(strings.TrimPrefix(string(raw), "---\n"), "\n---\n")
+	head, _, ok := strings.Cut(strings.TrimPrefix(string(raw), "---\n"), "\n---\n")
 	if !ok {
 		return Skill{}, fmt.Errorf("skill %s: SKILL.md has no frontmatter", dir)
 	}
@@ -90,7 +85,6 @@ func load(dir string) (Skill, error) {
 		return Skill{}, fmt.Errorf("skill %s: frontmatter needs name %q and a description", dir, dir)
 	}
 	return Skill{
-		Name: meta.Name, Description: meta.Description, Body: strings.TrimLeft(body, "\n"),
-		Frontmatter: fields, Source: raw,
+		Name: meta.Name, Description: meta.Description, Frontmatter: fields, Source: raw,
 	}, nil
 }
