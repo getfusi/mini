@@ -143,6 +143,21 @@ func answerRateLimited(c interceptedCall) {
 
 func answerDropped(c interceptedCall) { dropConn(c.T, c.W) }
 
+func answerUnauthorized(c interceptedCall) {
+	c.W.Header().Set("WWW-Authenticate", fmt.Sprintf("Bearer error_description=%q", upstreamsOwnWords))
+	c.W.WriteHeader(http.StatusUnauthorized)
+}
+
+func answerMalformedHeader(c interceptedCall) {
+	conn, _, err := http.NewResponseController(c.W).Hijack()
+	if err != nil {
+		c.T.Errorf("hijack: %v", err)
+		return
+	}
+	defer conn.Close()
+	fmt.Fprintf(conn, "HTTP/1.1 200 OK\r\n%s\r\n\r\n", upstreamsOwnWords)
+}
+
 func answerSessionRejected(c interceptedCall) {
 	c.W.Header().Set("Content-Type", "application/json")
 	c.W.WriteHeader(http.StatusBadRequest)

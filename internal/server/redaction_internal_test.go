@@ -3,14 +3,15 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
 	"strings"
+	"syscall"
 	"testing"
 
-	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/transport"
 )
 
@@ -44,11 +45,16 @@ func TestProxyToolFailure_aURLWithCredentials_reachesTheAgentWithoutThem(t *test
 	assertNoCredentials(t, "tool error", string(body))
 }
 
-func TestUpstreamStats_aCallErrorWithCredentials_recordsLastErrorWithoutThem(t *testing.T) {
-	u := &upstreamServer{cfg: config.ServerConfig{Name: "svc"}}
-
-	u.recordError(&transport.ConnectionError{Err: credentialedCallError()})
-
-	lastError, _ := u.stats()["last_error"].(string)
-	assertNoCredentials(t, "last_error", lastError)
+func TestStatusErrorText_failuresBeforeAnyReply(t *testing.T) {
+	refused := &transport.ConnectionError{Err: &url.Error{
+		Op: "Post", URL: "http://127.0.0.1:1/mcp?api_key=SECRETKEY", Err: syscall.ECONNREFUSED,
+	}}
+	for want, err := range map[string]error{
+		"the server refused the connection": refused,
+		"the call was cancelled":            context.Canceled,
+	} {
+		if got := (&upstreamServer{}).statusErrorText(err); got != want {
+			t.Errorf("status text for %v = %q, want %q", err, got, want)
+		}
+	}
 }

@@ -36,7 +36,6 @@ func (p *ProjectionConfig) UnmarshalYAML(node *yaml.Node) error {
 			return err
 		}
 		if key, found := unknownProjectionOption(slices.Collect(maps.Keys(options))); found {
-			// Give the line, not the key, because YAML reads a token as a key in {exclude:abc}.
 			return unknownOptionError(fmt.Sprintf("on line %d", options[key].Line))
 		}
 	}

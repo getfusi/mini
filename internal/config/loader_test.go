@@ -393,8 +393,8 @@ func TestValidateServerFile_aTokenTypedInTheWrongPlaceIsNotRepeated(t *testing.T
 	const path = "/cfg/servers/svc.yaml"
 	cases := map[string]struct{ settings, want string }{
 		"in header names": {
-			"headers:\n  X-Good: a\n  X-Bad:SECRET: b\n  Y-Bad:SECRET: c\n",
-			"parse " + path + ": invalid header name on lines 4 and 5; put a space after the colon",
+			"headers:\n  X-Good: a\n  X-Bad:SECRET: b\n  Y-Bad:SECRET: c\n  X Api Key: d\n",
+			"parse " + path + ": invalid header name on lines 4, 5 and 6; use a name like X-API-Key, then a colon and a space",
 		},
 		"in auth.header": {
 			"auth: {type: apikey, header: 'X-Key: SECRET', token: x}\n",
@@ -403,6 +403,18 @@ func TestValidateServerFile_aTokenTypedInTheWrongPlaceIsNotRepeated(t *testing.T
 		"in a key that is there twice": {
 			"headers: {X-Key:SECRET, X-Key:SECRET}\n",
 			"parse " + path + ": yaml: unmarshal errors:\n  line 2: mapping key already defined at line 2",
+		},
+		"in new_tools": {
+			"permissions: {new_tools: SECRET}\n",
+			"invalid permissions in " + path + ": new_tools must be enabled or disabled",
+		},
+		"in a tool's permission": {
+			"permissions: {tools: {get: SECRET}}\n",
+			"invalid permissions in " + path + ": tools.get must be enabled or disabled",
+		},
+		"in a permission's tool name": {
+			"permissions: {tools: {get:SECRET}}\n",
+			"invalid permissions in " + path + ": each line under tools must be a tool name, a colon, a space and enabled",
 		},
 		"in a timeout": {
 			"tool_timeout: SECRET\n",

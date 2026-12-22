@@ -209,8 +209,10 @@ func refuseInvalidHeaderNames(server *yaml.Node) error {
 	if len(lines) == 0 {
 		return nil
 	}
-	// Give the line, not the name, because YAML reads a token as part of the name in {Authorization:abc}.
-	return fmt.Errorf("invalid header name on %s; put a space after the colon", listLines(lines))
+	return fmt.Errorf(
+		"invalid header name on %s; use a name like X-API-Key, then a colon and a space",
+		listLines(lines),
+	)
 }
 
 var errProjectionsShape = errors.New("projections must list rules by tool name")
@@ -287,16 +289,16 @@ func decodeServerFile(path, name string, data []byte) (*ServerConfig, error) {
 	return &s, nil
 }
 
-// yaml's errors repeat the offending value or anchor name, which can be a header's token.
-var quotedInYAMLError = regexp.MustCompile("(?s) `.*?`( into | as a )|(anchor) '[^']*'")
+// yaml's errors repeat the offending value, anchor name or duplicate key, which can hold a header's token.
+var (
+	quotedInYAMLError       = regexp.MustCompile("(?s) `.*?`( into | as a )|(anchor) '[^']*'")
+	duplicateKeyInYAMLError = regexp.MustCompile(`mapping key ".*" already defined`)
+)
 
 // yaml takes a value that starts with ! for a tag, so an unknown tag can be a token too.
 var tagInYAMLError = regexp.MustCompile(
 	`(?s)cannot unmarshal(?:( !!(?:str|int|float|bool|null|seq|map|timestamp|binary|merge))| !.*?) into `,
 )
-
-// YAML reads a missing space in {token:abc} as part of the key.
-var duplicateKeyInYAMLError = regexp.MustCompile(`mapping key ".*" already defined`)
 
 func parseFailure(path string, err error) error {
 	text := duplicateKeyInYAMLError.ReplaceAllString(err.Error(), "mapping key already defined")

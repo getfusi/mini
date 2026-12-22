@@ -274,10 +274,16 @@ var callOutcomes = []callOutcome{
 	}), wantErrors: 1, wantLastError: "the server answered with HTTP status 502"},
 	{name: "connection error", upstream: func(t *testing.T) *mcptest.Server {
 		return failingUpstream(t, upstreamFailure{fail: answerDropped})
-	}, wantErrors: 1},
+	}, wantErrors: 1, wantLastError: "the connection to the server closed or failed"},
+	{name: "401", upstream: func(t *testing.T) *mcptest.Server {
+		return failingUpstream(t, upstreamFailure{fail: answerUnauthorized})
+	}, wantErrors: 1, wantLastError: "the server answered with HTTP status 401"},
+	{name: "malformed HTTP reply", upstream: func(t *testing.T) *mcptest.Server {
+		return failingUpstream(t, upstreamFailure{fail: answerMalformedHeader})
+	}, wantErrors: 1, wantLastError: "the connection to the server closed or failed"},
 	{name: "caller timeout", upstream: func(t *testing.T) *mcptest.Server {
 		return failingUpstream(t, upstreamFailure{fail: answerNothingUntilCallerGivesUp})
-	}, toolTimeout: "50ms", wantErrors: 1},
+	}, toolTimeout: "50ms", wantErrors: 1, wantLastError: "the call timed out"},
 	{name: "input request", upstream: func(t *testing.T) *mcptest.Server {
 		inputRequest := mcptest.Reply{Result: map[string]any{
 			"resultType": "input_required", "inputRequests": map[string]any{}, "requestState": "s1",
@@ -314,10 +320,8 @@ func checkStatusLastError(t *testing.T, tc callOutcome, lastError any) {
 	switch {
 	case tc.wantErrors == 0 && lastError != nil:
 		t.Errorf("last_error = %v, want none", lastError)
-	case tc.wantLastError != "" && lastError != tc.wantLastError:
+	case tc.wantErrors > 0 && lastError != tc.wantLastError:
 		t.Errorf("last_error = %v, want %q", lastError, tc.wantLastError)
-	case tc.wantErrors > 0 && lastError == nil:
-		t.Error("status has no last_error")
 	}
 }
 

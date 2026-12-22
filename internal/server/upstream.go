@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/getfusi/mini/internal/clock"
@@ -101,28 +102,32 @@ func (u *upstreamServer) currentConn() transport.Connection {
 	return u.conn
 }
 
-// Every agent can read the status, so only errors without the server's own words keep their text.
-func statusErrorText(err error) string {
+// Never returns err's own text: every agent reads the status, and err can quote what the server sent one of them.
+func (u *upstreamServer) statusErrorText(err error) string {
 	var httpStatus *transport.HTTPStatusError
 	var unauthorized *transport.UnauthorizedError
 	switch {
+	case errors.Is(err, transport.ErrReauthRequired):
+		return fmt.Sprintf("%s needs a login; run `mini login %s`", u.cfg.Name, u.cfg.Name)
+	case errors.As(err, &unauthorized):
+		return "the server answered with HTTP status 401"
 	case errors.As(err, &httpStatus):
 		return fmt.Sprintf("the server answered with HTTP status %d", httpStatus.StatusCode)
-	case transport.IsConnectionError(err), errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled),
-		errors.As(err, &unauthorized), errors.Is(err, transport.ErrReauthRequired):
-		return transport.RedactedError(err).Error()
+	case errors.Is(err, context.DeadlineExceeded):
+		return "the call timed out"
+	case errors.Is(err, context.Canceled):
+		return "the call was cancelled"
+	case transport.IsConnectionError(err) && errors.Is(err, syscall.ECONNREFUSED):
+		return "the server refused the connection"
+	case transport.IsConnectionError(err):
+		return "the connection to the server closed or failed"
 	}
 	return "the call failed; only the agent that made it got the error text"
 }
 
-const maxErrMsgBytes = 512
-
 func (u *upstreamServer) recordError(err error) {
 	u.errs.Add(1)
-	msg := statusErrorText(err)
-	if len(msg) > maxErrMsgBytes {
-		msg = msg[:maxErrMsgBytes] + "…"
-	}
+	msg := u.statusErrorText(err)
 	u.lastErrMsg.Store(&msg)
 }
 

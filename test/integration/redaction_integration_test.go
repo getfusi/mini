@@ -304,6 +304,9 @@ func TestIntegrationRedaction_malformedServerFile_showsNoCredentials(t *testing.
 		"a missing space makes the token part of a key that is there twice": {
 			strings.Repeat("? headers:"+credentialSentinel+"\n", 2), "mapping key already defined at line 2",
 		},
+		"a missing space makes the token part of a permission's tool name": {
+			"permissions: {tools: {get_item:" + credentialSentinel + "}}\n", "each line under tools must be",
+		},
 		"a token typed as a timeout": {
 			"tool_timeout: " + credentialSentinel + "\n", "use a number and a unit",
 		},
