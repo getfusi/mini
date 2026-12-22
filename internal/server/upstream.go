@@ -49,7 +49,7 @@ type upstreamServer struct {
 	lastErrMsg     atomic.Pointer[string]
 }
 
-type openFunc func(context.Context) (transport.Connection, transport.ToolList, error)
+type openFunc func(context.Context, config.ServerConfig) (transport.Connection, transport.ToolList, error)
 
 func (s *Server) newUpstreamServer(sc config.ServerConfig) *upstreamServer {
 	ctx, cancel := context.WithCancel(context.Background())
@@ -58,9 +58,7 @@ func (s *Server) newUpstreamServer(sc config.ServerConfig) *upstreamServer {
 	u := &upstreamServer{
 		cfg: sc, saved: withOwnAuth(sc), appliedPermissions: perm,
 		holdStartedAt: s.clock.Now(), ctx: ctx, cancel: cancel, clock: s.clock,
-	}
-	u.open = func(ctx context.Context) (transport.Connection, transport.ToolList, error) {
-		return s.openUpstream(ctx, u.cfg)
+		open: s.openUpstream,
 	}
 	u.refresher.startWorker = func() bool { return u.group.Go(func() { s.runToolRefreshes(u.ctx, u) }) }
 	return u

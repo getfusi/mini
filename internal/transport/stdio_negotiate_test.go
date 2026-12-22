@@ -222,13 +222,16 @@ func TestStdioDiscoveryRetryWithoutAModernVersionNeverFallsBack(t *testing.T) {
 	}
 }
 
-func TestStdioDiscoveryTimeoutIsUnanswered(t *testing.T) {
+func TestStdioDiscoveryThatTimesOutFallsBackToInitialize(t *testing.T) {
 	conn, _, serverR := makePipeConn(t)
 	fakeClock := clock.NewFake()
 	conn.clock = fakeClock
 	go io.Copy(io.Discard, serverR)
 	result := testutil.RunInBackground(func() error {
-		_, err := conn.discover(t.Context())
+		verdict, err := conn.discover(t.Context())
+		if err == nil && verdict.era != EraLegacy {
+			return fmt.Errorf("verdict = %+v", verdict)
+		}
 		return err
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
@@ -237,8 +240,8 @@ func TestStdioDiscoveryTimeoutIsUnanswered(t *testing.T) {
 		t.Fatal(err)
 	}
 	fakeClock.Advance(stdioDiscoveryTimeout)
-	if got := testutil.WaitForReceive(t, result, "discovery to time out"); !errors.Is(got, errProbeUnanswered) {
-		t.Fatalf("discover after the probe timed out = %v, want errProbeUnanswered", got)
+	if got := testutil.WaitForReceive(t, result, "discovery to time out"); got != nil {
+		t.Fatalf("discover after the probe timed out: %v, want the legacy verdict", got)
 	}
 }
 
