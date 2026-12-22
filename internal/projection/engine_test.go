@@ -69,7 +69,7 @@ func TestStringTruncation(t *testing.T) {
 	)
 	m := result.Summary.(map[string]any)
 
-	want := strings.Repeat("x", 100)
+	want := strings.Repeat("x", 100) + " [mini cut the remaining 1900 characters]"
 	if m["body"] != want {
 		t.Errorf("body = %q, want %q", m["body"], want)
 	}
@@ -102,12 +102,60 @@ func TestStringTruncation_CJKTruncatesAtRuneCount(t *testing.T) {
 		projection.Params{Value: value, Config: nil, Defaults: &projection.Defaults{TextLimit: 500}},
 	)
 	m := result.Summary.(map[string]any)
-	got := utf8.RuneCountInString(m["body"].(string))
+	kept, _, _ := strings.Cut(m["body"].(string), " [mini cut")
+	got := utf8.RuneCountInString(kept)
 	if got > 500 {
 		t.Errorf("expected at most 500 CJK chars, got %d", got)
 	}
 	if got < 450 {
 		t.Errorf("expected at least 450 CJK chars (near 500-char limit), got %d", got)
+	}
+}
+
+// A tool's outputSchema can declare a maxLength that the uncut text meets.
+func TestStringTruncation_neverMakesATextLonger(t *testing.T) {
+	for length := 100; length <= 200; length++ {
+		text := strings.Repeat("中", length)
+		result := projection.Apply(projection.Params{Value: text, Defaults: &projection.Defaults{TextLimit: 100}})
+		got := result.Summary.(string)
+		if utf8.RuneCountInString(got) > length {
+			t.Errorf("a text of %d characters came back as %d", length, utf8.RuneCountInString(got))
+		}
+		if reported := len(result.Truncated) > 0; reported != (got != text) {
+			t.Errorf("a text of %d characters: changed = %t, reported as cut = %t", length, got != text, reported)
+		}
+	}
+}
+
+func TestStringTruncation_marksOnlyWhatMiniCut(t *testing.T) {
+	const mark = " [mini cut the remaining 400 characters]"
+	for _, tc := range []struct {
+		name string
+		text string
+		cfg  *config.ProjectionConfig
+		want string
+	}{
+		{name: "a text within the limit that already ends in a mark", text: "short" + mark, want: "short" + mark},
+		{
+			name: "a cut text that already ended in a mark counts it as cut",
+			text: strings.Repeat("x", 100+400-len(mark)) + mark,
+			want: strings.Repeat("x", 100) + mark,
+		},
+		{
+			name: "markup is stripped before the cut, so the mark stays",
+			text: "<b>" + strings.Repeat("x", 500) + "</b>",
+			cfg:  &config.ProjectionConfig{StripMarkup: true},
+			want: strings.Repeat("x", 100) + mark,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			result := projection.Apply(projection.Params{
+				Value: tc.text, Config: tc.cfg, Defaults: &projection.Defaults{TextLimit: 100},
+			})
+			if result.Summary != tc.want {
+				t.Errorf("got %q\nwant %q", result.Summary, tc.want)
+			}
+		})
 	}
 }
 
@@ -150,7 +198,7 @@ func TestNamedTextLimit(t *testing.T) {
 	cfg := &config.ProjectionConfig{
 		TextLimits: map[string]int{"body": 50},
 	}
-	long := "word word word word word word word word word word word word word word"
+	long := strings.TrimSpace(strings.Repeat("word ", 20))
 	value := map[string]any{
 		"body":  long,
 		"title": long,
@@ -162,13 +210,13 @@ func TestNamedTextLimit(t *testing.T) {
 	m := result.Summary.(map[string]any)
 
 	// "word word ... word" with limit 50: truncateAtBoundary finds space at [49] → 49 chars kept.
-	// long = 14 "word"s with 13 spaces = 69 chars total; removed = 69 - 49 = 20.
-	wantBody := "word word word word word word word word word word"
+	// long = 20 "word"s with 19 spaces = 99 chars total; removed = 99 - 49 = 50.
+	wantBody := strings.TrimSpace(strings.Repeat("word ", 10)) + " [mini cut the remaining 50 characters]"
 	if m["body"].(string) != wantBody {
 		t.Errorf("body = %q, want %q", m["body"], wantBody)
 	}
-	if len(result.Truncated) != 1 || result.Truncated[0].JQPath != ".body" || result.Truncated[0].Chars != 20 {
-		t.Errorf("truncated = %v, want [{.body chars:20}]", result.Truncated)
+	if len(result.Truncated) != 1 || result.Truncated[0].JQPath != ".body" || result.Truncated[0].Chars != 50 {
+		t.Errorf("truncated = %v, want [{.body chars:50}]", result.Truncated)
 	}
 	// title has no named limit — should pass through untruncated
 	if m["title"].(string) != long {

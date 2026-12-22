@@ -104,7 +104,7 @@ func TestProjectionExcludeFields(t *testing.T) {
 
 func TestProjectionTruncation_fieldNameAndChars(t *testing.T) {
 	srv := newConfigToolServer(t)
-	longBody := strings.Repeat("z", 300)
+	longBody := strings.Repeat("z", 400)
 	payload := `{"id":1,"title":"short","body":"` + longBody + `"}`
 	payloadJSON, _ := json.Marshal(payload)
 	fake := &transport.FakeConnection{

@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"path/filepath"
 	"reflect"
@@ -74,6 +75,10 @@ func miniNotice(truncated ...projection.Truncation) response.ProjectionMeta {
 
 func truncatedChars(path string, n int) projection.Truncation {
 	return projection.Truncation{JQPath: path, Chars: n}
+}
+
+func cutText(kept string, missing int) string {
+	return fmt.Sprintf("%s [mini cut the remaining %d characters]", kept, missing)
 }
 
 func truncatedItems(path string, n int) projection.Truncation {
@@ -203,7 +208,7 @@ func assertRecovered(params assertRecoveredParams) {
 
 func TestShape_trimsContentBlocksInPlace(t *testing.T) {
 	object := map[string]any{"id": 1, "body": longBody}
-	trimmed := map[string]any{"id": 1, "body": "abcde"}
+	trimmed := map[string]any{"id": 1, "body": cutText("abcde", len(longBody)-5)}
 	objectPath := ".content[0].text | fromjson | .body"
 	cases := []proxyResultCase{
 		{
@@ -240,7 +245,7 @@ func TestShape_trimsContentBlocksInPlace(t *testing.T) {
 			name:     "prose over the limit is truncated with a trailing notice",
 			upstream: map[string]any{"content": []any{textBlock(strings.Repeat("x", 30000))}},
 			want: map[string]any{"content": []any{
-				textBlock(strings.Repeat("x", 25000)),
+				textBlock(cutText(strings.Repeat("x", 25000), 5000)),
 				trailingNotice(t, miniNotice(truncatedChars(".content[0].text | .", 5000))),
 			}},
 			recovered: map[string]any{".content[0].text | .": strings.Repeat("x", 30000)},
@@ -268,7 +273,7 @@ func TestShape_trimsContentBlocksInPlace(t *testing.T) {
 			upstream:   map[string]any{"content": []any{textBlock(`{"__mini":"x","body":"` + longBody + `"}`)}},
 			projection: bodyLimit,
 			want: map[string]any{"content": []any{
-				textBlock(`{"__mini":"x","body":"abcde"}`),
+				textBlock(`{"__mini":"x","body":"` + cutText("abcde", len(longBody)-5) + `"}`),
 				trailingNotice(t, miniNotice(truncatedChars(objectPath, len(longBody)-5))),
 			}},
 			recovered: map[string]any{objectPath: longBody},
@@ -291,7 +296,7 @@ func TestShape_trimsContentBlocksInPlace(t *testing.T) {
 					"resource": map[string]any{
 						"uri":      "file:///a.txt",
 						"mimeType": "text/plain",
-						"text":     strings.Repeat("y", 25000),
+						"text":     cutText(strings.Repeat("y", 25000), 5000),
 					},
 				},
 				trailingNotice(t, miniNotice(truncatedChars(".content[0].resource.text | .", 5000))),
@@ -328,7 +333,7 @@ func TestShape_trimsContentBlocksInPlace(t *testing.T) {
 				"futureField": 1,
 				"content": []any{
 					map[string]any{
-						"type": "text", "text": strings.Repeat("x", 2000),
+						"type": "text", "text": cutText(strings.Repeat("x", 2000), 28000),
 						"annotations": map[string]any{"audience": []any{"user"}}, "_meta": map[string]any{"k": "v"},
 					},
 					map[string]any{
@@ -336,7 +341,7 @@ func TestShape_trimsContentBlocksInPlace(t *testing.T) {
 						"_meta": map[string]any{"b": 1},
 						"resource": map[string]any{
 							"uri":   "file:///a.txt",
-							"text":  strings.Repeat("y", 2000),
+							"text":  cutText(strings.Repeat("y", 2000), 28000),
 							"_meta": map[string]any{"r": 2},
 						},
 					},
