@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -329,7 +330,7 @@ func TestConfigureReload_resultShape(t *testing.T) {
 				if len(errs) == 0 {
 					t.Fatalf("expected source_errors list, got %v", result)
 				}
-				if path, _ := errs[0].(string); tc.wantErrorFile != "" && filepath.Base(path) != tc.wantErrorFile {
+				if text, _ := errs[0].(string); !strings.Contains(text, tc.wantErrorFile) {
 					t.Errorf("source_errors = %v, want it to name %s", errs, tc.wantErrorFile)
 				}
 			}
@@ -345,6 +346,32 @@ func TestConfigureReload_resultShape(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestConfigureStatusAndReload_sayWhyAServerFileDoesNotLoad(t *testing.T) {
+	dir := evalTempDir(t)
+	path := config.ServerPath(dir, "svc")
+	testutil.WriteFile(t, path, "command: echo\ntool_timeot: 5s\n")
+	untrimmed := config.ServerPath(dir, "untrimmed")
+	testutil.WriteFile(t, untrimmed, "command: echo\nprojections: {getData: {format: xml}}\n")
+	srv := newTestServer(t, server.Params{ConfigDir: dir})
+	t.Cleanup(srv.Close)
+	want := []string{
+		path + ": unknown setting on line 2; fix the spelling or delete it",
+		"parse " + untrimmed + `: projection getData: format: invalid response format "xml": must be "json" or "toon"`,
+	}
+	for _, action := range []string{"status", "reload"} {
+		text := toolResultText(t, serve(t, srv, callTool("config", map[string]any{"action": action})))
+		var result struct {
+			SourceErrors []string `json:"source_errors"`
+		}
+		if err := json.Unmarshal([]byte(text), &result); err != nil {
+			t.Fatalf("%s not JSON: %v\n%s", action, err, text)
+		}
+		if !slices.Equal(result.SourceErrors, want) {
+			t.Errorf("%s source_errors = %q, want %q", action, result.SourceErrors, want)
+		}
 	}
 }
 

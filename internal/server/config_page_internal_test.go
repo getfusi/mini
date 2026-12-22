@@ -93,7 +93,7 @@ func TestConfigPageBackend_showsEachServerInTheStateItIsIn(t *testing.T) {
 			})
 		}, want: wantView{state: configui.StateDisabled}},
 		"file half-written": {setUp: func(t *testing.T, srv *Server) {
-			writeServerFile(t, srv, "name: svc\n")
+			writeServerFile(t, srv, "transport: http\n")
 		}, want: wantView{state: configui.StateFailed, unreadable: true}},
 		"file not YAML": {setUp: func(t *testing.T, srv *Server) {
 			writeServerFile(t, srv, "{{{ not yaml")

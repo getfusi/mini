@@ -9,6 +9,7 @@ import (
 
 	"github.com/getfusi/mini/internal/auth"
 	"github.com/getfusi/mini/internal/config"
+	"github.com/getfusi/mini/internal/transport"
 )
 
 func (s *Server) loginSavedAt(name string) time.Time {
@@ -52,18 +53,18 @@ func buildReloadResult(servers config.Servers, fresh map[string]int) map[string]
 		"loaded": fresh,
 	}
 	if servers.HasProblems() {
-		result["source_errors"] = sourceErrorPaths(servers.Problems())
+		result["source_errors"] = sourceErrorTexts(servers.Problems())
 	}
 	return result
 }
 
-func sourceErrorPaths(errors []config.SourceError) []string {
-	paths := make([]string, len(errors))
-	for i, se := range errors {
-		paths[i] = se.Path
+func sourceErrorTexts(problems []config.SourceError) []string {
+	texts := make([]string, len(problems))
+	for i, se := range problems {
+		texts[i] = transport.RedactedError(se.Err).Error()
 	}
-	slices.Sort(paths)
-	return paths
+	slices.Sort(texts)
+	return texts
 }
 
 func loadedProjections(servers []config.ServerConfig) map[string]map[string]*config.ProjectionConfig {
