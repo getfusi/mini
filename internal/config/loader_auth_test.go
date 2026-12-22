@@ -1,6 +1,7 @@
 package config_test
 
 import (
+	"maps"
 	"testing"
 
 	"github.com/getfusi/mini/internal/config"
@@ -389,6 +390,30 @@ func TestMergedHeaders_APIKeyAuth(t *testing.T) {
 	h := sc.MergedHeaders()
 	if h["X-Api-Key"] != "rawkey" {
 		t.Errorf("got %q", h["X-Api-Key"])
+	}
+}
+
+func TestMergedHeaders_tokenOverridesTheSameHeaderRegardlessOfCase(t *testing.T) {
+	for _, tc := range []struct {
+		header string
+		auth   config.AuthConfig
+		want   string
+	}{
+		{header: "authorization", auth: config.AuthConfig{Type: "bearer", Token: "new"}, want: "Bearer new"},
+		{header: "X-API-KEY", auth: config.AuthConfig{Type: "apikey", Header: "x-api-key", Token: "new"}, want: "new"},
+	} {
+		t.Run(tc.header, func(t *testing.T) {
+			dir := t.TempDir()
+			configtest.WriteServer(t, dir, config.ServerConfig{
+				Name: "svc", URL: "https://example.com/mcp", Auth: &tc.auth,
+				Headers: map[string]string{tc.header: "old", "X-Other": "keep"},
+			})
+			got := mustLoadOneServer(t, dir).MergedHeaders()
+			want := map[string]string{tc.auth.HeaderName(): tc.want, "X-Other": "keep"}
+			if !maps.Equal(got, want) {
+				t.Errorf("merged headers = %v, want %v", got, want)
+			}
+		})
 	}
 }
 
