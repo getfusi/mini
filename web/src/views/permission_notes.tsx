@@ -21,7 +21,7 @@ export interface AbsentNoteProps {
 
 export function AbsentNote({ server, edits, onRemove, filter }: AbsentNoteProps) {
   const names = absentNames(server);
-  if (names.length === 0 || edits.newTools !== null || !anyNameMatches(names, filter)) return null;
+  if (names.length === 0 || !anyNameMatches(names, filter)) return null;
   const removing = edits.removed.size > 0;
   const prose = [
     `${server.name} doesn't offer `,

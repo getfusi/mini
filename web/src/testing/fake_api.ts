@@ -72,7 +72,7 @@ function defaultReply(api: FakeAPI, path: string): Reply {
   return {};
 }
 
-// What mini's apply handler answers: the saved permissions with the changes made, and each tool's from them.
+// Changes the view as mini does, so a test sees the page after a save.
 function applied(api: FakeAPI, body: unknown): ServerView {
   if (!isApplyRequest(body)) throw new Error("bad apply request");
   const { new_tools, tools, remove } = body;

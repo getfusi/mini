@@ -26,8 +26,6 @@ func (b configPageBackend) Server(name string) (configui.ServerView, error) {
 	return view, nil
 }
 
-// ApplyPermissions replies once agents see the change, saving and reconciling under the name's lock so the reload
-// loop has nothing left to apply.
 func (b configPageBackend) ApplyPermissions(name string, req configui.ApplyRequest) (configui.ServerView, error) {
 	s := b.s
 	if err := validateServerName(name); err != nil {
@@ -37,6 +35,7 @@ func (b configPageBackend) ApplyPermissions(name string, req configui.ApplyReque
 	unlock := s.serverLocks.lock(name)
 	err := s.savePermissions(name, req)
 	if err == nil {
+		// Do it under the lock, so the reload loop has nothing left to apply.
 		s.reconcileLocked(name)
 	}
 	unlock()

@@ -44,11 +44,15 @@ test("the absent note words one name in the singular, and an allow-list's names 
   ).toContain("still lists it as enabled, so it'll be enabled if linear adds it back.");
 });
 
-test("the absent note hides while the filter matches none of its names, when every name is offered, and during a mode switch", () => {
+test("the absent note hides while the filter matches none of its names and when every name is offered", () => {
   expect(absent({ filter: "issue" })).toBe("");
   expect(absent({ filter: " OLD " })).not.toBe("");
   expect(absent({ server: linear({ permissions: absentTools("A") }) })).toBe("");
-  expect(absent({ edits: { ...NO_EDITS, newTools: "disabled" } })).toBe("");
+});
+
+test("the absent note keeps a staged removal in view when new tools are switched too", () => {
+  const edits = { ...NO_EDITS, removed: new Set(["old_tool"]), newTools: "disabled" as const };
+  expect(absent({ edits })).toContain("will be removed");
 });
 
 test("the dropped note names the tools whose staged change went, politely", () => {

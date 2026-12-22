@@ -28,7 +28,7 @@ func (p *PermissionsConfig) Lists(tool string) bool {
 	return listed
 }
 
-func (p *PermissionsConfig) ToolNames() []string {
+func (p *PermissionsConfig) ListedTools() []string {
 	if p == nil {
 		return nil
 	}
@@ -38,9 +38,6 @@ func (p *PermissionsConfig) ToolNames() []string {
 func (p *PermissionsConfig) savedName(tool string) (name string, listed bool) {
 	if p == nil {
 		return tool, false
-	}
-	if _, exact := p.Tools[tool]; exact {
-		return tool, true
 	}
 	for name := range p.Tools {
 		if strings.EqualFold(name, tool) {
@@ -63,9 +60,10 @@ func (p *PermissionsConfig) Set(tool string, permission Permission) {
 }
 
 type PermissionsUpdate struct {
-	NewTools    Permission
-	Tools       map[string]Permission
-	Remove      []string
+	NewTools Permission
+	Tools    map[string]Permission
+	Remove   []string
+	// ServerTools must be every tool the server lists, because one left out changes with NewTools.
 	ServerTools []string
 }
 
@@ -94,7 +92,7 @@ func (p *PermissionsConfig) Updated(u PermissionsUpdate) PermissionsConfig {
 func (p *PermissionsConfig) SameAs(other *PermissionsConfig) bool {
 	// Compare what each tool gets, because a line that repeats new_tools changes nothing.
 	return p.ForNewTools() == other.ForNewTools() &&
-		!slices.ContainsFunc(slices.Concat(p.ToolNames(), other.ToolNames()), func(tool string) bool {
+		!slices.ContainsFunc(slices.Concat(p.ListedTools(), other.ListedTools()), func(tool string) bool {
 			return p.For(tool) != other.For(tool)
 		})
 }
@@ -109,7 +107,7 @@ func MergeLimits(a, b *PermissionsConfig) *PermissionsConfig {
 	if loosest(a.ForNewTools(), b.ForNewTools()) == PermissionDisabled {
 		merged.NewTools = PermissionDisabled
 	}
-	for _, tool := range slices.Concat(a.ToolNames(), b.ToolNames()) {
+	for _, tool := range slices.Concat(a.ListedTools(), b.ListedTools()) {
 		merged.Set(tool, loosest(a.For(tool), b.For(tool)))
 	}
 	if merged.SameAs(nil) {
@@ -130,12 +128,12 @@ func (p *PermissionsConfig) validate() error {
 		return nil
 	}
 	if p.NewTools != "" && !p.NewTools.Valid() {
-		return fmt.Errorf("new_tools is %q; use enabled or disabled", p.NewTools)
+		return fmt.Errorf("new_tools is %q; use %s", p.NewTools, PermissionChoices())
 	}
 	seen := make(map[string]string)
-	for _, tool := range p.ToolNames() {
+	for _, tool := range p.ListedTools() {
 		if !p.Tools[tool].Valid() {
-			return fmt.Errorf("tools.%s is %q; use enabled or disabled", tool, p.Tools[tool])
+			return fmt.Errorf("tools.%s is %q; use %s", tool, p.Tools[tool], PermissionChoices())
 		}
 		if other, twice := seen[strings.ToLower(tool)]; twice {
 			return fmt.Errorf("tools has both %s and %s, which are the same tool; keep one", other, tool)

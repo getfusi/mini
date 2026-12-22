@@ -39,7 +39,7 @@ func toolsInFile(file *config.ServerConfig) []*registry.ToolEntry {
 
 func namesInFile(file *config.ServerConfig) []string {
 	names := slices.Sorted(maps.Keys(file.Projections))
-	for _, name := range file.Permissions.ToolNames() {
+	for _, name := range file.Permissions.ListedTools() {
 		if !slices.ContainsFunc(names, func(n string) bool { return strings.EqualFold(n, name) }) {
 			names = append(names, name)
 		}

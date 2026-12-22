@@ -102,7 +102,7 @@ test("Apply waits while the saved settings changed outside the page, until the u
   expect(applyButton()).toHaveProperty("disabled", true);
   await user.click(screen.getByRole("button", { name: "Review" }));
   expect(screen.getByText("Now disabled:").textContent).toBe("Now disabled: get_team");
-  expect(screen.getByText("No longer disabled:").textContent).toBe("No longer disabled: save_issue");
+  expect(screen.getByText("Now enabled:").textContent).toBe("Now enabled: save_issue");
   expect(applyButton()).toHaveProperty("disabled", false);
 });
 

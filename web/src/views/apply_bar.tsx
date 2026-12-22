@@ -37,7 +37,7 @@ export function ApplyBar({ server, editor, list }: ApplyBarProps) {
           <MessageBody message={phase.message} />
         </div>
       )}
-      {pending && <ApplyActions server={server} editor={editor} held={drift !== null && !drift.reviewed} />}
+      {pending && <ApplyActions server={server} editor={editor} awaitingReview={drift !== null && !drift.reviewed} />}
     </section>
   );
 }
@@ -45,12 +45,11 @@ export function ApplyBar({ server, editor, list }: ApplyBarProps) {
 const SAVED = "Saved. Agents see the change now.";
 
 interface ApplyActionsProps extends Pick<ApplyBarProps, "server" | "editor"> {
-  // Apply waits until the user has seen what changed under their edits.
-  readonly held: boolean;
+  readonly awaitingReview: boolean;
 }
 
 // Both buttons stay focusable but inert while Apply is in flight, so focus doesn't drop to the page.
-function ApplyActions({ server, editor, held }: ApplyActionsProps) {
+function ApplyActions({ server, editor, awaitingReview }: ApplyActionsProps) {
   const applying = editor.phase.kind === "applying";
   return (
     <div class="apply-actions">
@@ -66,7 +65,7 @@ function ApplyActions({ server, editor, held }: ApplyActionsProps) {
         type="button"
         class="button"
         aria-label={`Apply changes to ${server.name}`}
-        disabled={held}
+        disabled={awaitingReview}
         aria-disabled={applying}
         onClick={applying ? undefined : editor.apply}
       >
@@ -100,9 +99,9 @@ function DriftList({ change: { newTools, tools } }: { readonly change: SavedChan
   return (
     <ul class="drift-list">
       {newTools !== null && <li key="new tools">{DRIFT_NEW_TOOLS[newTools]}</li>}
-      {tools.map(({ name, label }) => (
+      {tools.map(({ name, permission }) => (
         <li key={`tool ${name}`}>
-          {label}: <code>{name}</code>
+          Now {permission}: <code>{name}</code>
         </li>
       ))}
     </ul>

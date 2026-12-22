@@ -52,12 +52,12 @@ export function newToolsAfter(server: ServerView, edits: Edits): Permission {
   return edits.newTools ?? server.permissions.new_tools;
 }
 
-function savedLine({ tools }: Permissions, name: string): [string, Permission] | undefined {
-  return Object.entries(tools).find(([tool]) => tool.toLowerCase() === name.toLowerCase());
+function savedLine({ tools }: Permissions, name: string): Permission | undefined {
+  return Object.entries(tools).find(([tool]) => tool.toLowerCase() === name.toLowerCase())?.[1];
 }
 
 export function permissionFor(permissions: Permissions, name: string): Permission {
-  return savedLine(permissions, name)?.[1] ?? permissions.new_tools;
+  return savedLine(permissions, name) ?? permissions.new_tools;
 }
 
 export function absentNames({ permissions, tools }: ServerView): string[] {
@@ -69,13 +69,10 @@ export function absentNames({ permissions, tools }: ServerView): string[] {
 }
 
 export function absentPermission({ permissions }: ServerView): Permission {
-  // absentNames leaves out lines that repeat new_tools, so the rest all say the other one.
   return permissions.new_tools === "enabled" ? "disabled" : "enabled";
 }
 
 function removing(server: ServerView, edits: Edits): string[] {
-  // Once new tools switch, these lines say what new tools get, so there is nothing left to remove.
-  if (edits.newTools !== null) return [];
   // Only names still absent, so a tool the server offers again keeps its setting.
   return absentNames(server).filter((name) => edits.removed.has(name));
 }
@@ -147,20 +144,16 @@ function toolCount(n: number): string {
 
 export interface SavedChange {
   newTools: Permission | null;
-  tools: { name: string; label: string }[];
+  tools: { name: string; permission: Permission }[];
 }
 
 export function savedChange(before: Permissions, after: Permissions): SavedChange {
   const gone = Object.keys(before.tools).filter((name) => savedLine(after, name) === undefined);
   const names = [...Object.keys(after.tools), ...gone];
   const changed = names.filter((name) => permissionFor(before, name) !== permissionFor(after, name));
-  const label = (name: string): string => {
-    const now = permissionFor(after, name);
-    return now === after.new_tools ? `No longer ${permissionFor(before, name)}` : `Now ${now}`;
-  };
   return {
     newTools: before.new_tools === after.new_tools ? null : after.new_tools,
-    tools: changed.map((name) => ({ name, label: label(name) })),
+    tools: changed.map((name) => ({ name, permission: permissionFor(after, name) })),
   };
 }
 

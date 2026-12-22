@@ -12,12 +12,12 @@ func setPermissionsNode(root *yaml.Node, saved, want *PermissionsConfig) {
 	}
 	tools := childMapping(permissions, "tools")
 	// Write only the lines that change, so the others keep their place and comments.
-	for _, tool := range want.ToolNames() {
+	for _, tool := range want.ListedTools() {
 		if want.Tools[tool] != saved.Tools[tool] {
 			setStringValue(tools, tool, string(want.Tools[tool]))
 		}
 	}
-	for _, tool := range saved.ToolNames() {
+	for _, tool := range saved.ListedTools() {
 		if _, kept := want.Tools[tool]; !kept {
 			removeMappingValue(tools, tool)
 		}

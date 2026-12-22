@@ -202,7 +202,7 @@ func (t toolTarget) check(names toolNames, file *config.ServerConfig) error {
 	}
 	if names.known {
 		wrongCase := t.permission != "" && names.hasInAnotherCase(t.tool)
-		// What the file still holds for a tool the server dropped can be cleared.
+		// For a tool the server dropped, only what the file already holds can change.
 		if t.found || (t.addsNothing(file) && !wrongCase) {
 			return nil
 		}

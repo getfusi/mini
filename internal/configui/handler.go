@@ -189,7 +189,7 @@ func writeServerView(w http.ResponseWriter, r serverReply) {
 }
 
 func (v ServerView) withDefaults() ServerView {
-	// The page reads these without a check, but a server still connecting has no tools, and a file may set no permissions.
+	// The page reads these without checking for null.
 	if v.Tools == nil {
 		v.Tools = []Tool{}
 	}

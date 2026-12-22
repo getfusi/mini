@@ -45,11 +45,10 @@ type ServerView struct {
 	// UnsetEnvRemedy is config.UnsetEnvRemedy for MissingEnv, so the page words it as the terminal does.
 	UnsetEnvRemedy string `json:"unset_env_remedy,omitempty"`
 	// ShellProfileError is mini's own text, never the shell's output, which can hold values.
-	ShellProfileError string `json:"shell_profile_error,omitempty"`
-	Untrusted         bool   `json:"untrusted,omitempty"`
-	Unreadable        bool   `json:"unreadable,omitempty"`
-	// Permissions can name tools the server doesn't list.
-	Permissions config.PermissionsConfig `json:"permissions"`
+	ShellProfileError string                   `json:"shell_profile_error,omitempty"`
+	Untrusted         bool                     `json:"untrusted,omitempty"`
+	Unreadable        bool                     `json:"unreadable,omitempty"`
+	Permissions       config.PermissionsConfig `json:"permissions"`
 	// LastError is the last failed connect's own text, the one place an upstream's words reach the
 	// page: mini has no code for every way a connect can fail.
 	LastError string `json:"last_error,omitempty"`

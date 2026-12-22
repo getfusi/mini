@@ -4,10 +4,12 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -144,6 +146,9 @@ func (sc *ServerConfig) UnmarshalYAML(value *yaml.Node) error {
 	if err := value.Decode(&file); err != nil {
 		return err
 	}
+	if err := refuseUnknownPermissionKeys(value); err != nil {
+		return err
+	}
 	*sc = ServerConfig(file.serverFields)
 	if file.Projections.Kind == 0 {
 		return nil
@@ -154,6 +159,31 @@ func (sc *ServerConfig) UnmarshalYAML(value *yaml.Node) error {
 		sc.ProjectionsErr = &SourceError{Err: err}
 	}
 	return nil
+}
+
+func refuseUnknownPermissionKeys(server *yaml.Node) error {
+	var file struct {
+		Permissions struct {
+			PermissionsConfig `yaml:",inline"`
+			Unknown           map[string]yaml.Node `yaml:",inline"`
+		} `yaml:"permissions"`
+	}
+	if err := server.Decode(&file); err != nil {
+		return err
+	}
+	unknown := file.Permissions.Unknown
+	if len(unknown) == 0 {
+		return nil
+	}
+	key := slices.Min(slices.Collect(maps.Keys(unknown)))
+	shown := strconv.Quote(key)
+	// In {token:abc}, YAML reads token:abc as a key, so show only what looks like a tool's name.
+	if !ValidToolName.MatchString(key) {
+		shown = fmt.Sprintf("the key on line %d", unknown[key].Line)
+	}
+	return fmt.Errorf(
+		"permissions takes only new_tools and tools, not %s; to turn a tool off, put NAME: disabled under tools", shown,
+	)
 }
 
 func decodeProjections(node *yaml.Node) (map[string]*ProjectionConfig, error) {

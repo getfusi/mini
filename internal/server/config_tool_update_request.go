@@ -146,19 +146,11 @@ func decodePermission(fields map[string]json.RawMessage, key, where string) (con
 		return "", fmt.Errorf(
 			"%s must be %s, not %s",
 			where,
-			permissionChoices(),
+			config.PermissionChoices(),
 			truncateRunes(string(fields[key]), 40),
 		)
 	}
 	return p, nil
-}
-
-func permissionChoices() string {
-	names := make([]string, len(config.KnownPermissions))
-	for i, p := range config.KnownPermissions {
-		names[i] = string(p)
-	}
-	return strings.Join(names, " or ")
 }
 
 func decodeFields(raw json.RawMessage, where string, known ...string) (map[string]json.RawMessage, error) {

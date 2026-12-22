@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -54,26 +55,36 @@ func TestPermissionsEnables(t *testing.T) {
 }
 
 func TestServerFile_refusesPermissionsMiniCantApply(t *testing.T) {
-	cases := map[string]struct{ permissions, want string }{
+	const onlyTwoSettings = "permissions takes only new_tools and tools, not %s; " +
+		"to turn a tool off, put NAME: disabled under tools"
+	cases := map[string]struct{ file, want string }{
 		"approval": {
-			"{tools: {delete_issue: approval}}",
+			"permissions: {tools: {delete_issue: approval}}",
 			`tools.delete_issue is "approval"; use enabled or disabled`,
 		},
-		"a blank value":      {"{tools: {delete_issue: }}", `tools.delete_issue is ""; use enabled or disabled`},
-		"a new_tools of off": {"{new_tools: off}", `new_tools is "off"; use enabled or disabled`},
+		"a blank value": {
+			"permissions: {tools: {delete_issue: }}", `tools.delete_issue is ""; use enabled or disabled`,
+		},
+		"a new_tools of off": {"permissions: {new_tools: off}", `new_tools is "off"; use enabled or disabled`},
 		"one tool in two cases": {
-			"{tools: {delete_issue: enabled, Delete_Issue: disabled}}",
+			"permissions: {tools: {delete_issue: enabled, Delete_Issue: disabled}}",
 			"both Delete_Issue and delete_issue",
 		},
+		"a tool outside tools":   {"permissions: {echo: disabled}", fmt.Sprintf(onlyTwoSettings, `"echo"`)},
+		"a misspelled new_tools": {"permissions: {new_tool: disabled}", fmt.Sprintf(onlyTwoSettings, `"new_tool"`)},
+		"an unknown setting merged into permissions": {
+			"permissions: {<<: {hiden: [echo]}, tools: {echo: enabled}}", fmt.Sprintf(onlyTwoSettings, `"hiden"`),
+		},
+		"permissions merged into the file": {
+			"<<: {permissions: {hiden: [echo]}}", fmt.Sprintf(onlyTwoSettings, `"hiden"`),
+		},
+		"a key that may hold a token": {"permissions: {token:abc}", fmt.Sprintf(onlyTwoSettings, "the key on line 2")},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			err := ValidateServerFile(
-				"/cfg/servers/svc.yaml",
-				[]byte("command: mini\npermissions: "+tc.permissions+"\n"),
-			)
+			err := ValidateServerFile("/cfg/servers/svc.yaml", []byte("command: mini\n"+tc.file+"\n"))
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
-				t.Errorf("loading %s = %v, want an error saying %s", tc.permissions, err, tc.want)
+				t.Errorf("loading %s = %v, want an error saying %s", tc.file, err, tc.want)
 			}
 		})
 	}

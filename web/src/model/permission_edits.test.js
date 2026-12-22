@@ -105,9 +105,10 @@ test("A removal no longer applies once the server offers that tool again", () =>
   assert.equal(editCounts(back, edits).remove, 0);
 });
 
-test("A new-tools switch makes a staged removal moot, so it isn't counted", () => {
+test("A new-tools switch keeps the removal staged with it", () => {
   const edits = flipNewTools(flipRemoval(NO_EDITS, ["old_tool"]), server);
-  assert.deepEqual(editCounts(server, edits), { disable: 0, enable: 0, remove: 0, newTools: "disabled" });
+  assert.deepEqual(applyRequestAfter(server, edits).remove, ["old_tool"]);
+  assert.deepEqual(editCounts(server, edits), { disable: 0, enable: 0, remove: 1, newTools: "disabled" });
 });
 
 test("absentNames lists the tools the server doesn't offer whose saved line differs from new tools", () => {
@@ -194,9 +195,13 @@ test("A staged edit keeps its meaning when the saved permissions change undernea
 test("savedChange says what changed between two saved permissions", () => {
   const before = saved({ a: "disabled", B: "disabled" });
   const cases = [
-    ["a tool disabled", saved({ a: "disabled", B: "disabled", c: "disabled" }), [{ name: "c", label: "Now disabled" }]],
-    ["a line gone", saved({ B: "disabled" }), [{ name: "a", label: "No longer disabled" }]],
-    ["a tool enabled", saved({ a: "enabled", B: "disabled" }), [{ name: "a", label: "No longer disabled" }]],
+    [
+      "a tool disabled",
+      saved({ a: "disabled", B: "disabled", c: "disabled" }),
+      [{ name: "c", permission: "disabled" }],
+    ],
+    ["a line gone", saved({ B: "disabled" }), [{ name: "a", permission: "enabled" }]],
+    ["a tool enabled", saved({ a: "enabled", B: "disabled" }), [{ name: "a", permission: "enabled" }]],
     ["only case and order", saved({ b: "disabled", A: "disabled" }), []],
     ["a line that repeats new tools", saved({ a: "disabled", B: "disabled", c: "enabled" }), []],
   ];
@@ -251,7 +256,7 @@ test("driftOf flags saved permissions changed under staged edits until they are 
   assert.equal(driftOf(server, state), null);
   const moved = { ...server, permissions: saved({ ...server.permissions.tools, get_team: "disabled" }) };
   assert.deepEqual(driftOf(moved, state), {
-    change: { newTools: null, tools: [{ name: "get_team", label: "Now disabled" }] },
+    change: { newTools: null, tools: [{ name: "get_team", permission: "disabled" }] },
     reviewed: false,
   });
   const reviewed = editor(state, { type: "review", server: moved });

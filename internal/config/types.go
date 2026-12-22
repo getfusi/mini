@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -354,6 +355,14 @@ const (
 var KnownPermissions = []Permission{PermissionEnabled, PermissionDisabled}
 
 func (p Permission) Valid() bool { return slices.Contains(KnownPermissions, p) }
+
+func PermissionChoices() string {
+	names := make([]string, len(KnownPermissions))
+	for i, p := range KnownPermissions {
+		names[i] = string(p)
+	}
+	return strings.Join(names, " or ")
+}
 
 // ProjectionConfig defines how to trim tool responses.
 type ProjectionConfig struct {
