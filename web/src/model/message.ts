@@ -1,4 +1,4 @@
-export type MessagePart = string | { code: string };
+export type MessagePart = string | { code: string } | { link: string; url: string };
 
 export interface Message {
   parts: MessagePart[];
@@ -12,6 +12,10 @@ export function message(parts: MessagePart | MessagePart[], command = ""): Messa
 
 export function code(name: string): MessagePart {
   return { code: name };
+}
+
+export function link(label: string, url: string): MessagePart {
+  return { link: label, url };
 }
 
 export interface Span {

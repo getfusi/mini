@@ -46,6 +46,11 @@ test("serverStatus says what happened and one next step for each state", () => {
       "linear needs you to log in. This page updates once it connects. To log in, run:\n$ mini login linear",
     ],
     [
+      { state: "needs_token" },
+      "needs_token",
+      `linear needs a token before it can connect. Create one on its website and add it to ${file}. This page updates once it connects. [See how to add a token](https://mini.getfusi.com/docs/logins/)`,
+    ],
+    [
       { state: "failed", missing_env: ["LINEAR_KEY"], unset_env_remedy: oneRemedy },
       "failed",
       `linear needs LINEAR_KEY, which mini was started without; ${oneRemedy}.`,
@@ -153,13 +158,14 @@ test("serverStatus names the server file in words when the view has no path", ()
 });
 
 test("no state's message carries agent-facing wording", () => {
-  for (const state of ["logging_in", "connecting", "needs_login", "failed", "disabled", "rebooting"]) {
+  for (const state of ["logging_in", "connecting", "needs_login", "needs_token", "failed", "disabled", "rebooting"]) {
     assert.doesNotMatch(messageText(serverStatus({ name: "x", state }).message), /ask the user/i, state);
   }
 });
 
 test("stateLabel reads as words, and an unknown state as failed", () => {
   assert.equal(stateLabel({ name: "linear", state: "needs_login" }), "needs login");
+  assert.equal(stateLabel({ name: "linear", state: "needs_token" }), "needs token");
   assert.equal(stateLabel({ name: "linear", state: "disabled" }), "turned off");
   assert.equal(
     stateLabel({ name: "linear", state: "connecting", command: "npx", command_problem: "not_on_path" }),

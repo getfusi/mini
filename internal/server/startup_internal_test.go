@@ -137,6 +137,7 @@ func TestStartupPhasePreservesWireValues(t *testing.T) {
 		{name: "connecting", status: connectingStatus{}, phase: phaseConnecting, wire: `{"state":"connecting"}`},
 		{name: "delayed", status: delayedStatus{}, phase: phaseDelayed, wire: `{"state":"delayed"}`},
 		{name: "login", status: needsLoginStatus{}, phase: phaseFailed, wire: `{"state":"failed"}`},
+		{name: "token", status: needsTokenStatus{}, phase: phaseFailed, wire: `{"state":"failed"}`},
 		{name: "environment", status: needsEnvStatus{}, phase: phaseFailed, wire: `{"state":"failed"}`},
 		{name: "trust", status: notTrustedStatus{}, phase: phaseFailed, wire: `{"state":"failed"}`},
 		{name: "missing", phase: phaseFailed, wire: `{"state":"failed"}`},

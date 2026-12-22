@@ -34,6 +34,10 @@ func TestRunListShowsConnectionStates(t *testing.T) {
 		{Name: "ready", Transport: "http", URL: ready.URL},
 		{Name: "login", Transport: "http", URL: unauthorized.URL},
 		{Name: "token", Transport: "http", URL: unauthorized.URL, Headers: map[string]string{"Authorization": "Bearer x"}},
+		{
+			Name: "github", Transport: "http", URL: "https://api.githubcopilot.com/mcp/",
+			Auth: &config.AuthConfig{Type: config.AuthTypeOAuth2},
+		},
 		{Name: "disabled", Transport: "http", URL: disabled.URL, Enabled: new(false)},
 		{Name: "failed", Transport: "http", URL: disabled.URL},
 	} {
@@ -45,7 +49,7 @@ func TestRunListShowsConnectionStates(t *testing.T) {
 		t.Fatalf("runList: %v", err)
 	}
 	got := strings.Join(strings.Fields(out.String()), " ")
-	for _, want := range []string{"ready http ready", "login http needs-login", "token http token-refused", "disabled http disabled", "failed http failed", "broken - invalid"} {
+	for _, want := range []string{"ready http ready", "login http needs-login", "token http token-refused", "github http needs-token", "disabled http disabled", "failed http failed", "broken - invalid"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("list missing %q: %s", want, out.String())
 		}

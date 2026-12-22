@@ -44,6 +44,8 @@ func (st startupState) errorCode() string {
 		return "server_delayed"
 	case needsLoginStatus:
 		return "server_needs_login"
+	case needsTokenStatus:
+		return "server_needs_token"
 	case needsEnvStatus:
 		return "server_needs_env"
 	case notTrustedStatus:
@@ -56,7 +58,7 @@ func (st startupState) retryable() bool {
 	switch st.status.(type) {
 	case connectingStatus, delayedStatus:
 		return true
-	case connectedStatus, needsLoginStatus, needsEnvStatus, notTrustedStatus:
+	case connectedStatus, needsLoginStatus, needsTokenStatus, needsEnvStatus, notTrustedStatus:
 		return false
 	}
 	return false
@@ -66,7 +68,7 @@ func (st startupState) action() string {
 	switch st.status.(type) {
 	case needsLoginStatus:
 		return "login"
-	case connectedStatus, connectingStatus, delayedStatus, needsEnvStatus, notTrustedStatus:
+	case connectedStatus, connectingStatus, delayedStatus, needsTokenStatus, needsEnvStatus, notTrustedStatus:
 		return ""
 	}
 	return ""

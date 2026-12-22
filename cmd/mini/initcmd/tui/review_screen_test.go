@@ -84,7 +84,7 @@ func TestReview_listsEachAddedServerWithWhatItStillNeeds(t *testing.T) {
 		"  canva   ✓ ready\n" +
 		"  sentry  needs a login, run: mini login sentry\n" +
 		"  asana   needs your own OAuth app: follow the comment at the top of ~/.mini/servers/asana.yaml\n" +
-		"  github  needs a token or key: follow the comment at the top of ~/.mini/servers/github.yaml\n" +
+		"  github  needs a token or key: add it to ~/.mini/servers/github.yaml\n" +
 		"  linear  checking…"
 	if body := ansi.Strip(s.body(10, false)); body != want {
 		t.Errorf("body:\n%s\nwant:\n%s", body, want)

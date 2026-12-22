@@ -15,6 +15,7 @@
     "failed",
     "logging_in",
     "needs_login",
+    "needs_token",
     "ready"
   ]
 }

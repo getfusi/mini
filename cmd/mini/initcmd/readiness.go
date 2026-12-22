@@ -95,7 +95,7 @@ func serverStatus(configDir string, sc config.ServerConfig, findings CheckFindin
 		status.Readiness = NeedsOwnAppState{}
 	case sc.UsesOAuthLogin() && needsLogin(configDir, sc):
 		status.Readiness = NeedsLoginState{}
-		if sc.Auth.ClientID == "" && findings.NoSelfRegistration[sc.Name] {
+		if ops.NeedsToken(sc) || (sc.Auth.ClientID == "" && findings.NoSelfRegistration[sc.Name]) {
 			status.Readiness = NeedsTokenState{}
 		}
 	}
@@ -127,7 +127,7 @@ func (s ServerStatus) Step(file, login string) string {
 		}
 	case NeedsTokenState:
 	}
-	return "needs a token or key: follow the comment at the top of " + file
+	return "needs a token or key: add it to " + file
 }
 
 func sendsOwnCredential(sc config.ServerConfig) bool {

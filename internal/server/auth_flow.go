@@ -8,13 +8,13 @@ import (
 
 	"github.com/getfusi/mini/internal/auth"
 	"github.com/getfusi/mini/internal/config"
+	"github.com/getfusi/mini/internal/ops"
 )
 
 type authFlowParams struct {
 	Server             string
 	LeaveBrowserClosed bool
-	// An agent can't enable the server it logs in to, so its login would end with nothing connected.
-	RefuseDisabled bool
+	FromAgent          bool
 }
 
 type authFlowState struct {
@@ -68,7 +68,13 @@ func (s *Server) loadLoginServer(ctx context.Context, p authFlowParams) (config.
 	if err != nil {
 		return config.ServerConfig{}, err
 	}
-	if p.RefuseDisabled && !sc.IsEnabled() {
+	if p.FromAgent && ops.NeedsToken(sc) {
+		return config.ServerConfig{}, errors.New(
+			ops.TokenStepForAgent(p.Server, config.ServerPath(s.configDir, p.Server)),
+		)
+	}
+	// An agent can't enable the server it logs in to, so its login would end with nothing connected.
+	if p.FromAgent && !sc.IsEnabled() {
 		return config.ServerConfig{}, fmt.Errorf(
 			`server %q is disabled; enable it, or log in with "mini login %s"`,
 			p.Server,

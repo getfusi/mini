@@ -1,5 +1,5 @@
 import { COMMAND_PROBLEMS, type CommandProblem, type ServerView, type State } from "../api/types.ts";
-import { code, message, partsFromBackticks, type Message, type MessagePart } from "./message.ts";
+import { code, link, message, partsFromBackticks, type Message, type MessagePart } from "./message.ts";
 import { isArray, text } from "./util.ts";
 
 export type StatusKind = State | "cant_start";
@@ -15,6 +15,7 @@ const STATE_LABELS: Record<StatusKind, string> = {
   connecting: "connecting",
   cant_start: "can't start",
   needs_login: "needs login",
+  needs_token: "needs token",
   failed: "failed",
   disabled: "turned off",
 };
@@ -37,6 +38,13 @@ const STATUS_OF_STATE: Record<State, (server: ServerView) => ServerStatus> = {
       `${name} needs you to log in. This page updates once it connects. To log in, run:`,
       `mini login ${name}`,
     ),
+  }),
+  needs_token: (server) => ({
+    kind: "needs_token",
+    message: message([
+      `${server.name} needs a token before it can connect. Create one on its website and add it to ${serverFile(server)}. This page updates once it connects. `,
+      link("See how to add a token", "https://mini.getfusi.com/docs/logins/"),
+    ]),
   }),
   failed: (server) => ({ kind: "failed", message: failedMessage(server) }),
   disabled: (server) => ({

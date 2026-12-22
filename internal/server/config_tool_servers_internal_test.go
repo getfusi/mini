@@ -5,6 +5,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -20,6 +21,7 @@ import (
 	"github.com/getfusi/mini/internal/clock"
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/config/configtest"
+	"github.com/getfusi/mini/internal/ops"
 	"github.com/getfusi/mini/internal/testutil"
 	"github.com/getfusi/mini/internal/transport"
 )
@@ -258,4 +260,15 @@ func gatedTokenEndpoint(t *testing.T) (url string, reached <-chan struct{}, fini
 	reached, finish = endpoint.HoldNextRequest()
 	t.Cleanup(finish)
 	return endpoint.Srv.URL, reached, finish
+}
+
+func TestExplainFailedAdd_aServerThatNeedsATokenIsLeftForTheUserToAdd(t *testing.T) {
+	sc := config.ServerConfig{Name: "github", URL: "https://api.githubcopilot.com/mcp/?key=synthetic-secret"}
+
+	got := explainFailedAdd(sc, fmt.Errorf("connect: %w", &ops.NeedsTokenError{Server: "github"})).Error()
+
+	if !strings.Contains(got, "mini add github --url https://api.githubcopilot.com/mcp/") ||
+		strings.Contains(got, "synthetic-secret") {
+		t.Errorf("explainFailedAdd = %q, want the user's own add, without the URL's query", got)
+	}
 }

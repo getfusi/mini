@@ -11,7 +11,7 @@ import (
 )
 
 func (s *Server) handleLogin(ctx context.Context, serverName string) (any, error) {
-	flow, err := s.beginAuthFlow(ctx, authFlowParams{Server: serverName, RefuseDisabled: true})
+	flow, err := s.beginAuthFlow(ctx, authFlowParams{Server: serverName, FromAgent: true})
 	if err != nil {
 		return nil, err
 	}

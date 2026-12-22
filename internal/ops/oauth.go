@@ -3,8 +3,11 @@ package ops
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
 
 	"github.com/getfusi/mini/internal/auth"
+	"github.com/getfusi/mini/internal/catalog"
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/transport"
 )
@@ -42,4 +45,52 @@ func MayNeedOAuth(sc config.ServerConfig) bool {
 	// Before auth is configured any header may hold a credential under a custom name (e.g. X-Api-Key),
 	// and an expired static key answers with the same 401 as OAuth.
 	return !sc.AgentAdded && sc.Auth == nil && sc.IsHTTPTransport() && len(sc.Headers) == 0
+}
+
+const loginsDocsURL = "https://mini.getfusi.com/docs/logins/"
+
+// NeedsTokenError replaces a refused connection's error when no login can fix it. It matches
+// transport.ErrReauthRequired because retrying doesn't help either, so check for it first.
+type NeedsTokenError struct {
+	Server, File string
+	Cause        error
+}
+
+func (e *NeedsTokenError) Error() string        { return TokenStep(e.Server, e.File) }
+func (e *NeedsTokenError) Unwrap() error        { return e.Cause }
+func (e *NeedsTokenError) Is(target error) bool { return target == transport.ErrReauthRequired }
+
+// AskForToken returns nil unless connErr is sc refusing mini for want of a credential that only a token can be.
+func AskForToken(configDir string, sc config.ServerConfig, connErr error) error {
+	var refused *transport.UnauthorizedError
+	if !errors.As(connErr, &refused) && !errors.Is(connErr, transport.ErrReauthRequired) || !NeedsToken(sc) {
+		return nil
+	}
+	return &NeedsTokenError{Server: sc.Name, File: config.ServerPath(configDir, sc.Name), Cause: connErr}
+}
+
+// NeedsToken reports whether sc has no credential and a login can't get it one: its host, such as GitHub's, doesn't
+// let mini register, and the user hasn't set up their own OAuth app.
+func NeedsToken(sc config.ServerConfig) bool {
+	hasOwnApp := sc.Auth != nil && sc.Auth.ClientID != ""
+	sendsCredential := !sc.UsesOAuthLogin() && (sc.Auth != nil || len(sc.Headers) > 0)
+	if hasOwnApp || sendsCredential {
+		return false
+	}
+	known, err := catalog.Load()
+	return err == nil && slices.ContainsFunc(known.Entries, func(entry catalog.Entry) bool {
+		return entry.Auth == catalog.AuthToken && catalog.Host(entry.URL) == catalog.Host(sc.URL)
+	})
+}
+
+func TokenStep(serverName, file string) string {
+	return fmt.Sprintf("%s needs a token; add it to %s as %s shows", serverName, file, loginsDocsURL)
+}
+
+// TokenStepForAgent never invites the token into the chat, where it would stay in the conversation.
+func TokenStepForAgent(serverName, file string) string {
+	return fmt.Sprintf(
+		"server %q needs a token, and logging in can't replace it. Ask the user to add one to %s as %s shows; "+
+			"mini connects within seconds of the save. Never ask for the token in chat.",
+		serverName, file, loginsDocsURL)
 }
