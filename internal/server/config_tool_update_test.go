@@ -56,8 +56,8 @@ projections:
 `)
 
 	reply := tr.mustConfig(`{"action":"update_config","server":"tracker","tools":{
-		"tracker__create_issue":{"permission":"disabled"},
-		"delete_issue":{"permission":"enabled"},
+		"create_issue":{"permission":"disabled"},
+		"tracker__delete_issue":{"permission":"enabled"},
 		"list_issues":{"permission":"enabled","projection":{"exclude":["body"]}}}}`)
 
 	tr.assertJSON("reply", reply, `{"ok":true,"server":"tracker","tools":{
@@ -115,10 +115,12 @@ func TestUpdateConfig_keepingNewToolsOffLeavesTodaysToolsAsTheyAre(t *testing.T)
 	tr := newTracker(t, "command: fake\npermissions: {tools: {delete_issue: disabled}}\n")
 
 	reply := tr.mustConfig(`{"action":"update_config","server":"tracker","new_tools":"disabled",
-		"tools":{"create_issue":{"permission":"disabled"},"list_issues":{"permission":"enabled"}}}`)
+		"tools":{"create_issue":{"permission":"disabled"},"delete_issue":{"permission":"disabled"},
+			"list_issues":{"permission":"enabled"}}}`)
 
 	tr.assertJSON("reply", reply, `{"ok":true,"server":"tracker","new_tools":"disabled","tools":{
 		"create_issue":{"permission":"disabled","read_only":false},
+		"delete_issue":{"permission":"disabled"},
 		"list_issues":{"permission":"enabled","read_only":true}}}`)
 	tr.assertServes("list_issues")
 }

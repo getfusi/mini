@@ -108,10 +108,8 @@ func TestConfigStatus_aServerStillUnconnectedWhenItsWindowEndsIsDelayed(t *testi
 			url, _ := gatedUpstream(t)
 			return url
 		}, wantReason: "mini status"},
-		{name: "nothing listening", upstreamURL: func(t *testing.T) string {
-			closed := httptest.NewServer(nil)
-			closed.Close()
-			return closed.URL
+		{name: "nothing listening", upstreamURL: func(*testing.T) string {
+			return "http://127.0.0.1:1/mcp"
 		}, hasFailed: true, wantReason: "Nothing is answering at http://127.0.0.1"},
 		{name: "failing in the server's own words", upstreamURL: func(t *testing.T) string {
 			return mcptest.NewHTTP(t, mcptest.Upstream{Methods: map[string]mcptest.Method{

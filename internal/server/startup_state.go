@@ -98,13 +98,12 @@ func commandNotOnPath(sc config.ServerConfig, connectErr error) string {
 	return ""
 }
 
-// plainProblem drops any error not in mini's own words, because agents read it and a server's text could instruct them.
 func plainProblem(connectErr error) string {
 	var plain *invoke.PlainError
 	if errors.As(connectErr, &plain) {
 		return plain.Msg
 	}
-	return ""
+	return "" // leave out a server's own text, because agents read this and it could instruct them
 }
 
 func (u *upstreamServer) windowEnd() time.Time { return u.holdStartedAt.Add(startupHold) }
@@ -169,7 +168,7 @@ func (s *Server) classifyStartup(upstreams []*upstreamServer) (map[string]*upstr
 	return ready, report
 }
 
-// Agents read these, so they never include an upstream error's own text: it can hold credentials.
+// Agents read these, so leave out an upstream error's own text: it can hold credentials.
 func (st startupState) reason(name string) string {
 	switch status := st.status.(type) {
 	case connectedStatus:

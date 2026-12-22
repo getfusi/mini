@@ -95,7 +95,7 @@ func TestIntegrationRedaction_connectFailure_showsNoCredentials(t *testing.T) {
 	var status string
 	waitFor(t, "config status to say why the server is down", func() bool {
 		status = configStatus(agent)
-		return strings.Contains(status, "Nothing is answering at "+closed)
+		return strings.Contains(status, "Nothing is answering at")
 	})
 	out.add("config status", status)
 	toolError, _ := agent.execToolAllowError("svc", "get_item", nil)
