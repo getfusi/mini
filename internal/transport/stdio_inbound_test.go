@@ -4,11 +4,14 @@ package transport
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -23,6 +26,29 @@ func TestHandleMessage_deliversToWaiter(t *testing.T) {
 
 	if resp := testutil.WaitForReceive(t, ch, "the response"); resp.Error != nil {
 		t.Errorf("unexpected error: %v", resp.Error)
+	}
+}
+
+func TestHandleMessage_ignoresAResponseWhoseIDMiniCannotHaveSent(t *testing.T) {
+	for _, id := range []string{`{"secret":1}`, `["secret"]`, `"secret"`, `true`, `7.9`} {
+		t.Run(id, func(t *testing.T) {
+			conn, serverW, _ := makePipeConn(t)
+			var logged bytes.Buffer
+			conn.logger = slog.New(slog.NewTextHandler(&logged, nil))
+			call := conn.pending.register(7)
+			next := conn.pending.register(8)
+
+			fmt.Fprintf(serverW, `{"jsonrpc":"2.0","id":%s,"result":{"text":"secret"}}`+"\n", id)
+			sendResponse(serverW, 8, "pong")
+
+			testutil.WaitForReceive(t, next, "the response after the one with id "+id)
+			if len(call) != 0 {
+				t.Errorf("the response with id %s answered call 7", id)
+			}
+			if got := logged.String(); !strings.Contains(got, "ignored") || strings.Contains(got, "secret") {
+				t.Errorf("log = %q, want a line that says it was ignored, without its content", got)
+			}
+		})
 	}
 }
 

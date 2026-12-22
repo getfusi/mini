@@ -19,16 +19,6 @@ func TestPendingMap_registerAndDeliver(t *testing.T) {
 	}
 }
 
-func TestPendingMap_float64IdNormalizedToInt64(t *testing.T) {
-	p := newPendingMap()
-	ch := p.register(42)
-	p.deliver(float64(42), &Response{Result: []byte(`"hit"`)})
-
-	if got := testutil.WaitForReceive(t, ch, "the delivery"); string(got.Result) != `"hit"` {
-		t.Errorf("unexpected result: %s", got.Result)
-	}
-}
-
 func TestPendingMap_removePreventsDelivery(t *testing.T) {
 	p := newPendingMap()
 	ch := p.register(7)

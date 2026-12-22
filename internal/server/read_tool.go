@@ -7,12 +7,16 @@ import (
 	"fmt"
 	"io/fs"
 	"strings"
+	"time"
 
+	"github.com/getfusi/mini/internal/clock"
 	"github.com/getfusi/mini/internal/jq"
 	"github.com/getfusi/mini/internal/projection"
 	"github.com/getfusi/mini/internal/response"
 	"github.com/getfusi/mini/internal/toolresult"
 )
+
+const readFilterTimeout = 5 * time.Second
 
 func (s *Server) handleRead(ctx context.Context, raw json.RawMessage) (any, error) {
 	key, filter, err := parseReadArgs(raw)
@@ -26,7 +30,17 @@ func (s *Server) handleRead(ctx context.Context, raw json.RawMessage) (any, erro
 	if filter == "" {
 		return s.capStoredResponse(key, b)
 	}
-	out, err := jq.Eval(ctx, b, filter)
+	return s.filterStoredResponse(ctx, b, filter)
+}
+
+func (s *Server) filterStoredResponse(ctx context.Context, stored []byte, filter string) (any, error) {
+	filterCtx, cancel := clock.WithTimeout(ctx, s.clock, readFilterTimeout)
+	defer cancel()
+	out, err := jq.Eval(filterCtx, stored, filter)
+	if err != nil && filterCtx.Err() != nil && ctx.Err() == nil {
+		return nil, fmt.Errorf("%w: read filter took longer than %v; use a simpler filter, such as .items[0].body",
+			errInvalidParams, readFilterTimeout)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("%w: read filter: %w", errInvalidParams, err)
 	}

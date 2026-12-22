@@ -17,9 +17,34 @@ const (
 
 // Eval runs a jq filter against JSON data. Multiple results are newline-separated.
 // Numbers are preserved at full precision; HTML-special characters (<, >, &) are not escaped.
-// Output is capped at 4 MB / 10 000 results; context deadline bounds evaluation time.
+// Output is capped at 4 MB / 10 000 results, and Eval returns as soon as ctx ends.
 // A value larger than that is read in slices, such as .body[0:100000] and then .body[100000:200000].
 func Eval(ctx context.Context, data []byte, filter string) (string, error) {
+	type result struct {
+		out string
+		err error
+	}
+	done := make(chan result, 1)
+	// gojq checks ctx only between steps, and one step, such as gsub on a long text, can run for minutes.
+	go func() {
+		var r result
+		defer func() {
+			if p := recover(); p != nil {
+				r.err = fmt.Errorf("jq: the filter crashed: %v", p)
+			}
+			done <- r
+		}()
+		r.out, r.err = eval(ctx, data, filter)
+	}()
+	select {
+	case <-ctx.Done():
+		return "", ctx.Err()
+	case r := <-done:
+		return r.out, r.err
+	}
+}
+
+func eval(ctx context.Context, data []byte, filter string) (string, error) {
 	q, err := gojq.Parse(filter)
 	if err != nil {
 		return "", fmt.Errorf("invalid jq filter %q: %w", filter, err)
