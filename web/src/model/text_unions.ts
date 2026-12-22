@@ -1,5 +1,5 @@
 import { isSchema, type JSONSchema } from "./schema.ts";
-import { isArray, isObject } from "./util.ts";
+import { isArray, isObject, parseExactJSON } from "./util.ts";
 
 export type OtherType = "array" | "object" | "number" | "integer" | "boolean";
 
@@ -62,7 +62,7 @@ export function textUnionText(value: unknown, others: readonly OtherType[]): str
 
 function jsonValue(text: string): unknown {
   try {
-    return JSON.parse(text) as unknown;
+    return parseExactJSON(text);
   } catch {
     return undefined;
   }

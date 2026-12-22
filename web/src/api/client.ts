@@ -1,4 +1,4 @@
-import { field, isServerName, text } from "../model/util.ts";
+import { field, isServerName, parseExactJSON, text } from "../model/util.ts";
 import type { ApplyRequest, CallRequest, CallResult, ServerView, Session } from "./types.ts";
 
 const BEARER_KEY = "mini-bearer";
@@ -70,10 +70,13 @@ async function request<Reply>(path: string, init: Request = {}): Promise<Reply> 
   const resp = await fetch(path, { ...init, headers: { ...init.headers, Authorization: "Bearer " + bearer } });
   if (resp.status === 401) throw new APIError({ error: "session_expired" });
   // A cancelled call can abort while its body arrives; that must stay a cancel, not an empty reply.
-  const body: unknown = await resp.json().catch((err: unknown) => {
-    if (field(err, "name") === "AbortError") throw err;
-    return null;
-  });
+  const body: unknown = await resp
+    .text()
+    .then(parseExactJSON)
+    .catch((err: unknown) => {
+      if (field(err, "name") === "AbortError") throw err;
+      return null;
+    });
   if (!resp.ok) throw new APIError(body);
   return replyOf<Reply>(body);
 }

@@ -3,7 +3,7 @@ import { message, type Message } from "./message.ts";
 import { isSchema, orderedProperties, resolveRef } from "./schema.ts";
 import type { CallResult } from "../api/types.ts";
 import { textUnionHint, textUnionText, textUnionTypes, textUnionValue, type OtherType } from "./text_unions.ts";
-import { field, isArray, isObject, text } from "./util.ts";
+import { field, isArray, isNumber, isObject, parseExactJSON, text } from "./util.ts";
 
 export type ConfirmLevel = "none" | "confirm" | "strong";
 
@@ -129,12 +129,12 @@ function parseNumber(kind: "number" | "integer", text: string): Parsed {
   const n = Number(text);
   if (text.trim() === "" || !Number.isFinite(n)) return { error: "Enter a number." };
   if (kind === "integer" && !Number.isInteger(n)) return { error: "Enter a whole number." };
-  return { value: n };
+  return { value: parseJSON(text) ?? n };
 }
 
 function parseJSONInput(text: string): Parsed {
   try {
-    return { value: JSON.parse(text) as unknown };
+    return { value: parseExactJSON(text) };
   } catch {
     return { error: "This isn't valid JSON." };
   }
@@ -167,8 +167,9 @@ export function inputsFrom(schema: unknown, args: unknown): { inputs: Inputs; ex
 // null means the field can't hold it.
 const FIELD_TEXT: Record<InputKind, (value: unknown, prop: unknown) => string | null> = {
   string: (value) => (typeof value === "string" ? value : null),
-  number: (value) => (typeof value === "number" ? String(value) : null),
-  integer: (value) => (typeof value === "number" && Number.isInteger(value) ? String(value) : null),
+  number: (value) => (isNumber(value) ? JSON.stringify(value) : null),
+  integer: (value) =>
+    isNumber(value) && Number.isInteger(Number(JSON.stringify(value))) ? JSON.stringify(value) : null,
   boolean: (value) => (typeof value === "boolean" ? String(value) : null),
   enum: (value, prop) => (enumIndex(prop, value) >= 0 ? String(enumIndex(prop, value)) : null),
   lines: (value) => (isLines(value) ? value.join("\n") : null),
@@ -219,7 +220,7 @@ export function planCall(annotations: unknown, collected: Collected): CallPlan {
 export function parseArgumentsJSON(text: string): { args: Args } | { error: string } {
   if (text.trim() === "") return { args: {} };
   try {
-    const args: unknown = JSON.parse(text);
+    const args = parseExactJSON(text);
     if (isObject(args)) return { args };
   } catch {
     return { error: "This isn't valid JSON." };
@@ -287,7 +288,7 @@ function blockPart(block: unknown): ResultPart {
 
 function parseJSON(text: string): unknown {
   try {
-    return JSON.parse(text) as unknown;
+    return parseExactJSON(text);
   } catch {
     return undefined;
   }
