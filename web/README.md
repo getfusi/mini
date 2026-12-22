@@ -52,7 +52,7 @@ src/
   app.tsx     App: the session, then the ServerPage for its one server
   api/        fetch client and the wire types, held to Go's JSON by wire.test.ts
   model/      the page's logic as plain TypeScript: status copy, listing, permission edits, Try it
-  hooks/      state and effects: polling, the permission editor, the list's view, tool runs, page-wide keys
+  hooks/      state and effects: polling, the permission editor, the list's view, tool runs, the copy button, page-wide keys
   views/      components; server_page.tsx wires the hooks to them
   testing/    test setup, a fake mini (fake_api.ts) and helpers that render the whole page
 e2e/          Playwright smoke tests against the real mini and a fake MCP server
