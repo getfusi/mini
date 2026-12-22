@@ -179,6 +179,8 @@ func writeServerView(w http.ResponseWriter, r serverReply) {
 	case errors.Is(err, ErrNotConnected):
 		writeError(w, apiError{http.StatusConflict, "not_connected", name +
 			" isn't connected, so mini can't check its tools and nothing was saved. Apply again once it connects."})
+	case errors.Is(err, ErrFileHasMistake):
+		writeError(w, apiError{http.StatusUnprocessableEntity, "file_has_mistake", mistakeRemedy(name)})
 	case errors.Is(err, ErrCannotSave):
 		writeError(w, apiError{http.StatusUnprocessableEntity, "cannot_save", err.Error()})
 	case err != nil:
@@ -186,6 +188,10 @@ func writeServerView(w http.ResponseWriter, r serverReply) {
 	default:
 		writeJSON(w, http.StatusOK, view.withDefaults())
 	}
+}
+
+func mistakeRemedy(server string) string {
+	return "Fix " + server + ".yaml first; nothing was saved."
 }
 
 func (v ServerView) withDefaults() ServerView {

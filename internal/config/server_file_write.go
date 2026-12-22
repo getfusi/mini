@@ -58,6 +58,8 @@ var errSharedSettings = errors.New(
 	"these settings can't be changed on their own, because the file uses a YAML anchor or merge key",
 )
 
+var ErrServerFileInvalid = errors.New("the server file does not load")
+
 // EditServerFile returns the settings as saved, which is current itself when nothing changed. change runs again if the
 // file changes meanwhile, so it must not have side effects.
 func EditServerFile(
@@ -71,7 +73,7 @@ func EditServerFile(
 	_, err = fileio.EditFile(fileio.EditParams{Path: path, Edit: func(data []byte) ([]byte, error) {
 		current, loadErr := parseValidServerFile(path, data)
 		if loadErr != nil {
-			return nil, fmt.Errorf("the server file does not load: %w", loadErr)
+			return nil, fmt.Errorf("%w: %w", ErrServerFileInvalid, loadErr)
 		}
 		c, changeErr := change(current)
 		if changeErr != nil {

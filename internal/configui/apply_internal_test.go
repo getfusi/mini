@@ -54,6 +54,7 @@ func TestApply_aRefusedSaveTellsTheClientAndTheUserWhy(t *testing.T) {
 		code, message string
 	}{
 		"locked": {http.StatusUnprocessableEntity, "cannot_save", "locked.yaml"},
+		"broken": {http.StatusUnprocessableEntity, "file_has_mistake", `"Fix broken.yaml first; nothing was saved."`},
 		"stale":  {http.StatusConflict, "changed_since_load", "stale's tool settings changed outside this page"},
 		"offline": {
 			http.StatusConflict,

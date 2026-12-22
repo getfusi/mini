@@ -68,12 +68,14 @@ func (s *Server) savePermissions(name string, req configui.ApplyRequest) error {
 		return err
 	case errors.Is(err, fs.ErrNotExist):
 		return configui.ErrUnknownServer
+	case errors.Is(err, config.ErrServerFileInvalid):
+		return configui.ErrFileHasMistake
 	}
 	return fmt.Errorf("%w %s: %w", configui.ErrCannotSave, config.ServerPath(s.configDir, name), err)
 }
 
 func (s *Server) describeSavedSettings(view *configui.ServerView) {
-	// Read the file, not what is applied now, because the file is what Apply changes.
+	// Show the file's settings over the ones in use, because the file is what Apply changes.
 	sc, found, err := config.LookupServer(s.configDir, view.Name)
 	if err != nil && s.isKnownServer(view.Name) {
 		view.ConfigProblem = &configui.ConfigProblem{Detail: problemDetail(view.ConfigFile, err), UsesPrevious: true}
@@ -81,9 +83,7 @@ func (s *Server) describeSavedSettings(view *configui.ServerView) {
 	if err != nil || !found {
 		return
 	}
-	if sc.Permissions != nil {
-		view.Permissions = *sc.Permissions
-	}
+	view.Permissions = sc.Permissions.Updated(config.PermissionsUpdate{})
 	for i := range view.Tools {
 		view.Tools[i].Permission = sc.Permissions.For(view.Tools[i].Name)
 	}
@@ -136,6 +136,7 @@ func (s *Server) configPageView(name string, withTools bool) (configui.ServerVie
 func (u *upstreamServer) describeForConfigPage(view *configui.ServerView, now time.Time, withTools bool) {
 	u.mu.RLock()
 	defer u.mu.RUnlock()
+	view.Permissions = u.appliedPermissions.Updated(config.PermissionsUpdate{})
 	switch status := u.startupStateLocked(now).status.(type) {
 	case connectedStatus:
 		view.State = configui.StateReady
