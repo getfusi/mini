@@ -10,8 +10,7 @@ func NewSessionID() string {
 	return uuid.NewV4().String()
 }
 
-// callID reports false for an id mini can't have sent, since it numbers its calls with whole numbers.
 func callID(id any) (int64, bool) {
-	number, ok := id.(float64) // how encoding/json decodes any number
+	number, ok := id.(float64)
 	return int64(number), ok && number == math.Trunc(number)
 }

@@ -84,6 +84,7 @@ func newServer(p serverInitParams) *Server {
 		startupChanged:   newBroadcast(),
 		stopWaiting:      make(chan struct{}),
 		projections:      newServerProjections(p.Projections),
+		readFilters:      newFilterRunner(),
 		projDefaults:     projection.DefaultsFrom(p.Config),
 		logins:           newLogins(),
 		logger:           p.Logger,

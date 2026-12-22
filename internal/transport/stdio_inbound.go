@@ -49,7 +49,7 @@ func (c *StdioConnection) handleMessage(ctx context.Context, line []byte) {
 func (c *StdioConnection) handleResponse(resp *Response) {
 	id, ok := callID(resp.ID)
 	if !ok {
-		c.logger.Warn("ignored an upstream response whose id is not a whole number")
+		c.logger.Warn("ignored an upstream response whose id is not a whole number", "command", c.command.Command)
 		return
 	}
 	c.noteSubscriptionResponse(id, resp)

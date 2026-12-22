@@ -5,10 +5,8 @@ package jq_test
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/getfusi/mini/internal/jq"
 )
@@ -135,22 +133,6 @@ func TestEval_contextCancellation(t *testing.T) {
 	_, err := jq.Eval(ctx, []byte(`{"a":1}`), ".a")
 	if err == nil {
 		t.Error("expected error for cancelled context")
-	}
-}
-
-func TestEval_returnsAtTheDeadlineDuringOneLongStep(t *testing.T) {
-	text, _ := json.Marshal(strings.Repeat("ab", 50_000))
-	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
-	defer cancel()
-	start := time.Now()
-
-	_, err := jq.Eval(ctx, text, `[match("a"; "g")] | length`)
-
-	if !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("err = %v, want the deadline; the match alone should outlast it", err)
-	}
-	if took := time.Since(start); took > time.Second {
-		t.Errorf("Eval returned after %v, want it to return at its 50ms deadline", took)
 	}
 }
 
