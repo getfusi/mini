@@ -16,22 +16,24 @@ type headerParameter struct {
 	path []string
 }
 
-func (c *HTTPConnection) rebuildToolHeaders(tools []ToolDefinition) []ToolDefinition {
-	entries := make(map[string][]headerParameter, len(tools))
+func (c *HTTPConnection) recordToolHeaders(tools []ToolDefinition) []ToolDefinition {
 	valid := make([]ToolDefinition, 0, len(tools))
+	c.modernMu.Lock()
+	defer c.modernMu.Unlock()
+	if c.modernHeaders == nil {
+		c.modernHeaders = make(map[string][]headerParameter, len(tools))
+	}
 	for _, tool := range tools {
 		params, reason := parseHeaderParameters(tool.InputSchema)
 		if reason != "" {
 			slog.Warn("dropping tool with invalid x-mcp-header",
 				"server", c.serverName, "tool", tool.Name, "reason", reason)
+			delete(c.modernHeaders, tool.Name)
 			continue
 		}
-		entries[tool.Name] = params
+		c.modernHeaders[tool.Name] = params
 		valid = append(valid, tool)
 	}
-	c.modernMu.Lock()
-	c.modernHeaders = entries
-	c.modernMu.Unlock()
 	return valid
 }
 
@@ -44,7 +46,19 @@ func (c *HTTPConnection) ensureToolHeaders(ctx context.Context) error {
 	if listed {
 		return nil
 	}
-	_, err := c.ListTools(ctx)
+	return c.loadToolHeaders(ctx)
+}
+
+func (c *HTTPConnection) loadToolHeaders(ctx context.Context) error {
+	anyPage := false
+	_, err := paginateToolsList(ctx, func(ctx context.Context, cursor string) (toolsListPage, error) {
+		page, err := c.callToolsPage(ctx, cursor)
+		anyPage = anyPage || err == nil
+		return page, err
+	})
+	if anyPage {
+		return nil // a call needs only its own tool's headers, so a list that fails later must not stop it
+	}
 	return err
 }
 

@@ -289,7 +289,7 @@ func TestModernToolHeaderValidationDropsOnlyInvalidDefinitions(t *testing.T) {
 			"examples":[{"properties":{"tenant":{"type":"string","x-mcp-header":"Tenant"}}}]}}}`),
 	}
 	conn := &HTTPConnection{serverName: "test"}
-	got := conn.rebuildToolHeaders(tools)
+	got := conn.recordToolHeaders(tools)
 	want := []string{"valid after number", "valid with header", "header key in example data"}
 	if len(got) != len(want) {
 		t.Fatalf("valid tool count = %d, want %d", len(got), len(want))
@@ -359,22 +359,20 @@ func TestModernLegacyAnnotatedToolsKeepLegacyWireShape(t *testing.T) {
 
 const ownerHeaderSchema = `{"type":"object","properties":{"owner":{"type":"string","x-mcp-header":"Owner"}}}`
 
-func TestModernPartialListingStillSendsToolHeaders(t *testing.T) {
-	callHeaders := make(chan http.Header, 1)
-	server := newModernServer(t, modernUpstream{Handle: failSecondToolsPage(t, callHeaders)})
-	conn := mustHTTPConn(t, HTTPConnectionConfig{URL: server.URL})
-	if toolList, err := conn.ListTools(t.Context()); err != nil || len(toolList.Tools) != 1 {
-		t.Fatalf("ListTools = %v, %v; want the first page's tool", toolList.Tools, err)
-	}
-	if _, err := conn.Call(
-		t.Context(),
-		"tools/call",
-		json.RawMessage(`{"name":"x","arguments":{"owner":"octo"}}`),
-	); err != nil {
-		t.Fatal(err)
-	}
-	if got := (<-callHeaders).Get("Mcp-Param-Owner"); got != "octo" {
-		t.Fatalf("Mcp-Param-Owner = %q after a partial listing, want octo", got)
+func TestModernCallGoesThroughWhenALaterToolsPageFails(t *testing.T) {
+	for tool, wantOwner := range map[string]string{"x": "octo", "on-the-failed-page": ""} {
+		t.Run(tool, func(t *testing.T) {
+			callHeaders := make(chan http.Header, 1)
+			server := newModernServer(t, modernUpstream{Handle: failSecondToolsPage(t, callHeaders)})
+			conn := mustHTTPConn(t, HTTPConnectionConfig{URL: server.URL})
+			params := json.RawMessage(`{"name":"` + tool + `","arguments":{"owner":"octo"}}`)
+			if _, err := conn.Call(t.Context(), "tools/call", params); err != nil {
+				t.Fatal(err)
+			}
+			if got := (<-callHeaders).Get("Mcp-Param-Owner"); got != wantOwner {
+				t.Fatalf("Mcp-Param-Owner = %q, want %q", got, wantOwner)
+			}
+		})
 	}
 }
 

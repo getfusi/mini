@@ -102,14 +102,24 @@ func TestToolListRefresherNotificationDuringAPassKeepsTheListStale(t *testing.T)
 	}
 }
 
-func TestToolListRefresherNotificationLeavesAnUnmanagedListUnmanaged(t *testing.T) {
+func TestToolListRefresherRetriesAnUnmanagedListAfterAFailedRefresh(t *testing.T) {
+	now := time.Unix(100, 0)
 	starts := 0
 	r := toolListRefresher{startWorker: func() bool { starts++; return true }}
 	r.request()
 	r.next()
 	r.next()
-	if !isClosed(r.refreshIfStale(time.Unix(100, 0))) || starts != 1 {
-		t.Fatal("a reader of an unmanaged list started a refresh or waited")
+	if starts != 1 {
+		t.Fatalf("a failed refresh started %d more workers by itself, want none", starts-1)
+	}
+	if isClosed(r.refreshIfStale(now)) || starts != 2 {
+		t.Fatal("the next reader after a failed refresh started no retry")
+	}
+	r.next()
+	r.published(transport.Freshness{})
+	r.next()
+	if !isClosed(r.refreshIfStale(now)) || starts != 2 {
+		t.Fatal("a reader after a successful retry started a refresh or waited")
 	}
 }
 

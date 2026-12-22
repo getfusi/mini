@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -85,25 +86,39 @@ func TestPaginateToolsList_threePages(t *testing.T) {
 	}
 }
 
-func TestPaginateToolsList_maxPagesReached(t *testing.T) {
-	calls := 0
-	callPage := func(_ context.Context, cursor string) (toolsListPage, error) {
-		calls++
-		nextCursor := "page" + string(rune('0'+calls))
-		return toolsListPage{
-			Tools:      []ToolDefinition{makeTool("t")},
-			NextCursor: nextCursor,
-		}, nil
-	}
-	got, err := paginateToolsList(context.Background(), callPage)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if calls != maxToolsListPages {
-		t.Errorf("expected %d calls, got %d", maxToolsListPages, calls)
-	}
-	if len(got.Tools) != maxToolsListPages {
-		t.Errorf("expected %d tools, got %d", maxToolsListPages, len(got.Tools))
+func TestPaginateToolsList_limits(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		pages        int
+		toolsPerPage int
+		wantErr      string
+	}{
+		{name: "1000 tools", pages: 10, toolsPerPage: 100},
+		{name: "1001 tools", pages: 91, toolsPerPage: 11, wantErr: "offers more than 1000 tools, the most mini supports"},
+		{name: "100 pages", pages: 100, toolsPerPage: 1},
+		{name: "101 pages", pages: 101, toolsPerPage: 1, wantErr: "couldn't get the full tool list: it runs past 100 pages"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			callPage := func(context.Context, string) (toolsListPage, error) {
+				calls++
+				page := toolsListPage{Tools: make([]ToolDefinition, tc.toolsPerPage)}
+				if calls < tc.pages {
+					page.NextCursor = strconv.Itoa(calls)
+				}
+				return page, nil
+			}
+			got, err := paginateToolsList(context.Background(), callPage)
+			if tc.wantErr != "" {
+				if err == nil || err.Error() != tc.wantErr || got.Tools != nil {
+					t.Fatalf("listing = %d tools, %v; want no tools and %q", len(got.Tools), err, tc.wantErr)
+				}
+				return
+			}
+			if want := tc.pages * tc.toolsPerPage; err != nil || len(got.Tools) != want {
+				t.Fatalf("listing = %d tools, %v; want all %d", len(got.Tools), err, want)
+			}
+		})
 	}
 }
 
@@ -169,11 +184,11 @@ func TestPaginateToolsList_errorOnSubsequentPage(t *testing.T) {
 		return toolsListPage{}, sentinel
 	}
 	got, err := paginateToolsList(context.Background(), callPage)
-	if err != nil {
-		t.Errorf("expected nil error, got %v", err)
+	if !errors.Is(err, sentinel) || !errors.Is(err, ErrToolListCutShort) {
+		t.Errorf("error = %v, want page 2's failure marked as a list cut short", err)
 	}
-	if want := []string{"a"}; !slices.Equal(toolNames(got.Tools), want) {
-		t.Errorf("tools: got %v, want %v", toolNames(got.Tools), want)
+	if got.Tools != nil {
+		t.Errorf("tools = %v, want none from a listing that failed", toolNames(got.Tools))
 	}
 }
 
@@ -191,22 +206,6 @@ func TestPaginateToolsList_contextCancellation(t *testing.T) {
 	_, err := paginateToolsList(ctx, callPage)
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("expected context.Canceled, got %v", err)
-	}
-}
-
-func TestPaginationReturnsOnlyVerifiedEarlierPages(t *testing.T) {
-	page := 0
-	first := json.RawMessage(`{"tools":[{"name":"verified","inputSchema":{}}],"nextCursor":"next"}`)
-	second := json.RawMessage(`{"resultType":"future","tools":[{"name":"invalid","inputSchema":{}}]}`)
-	got, err := paginateToolsList(context.Background(), func(context.Context, string) (toolsListPage, error) {
-		page++
-		if page == 1 {
-			return decodeToolsListPage(first, time.Time{}, "")
-		}
-		return decodeToolsListPage(second, time.Time{}, "")
-	})
-	if err != nil || !slices.Equal(toolNames(got.Tools), []string{"verified"}) {
-		t.Fatalf("pagination = %v, %v; want only verified first page", toolNames(got.Tools), err)
 	}
 }
 
@@ -247,24 +246,18 @@ func TestToolsListFreshnessAcrossPages(t *testing.T) {
 	freshFor := func(seconds int) Freshness {
 		return Freshness{managed: true, until: base.Add(time.Duration(seconds) * time.Second)}
 	}
-	expired := Freshness{managed: true}
 	page := func(next string, freshness Freshness) toolsListPage {
 		return toolsListPage{Tools: []ToolDefinition{{Name: "kept"}}, NextCursor: next, freshness: freshness}
 	}
-	everyPageContinues := func(call int) toolsListPage { return page(string(rune('a'+call)), freshFor(1)) }
 	for _, tc := range []struct {
 		name  string
 		pages []toolsListPage
-		after func(call int) toolsListPage
 		want  Freshness
 	}{
 		{name: "earliest page wins", pages: []toolsListPage{page("b", freshFor(2)), page("", freshFor(1))}, want: freshFor(1)},
 		{name: "empty list", pages: []toolsListPage{{freshness: freshFor(1)}}, want: freshFor(1)},
-		{name: "later page fails", pages: []toolsListPage{page("b", freshFor(1))}, want: expired},
-		{name: "duplicate cursor", pages: []toolsListPage{page("b", freshFor(1)), page("b", freshFor(1))}, want: expired},
-		{name: "page cap", after: everyPageContinues, want: expired},
+		{name: "duplicate cursor", pages: []toolsListPage{page("b", freshFor(1)), page("b", freshFor(1))}, want: freshFor(1)},
 		{name: "legacy page", pages: []toolsListPage{page("b", freshFor(1)), page("", Freshness{})}},
-		{name: "legacy then failure", pages: []toolsListPage{page("b", Freshness{})}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			calls := 0
@@ -272,14 +265,7 @@ func TestToolsListFreshnessAcrossPages(t *testing.T) {
 				context.Background(),
 				func(context.Context, string) (toolsListPage, error) {
 					calls++
-					switch {
-					case tc.after != nil:
-						return tc.after(calls), nil
-					case calls > len(tc.pages):
-						return toolsListPage{}, errors.New("page failed")
-					default:
-						return tc.pages[calls-1], nil
-					}
+					return tc.pages[calls-1], nil
 				},
 			)
 			if err != nil || toolList.Freshness != tc.want {
@@ -354,13 +340,13 @@ func TestToolsListHTTPKeepsRequestEraAcrossReset(t *testing.T) {
 func TestFreshnessStaleAndExpire(t *testing.T) {
 	now := time.Unix(100, 0)
 	managed := Freshness{managed: true, until: now.Add(time.Second)}
-	if (Freshness{}).Stale(now.Add(time.Hour)) || (Freshness{}).Expire() != (Freshness{}) {
-		t.Fatal("an unmanaged list became stale")
+	if (Freshness{}).Stale(now.Add(time.Hour)) {
+		t.Fatal("an unmanaged list became stale on its own")
 	}
 	if managed.Stale(now) || !managed.Stale(now.Add(time.Second)) {
 		t.Fatal("a managed list was stale before its deadline or fresh at it")
 	}
-	if !managed.Expire().Stale(now) {
+	if !managed.Expire().Stale(now) || !(Freshness{}).Expire().Stale(now) {
 		t.Fatal("an expired list was still fresh")
 	}
 }

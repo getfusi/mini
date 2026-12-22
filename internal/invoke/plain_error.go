@@ -33,6 +33,9 @@ func PlainConnectError(url string, err error) error {
 		return err
 	}
 	if msg := plainReason(transport.DisplayURL(url), err); msg != "" {
+		if errors.Is(err, transport.ErrToolListCutShort) {
+			msg = "Couldn't get the full tool list. " + msg
+		}
 		return &PlainError{Msg: msg, Err: err}
 	}
 	return transport.RedactedError(err)

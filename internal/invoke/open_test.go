@@ -5,6 +5,7 @@ package invoke_test
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -33,6 +34,40 @@ func TestOpen_handshakeTimeout_boundsDialAndList(t *testing.T) {
 				t.Errorf("Open = %v, want a handshake_timeout (5s) deadline", err)
 			}
 		})
+	}
+}
+
+func TestOpen_handshakeTimeout_coversAllPagesTogether(t *testing.T) {
+	handshakeClock := clock.NewFake()
+	pages := 0
+	upstream := mcptest.NewHTTP(t, mcptest.Upstream{
+		Methods: map[string]mcptest.Method{"tools/list": func(mcptest.Request) mcptest.Reply {
+			pages++
+			handshakeClock.Advance(3 * time.Second)
+			if pages == 2 {
+				<-t.Context().Done()
+			}
+			return mcptest.Reply{Result: map[string]any{"tools": []mcptest.Tool{}, "nextCursor": strconv.Itoa(pages)}}
+		}},
+	})
+
+	_, _, err := invoke.Open(t.Context(), openParams(upstream, handshakeClock))
+
+	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "handshake_timeout (5s)") {
+		t.Errorf("Open = %v, want two 3s pages to exceed the one handshake_timeout (5s)", err)
+	}
+}
+
+func TestOpen_tooManyTools_namesTheServerAndTheLimit(t *testing.T) {
+	tools := make([]mcptest.Tool, 1001)
+	for i := range tools {
+		tools[i].Name = "tool" + strconv.Itoa(i)
+	}
+
+	_, _, err := invoke.Open(t.Context(), openParams(mcptest.NewHTTP(t, mcptest.Upstream{Tools: tools}), nil))
+
+	if want := "svc offers more than 1000 tools, the most mini supports."; err == nil || err.Error() != want {
+		t.Errorf("Open = %v, want %q", err, want)
 	}
 }
 
