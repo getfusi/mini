@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/configui"
 	"github.com/getfusi/mini/internal/daemon"
 	"github.com/getfusi/mini/internal/testutil"
@@ -16,6 +17,7 @@ func TestDaemonServerStatus_saysWhatTheRunningMiniNeeds(t *testing.T) {
 	const file = "/home/u/.mini/servers/svc.yaml"
 	cases := []struct {
 		name       string
+		url        string
 		view       configui.ServerView
 		want       []string
 		wantFailed bool
@@ -64,6 +66,13 @@ func TestDaemonServerStatus_saysWhatTheRunningMiniNeeds(t *testing.T) {
 			wantFailed: true,
 		},
 		{
+			name:       "needs a token, since GitHub doesn't let mini log in by itself",
+			url:        "https://api.githubcopilot.com/mcp/",
+			view:       configui.ServerView{State: configui.StateNeedsLogin, ConfigFile: file},
+			want:       []string{"svc needs a token; add it to " + file},
+			wantFailed: true,
+		},
+		{
 			name: "last connect error",
 			view: configui.ServerView{
 				State:     configui.StateConnecting,
@@ -82,14 +91,17 @@ func TestDaemonServerStatus_saysWhatTheRunningMiniNeeds(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			tc.view.Name = "svc"
-			text, failed := daemonServerStatus(tc.view)
+			row := daemonStatusRow(
+				config.ServerConfig{Name: "svc", URL: tc.url},
+				configui.StatusReport{Servers: []configui.ServerView{tc.view}},
+			)
 			for _, want := range tc.want {
-				if !strings.Contains(text, want) {
-					t.Errorf("status = %q, want it to mention %s", text, want)
+				if !strings.Contains(row.status, want) {
+					t.Errorf("status = %q, want it to mention %s", row.status, want)
 				}
 			}
-			if failed != tc.wantFailed {
-				t.Errorf("failed = %v, want %v", failed, tc.wantFailed)
+			if row.failed != tc.wantFailed {
+				t.Errorf("failed = %v, want %v", row.failed, tc.wantFailed)
 			}
 		})
 	}

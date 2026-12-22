@@ -63,6 +63,10 @@ func BeginLogin(ctx context.Context, sc config.ServerConfig, p BeginLoginParams)
 	resolved, resolveErr := resolveEndpoints(ctx, &sc, p)
 	if resolveErr != nil {
 		closeListeners(listeners)
+		var noRegistration *noSelfRegistrationError
+		if errors.As(resolveErr, &noRegistration) {
+			return nil, noRegistration
+		}
 		return nil, fmt.Errorf("resolve oauth endpoints: %w", resolveErr)
 	}
 	resolved.afterLogin = p.AfterLogin
