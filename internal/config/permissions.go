@@ -7,6 +7,13 @@ import (
 	"strings"
 )
 
+func (p *PermissionsConfig) OrDefault() PermissionsConfig {
+	if p == nil {
+		return PermissionsConfig{}
+	}
+	return *p
+}
+
 func (p *PermissionsConfig) ForNewTools() Permission {
 	if p == nil || p.NewTools == "" {
 		return PermissionEnabled

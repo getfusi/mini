@@ -60,7 +60,9 @@ test("a failed Apply keeps the changes and shows why", async () => {
   api.queue("/api/apply", apiError(409, "conflict", "mini won't rewrite linear.yaml"));
   await user.click(toolSwitch("get_team"));
   await user.click(applyButton());
-  expect((await screen.findByRole("alert")).textContent).toBe("mini won't rewrite linear.yaml");
+  await screen.findByRole("alert");
+  await pollNow(api);
+  expect(screen.getByRole("alert").textContent).toBe("mini won't rewrite linear.yaml");
   expect(toolSwitch("get_team").getAttribute("aria-checked")).toBe("false");
   expect(applyButton()).toBeTruthy();
 });

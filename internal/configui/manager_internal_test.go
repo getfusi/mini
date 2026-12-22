@@ -31,9 +31,6 @@ func (b fakeBackend) Server(name string) (ServerView, error) {
 	return view, nil
 }
 
-// ApplyPermissions refuses the servers named "broken", as a file with a mistake would, "locked", as a file mini can't
-// rewrite would, "stale", as a file that changed since the page loaded would, and "offline", as a server that hasn't
-// connected would.
 func (b fakeBackend) ApplyPermissions(name string, req ApplyRequest) (ServerView, error) {
 	view, ok := b[name]
 	switch {
