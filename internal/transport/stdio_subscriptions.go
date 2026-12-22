@@ -180,11 +180,10 @@ func (c *StdioConnection) cancelSubscription(raw json.RawMessage) bool {
 	return true
 }
 
-func (c *StdioConnection) noteSubscriptionResponse(response *Response) {
+func (c *StdioConnection) noteSubscriptionResponse(id int64, response *Response) {
 	c.listenMu.Lock()
 	subscription := c.listen
-	ends := subscription != nil && subscription.state != listenEnded &&
-		normalizeID(response.ID) == subscription.requestID
+	ends := subscription != nil && subscription.state != listenEnded && id == subscription.requestID
 	wasActive := ends && subscription.endLocked()
 	c.listenMu.Unlock()
 	if wasActive && response.Error == nil {
