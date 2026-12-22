@@ -1,10 +1,8 @@
 package projection
 
 import (
-	"encoding/json"
 	"fmt"
 	"slices"
-	"strings"
 	"unicode/utf8"
 
 	"github.com/getfusi/mini/internal/config"
@@ -12,15 +10,19 @@ import (
 )
 
 type Truncation struct {
-	JQPath string `json:"path"` // e.g. .files[3].patch
-	Chars  int    `json:"chars,omitempty"`
-	Items  int    `json:"items,omitempty"`
+	JQPath  string `json:"path"` // e.g. .files[3].patch
+	Indexes []int  `json:"at,omitempty"`
+	Chars   int    `json:"chars,omitempty"`
+	Items   int    `json:"items,omitempty"`
 }
 
 type Result struct {
 	Summary      any
 	ExcludedKeys []string
 	Truncated    []Truncation
+	// LongStringsOutsideLists holds the paths of at most two kept strings longer than the default string limit
+	// that no list holds, when the doc text limit is on: a result's doc text is the only one there is.
+	LongStringsOutsideLists [][]string
 }
 
 // Deeper values are left as they are, uncut: each level copies its path, so projecting them would cost the square
@@ -28,21 +30,27 @@ type Result struct {
 const maxProjectedNesting = 128
 
 type projCtx struct {
-	cfg        *effectiveConfig
-	fieldDepth int
-	path       []string
-	steps      []config.ExcludeStep
-	excluded   *[]string
-	truncated  *[]Truncation
+	cfg         *effectiveConfig
+	fieldDepth  int
+	inList      bool
+	path        []string
+	isIndex     []bool
+	steps       []config.ExcludeStep
+	excluded    *[]string
+	truncated   *[]cut
+	longStrings *[][]string
 }
 
 func (c projCtx) child(segment string, step config.ExcludeStep, fieldDepthDelta int) projCtx {
 	child := projCtx{
-		cfg:        c.cfg,
-		fieldDepth: c.fieldDepth + fieldDepthDelta,
-		path:       append(slices.Clone(c.path), segment),
-		excluded:   c.excluded,
-		truncated:  c.truncated,
+		cfg:         c.cfg,
+		fieldDepth:  c.fieldDepth + fieldDepthDelta,
+		inList:      c.inList || step.Array,
+		path:        append(slices.Clone(c.path), segment),
+		isIndex:     append(slices.Clone(c.isIndex), step.Array),
+		excluded:    c.excluded,
+		truncated:   c.truncated,
+		longStrings: c.longStrings,
 	}
 	if len(c.cfg.exclude) > 0 {
 		child.steps = append(slices.Clone(c.steps), step)
@@ -52,103 +60,29 @@ func (c projCtx) child(segment string, step config.ExcludeStep, fieldDepthDelta 
 
 func (c projCtx) pastNestingBound() bool { return len(c.path) >= maxProjectedNesting }
 
-// Apply projects a parsed JSON value using the given config.
-// Falls back to defaults when cfg is nil.
-func Apply(value any, cfg *config.ProjectionConfig, defaults *Defaults) Result {
-	return apply(value, mergeWithDefaults(cfg, defaults))
+// Params is what Apply projects: Value under Config, with Defaults for whatever Config leaves unset.
+type Params struct {
+	Value    any
+	Config   *config.ProjectionConfig
+	Defaults *Defaults
+	DocText  *DocText
 }
 
-func ApplyWholeText(value any, cfg *config.ProjectionConfig, defaults *Defaults) Result {
-	effective := mergeWithDefaults(cfg, defaults)
-	effective.wholeText = wholeTextTargetOf(value, effective.defaultStringLimit)
-	return apply(value, effective)
-}
-
-// IsWholeText reports whether value is a bare string or a lone {"result": text} wrapper.
-func IsWholeText(value any) bool {
-	return wholeTextTargetOf(value, 0) != nil
-}
-
-// SoleLongText returns the index of the only length above limit, or -1 when none or several are.
-// Only a lone long text is the answer; each of several keeps the string limit.
-func SoleLongText(lengths []int, limit int) int {
-	sole := -1
-	for i, n := range lengths {
-		if n <= limit {
-			continue
-		}
-		if sole >= 0 {
-			return -1
-		}
-		sole = i
-	}
-	return sole
-}
-
-func wholeTextTargetOf(value any, limit int) *wholeTextTarget {
-	switch v := value.(type) {
-	case string:
-		return &wholeTextTarget{}
-	case map[string]any: // servers wrap a text return as {"result": text} in structuredContent
-		if _, isText := v["result"].(string); isText && len(v) == 1 {
-			return &wholeTextTarget{path: []string{"result"}}
-		}
-	case []any:
-		return soleLongBlock(v, limit)
-	}
-	return nil
-}
-
-func soleLongBlock(blocks []any, limit int) *wholeTextTarget {
-	var paths [][]string
-	var lengths []int
-	for i, block := range blocks {
-		path, text, ok := blockText(block, i)
-		if ok {
-			paths = append(paths, path)
-			lengths = append(lengths, utf8.RuneCountInString(text))
-		}
-	}
-	if sole := SoleLongText(lengths, limit); sole >= 0 {
-		return &wholeTextTarget{path: paths[sole]}
-	}
-	return nil
-}
-
-func blockText(block any, index int) (path []string, text string, ok bool) {
-	m, isMap := block.(map[string]any)
-	if !isMap {
-		return nil, "", false
-	}
-	at := fmt.Sprintf("[%d]", index)
-	switch m["type"] {
-	case "text":
-		text, ok = m["text"].(string)
-		path = []string{at, "text"}
-	case "resource":
-		resource, _ := m["resource"].(map[string]any)
-		text, ok = resource["text"].(string)
-		path = []string{at, "resource", "text"}
-	}
-	return path, text, ok && !json.Valid([]byte(strings.TrimSpace(text)))
-}
-
-func apply(value any, effective *effectiveConfig) Result {
+func Apply(p Params) Result {
+	effective := mergeWithDefaults(p.Config, p.Defaults)
+	effective.docText = p.DocText
 	var excluded []string
-	var truncated []Truncation
-	ctx := projCtx{cfg: effective, excluded: &excluded, truncated: &truncated}
-	summary := project(value, ctx)
+	var truncated []cut
+	var longStrings [][]string
+	ctx := projCtx{cfg: effective, excluded: &excluded, truncated: &truncated, longStrings: &longStrings}
+	summary := project(p.Value, ctx)
 	slices.Sort(excluded)
-	sortTruncated(truncated)
 	return Result{
-		Summary:      summary,
-		ExcludedKeys: collapseExcluded(excluded),
-		Truncated:    truncated,
+		Summary:                 summary,
+		ExcludedKeys:            collapseExcluded(excluded),
+		Truncated:               reportCuts(truncated),
+		LongStringsOutsideLists: longStrings,
 	}
-}
-
-func sortTruncated(truncated []Truncation) {
-	slices.SortFunc(truncated, func(a, b Truncation) int { return strings.Compare(a.JQPath, b.JQPath) })
 }
 
 func project(value any, ctx projCtx) any {
@@ -214,7 +148,10 @@ func projectNamedArray(arr []any, ctx projCtx, fieldName string) []any {
 		out[i] = project(v, ctx.child(fmt.Sprintf("[%d]", i), config.ExcludeStep{Array: true}, 0))
 	}
 	if len(arr) < original {
-		*ctx.truncated = append(*ctx.truncated, Truncation{JQPath: jq.FormatPath(ctx.path), Items: original - len(arr)})
+		*ctx.truncated = append(
+			*ctx.truncated,
+			cut{segments: ctx.path, isIndex: ctx.isIndex, items: original - len(arr)},
+		)
 	}
 	return out
 }
@@ -233,18 +170,20 @@ func projectString(s string, ctx projCtx, fieldName string) string {
 		s = StripMarkup(s)
 	}
 	limit := ctx.cfg.stringLimitFor(fieldName, ctx.path)
-	if limit > 0 {
-		runeCount := utf8.RuneCountInString(s)
-		if runeCount > limit {
-			cut := truncateAtBoundary(s, limit)
-			*ctx.truncated = append(
-				*ctx.truncated,
-				Truncation{JQPath: jq.FormatPath(ctx.path), Chars: runeCount - utf8.RuneCountInString(cut)},
-			)
-			return cut
-		}
+	if limit <= 0 && !ctx.cfg.docTextOn() {
+		return s
 	}
-	return s
+	runeCount := utf8.RuneCountInString(s)
+	ctx.noteLongString(runeCount)
+	if limit <= 0 || runeCount <= limit {
+		return s
+	}
+	kept := truncateAtBoundary(s, limit)
+	*ctx.truncated = append(
+		*ctx.truncated,
+		cut{segments: ctx.path, isIndex: ctx.isIndex, chars: runeCount - utf8.RuneCountInString(kept)},
+	)
+	return kept
 }
 
 func isIncluded(key string, includeOnly []string) bool { return slices.Contains(includeOnly, key) }

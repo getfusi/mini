@@ -46,8 +46,9 @@ func TestModernDiscoverToolsListAndCallWithoutInitialize(t *testing.T) {
 		t.Errorf("tools/list cache fields = %s", responses[2].Result)
 	}
 	discover := decodeResult[transport.DiscoverResult](t, responses[1])
+	tools := discover.Capabilities.Tools
 	if len(discover.SupportedVersions) == 0 || discover.Meta == nil || discover.Meta.ServerInfo.Name != "mini" ||
-		!discover.Capabilities.ToolsListChanged() {
+		tools == nil || !tools.ListChanged {
 		t.Errorf("incomplete discovery result: %s", responses[1].Result)
 	}
 }

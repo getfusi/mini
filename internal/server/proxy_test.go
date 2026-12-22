@@ -50,7 +50,7 @@ func TestProxy_Initialize_Instructions(t *testing.T) {
 	const want = "Results are the upstream server's own, trimmed where large: a trimmed result carries `__mini` " +
 		"(a key in the result object, the last element of a result list, or a final text block) with a `file` and the paths that were cut. " +
 		"To get cut data, call `read` with that `file` and a listed path as `filter`, or a jq filter " +
-		"built on it. Pass `__mini: {\"projection\": \"raw\"}` only from a script that must process the " +
+		"built on it; a path with `[]` lists the cut indexes in `at`, so read one item with `[N]` using an index from `at`. Pass `__mini: {\"projection\": \"raw\"}` only from a script that must process the " +
 		"whole result without a second call. Tool arguments are the upstream server's own; `__mini` is " +
 		"reserved."
 	if got := initResult["instructions"].(string); got != want {
@@ -77,7 +77,7 @@ func TestProxy_Call_NoProjection_DefaultStringLimitApplies(t *testing.T) {
 	cfg.DefaultStringLimit = 10
 	h := newProxyHarness(t, newTestServer(t, server.Params{Config: cfg}))
 	longVal := strings.Repeat("x", 800)
-	h.addUpstream("svc", textResult(`{"id":1,"body":"`+longVal+`"}`), "get_item")
+	h.addUpstream("svc", textResult(`{"id":1,"body":"`+longVal+`","title":"`+longVal+`"}`), "get_item")
 
 	if text := h.callText("svc__get_item", nil); strings.Contains(text, longVal) {
 		t.Errorf("expected DefaultStringLimit to truncate long string, but got full value in: %s", text)

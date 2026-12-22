@@ -12,6 +12,7 @@ import { signInOutcome } from "../model/server_status.ts";
 import { ApplyBar } from "./apply_bar.tsx";
 import { ByFusi } from "./by_fusi.tsx";
 import { ConfigureCard, ConfigureCardLoading } from "./configure_card.tsx";
+import { ConfigurePrompt } from "./configure_prompt.tsx";
 import { HeadingsAt } from "./headings.tsx";
 import { NewToolsSetting } from "./new_tools_setting.tsx";
 import { AbsentNote, DroppedNote } from "./permission_notes.tsx";
@@ -75,12 +76,13 @@ function ReadyServer({ name, greeted, fade, refresh, tools }: ReadyServerProps) 
   const sectionRef = useRef<HTMLElement>(null);
   const noteFocus = useFocusRecovery(sectionRef);
   const { server } = tools;
+  const loginRejected = server.login_revoked === true;
   return (
     <section class={fade === "card" ? "server fade-in" : "server"} ref={sectionRef} onFocusIn={noteFocus}>
       {layout === "page" && <ServerHeader server={server} />}
       {layout === "page" && <p class="purpose">{PURPOSE}</p>}
       {refresh}
-      {server.login_revoked === true && <StatusNotice server={server} />}
+      {loginRejected && <StatusNotice server={server} />}
       {layout === "page" ? (
         <HeadingsAt level={2}>
           <ToolsEditor {...tools} />
@@ -88,6 +90,7 @@ function ReadyServer({ name, greeted, fade, refresh, tools }: ReadyServerProps) 
       ) : (
         <ToolsCard tools={tools} open={layout === "open"} fadeContents={fade === "contents"} onReview={onReview} />
       )}
+      {!loginRejected && <ConfigurePrompt name={name} />}
     </section>
   );
 }

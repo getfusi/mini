@@ -303,9 +303,12 @@ func TestIntegrationProjection_globalDefaultsApply(t *testing.T) {
 	t.Parallel()
 	cfg := config.DefaultConfig()
 	cfg.DefaultStringLimit = 50
+	longField := strings.Repeat("x", 3000)
 	client := quickServerWith(t, quickServerParams{
-		Fixtures: map[string]string{"get_item": `{"id":1,"description":"` + strings.Repeat("x", 3000) + `"}`},
-		Config:   cfg,
+		Fixtures: map[string]string{
+			"get_item": `{"id":1,"description":"` + longField + `","summary":"` + longField + `"}`,
+		},
+		Config: cfg,
 	})
 
 	b, _ := json.Marshal(client.execResult("svc", "get_item", nil).Data)

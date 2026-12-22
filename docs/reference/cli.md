@@ -68,8 +68,9 @@ echo '{"repoName": "facebook/react"}' | mini call deepwiki read_wiki_structure -
 | Flag | Description |
 |---|---|
 | `-j, --json` | JSON output (projected envelope, default) |
-| `-r, --raw` | raw upstream response, no projection |
 | `-t, --toon` | TOON format (token-oriented object notation) |
+| `-r, --raw` | raw upstream response, no projection |
+| `--projection string` | try this projection (JSON) on this call instead of the saved one; saves nothing |
 
 ## mini cleanup
 

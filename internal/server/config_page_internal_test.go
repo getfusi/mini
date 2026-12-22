@@ -329,8 +329,9 @@ func TestConfigPageBackend_applyHidesForAgentsBeforeItRepliesWithoutAReconnect(t
 	srv.WaitForOpenLoops()
 	running := srv.upstreams.get("svc")
 
-	view, err := configPageBackend{srv}.ApplyVisibility("svc", configui.Permissions{
-		NewTools: configui.NewToolsVisible, Listed: []string{"echo", "gone"},
+	view, err := configPageBackend{srv}.ApplyVisibility("svc", configui.ApplyRequest{
+		Permissions: configui.Permissions{NewTools: configui.NewToolsVisible, Listed: []string{"echo", "gone"}},
+		Loaded:      nothingHidden,
 	})
 
 	if err != nil || srv.ToolCount("svc") != 0 || srv.upstreams.get("svc") != running {
@@ -349,8 +350,9 @@ func TestConfigPageBackend_applyingAnAllowListHidesEveryToolItLeavesOut(t *testi
 	srv.start(sc)
 	srv.WaitForOpenLoops()
 
-	view, err := configPageBackend{srv}.ApplyVisibility("svc", configui.Permissions{
-		NewTools: configui.NewToolsHidden, Listed: []string{"gone"},
+	view, err := configPageBackend{srv}.ApplyVisibility("svc", configui.ApplyRequest{
+		Permissions: configui.Permissions{NewTools: configui.NewToolsHidden, Listed: []string{"gone"}},
+		Loaded:      nothingHidden,
 	})
 
 	if err != nil || srv.ToolCount("svc") != 0 {
@@ -363,6 +365,27 @@ func TestConfigPageBackend_applyingAnAllowListHidesEveryToolItLeavesOut(t *testi
 	}
 }
 
+var nothingHidden = configui.Permissions{NewTools: configui.NewToolsVisible, Listed: []string{}}
+
+func TestConfigPageBackend_applyRefusesWhenTheFileChangedAfterThePageLoaded(t *testing.T) {
+	srv := newInternalTestServer(t)
+	writeServerFile(t, srv, "command: mini\npermissions:\n  hidden: [a]\n")
+	path := config.ServerPath(srv.configDir, "svc")
+	before := string(testutil.ReadFile(t, path))
+
+	_, err := configPageBackend{srv}.ApplyVisibility("svc", configui.ApplyRequest{
+		Permissions: configui.Permissions{NewTools: configui.NewToolsVisible, Listed: []string{"b"}},
+		Loaded:      nothingHidden,
+	})
+
+	if !errors.Is(err, configui.ErrChangedSinceLoad) {
+		t.Errorf("Apply over a file that changed since load = %v, want ErrChangedSinceLoad", err)
+	}
+	if after := string(testutil.ReadFile(t, path)); after != before {
+		t.Errorf("file after the refused Apply:\n%s\nwant it unchanged:\n%s", after, before)
+	}
+}
+
 func TestConfigPageBackend_applyToAFileMiniCantRewriteNamesTheFile(t *testing.T) {
 	srv := newInternalTestServer(t)
 	writeServerFile(t, srv, "command: mini\npermissions:\n  hidden: &names [a]\nargs: *names\n")
@@ -371,7 +394,10 @@ func TestConfigPageBackend_applyToAFileMiniCantRewriteNamesTheFile(t *testing.T)
 		srv,
 	}.ApplyVisibility(
 		"svc",
-		configui.Permissions{NewTools: configui.NewToolsVisible, Listed: []string{"b"}},
+		configui.ApplyRequest{
+			Permissions: configui.Permissions{NewTools: configui.NewToolsVisible, Listed: []string{"b"}},
+			Loaded:      configui.Permissions{NewTools: configui.NewToolsVisible, Listed: []string{"a"}},
+		},
 	)
 
 	if !errors.Is(err, configui.ErrCannotSave) ||
@@ -387,8 +413,9 @@ func TestConfigPageBackend_applyTellsAgentsTheToolsChangedBeforeItReplies(t *tes
 	startListing(srv, sc, "ping")
 	stream := readyAgentStream(srv)
 
-	_, err := configPageBackend{srv}.ApplyVisibility("svc", configui.Permissions{
-		NewTools: configui.NewToolsVisible, Listed: []string{"ping"},
+	_, err := configPageBackend{srv}.ApplyVisibility("svc", configui.ApplyRequest{
+		Permissions: configui.Permissions{NewTools: configui.NewToolsVisible, Listed: []string{"ping"}},
+		Loaded:      nothingHidden,
 	})
 	if err != nil {
 		t.Fatal(err)

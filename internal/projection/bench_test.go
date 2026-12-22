@@ -42,7 +42,7 @@ func BenchmarkApply(b *testing.B) {
 		payload := makeBenchPayload(tc.items, tc.strLen)
 		b.Run(tc.name, func(b *testing.B) {
 			for i := 0; i < b.N; i++ {
-				projection.Apply(payload, nil, benchDefaults)
+				projection.Apply(projection.Params{Value: payload, Config: nil, Defaults: benchDefaults})
 			}
 		})
 	}
@@ -54,6 +54,6 @@ func BenchmarkApply_stripContent(b *testing.B) {
 	cfg := &config.ProjectionConfig{StripMarkup: true}
 
 	for i := 0; i < b.N; i++ {
-		projection.Apply(payload, cfg, benchDefaults)
+		projection.Apply(projection.Params{Value: payload, Config: cfg, Defaults: benchDefaults})
 	}
 }

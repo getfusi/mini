@@ -137,6 +137,40 @@ func TestIntegrationCLICall_WithProjection(t *testing.T) {
 	}
 }
 
+func TestIntegrationCLICall_ProjectionFlagTriesARuleInPlaceOfTheSavedOneAndSavesNothing(t *testing.T) {
+	t.Parallel()
+	cfg := callSetup(t, map[string]string{"get_item": `{"id":7,"title":"kept","body":"long body"}`})
+	configtest.WriteProjections(t, cfg, configtest.ProjectionFile{
+		ServerName: "svc",
+		Tools:      map[string]*config.ProjectionConfig{"get_item": {Exclude: []string{"title"}}},
+	})
+	before := testutil.ReadFile(t, config.ServerPath(cfg, "svc"))
+
+	saved, _, _ := runCLI(t, cfg, "call", "svc", "get_item")
+	candidate, _, _ := runCLI(t, cfg, "call", "svc", "get_item", "--projection", `{"exclude":["body"]}`)
+
+	if strings.Contains(saved, `"title"`) || !strings.Contains(saved, `"body"`) {
+		t.Errorf("saved rule output = %s, want title cut and body kept", saved)
+	}
+	if !strings.Contains(candidate, `"title"`) || strings.Contains(candidate, `"body"`) {
+		t.Errorf("candidate rule output = %s, want body cut and title kept (the saved rule not merged in)", candidate)
+	}
+	if after := testutil.ReadFile(t, config.ServerPath(cfg, "svc")); string(after) != string(before) {
+		t.Errorf("trying a rule changed the server file:\n%s", after)
+	}
+}
+
+func TestIntegrationCLICall_ProjectionFlagFormatKeyChoosesTheOutputLikeASavedRule(t *testing.T) {
+	t.Parallel()
+	cfg := callSetup(t, map[string]string{"get_item": `{"id":7,"title":"kept","body":"long body"}`})
+
+	out, _, _ := runCLI(t, cfg, "call", "svc", "get_item", "--projection", `{"format":"toon"}`)
+
+	if strings.Contains(out, `"data"`) || !strings.Contains(out, "title") {
+		t.Errorf("output = %s, want TOON, not the JSON envelope", out)
+	}
+}
+
 func TestIntegrationCLICall_ToolError_ExitsOne(t *testing.T) {
 	t.Parallel()
 	cfg := callSetup(t, map[string]string{

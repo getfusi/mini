@@ -19,6 +19,10 @@ export interface Permissions {
   listed: string[];
 }
 
+export interface ApplyRequest extends Permissions {
+  loaded: Permissions;
+}
+
 // Annotations and schemas are the upstream's own and untrusted, so they stay unknown until checked.
 export interface Tool {
   name: string;

@@ -133,22 +133,43 @@ func (m *Manager) serveServer(w http.ResponseWriter, _ *http.Request, s session)
 }
 
 func (m *Manager) serveApply(w http.ResponseWriter, r *http.Request, s session) {
-	var req struct {
-		NewTools string `json:"new_tools"`
-		// required: a missing list must not read as an empty one
-		Listed *[]string `json:"listed"`
-	}
+	var req applyBody
 	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req)
-	validMode := req.NewTools == NewToolsVisible || req.NewTools == NewToolsHidden
-	if err != nil || req.Listed == nil || !validMode {
+	if err != nil || !req.valid() {
 		writeError(w, apiError{
 			http.StatusBadRequest, "bad_request",
-			"send the whole permissions as {\"new_tools\": \"visible\" or \"hidden\", \"listed\": [...]}",
+			"send the whole permissions as {\"new_tools\": \"visible\" or \"hidden\", \"listed\": [...]}, " +
+				"and the ones the page loaded as \"loaded\": {\"new_tools\": ..., \"listed\": [...]}",
 		})
 		return
 	}
-	view, err := m.backend.ApplyVisibility(s.server, Permissions{NewTools: req.NewTools, Listed: *req.Listed})
+	view, err := m.backend.ApplyVisibility(s.server, ApplyRequest{
+		Permissions: req.permissions(), Loaded: req.Loaded.permissions(),
+	})
 	writeServerView(w, serverReply{name: s.server, view: view, err: err})
+}
+
+type permissionsBody struct {
+	NewTools string `json:"new_tools"`
+	// required: a missing list must not read as an empty one
+	Listed *[]string `json:"listed"`
+}
+
+type applyBody struct {
+	permissionsBody
+	Loaded *permissionsBody `json:"loaded"`
+}
+
+func (b permissionsBody) valid() bool {
+	return b.Listed != nil && (b.NewTools == NewToolsVisible || b.NewTools == NewToolsHidden)
+}
+
+func (b permissionsBody) permissions() Permissions {
+	return Permissions{NewTools: b.NewTools, Listed: *b.Listed}
+}
+
+func (b applyBody) valid() bool {
+	return b.permissionsBody.valid() && b.Loaded != nil && b.Loaded.valid()
 }
 
 type serverReply struct {
@@ -166,6 +187,9 @@ func writeServerView(w http.ResponseWriter, r serverReply) {
 			Message: name + " is no longer in mini. To see your servers, run:",
 			Command: "mini ls",
 		}))
+	case errors.Is(err, ErrChangedSinceLoad):
+		writeError(w, apiError{http.StatusConflict, "changed_since_load", name +
+			"'s tool settings changed outside this page. Review the change, then apply again."})
 	case errors.Is(err, ErrCannotSave):
 		writeError(w, apiError{http.StatusUnprocessableEntity, "cannot_save", err.Error()})
 	case err != nil:

@@ -22,7 +22,6 @@ var KnownServers = []ServerMatcher{
 	{Key: "linear", URLParts: []string{"linear.app"}, CmdParts: []string{"server-linear", "linear-mcp"}},
 	{Key: "dropbox", URLParts: []string{"mcp.dropbox.com"}},
 	{Key: "notion", URLParts: []string{"mcp.notion.com"}},
-	{Key: "canva", URLParts: []string{"mcp.canva.com"}},
 	{Key: "sentry", URLParts: []string{"sentry.io", "sentry.dev"}, CmdParts: []string{"server-sentry"}},
 }
 

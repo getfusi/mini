@@ -6,12 +6,10 @@ import (
 	"github.com/getfusi/mini/internal/config"
 )
 
-// About 6-8K tokens, under the 10K tokens Codex keeps of a tool result.
-const WholeTextLimit = 25_000
-
 // Defaults are the global fallback limits when no projection config exists.
 type Defaults struct {
 	StringLimit        int
+	DocTextLimit       int
 	ContentFields      []string // field names auto-stripped when >= AutoStripThreshold chars
 	AutoStripThreshold int      // 0 = disabled
 }
@@ -19,6 +17,7 @@ type Defaults struct {
 func DefaultsFrom(cfg *config.Config) *Defaults {
 	return &Defaults{
 		StringLimit:        cfg.DefaultStringLimit,
+		DocTextLimit:       cfg.DocTextLimit,
 		ContentFields:      cfg.ContentFields,
 		AutoStripThreshold: cfg.AutoStripThreshold,
 	}
@@ -32,20 +31,19 @@ type effectiveConfig struct {
 	stringLimits       map[string]int
 	defaultArrayLimit  int
 	defaultStringLimit int
+	docTextLimit       int
 	stripContent       bool
 	contentFieldSet    map[string]bool // precomputed set for O(1) lookup
 	autoStripThreshold int
-	wholeText          *wholeTextTarget
+	docText            *DocText
 }
-
-type wholeTextTarget struct{ path []string }
 
 func (c *effectiveConfig) stringLimitFor(field string, path []string) int {
 	if v, ok := c.stringLimits[field]; ok {
 		return v
 	}
-	if c.wholeText != nil && slices.Equal(c.wholeText.path, path) && c.defaultStringLimit > 0 {
-		return max(c.defaultStringLimit, WholeTextLimit)
+	if c.docText != nil && c.docTextOn() && slices.Equal(c.docText.Path, path) {
+		return c.docTextLimit
 	}
 	return c.defaultStringLimit
 }
@@ -71,6 +69,7 @@ func mergeWithDefaults(cfg *config.ProjectionConfig, d *Defaults) *effectiveConf
 func effectiveFromDefaults(d *Defaults) *effectiveConfig {
 	e := &effectiveConfig{
 		defaultStringLimit: d.StringLimit,
+		docTextLimit:       d.DocTextLimit,
 		autoStripThreshold: d.AutoStripThreshold,
 	}
 	if len(d.ContentFields) > 0 {

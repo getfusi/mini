@@ -275,6 +275,7 @@ type proxyEnvelope struct {
 
 type proxyTruncation struct {
 	Path  string `json:"path"`
+	At    []int  `json:"at"`
 	Chars int    `json:"chars"`
 	Items int    `json:"items"`
 }

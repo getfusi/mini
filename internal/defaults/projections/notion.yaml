@@ -1,19 +1,7 @@
 # Philosophy: docs/internal/default-config-philosophy.md
-# Each result holds one whole document.
-
-notion-fetch:
-  string_limits:
-    text: 25000
+# Each result can hold two long strings that are both the document, so each needs its own rule.
 
 notion-view-version:
   string_limits:
     content: 25000
     configuration: 25000
-
-notion-get-comments:
-  string_limits:
-    text: 25000
-
-notion-get-setup-guide:
-  string_limits:
-    guide: 25000

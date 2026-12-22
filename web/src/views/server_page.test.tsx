@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from "@testing-library/preact";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/preact";
 import { expect, onTestFinished, test, vi } from "vitest";
 import type { ServerView } from "../api/types.ts";
 import { readyServer } from "../testing/fake_api.ts";
@@ -188,6 +188,52 @@ test("a staged change survives a refresh that fails and a reconnect that lists n
   await pollNow(api);
   expect(toolSwitch("t0").getAttribute("aria-checked")).toBe("true");
   expect(screen.getByText("Enable 1 tool")).toBeTruthy();
+});
+
+const CONFIGURE_LINEAR = "Help me configure linear in mini. Follow https://mini.getfusi.com/docs/configure-server.md";
+
+test("the copy button puts the server's configure prompt on the clipboard, says so, then goes back", async () => {
+  useFakeClock();
+  renderApp(linear());
+  let button!: HTMLElement;
+  await untilShown(() => (button = screen.getByRole("button", { name: "Copy prompt" })));
+  fireEvent.click(button);
+  await untilShown(() => expect(button.textContent).toBe("Copied"));
+  expect(await navigator.clipboard.readText()).toBe(CONFIGURE_LINEAR);
+  expect(screen.getByText("Copied", { ignore: "button" }).getAttribute("aria-live")).toBe("polite");
+  await advance(1999);
+  expect(button.textContent).toBe("Copied");
+  await advance(1);
+  expect(button.textContent).toBe("Copy");
+});
+
+test("a refused copy leaves the prompt on the page and says how to copy it by hand", async () => {
+  const { user } = renderApp(linear());
+  const button = await screen.findByRole("button", { name: "Copy prompt" });
+  vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new DOMException("denied", "NotAllowedError"));
+  await user.click(button);
+  expect((await screen.findByText(/select it, then copy it/)).getAttribute("aria-live")).toBe("polite");
+  expect(screen.getByText(CONFIGURE_LINEAR)).toBeTruthy();
+  expect(button.textContent).toBe("Copy");
+});
+
+test.each<[string, Partial<ServerView>]>([
+  ["connecting", { state: "connecting" }],
+  ["failed", { state: "failed" }],
+  ["connected with a rejected login", { login_revoked: true }],
+])("a server that's %s has no configure prompt", async (_, saved) => {
+  renderApp(linear(saved));
+  await screen.findByRole("heading", { level: 1, name: "linear" });
+  expect(screen.queryByRole("button", { name: "Copy prompt" })).toBeNull();
+});
+
+test("after a sign-in the configure prompt comes with the tools, once the greeting has played", async () => {
+  openedFrom("linear", { signIn: true });
+  renderApp(linear());
+  await screen.findByText("mcp.linear.app");
+  expect(screen.queryByRole("button", { name: "Copy prompt" })).toBeNull();
+  await finishGreeting();
+  expect(screen.getByRole("button", { name: "Copy prompt" })).toBeTruthy();
 });
 
 function useFakeClock(): void {

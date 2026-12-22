@@ -4,7 +4,11 @@ package server_test
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/getfusi/mini/internal/config"
@@ -14,7 +18,7 @@ import (
 )
 
 func TestProxy_MiniRead_ExcludedAndTruncatedPaths_WorkAsFilters(t *testing.T) {
-	upstream := `{"id":1,"secret":"key-123","body":"` + longString(3000) +
+	upstream := `{"id":1,"secret":"key-123","body":"` + longString(3000) + `","notes":"` + longString(3000) +
 		`","items":[{"n":1},{"n":2},{"n":3},{"n":4},{"n":5}]}`
 	cases := []struct {
 		name       string
@@ -53,6 +57,89 @@ func TestProxy_MiniRead_ExcludedAndTruncatedPaths_WorkAsFilters(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestProxy_MiniRead_PartlyCutListReportsCutIndexesAsOneWorkingFilter(t *testing.T) {
+	h := newProxyHarness(t, newTestServer(t, server.Params{Config: configWithTempResponses(t)}))
+	h.addUpstream(
+		"svc",
+		textResult(listWithLongBodies(t, longBodiesParams{Total: 12, BodyLen: 3000, LongAt: []int{3, 7}})),
+		"list_items",
+	)
+
+	env := parseProxyEnvelope(t, h.callText("svc__list_items", nil))
+
+	if len(env.Truncated) != 1 || !slices.Equal(env.Truncated[0].At, []int{3, 7}) {
+		t.Fatalf("truncated = %+v, want one entry with at [3 7]", env.Truncated)
+	}
+	every := h.callText("read", map[string]any{"file": env.File, "filter": env.Truncated[0].Path})
+	if lines := strings.Count(every, "\n") + 1; lines != 12 {
+		t.Errorf("read of the [] path returned %d values, want 12", lines)
+	}
+	one := strings.Replace(env.Truncated[0].Path, "[]", "[7]", 1)
+	if got := h.callText(
+		"read",
+		map[string]any{"file": env.File, "filter": one},
+	); !strings.Contains(
+		got,
+		longString(3000),
+	) {
+		t.Errorf("read(%q) = %.60s..., want item 7's full body", one, got)
+	}
+}
+
+func TestProxy_MiniRead_ReadTooLarge_NamesHowToReadFewerValues(t *testing.T) {
+	h := newProxyHarness(t, newTestServer(t, server.Params{Config: configWithTempResponses(t)}))
+	h.addUpstream(
+		"svc",
+		textResult(listWithLongBodies(t, longBodiesParams{Total: 50, BodyLen: 100_000, LongAt: allIndexes(50)})),
+		"list_items",
+	)
+	env := parseProxyEnvelope(t, h.callText("svc__list_items", nil))
+
+	resp := serve(t, h.srv, callTool("read", map[string]any{"file": env.File, "filter": env.Truncated[0].Path}))
+
+	message := fmt.Sprint(resp["error"])
+	if !strings.Contains(message, "exceeded") || !strings.Contains(message, ".items[0:200][].body") {
+		t.Errorf("read error = %.300s, want it to say how to read fewer values", message)
+	}
+}
+
+type longBodiesParams struct {
+	Total   int
+	BodyLen int
+	LongAt  []int
+}
+
+func configWithTempResponses(t *testing.T) *config.Config {
+	t.Helper()
+	cfg := config.DefaultConfig()
+	cfg.ResponseDir = t.TempDir()
+	return cfg
+}
+
+func listWithLongBodies(t *testing.T, p longBodiesParams) string {
+	t.Helper()
+	items := make([]map[string]any, p.Total)
+	for i := range items {
+		items[i] = map[string]any{"id": i, "body": "short"}
+	}
+	for _, i := range p.LongAt {
+		items[i]["body"] = longString(p.BodyLen)
+	}
+	b, err := json.Marshal(map[string]any{"items": items})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func allIndexes(n int) []int {
+	out := make([]int, n)
+	for i := range out {
+		out[i] = i
+	}
+	return out
 }
 
 func truncatedStrings(env proxyEnvelope) []string {

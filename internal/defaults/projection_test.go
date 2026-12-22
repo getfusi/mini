@@ -36,7 +36,6 @@ var projectionFixtureCases = []projectionFixtureCase{
 	{server: "github", tool: "get_commit", requiredKeys: []string{"sha", "commit"}},
 	{server: "github", tool: "list_commits", requiredKeys: []string{"sha", "commit"}},
 	{server: "github", tool: "search_repositories", requiredKeys: []string{"total_count", "items"}},
-	{server: "github", tool: "issue_read", requiredKeys: []string{"number", "title", "body"}},
 	{server: "github", tool: "pull_request_read", requiredKeys: []string{"number", "title", "body"}},
 }
 
@@ -48,7 +47,9 @@ func assertFixtureShape(t *testing.T, tc projectionFixtureCase) {
 	if err := json.Unmarshal(raw, &value); err != nil {
 		t.Fatalf("parse fixture: %v", err)
 	}
-	result := projection.Apply(value, loadBundledProjection(t, tc), defaultProjectionDefaults())
+	result := projection.Apply(
+		projection.Params{Value: value, Config: loadBundledProjection(t, tc), Defaults: defaultProjectionDefaults()},
+	)
 	fields := firstObject(t, result.Summary)
 	for _, key := range tc.requiredKeys {
 		if _, ok := fields[key]; !ok {
@@ -128,7 +129,7 @@ func TestPullRequestProjectionPreservesForkContext(t *testing.T) {
 		"base": {"ref": "main", "sha": "def456", "repo": {"full_name": "upstream/project", "description": "Upstream project"}}
 	}`)
 	rule := loadBundledProjection(t, projectionFixtureCase{server: "github", tool: "pull_request_read"})
-	result := projection.Apply(value, rule, defaultProjectionDefaults())
+	result := projection.Apply(projection.Params{Value: value, Config: rule, Defaults: defaultProjectionDefaults()})
 	want := firstObject(t, value)
 	delete(want["user"].(map[string]any), "avatar_url")
 	if !reflect.DeepEqual(result.Summary, want) {
@@ -144,7 +145,9 @@ func TestBundledProjectionsPreserveRequestedCollections(t *testing.T) {
 		t.Run(tc.server+"/"+tc.tool, func(t *testing.T) {
 			value := populatedProjectionCollections()
 			rule := loadBundledProjection(t, tc)
-			result := projection.Apply(value, rule, defaultProjectionDefaults())
+			result := projection.Apply(
+				projection.Params{Value: value, Config: rule, Defaults: defaultProjectionDefaults()},
+			)
 			if !reflect.DeepEqual(result.Summary, value) {
 				t.Fatalf(
 					"requested collection was trimmed: truncated=%v excluded=%v",
@@ -171,7 +174,13 @@ func TestGitHubSearchProjectionKeepsLinksAndDropsUnusableMetadata(t *testing.T) 
 	for _, tool := range []string{"search_issues", "search_pull_requests"} {
 		t.Run(tool, func(t *testing.T) {
 			rule := loadBundledProjection(t, projectionFixtureCase{server: "github", tool: tool})
-			result := projection.Apply(searchResultWithRESTMetadata(t), rule, defaultProjectionDefaults())
+			result := projection.Apply(
+				projection.Params{
+					Value:    searchResultWithRESTMetadata(t),
+					Config:   rule,
+					Defaults: defaultProjectionDefaults(),
+				},
+			)
 			if !reflect.DeepEqual(result.Summary, searchResultWithoutUnusableMetadata(t)) {
 				t.Fatalf("got %#v\nexcluded %v", result.Summary, result.ExcludedKeys)
 			}
@@ -220,17 +229,17 @@ func TestBundledProjectionsKeepWholeDocumentsPastTheDefaultLimit(t *testing.T) {
 		server, tool, shape string
 		chars               int
 	}{
-		{server: "github", tool: "issue_read", shape: `{"body": %q}`, chars: 25000},
-		{server: "slack", tool: "slack_read_channel", shape: `{"messages": %q}`, chars: 25000},
-		{server: "atlassian", tool: "getConfluenceContent", shape: `{"data": {"body": {"value": %q}}}`, chars: 25000},
 		{server: "atlassian", tool: "getJiraIssue", shape: `{"fields": {"description": %q}}`, chars: 25000},
-		{server: "linear", tool: "get_issue", shape: `{"description": %q}`, chars: 25000},
 		{server: "atlassian", tool: "executeRead", shape: `{"data": {"body": %q}}`, chars: 40000},
 	} {
 		t.Run(tc.server+"/"+tc.tool, func(t *testing.T) {
 			value := decodeJSON(t, fmt.Sprintf(tc.shape, strings.Repeat("x", tc.chars)))
 			rule := loadBundledProjection(t, projectionFixtureCase{server: tc.server, tool: tc.tool})
-			if result := projection.Apply(value, rule, defaultProjectionDefaults()); len(result.Truncated) > 0 {
+			if result := projection.Apply(
+				projection.Params{Value: value, Config: rule, Defaults: defaultProjectionDefaults()},
+			); len(
+				result.Truncated,
+			) > 0 {
 				t.Fatalf("a %d-char document was truncated: %v", tc.chars, result.Truncated)
 			}
 		})

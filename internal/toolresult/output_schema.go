@@ -299,6 +299,7 @@ func truncatedItemsSchema() map[string]any {
 			"required": []string{"path"},
 			"properties": map[string]any{
 				"path":  map[string]any{"type": "string"},
+				"at":    map[string]any{"type": "array", "items": map[string]any{"type": "integer"}},
 				"chars": map[string]any{"type": "integer"},
 				"items": map[string]any{"type": "integer"},
 			},
