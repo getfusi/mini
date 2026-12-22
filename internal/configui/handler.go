@@ -189,7 +189,6 @@ func writeServerView(w http.ResponseWriter, r serverReply) {
 }
 
 func (v ServerView) withDefaults() ServerView {
-	// The page reads these without checking for null.
 	if v.Tools == nil {
 		v.Tools = []Tool{}
 	}

@@ -177,7 +177,7 @@ func refuseUnknownPermissionKeys(server *yaml.Node) error {
 	}
 	key := slices.Min(slices.Collect(maps.Keys(unknown)))
 	shown := strconv.Quote(key)
-	// In {token:abc}, YAML reads token:abc as a key, so show only what looks like a tool's name.
+	// A key can hold a secret, because YAML reads the missing space in {token:abc} as part of the key.
 	if !ValidToolName.MatchString(key) {
 		shown = fmt.Sprintf("the key on line %d", unknown[key].Line)
 	}
