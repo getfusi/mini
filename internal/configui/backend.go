@@ -49,6 +49,7 @@ type ServerView struct {
 	ShellProfileError string                   `json:"shell_profile_error,omitempty"`
 	Untrusted         bool                     `json:"untrusted,omitempty"`
 	Unreadable        bool                     `json:"unreadable,omitempty"`
+	ConfigProblem     *ConfigProblem           `json:"config_problem,omitempty"`
 	Permissions       config.PermissionsConfig `json:"permissions"`
 	// LastError is the last failed connect's own text, the one place an upstream's words reach the
 	// page: mini has no code for every way a connect can fail.
@@ -62,6 +63,14 @@ type ServerView struct {
 	LoginRevoked bool   `json:"login_revoked,omitempty"`
 	Tools        []Tool `json:"tools"`
 	ToolCount    int    `json:"tool_count,omitempty"`
+}
+
+// ConfigProblem is a mistake that keeps the server's file, or only its trimming rules, from being used.
+type ConfigProblem struct {
+	OnlyTrimmingRules bool   `json:"only_trimming_rules,omitempty"`
+	Rule              string `json:"rule,omitempty"`
+	Detail            string `json:"detail"`
+	UsesPrevious      bool   `json:"uses_previous,omitempty"`
 }
 
 type ApplyRequest struct {

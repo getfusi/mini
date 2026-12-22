@@ -99,8 +99,12 @@ func checkServers(params checkServersParams) []upstreamResult {
 
 func checkServer(params probeUpstreamParams) upstreamResult {
 	r := probeUpstream(params)
-	if r.err == nil && params.Config.ProjectionsErr != nil {
+	switch {
+	case params.Config.ProjectionsErr == nil:
+	case r.err == nil:
 		r.err = projectionsError(params.Config)
+	default:
+		r.err = fmt.Errorf("%w; %w", r.err, projectionsError(params.Config))
 	}
 	return r
 }

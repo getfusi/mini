@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strconv"
 	"text/tabwriter"
 	"time"
@@ -142,7 +143,7 @@ func printStatusTable(p statusTableParams) (bool, error) {
 	}
 	anyFailed := len(p.Servers.Broken) > 0
 	rows := probeConcurrently(p.Servers.Loaded, func(sc config.ServerConfig) statusRow {
-		return probeStatus(p.Context, p.Probe, sc)
+		return withProjectionsProblem(probeStatus(p.Context, p.Probe, sc))
 	})
 	for _, row := range rows {
 		if err := printStatusRow(w, row); err != nil {
@@ -179,13 +180,6 @@ func printBrokenServerRows(w io.Writer, broken []config.SourceError) error {
 	return nil
 }
 
-func projectionsNote(sc config.ServerConfig) string {
-	if sc.ProjectionsErr == nil {
-		return ""
-	}
-	return ", " + singleLine(projectionsError(sc))
-}
-
 type statusRow struct {
 	config config.ServerConfig
 	status string
@@ -193,8 +187,33 @@ type statusRow struct {
 	failed bool
 }
 
+func withProjectionsProblem(row statusRow) statusRow {
+	if row.config.ProjectionsErr == nil {
+		return row
+	}
+	warning := "warning: " + projectionsRemedy(*row.config.ProjectionsErr)
+	if row.status != "ok" {
+		warning = row.status + "; " + warning
+	}
+	row.status, row.failed = warning, true
+	return row
+}
+
+func projectionsRemedy(se config.SourceError) string {
+	fix := "them"
+	if se.Rule != "" {
+		fix = "the " + se.Rule + " rule"
+	}
+	place := "in"
+	if se.Line > 0 {
+		place = fmt.Sprintf("on line %d of", se.Line)
+	}
+	return singleLine(fmt.Errorf("trimming rules have a mistake; fix %s %s %s (to see why, run `mini test`)",
+		fix, place, filepath.Base(se.Path)))
+}
+
 func probeStatus(ctx context.Context, probe probeFunc, sc config.ServerConfig) statusRow {
-	row := statusRow{config: sc, status: "disabled" + projectionsNote(sc), tools: "-", failed: sc.ProjectionsErr != nil}
+	row := statusRow{config: sc, status: "disabled", tools: "-"}
 	if !sc.IsEnabled() {
 		return row
 	}
@@ -203,7 +222,7 @@ func probeStatus(ctx context.Context, probe probeFunc, sc config.ServerConfig) s
 		row.status, row.failed = "error: "+singleLine(err), true
 		return row
 	}
-	row.status = "ok" + projectionsNote(sc)
+	row.status = "ok"
 	row.tools = strconv.Itoa(tools)
 	return row
 }

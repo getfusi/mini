@@ -1,6 +1,6 @@
 import type { ServerView } from "../api/types.ts";
 import { refreshMessage } from "../model/error_copy.ts";
-import { serverStatus, stateLabel } from "../model/server_status.ts";
+import { serverStatus, stateLabel, configProblemMessage } from "../model/server_status.ts";
 import { MessageBody } from "./text.tsx";
 
 export function StatusNotice({ server }: { readonly server: ServerView }) {
@@ -8,6 +8,22 @@ export function StatusNotice({ server }: { readonly server: ServerView }) {
   return (
     <div class={`notice notice-${status.kind}`} role="status">
       <MessageBody message={status.message} />
+    </div>
+  );
+}
+
+export function ConfigNotice({ server }: { readonly server: ServerView }) {
+  const problem = server.config_problem;
+  if (!problem) return null;
+  return (
+    <div class="notice notice-warning">
+      <div role="status">
+        <MessageBody message={configProblemMessage(server, problem)} />
+      </div>
+      <details>
+        <summary>Show details</summary>
+        <pre>{[server.config_file, problem.detail].filter(Boolean).join("\n")}</pre>
+      </details>
     </div>
   );
 }
