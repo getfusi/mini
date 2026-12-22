@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -373,6 +374,48 @@ func TestModernCallGoesThroughWhenALaterToolsPageFails(t *testing.T) {
 				t.Fatalf("Mcp-Param-Owner = %q, want %q", got, wantOwner)
 			}
 		})
+	}
+}
+
+func TestModernCallSendsHeadersOfAToolOnAnEarlierPage(t *testing.T) {
+	callHeaders := make(chan http.Header, 1)
+	firstPageAndCalls := failSecondToolsPage(t, callHeaders)
+	server := newModernServer(t, modernUpstream{Handle: func(w http.ResponseWriter, r *http.Request, req Request) {
+		if bytes.Contains(req.Params, []byte(`"cursor"`)) {
+			page := ToolsListResult{Tools: []ToolDefinition{modernTool("y", `{"type":"object"}`)}}
+			writeRPCResult(t, rpcResultParams{Writer: w, ID: req.ID, Result: page})
+			return
+		}
+		firstPageAndCalls(w, r, req)
+	}})
+	conn := mustHTTPConn(t, HTTPConnectionConfig{URL: server.URL})
+	if toolList, err := conn.ListTools(t.Context()); err != nil || len(toolList.Tools) != 2 {
+		t.Fatalf("ListTools = %v, %v; want both pages", toolList.Tools, err)
+	}
+	if _, err := conn.Call(t.Context(), "tools/call", ownerCall); err != nil {
+		t.Fatal(err)
+	}
+	if got := (<-callHeaders).Get("Mcp-Param-Owner"); got != "octo" {
+		t.Fatalf("Mcp-Param-Owner = %q, want octo for a tool on the first page", got)
+	}
+}
+
+var ownerCall = json.RawMessage(`{"name":"x","arguments":{"owner":"octo"}}`)
+
+// Calls the two steps of ListTools and tools/call that share the headers directly, because the JSON and socket work
+// around them synchronizes the goroutines by accident and hides a missing lock from the race detector.
+func TestRecordingToolHeadersWhileACallReadsThemDoesNotRace(t *testing.T) {
+	conn := mustHTTPConn(t, HTTPConnectionConfig{URL: "http://upstream.test"})
+	conn.recordToolHeaders([]ToolDefinition{modernTool("x", ownerHeaderSchema)})
+	call := httptest.NewRequest(http.MethodPost, "/", nil)
+
+	var wg sync.WaitGroup
+	wg.Go(func() { conn.recordToolHeaders([]ToolDefinition{{Name: "y"}}) })
+	wg.Go(func() { conn.addToolCallHeaders(call, ownerCall) })
+	wg.Wait()
+
+	if got := call.Header.Get("Mcp-Param-Owner"); got != "octo" {
+		t.Errorf("Mcp-Param-Owner = %q while another tool was recorded, want octo", got)
 	}
 }
 

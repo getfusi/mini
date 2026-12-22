@@ -11,7 +11,7 @@ import (
 
 const (
 	maxTools = 1000
-	// Only stops a server whose list never ends; maxTools is the limit a real server would meet.
+	// A guard against a server whose list never ends.
 	maxToolsListPages = 100
 )
 
@@ -105,8 +105,12 @@ func paginateToolsList(
 			return ToolList{}, ErrTooManyTools
 		}
 		cursor = page.NextCursor
-		// A cursor already followed leads back to pages already read, so nothing is missing.
-		if cursor == "" || seen[cursor] {
+		if cursor == "" {
+			return toolList, nil
+		}
+		if seen[cursor] {
+			// Some servers ignore cursors, so keep the list; ask again next time in case paging only broke briefly.
+			toolList.Freshness = toolList.Freshness.Expire()
 			return toolList, nil
 		}
 		seen[cursor] = true

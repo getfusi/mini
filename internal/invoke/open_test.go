@@ -51,8 +51,9 @@ func TestOpen_handshakeTimeout_coversAllPagesTogether(t *testing.T) {
 		}},
 	})
 
-	_, _, err := invoke.Open(t.Context(), openParams(upstream, handshakeClock))
+	opened := openInBackground(t.Context(), openParams(upstream, handshakeClock))
 
+	err := testutil.WaitForReceive(t, opened, "Open to give up at handshake_timeout")
 	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "handshake_timeout (5s)") {
 		t.Errorf("Open = %v, want two 3s pages to exceed the one handshake_timeout (5s)", err)
 	}

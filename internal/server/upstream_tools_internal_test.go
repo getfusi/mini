@@ -399,7 +399,6 @@ func TestToolsOnAPageThatFailedToRefreshStayDisabled(t *testing.T) {
 	}
 }
 
-// upstreamFailingSecondPage lists one tool on each of two pages; the failing listing breaks on its second page.
 func upstreamFailingSecondPage(t *testing.T, failingListing int32) *mcptest.Server {
 	var requests atomic.Int32
 	return mcptest.NewHTTP(t, mcptest.Upstream{
@@ -416,6 +415,44 @@ func upstreamFailingSecondPage(t *testing.T, failingListing int32) *mcptest.Serv
 			return mcptest.Reply{Result: map[string]any{"tools": []mcptest.Tool{{Name: "second"}}}}
 		}},
 	})
+}
+
+func TestAListThatRepeatsACursorIsFetchedOncePerRead(t *testing.T) {
+	s := newInternalTestServer(t)
+	var pagingWorks atomic.Bool
+	upstream := mcptest.NewHTTP(t, mcptest.Upstream{
+		Methods: map[string]mcptest.Method{"tools/list": func(mcptest.Request) mcptest.Reply {
+			if pagingWorks.Load() {
+				return mcptest.Reply{Result: map[string]any{"tools": []mcptest.Tool{{Name: "first"}, {Name: "second"}}}}
+			}
+			return mcptest.Reply{Result: map[string]any{"tools": []mcptest.Tool{{Name: "first"}}, "nextCursor": "2"}}
+		}},
+	})
+	if err := s.AddUpstream(
+		t.Context(),
+		config.ServerConfig{Name: "svc", Transport: "http", URL: upstream.URL},
+	); err != nil {
+		t.Fatal(err)
+	}
+	agent := readyAgentStream(s)
+
+	const pagesPerFetch = 2
+	for reads := 1; reads <= 3; reads++ {
+		if got := readToolsList(s); !strings.Contains(got, "svc__first") {
+			t.Fatalf("tools/list = %s, want the tools the server gave", got)
+		}
+		s.waitForUpstreamGoroutines()
+		if got, want := upstream.Count("tools/list"), pagesPerFetch*(1+reads); got != want {
+			t.Fatalf("after %d reads the server got %d page requests, want %d: one fetch per read", reads, got, want)
+		}
+	}
+	if got := receiveCount(agent); got != 0 {
+		t.Errorf("fetching the same list again told agents %d times that it changed, want none", got)
+	}
+	pagingWorks.Store(true)
+	if got := readToolsList(s); !strings.Contains(got, "svc__second") {
+		t.Errorf("tools/list once paging works = %s, want the tool that was missing", got)
+	}
 }
 
 func TestStartup_aFailedToolsPageIsReportedAndRetried(t *testing.T) {

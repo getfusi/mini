@@ -256,7 +256,8 @@ func TestToolsListFreshnessAcrossPages(t *testing.T) {
 	}{
 		{name: "earliest page wins", pages: []toolsListPage{page("b", freshFor(2)), page("", freshFor(1))}, want: freshFor(1)},
 		{name: "empty list", pages: []toolsListPage{{freshness: freshFor(1)}}, want: freshFor(1)},
-		{name: "duplicate cursor", pages: []toolsListPage{page("b", freshFor(1)), page("b", freshFor(1))}, want: freshFor(1)},
+		{name: "duplicate cursor", pages: []toolsListPage{page("b", freshFor(1)), page("b", freshFor(1))}, want: Freshness{managed: true}},
+		{name: "legacy duplicate cursor", pages: []toolsListPage{page("b", Freshness{}), page("b", Freshness{})}, want: Freshness{managed: true}},
 		{name: "legacy page", pages: []toolsListPage{page("b", freshFor(1)), page("", Freshness{})}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

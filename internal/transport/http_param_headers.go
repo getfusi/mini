@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"math/big"
 	"net/http"
@@ -50,13 +51,8 @@ func (c *HTTPConnection) ensureToolHeaders(ctx context.Context) error {
 }
 
 func (c *HTTPConnection) loadToolHeaders(ctx context.Context) error {
-	anyPage := false
-	_, err := paginateToolsList(ctx, func(ctx context.Context, cursor string) (toolsListPage, error) {
-		page, err := c.callToolsPage(ctx, cursor)
-		anyPage = anyPage || err == nil
-		return page, err
-	})
-	if anyPage {
+	_, err := c.ListTools(ctx)
+	if errors.Is(err, ErrToolListCutShort) || errors.Is(err, ErrTooManyTools) {
 		return nil // a call needs only its own tool's headers, so a list that fails later must not stop it
 	}
 	return err
