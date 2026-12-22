@@ -10,7 +10,7 @@ export function isNumber(value: unknown): boolean {
   return typeof value === "number" || JSON.isRawJSON?.(value) === true;
 }
 
-// TypeScript's library doesn't declare these yet, and browsers from before 2025 may lack them.
+// TypeScript's library doesn't declare these yet.
 declare global {
   interface JSON {
     rawJSON?(text: string): object;
@@ -19,11 +19,10 @@ declare global {
   }
 }
 
-// parseExactJSON keeps the digits of a number too long for JavaScript, which would round a long id:
-// JSON.stringify writes them back as they came.
 export function parseExactJSON(text: string): unknown {
   return JSON.parse(text, (_key, value, context) => {
     const source = context?.source ?? "";
+    // JavaScript holds any number of up to 15 digits exactly, so "1.0" and "1e3" stay plain numbers.
     const rounded = typeof value === "number" && String(value) !== source && source.replace(/\D/g, "").length > 15;
     return rounded && JSON.rawJSON ? JSON.rawJSON(source) : value;
   });

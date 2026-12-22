@@ -1,4 +1,4 @@
-import { test } from "vitest";
+import { onTestFinished, test, vi } from "vitest";
 import assert from "node:assert/strict";
 import {
   argumentsFrom,
@@ -17,12 +17,14 @@ import {
   trimNotice,
 } from "./invoke.ts";
 import { messageText } from "../testing/message_text.ts";
+import { parseExactJSON } from "./util.ts";
 
 const schema = {
   properties: {
     q: { type: "string" },
     note: { type: ["string", "null"] },
     limit: { type: "integer" },
+    ratio: { type: "number" },
     open: { type: "boolean" },
     state: { enum: ["open", "closed"] },
     labels: { type: "array", items: { type: "string" } },
@@ -73,10 +75,21 @@ test("argumentsFrom names what's wrong with a field in plain words", () => {
 });
 
 test("the form and the JSON view round-trip, keeping what no field holds, empty text and null included", () => {
-  const args = { q: "", note: null, limit: 3, state: "open", labels: ["a"], filter: { b: [1] }, extra: true };
+  const ratio = parseExactJSON("12345678901234567890.5");
+  const args = { q: "", note: null, limit: 3, ratio, state: "open", labels: ["a"], filter: { b: [1] }, extra: true };
   const { inputs, extra } = inputsFrom(schema, args);
   assert.deepEqual(extra, { q: "", note: null, extra: true });
   assert.deepEqual(argumentsFrom(schema, inputs, extra).args, args);
+});
+
+test("a browser without JSON.rawJSON reads numbers as JSON.parse does", () => {
+  const { parse, stringify } = JSON;
+  onTestFinished(() => vi.unstubAllGlobals());
+  vi.stubGlobal("JSON", { parse: (text, reviver) => parse(text, (key, value) => reviver(key, value)), stringify });
+  const { args } = parseArgumentsJSON('{"limit": 9007199254740993, "ratio": 2.5, "filter": {"b": [1]}}');
+  const { inputs, extra } = inputsFrom(schema, args);
+  assert.deepEqual(extra, {});
+  assert.deepEqual(argumentsFrom(schema, inputs).args, { limit: 9007199254740992, ratio: 2.5, filter: { b: [1] } });
 });
 
 test("parseArgumentsJSON takes an object and says what it wants otherwise", () => {

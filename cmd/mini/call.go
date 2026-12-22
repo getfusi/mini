@@ -364,7 +364,7 @@ func parseParams(pos []string) (map[string]any, error) {
 		return nil, fmt.Errorf("PARAMS must be a JSON object such as '{\"name\": \"value\"}': %w", err)
 	}
 	exact, _ := toolresult.DecodeExactJSON(raw)
-	params, _ = exact.(map[string]any) // float64, which Unmarshal used, rounds a long id
+	params, _ = exact.(map[string]any)
 	return params, nil
 }
 

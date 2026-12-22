@@ -195,31 +195,36 @@ func TestParseParams_sendsAnEmptyObjectWhenNoParamsAreGiven(t *testing.T) {
 
 func TestCallSendsLongNumbersUnchanged(t *testing.T) {
 	const params = `{"id":9007199254740993,"nested":{"ids":[12345678901234567890]}}`
-	for _, from := range []string{"argument", "stdin"} {
+	for from, arg := range map[string]string{"argument": params, "stdin": "-"} {
 		t.Run(from, func(t *testing.T) {
-			configDir := t.TempDir()
-			configtest.WriteServer(t, configDir, config.ServerConfig{Name: "svc", Command: "run"})
-			arg := params
-			if from == "stdin" {
-				setStdin(t, params)
-				arg = "-"
-			}
-			cc, err := parseCallContext(configDir, []string{"svc", "get_item", arg})
-			if err != nil {
-				t.Fatal(err)
-			}
-			cc.clock, cc.flags = clock.System(), callFlags{raw: true}
-			conn := &transport.FakeConnection{
-				Responses: map[string]json.RawMessage{"tools/call": json.RawMessage(`{"content":[]}`)},
-			}
+			setStdin(t, params)
 
-			testutil.CaptureStdout(t, func() { err = callTool(t.Context(), conn, cc) })
+			sent := sentByCall(t, arg)
 
-			if err != nil || !strings.Contains(string(conn.LastParams), params) {
-				t.Errorf("callTool = %v; upstream got %s, want arguments %s", err, conn.LastParams, params)
+			if !strings.Contains(string(sent), params) {
+				t.Errorf("upstream got %s, want arguments %s", sent, params)
 			}
 		})
 	}
+}
+
+func sentByCall(t *testing.T, arg string) json.RawMessage {
+	t.Helper()
+	configDir := t.TempDir()
+	configtest.WriteServer(t, configDir, config.ServerConfig{Name: "svc", Command: "run"})
+	cc, err := parseCallContext(configDir, []string{"svc", "get_item", arg})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cc.clock, cc.flags = clock.System(), callFlags{raw: true}
+	conn := &transport.FakeConnection{
+		Responses: map[string]json.RawMessage{"tools/call": json.RawMessage(`{"content":[]}`)},
+	}
+	testutil.CaptureStdout(t, func() { err = callTool(t.Context(), conn, cc) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	return conn.LastParams
 }
 
 func setStdin(t *testing.T, text string) {
