@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"slices"
+	"strings"
 	"syscall"
 
 	"github.com/spf13/cobra"
@@ -37,12 +38,7 @@ func newCallCmd(opts *rootOptions) *cobra.Command {
 		Long:    callLong,
 		Example: callExample,
 		Args:    usageArgs(cobra.RangeArgs(2, 3)),
-		PreRunE: func(*cobra.Command, []string) error {
-			if f.enabledCount() > 1 {
-				return usageErrf("choose only one output mode: --json, --toon, or --raw")
-			}
-			return nil
-		},
+		PreRunE: func(*cobra.Command, []string) error { return f.validate() },
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runCallCmd(runCallParams{configDir: opts.configDir, args: args, flags: f})
 		},
@@ -52,9 +48,12 @@ func newCallCmd(opts *rootOptions) *cobra.Command {
 }
 
 func addCallOutputFlags(cmd *cobra.Command, f *callFlags) {
+	cmd.Flags().SortFlags = false // alphabetical order would list --projection between the output formats
 	cmd.Flags().BoolVarP(&f.json, "json", "j", false, "JSON output (projected envelope, default)")
 	cmd.Flags().BoolVarP(&f.toon, "toon", "t", false, "TOON format (token-oriented object notation)")
 	cmd.Flags().BoolVarP(&f.raw, "raw", "r", false, "raw upstream response, no projection")
+	cmd.Flags().StringVar(&f.tryProjection, "projection", "",
+		"try this projection (JSON) on this call instead of the saved one; saves nothing")
 }
 
 type callOutput int
@@ -66,9 +65,10 @@ const (
 )
 
 type callFlags struct {
-	json bool
-	toon bool
-	raw  bool
+	json          bool
+	toon          bool
+	raw           bool
+	tryProjection string
 }
 
 type runCallParams struct {
@@ -82,6 +82,16 @@ type executeProjectedParams struct {
 	conn transport.Connection
 	call callContext
 	mode callOutput
+}
+
+func (f callFlags) validate() error {
+	if f.enabledCount() > 1 {
+		return usageErrf("choose only one output mode: --json, --toon, or --raw")
+	}
+	if f.raw && f.tryProjection != "" {
+		return usageErrf("--projection can't be combined with -r, which skips projection; drop one")
+	}
+	return nil
 }
 
 func (f callFlags) enabledCount() int {
@@ -106,6 +116,7 @@ type callContext struct {
 	params     map[string]any
 	clock      clock.Clock
 	flags      callFlags
+	rule       *config.ProjectionConfig
 }
 
 func runCallCmd(p runCallParams) error {
@@ -114,6 +125,9 @@ func runCallCmd(p runCallParams) error {
 		return &exitError{code: 2, err: err}
 	}
 	cc.clock, cc.flags = clock.System(), p.flags
+	if cc.rule, err = parseCandidateRule(p.flags.tryProjection); err != nil {
+		return &exitError{code: 2, err: err}
+	}
 	if cc.sc.Permissions.Hides(cc.toolName) {
 		return fmt.Errorf("tool not found: %s", cc.toolName)
 	}
@@ -131,7 +145,7 @@ func callTool(ctx context.Context, conn transport.Connection, cc callContext) er
 	if err := invoke.Ready(ctx, conn, cc.dialParams(nil)); err != nil {
 		return cc.explainLogin(err)
 	}
-	projFormat := config.ProjectionFormat(config.ProjectionForTool(cc.sc.Projections, cc.toolName))
+	projFormat := config.ProjectionFormat(cc.toolRule())
 	mode := resolveCallOutput(cc.flags, projFormat, cc.cfg.ResponseFormat)
 	if mode == callOutputRaw {
 		return executeRaw(ctx, conn, cc)
@@ -157,6 +171,60 @@ func parseCallContext(configDir string, args []string) (callContext, error) {
 		toolName:   toolName,
 		params:     params,
 	}, nil
+}
+
+func (cc callContext) toolRule() *config.ProjectionConfig {
+	if cc.rule != nil {
+		return cc.rule
+	}
+	return config.ProjectionForTool(cc.sc.Projections, cc.toolName)
+}
+
+func parseCandidateRule(raw string) (*config.ProjectionConfig, error) {
+	if raw == "" {
+		return nil, nil
+	}
+	rule, err := decodeCandidateRule(raw)
+	if isRuleShapeError(err) {
+		return nil, fmt.Errorf("--projection must be one JSON object such as '{\"exclude\": [\"body\"]}': %w", err)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("--projection: %w", err)
+	}
+	if rule.Alias != "" {
+		return nil, errors.New("--projection can't try an alias, which renames the tool for agents; remove alias")
+	}
+	if err := config.ValidateProjection(&rule); err != nil {
+		return nil, fmt.Errorf("--projection: %w", err)
+	}
+	return &rule, nil
+}
+
+var (
+	errTextAfterRule = errors.New("text after the object")
+	errRuleNotObject = errors.New("not an object")
+)
+
+func isRuleShapeError(err error) bool {
+	var syntax *json.SyntaxError
+	var wrongType *json.UnmarshalTypeError
+	return errors.As(err, &syntax) || errors.As(err, &wrongType) ||
+		errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, errTextAfterRule) || errors.Is(err, errRuleNotObject)
+}
+
+func decodeCandidateRule(raw string) (config.ProjectionConfig, error) {
+	var rule config.ProjectionConfig
+	if !strings.HasPrefix(strings.TrimSpace(raw), "{") {
+		return rule, errRuleNotObject
+	}
+	dec := json.NewDecoder(strings.NewReader(raw))
+	if err := dec.Decode(&rule); err != nil {
+		return rule, err
+	}
+	if err := dec.Decode(new(json.RawMessage)); !errors.Is(err, io.EOF) {
+		return rule, errTextAfterRule
+	}
+	return rule, nil
 }
 
 func (cc callContext) dialParams(providers *provider.Registry) invoke.DialParams {
@@ -224,7 +292,7 @@ func buildInvokeParams(conn transport.Connection, cc callContext, store *respons
 		Tool:      cc.toolName,
 		Params:    cc.params,
 		Conn:      conn,
-		ProjCfg:   config.ProjectionForTool(cc.sc.Projections, cc.toolName),
+		ProjCfg:   cc.toolRule(),
 		ProjDefs:  projection.DefaultsFrom(cc.cfg),
 		Builder:   response.NewBuilder(store),
 	}

@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/getfusi/mini/internal/config"
+	"github.com/getfusi/mini/internal/config/configtest"
 	"github.com/getfusi/mini/internal/response"
 	"github.com/getfusi/mini/internal/testutil"
 	"github.com/getfusi/mini/internal/transport"
@@ -185,5 +187,49 @@ func TestParseParams_sendsAnEmptyObjectWhenNoParamsAreGiven(t *testing.T) {
 			params,
 			err,
 		)
+	}
+}
+
+func TestCallProjectionFlagRefusesWhatCannotBeTriedWithExit2(t *testing.T) {
+	cases := map[string]struct {
+		args []string
+		want string
+	}{
+		"bad JSON":              {[]string{"--projection", `{"exclude":`}, "must be one JSON object"},
+		"text after the object": {[]string{"--projection", `{}]`}, "text after the object"},
+		"two objects":           {[]string{"--projection", `{} {}`}, "text after the object"},
+		"null":                  {[]string{"--projection", `null`}, "not an object"},
+		"array":                 {[]string{"--projection", `[]`}, "not an object"},
+		"unknown key": {
+			[]string{"--projection", `{"exlude":["a"]}`},
+			`--projection: unknown projection option "exlude"`,
+		},
+		"invalid rule":     {[]string{"--projection", `{"format":"xml"}`}, "--projection: format"},
+		"alias":            {[]string{"--projection", `{"alias":"x"}`}, "can't try an alias"},
+		"together with -r": {[]string{"-r", "--projection", `{}`}, "can't be combined with -r"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			configDir := t.TempDir()
+			configtest.WriteServer(t, configDir, config.ServerConfig{Name: "svc", Command: "run"})
+			cmd := newRootCmd()
+			cmd.SetOut(new(bytes.Buffer))
+			cmd.SetErr(new(bytes.Buffer))
+			cmd.SetArgs(append([]string{"--config", configDir, "call", "svc", "get_item"}, tc.args...))
+
+			err := cmd.Execute()
+
+			if err == nil || !strings.Contains(err.Error(), tc.want) || exitCodeFor(err) != 2 {
+				t.Errorf("error = %v (exit %d), want exit 2 saying %q", err, exitCodeFor(err), tc.want)
+			}
+		})
+	}
+}
+
+func TestParseCandidateRuleAcceptsOneObjectWithSurroundingWhitespace(t *testing.T) {
+	rule, err := parseCandidateRule(" \n{\"exclude\":[\"body\"]}\n ")
+
+	if err != nil || rule == nil || len(rule.Exclude) != 1 {
+		t.Errorf("parseCandidateRule = %+v, %v; want the exclude rule", rule, err)
 	}
 }
