@@ -3,7 +3,6 @@ package server
 import (
 	"encoding/json"
 	"fmt"
-	"maps"
 
 	"github.com/getfusi/mini/internal/config"
 )
@@ -35,13 +34,13 @@ func (s *Server) getConfig(session *Session, p configureParams) (any, error) {
 	}
 	names := s.toolNames(server, file)
 	settings := names.serverSettings(file)
-	for tool, rule := range session.serverProjections(server) {
+	for tool, rule := range session.projectionTrials(server) {
 		settings.SessionProjections[names.agentName(tool)] = rule
 	}
 	if p.Tool == "" {
 		return settings, nil
 	}
-	return settings.only(p.Tool, names)
+	return settings.narrowedTo(p.Tool, names)
 }
 
 func (s *Server) readServerFile(server string) (*config.ServerConfig, error) {
@@ -67,16 +66,20 @@ func (n toolNames) serverSettings(file *config.ServerConfig) serverSettings {
 	for _, e := range n.tools {
 		settings.Tools[e.ToolName.Name()] = n.toolSettings(e.ToolName.UpstreamName, file)
 	}
-	if file.Projections[anyTool] != nil {
-		settings.Tools[anyTool] = n.toolSettings(anyTool, file)
+	if file.Projections[config.AnyTool] != nil {
+		settings.Tools[config.AnyTool] = n.toolSettings(config.AnyTool, file)
 	}
-	switch {
-	case !file.IsEnabled():
-		settings.Note = n.server + " is turned off (enabled: false in its file); this is what its file says"
-	case !n.known:
-		settings.Note = n.server + " isn't connected, so its tools aren't known yet; this is what its file says"
+	if !file.IsEnabled() || !n.known {
+		settings.Note = n.whyUnknown(file) + "; this is what its file says"
 	}
 	return settings
+}
+
+func (n toolNames) whyUnknown(file *config.ServerConfig) string {
+	if !file.IsEnabled() {
+		return n.server + " is turned off (enabled: false in its file)"
+	}
+	return n.server + " isn't connected, so its tools aren't known yet"
 }
 
 func (n toolNames) toolSettings(tool string, file *config.ServerConfig) toolSettings {
@@ -102,13 +105,21 @@ func readOnlyHint(annotations json.RawMessage) *bool {
 	return hints.ReadOnly
 }
 
-func (v serverSettings) only(requested string, names toolNames) (any, error) {
+func (v serverSettings) narrowedTo(requested string, names toolNames) (serverSettings, error) {
 	tool, found := names.resolve(requested)
-	if names.known && !found && tool != anyTool {
-		return nil, fmt.Errorf("%s has no tool %q", v.Server, requested)
+	if names.known && !found && tool != config.AnyTool {
+		return serverSettings{}, fmt.Errorf("%s has no tool %q", v.Server, requested)
 	}
 	name := names.agentName(tool)
-	maps.DeleteFunc(v.Tools, func(other string, _ toolSettings) bool { return other != name })
-	maps.DeleteFunc(v.SessionProjections, func(other string, _ *config.ProjectionConfig) bool { return other != name })
+	v.Tools = onlyKey(v.Tools, name)
+	v.SessionProjections = onlyKey(v.SessionProjections, name)
 	return v, nil
+}
+
+func onlyKey[V any](m map[string]V, key string) map[string]V {
+	value, ok := m[key]
+	if !ok {
+		return nil
+	}
+	return map[string]V{key: value}
 }

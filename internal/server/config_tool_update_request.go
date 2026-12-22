@@ -66,14 +66,12 @@ func (c toolChange) rule(saved *config.ProjectionConfig) *config.ProjectionConfi
 }
 
 func parseUpdateRequest(raw json.RawMessage) (updateRequest, error) {
+	// configureParams already holds server.
 	fields, err := decodeFields(raw, "update_config", "action", "server", "tools", "new_tools", "session_only")
 	if err != nil {
 		return updateRequest{}, err
 	}
 	var r updateRequest
-	if decodeField(fields, "server", &r.server) != nil {
-		return r, errors.New("server must be a server's name")
-	}
 	if decodeField(fields, "session_only", &r.sessionOnly) != nil {
 		return r, errors.New("session_only must be true or false")
 	}
@@ -96,8 +94,13 @@ func (r updateRequest) checkSessionOnly() error {
 	if r.changesPermissions() {
 		return errors.New("session_only tries projections only; leave it out to change permission or new_tools")
 	}
-	if _, ok := r.tools[anyTool]; ok {
+	if _, ok := r.tools[config.AnyTool]; ok {
 		return errors.New(`session_only can't try the "*" projection; try it on one tool`)
+	}
+	for _, name := range slices.Sorted(maps.Keys(r.tools)) {
+		if rule := r.tools[name].projection; rule != nil && rule.Alias != "" {
+			return fmt.Errorf("session_only can't try an alias; leave alias out of tools.%s.projection", name)
+		}
 	}
 	return nil
 }

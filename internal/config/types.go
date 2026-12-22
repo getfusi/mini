@@ -75,12 +75,15 @@ func ProjectionFormat(p *ProjectionConfig) ResponseFormat {
 	return p.Format
 }
 
-// ProjectionForTool returns the tool's own rule in rules, else its "*" rule, or nil if neither is set.
+// AnyTool is the projections key for the rule of every tool without its own.
+const AnyTool = "*"
+
+// ProjectionForTool returns the tool's own rule in rules, else its AnyTool rule, or nil if neither is set.
 func ProjectionForTool(rules map[string]*ProjectionConfig, tool string) *ProjectionConfig {
 	if p := rules[tool]; p != nil {
 		return p
 	}
-	return rules["*"]
+	return rules[AnyTool]
 }
 
 // ValidResponseFormat reports whether format is a recognized response_format

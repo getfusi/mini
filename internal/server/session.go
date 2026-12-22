@@ -112,7 +112,7 @@ func (s *Session) Projection(toolFullName string) *config.ProjectionConfig {
 	return s.projections[toolFullName]
 }
 
-func (s *Session) serverProjections(server string) map[string]*config.ProjectionConfig {
+func (s *Session) projectionTrials(server string) map[string]*config.ProjectionConfig {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	rules := make(map[string]*config.ProjectionConfig)

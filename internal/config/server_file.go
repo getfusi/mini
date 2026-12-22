@@ -208,8 +208,14 @@ func decodeServerFile(path, name string, data []byte) (*ServerConfig, error) {
 // yaml quotes the offending value as `value` and an anchor's name as 'name'. Either can be a header's token.
 var quotedInYAMLError = regexp.MustCompile("(?s) `.*?`( into | as a )|(anchor) '[^']*'")
 
+// yaml reads a value that starts with ! as a tag and repeats it. Its own tags stay, since they say what the value was.
+var tagInYAMLError = regexp.MustCompile(
+	`(?s)cannot unmarshal(?:( !!(?:str|int|float|bool|null|seq|map|timestamp|binary|merge))| !.*?) into `,
+)
+
 func parseFailure(path string, err error) error {
-	return fmt.Errorf("parse %s: %s", path, quotedInYAMLError.ReplaceAllString(err.Error(), "$1$2"))
+	text := quotedInYAMLError.ReplaceAllString(err.Error(), "$1$2")
+	return fmt.Errorf("parse %s: %s", path, tagInYAMLError.ReplaceAllString(text, "cannot unmarshal$1 into "))
 }
 
 // ReadUnexpandedServer reads a server file as written, before ${VAR} expansion.

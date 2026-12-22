@@ -75,6 +75,8 @@ func TestUpdateConfig_getConfigsAnswerSentBackChangesNothing(t *testing.T) {
   list_issues: {alias: issues, exclude: [url]}
   gone: {exclude: [x]}   # by hand
   "*": {strip_markup: true}
+  create_issue: {alias: clash}
+  delete_issue: {alias: clash}
 `
 	files := map[string]string{
 		"a hidden list":  "permissions: {hidden: [delete_issue, Delete_Issue, retired]}\n" + projections,
@@ -180,6 +182,14 @@ func TestUpdateConfig_aRequestWithOneMistakeSavesNothing(t *testing.T) {
 		"removing the rule of a misspelled tool": {
 			`"new_tools":"disabled","tools":{"gnoe":{"projection":null}}`, `"gnoe"`,
 		},
+		"an alias for *": {
+			`"new_tools":"disabled","tools":{"*":{"projection":{"alias":"every"}}}`,
+			"one tool",
+		},
+		"an alias for one session": {
+			`"session_only":true,"tools":{"list_issues":{"projection":{"alias":"issues"}}}`,
+			"alias",
+		},
 		"a session_only that isn't a boolean": {
 			`"session_only":"true","tools":{"list_issues":{"projection":{"exclude":["x"]}}}`, "true or false",
 		},
@@ -211,6 +221,66 @@ func TestUpdateConfig_aRequestWithOneMistakeSavesNothing(t *testing.T) {
 				t.Errorf("file =\n%s\nwant it unchanged:\n%s", after, before)
 			}
 			tr.assertServes("list_issues", "create_issue", "delete_issue")
+		})
+	}
+}
+
+func TestUpdateConfig_refusesAnAliasThatIsAnotherToolsName(t *testing.T) {
+	const settings = "projections: {list_issues: {alias: issues}, create_issue: {exclude: [x]}}\n"
+	cases := map[string]struct{ tools, holder string }{
+		"the server's name for it": {`"delete_issue":{"projection":{"alias":"create_issue"}}`, "create_issue"},
+		"its alias":                {`"delete_issue":{"projection":{"alias":"issues"}}`, "list_issues"},
+		"an alias in the same request": {
+			`"create_issue":{"projection":{"alias":"new"}},"delete_issue":{"projection":{"alias":"new"}}`,
+			"delete_issue",
+		},
+	}
+	for name, tc := range cases {
+		for state, newServer := range trackersOf(settings) {
+			t.Run(name+", "+state, func(t *testing.T) {
+				tr := newServer(t)
+				before := tr.file()
+
+				text := tr.refusal(`{"action":"update_config","server":"tracker","tools":{` + tc.tools + `}}`)
+
+				if !strings.Contains(text, tc.holder+" has that name") || tr.file() != before {
+					t.Errorf("error = %q, want it to name %s and save nothing; file:\n%s", text, tc.holder, tr.file())
+				}
+			})
+		}
+	}
+}
+
+func TestUpdateConfig_twoToolsCanSwapAliasesInOneRequest(t *testing.T) {
+	for state, newServer := range trackersOf("projections: {list_issues: {alias: a}, create_issue: {alias: b}}\n") {
+		t.Run(state, func(t *testing.T) {
+			tr := newServer(t)
+
+			tr.mustConfig(`{"action":"update_config","server":"tracker",
+				"tools":{"a":{"projection":{"alias":"b"}},"b":{"projection":{"alias":"a"}}}}`)
+
+			for name, want := range map[string]string{"list_issues": "b", "create_issue": "a"} {
+				got := tr.settings(`{"action":"get_config","server":"tracker","tool":"` + name + `"}`).Tools
+				if _, ok := got[want]; !ok {
+					t.Errorf("%s = %v, want it named %s", name, got, want)
+				}
+			}
+		})
+	}
+}
+
+func TestUpdateConfig_refusesAToolNameInTheWrongCase(t *testing.T) {
+	for _, permission := range []string{"enabled", "disabled"} {
+		t.Run(permission, func(t *testing.T) {
+			tr := newTracker(t, "command: fake\npermissions: {hidden: [delete_issue]}\n")
+			before := tr.file()
+
+			text := tr.refusal(`{"action":"update_config","server":"tracker",
+				"tools":{"DELETE_ISSUE":{"permission":"` + permission + `"}}}`)
+
+			if !strings.Contains(text, `no tool "DELETE_ISSUE"`) || tr.file() != before {
+				t.Errorf("error = %q, want it to name DELETE_ISSUE and save nothing; file:\n%s", text, tr.file())
+			}
 		})
 	}
 }
@@ -270,7 +340,13 @@ func TestUpdateConfig_beforeTheServerConnects(t *testing.T) {
 
 	reply := tr.mustConfig(`{"action":"update_config","server":"tracker",
 		"tools":{"tracker__list_issues":{"projection":{"alias":"issues"}}}}`)
-	tr.assertJSON("reply", reply, `{"ok":true,"server":"tracker","tools":{"issues":{"projection":{"alias":"issues"}}}}`)
+	const note = `"note":"tracker isn't connected, so its tools aren't known yet; the tool names weren't checked"`
+	tr.assertJSON("reply", reply,
+		`{"ok":true,"server":"tracker","tools":{"issues":{"projection":{"alias":"issues"}}},`+note+`}`)
+	trial := tr.mustConfig(`{"action":"update_config","server":"tracker","session_only":true,
+		"tools":{"list_isues":{"projection":{"exclude":["x"]}}}}`)
+	tr.assertJSON("trial", trial,
+		`{"ok":true,"server":"tracker","session_projections":{"list_isues":{"exclude":["x"]}},`+note+`}`)
 	if tr.srv.LiveProjection("tracker", "list_issues") == nil {
 		t.Error("a projection for a server that isn't connected was not saved under the tool's own name")
 	}

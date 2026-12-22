@@ -232,10 +232,15 @@ func TestConfigSettings_aServerTurnedOffSaysSo(t *testing.T) {
 	testutil.WriteFile(t, tr.path, "command: fake\nenabled: false\n")
 	tr.mustConfig(`{"action":"reload"}`)
 
-	note := tr.settings(`{"action":"get_config","server":"tracker"}`).Note
-	refusal := tr.refusal(`{"action":"update_config","server":"tracker","new_tools":"disabled"}`)
+	const rule = `"server":"tracker","tools":{"list_isues":{"projection":{"exclude":["x"]}}}}`
+	replies := map[string]string{
+		"get_config's note":     tr.settings(`{"action":"get_config","server":"tracker"}`).Note,
+		"a refused permission":  tr.refusal(`{"action":"update_config","server":"tracker","new_tools":"disabled"}`),
+		"a trial's note":        tr.settings(`{"action":"update_config","session_only":true,` + rule).Note,
+		"a saved change's note": tr.settings(`{"action":"update_config",` + rule).Note,
+	}
 
-	for name, text := range map[string]string{"get_config's note": note, "update_config": refusal} {
+	for name, text := range replies {
 		if !strings.Contains(text, "turned off") {
 			t.Errorf("%s = %q, want it to say tracker is turned off", name, text)
 		}
@@ -313,6 +318,9 @@ func TestConfigSettings_neverReturnTheFilesSecrets(t *testing.T) {
 		"headers":     {`headers: "\ns3cr3t"`, "cannot unmarshal"},
 		"projections": {`projections: {list_issues: s3cr3t}`, "cannot unmarshal"},
 		"a type tag":  {`args: [!!int s3cr3t]`, "cannot decode"},
+		"a tag":       {`headers: !s3cr3t`, "cannot unmarshal into map[string]string"},
+		"a !! tag":    {`headers: !!s3cr3t x`, "cannot unmarshal into map[string]string"},
+		"a string":    {`headers: s3cr3t`, "cannot unmarshal !!str into map[string]string"},
 	}
 	for field, mistake := range mistakes {
 		t.Run("in a file whose mistake is the secret in "+field, func(t *testing.T) {

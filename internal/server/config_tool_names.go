@@ -9,9 +9,6 @@ import (
 	"github.com/getfusi/mini/internal/registry"
 )
 
-// anyTool is the projections key for the rule of every tool without its own.
-const anyTool = "*"
-
 // toolNames translates between the names agents use for one server's tools and the server's own.
 type toolNames struct {
 	server string
@@ -30,13 +27,7 @@ func (s *Server) toolNames(server string, file *config.ServerConfig) toolNames {
 }
 
 func toolsInFile(file *config.ServerConfig) []*registry.ToolEntry {
-	names := slices.Sorted(maps.Keys(file.Projections))
-	for _, name := range file.Permissions.Listed() {
-		if !slices.ContainsFunc(names, func(n string) bool { return strings.EqualFold(n, name) }) {
-			names = append(names, name)
-		}
-	}
-	names = slices.DeleteFunc(names, func(name string) bool { return !config.ValidToolName.MatchString(name) })
+	names := namesInFile(file)
 	aliases := registry.ResolveAliases(names, config.AliasesFromProjections(file.Projections))
 	tools := make([]*registry.ToolEntry, len(names))
 	for i, name := range names {
@@ -45,6 +36,16 @@ func toolsInFile(file *config.ServerConfig) []*registry.ToolEntry {
 		}
 	}
 	return tools
+}
+
+func namesInFile(file *config.ServerConfig) []string {
+	names := slices.Sorted(maps.Keys(file.Projections))
+	for _, name := range file.Permissions.Listed() {
+		if !slices.ContainsFunc(names, func(n string) bool { return strings.EqualFold(n, name) }) {
+			names = append(names, name)
+		}
+	}
+	return slices.DeleteFunc(names, func(name string) bool { return !config.ValidToolName.MatchString(name) })
 }
 
 func (n toolNames) upstreamNames() []string {
@@ -65,6 +66,12 @@ func (n toolNames) find(name string) *registry.ToolEntry {
 		return nil
 	}
 	return n.tools[i]
+}
+
+func (n toolNames) hasInAnotherCase(name string) bool {
+	return slices.ContainsFunc(n.tools, func(e *registry.ToolEntry) bool {
+		return e.ToolName.UpstreamName != name && strings.EqualFold(e.ToolName.UpstreamName, name)
+	})
 }
 
 func (n toolNames) agentName(tool string) string {

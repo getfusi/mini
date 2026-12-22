@@ -1,13 +1,14 @@
 package server
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/getfusi/mini/internal/config"
+	"github.com/getfusi/mini/internal/registry"
 )
 
 type toolTarget struct {
@@ -18,12 +19,12 @@ type toolTarget struct {
 	found bool
 }
 
-func (s *Server) updateConfig(session *Session, raw json.RawMessage) (any, error) {
-	r, err := parseUpdateRequest(raw)
+func (s *Server) updateConfig(session *Session, p configureParams) (any, error) {
+	r, err := parseUpdateRequest(p.raw)
 	if err != nil {
 		return nil, err
 	}
-	if r.server, err = s.configuredServer("update_config", r.server); err != nil {
+	if r.server, err = s.configuredServer(p.Action, p.ServerName); err != nil {
 		return nil, err
 	}
 	if r.sessionOnly {
@@ -37,9 +38,11 @@ type updateReply struct {
 	serverSettings
 }
 
-// tryProjections uses the running rules, not the file, so a trial works while the file is broken.
 func (s *Server) tryProjections(session *Session, r updateRequest) (any, error) {
-	names := s.toolNames(r.server, &config.ServerConfig{Projections: s.projections.snapshot(r.server)})
+	// The rules are the running ones and a file that doesn't load is ignored, so a trial works while the file is broken.
+	file, _ := config.ReadUnexpandedServer(s.configDir, r.server) //nolint:errcheck // See above.
+	file.Projections = s.projections.snapshot(r.server)
+	names := s.toolNames(r.server, &file)
 	targets, err := r.targets(names)
 	if err != nil {
 		return nil, err
@@ -54,20 +57,28 @@ func (s *Server) tryProjections(session *Session, r updateRequest) (any, error) 
 			tried[names.agentName(t.tool)] = t.projection
 		}
 	}
-	return updateReply{OK: true, serverSettings: serverSettings{Server: r.server, SessionProjections: tried}}, nil
+	return updateReply{OK: true, serverSettings: serverSettings{
+		Server: r.server, SessionProjections: tried, Note: names.uncheckedNote(&file),
+	}}, nil
+}
+
+// savedUpdate holds the file's settings before and after; they are the same pointer when nothing changed.
+type savedUpdate struct {
+	request       updateRequest
+	targets       []toolTarget
+	before, after *config.ServerConfig
 }
 
 func (s *Server) saveUpdate(session *Session, r updateRequest) (any, error) {
 	unlock := s.serverLocks.lock(r.server)
 	defer unlock()
 
-	var before *config.ServerConfig
-	var targets []toolTarget
-	var refusal error
-	saved, err := config.EditServerFile(
+	update := savedUpdate{request: r}
+	var refusal, err error
+	update.after, err = config.EditServerFile(
 		s.configDir, r.server, func(file *config.ServerConfig) (change config.ServerFileChange, _ error) {
-			before = file
-			targets, change, refusal = r.plan(s.toolNames(r.server, file), file)
+			update.before = file
+			update.targets, change, refusal = r.plan(s.toolNames(r.server, file), file)
 			return change, refusal
 		})
 	if refusal != nil {
@@ -77,25 +88,41 @@ func (s *Server) saveUpdate(session *Session, r updateRequest) (any, error) {
 		return nil, r.saveError(err)
 	}
 	s.reconcileLocked(r.server)
-	for _, t := range targets {
-		if t.setsProjection {
-			session.SetProjection(toolFullName(r.server, t.tool), nil)
-		}
-	}
-	reply := s.toolNames(r.server, saved).updateReply(r, targets, saved)
-	if saved == before {
-		reply.Note = "the file already had these settings"
-	}
-	return reply, nil
+	update.endTrials(session)
+	return s.toolNames(r.server, update.after).describeUpdate(update), nil
 }
 
-// updateReply shows the settings the request's tools have now, whether or not it changed them.
-func (n toolNames) updateReply(r updateRequest, targets []toolTarget, saved *config.ServerConfig) updateReply {
-	tools := make(map[string]toolSettings, len(targets))
-	for _, t := range targets {
-		tools[n.agentName(t.tool)] = n.toolSettings(t.tool, saved)
+func (u savedUpdate) endTrials(session *Session) {
+	for _, t := range u.targets {
+		if t.setsProjection {
+			session.SetProjection(toolFullName(u.request.server, t.tool), nil)
+		}
 	}
-	return updateReply{OK: true, serverSettings: serverSettings{Server: n.server, NewTools: r.newTools, Tools: tools}}
+}
+
+// describeUpdate shows the settings the request's tools have now, whether or not it changed them.
+func (n toolNames) describeUpdate(u savedUpdate) updateReply {
+	tools := make(map[string]toolSettings, len(u.targets))
+	for _, t := range u.targets {
+		tools[n.agentName(t.tool)] = n.toolSettings(t.tool, u.after)
+	}
+	var notes []string
+	if u.after == u.before {
+		notes = append(notes, "the file already had these settings")
+	}
+	if note := n.uncheckedNote(u.after); note != "" {
+		notes = append(notes, note)
+	}
+	return updateReply{OK: true, serverSettings: serverSettings{
+		Server: n.server, NewTools: u.request.newTools, Tools: tools, Note: strings.Join(notes, "; "),
+	}}
+}
+
+func (n toolNames) uncheckedNote(file *config.ServerConfig) string {
+	if n.known {
+		return ""
+	}
+	return n.whyUnknown(file) + "; the tool names weren't checked"
 }
 
 func (r updateRequest) saveError(err error) error {
@@ -123,10 +150,14 @@ func (r updateRequest) plan(
 			return nil, none, err
 		}
 	}
-	return targets, r.change(targets, names, file), nil
+	change := r.fileChange(targets, names, file)
+	if err := names.checkNewAliases(targets, file, change.Projections); err != nil {
+		return nil, none, err
+	}
+	return targets, change, nil
 }
 
-func (r updateRequest) change(
+func (r updateRequest) fileChange(
 	targets []toolTarget, names toolNames, file *config.ServerConfig,
 ) config.ServerFileChange {
 	hidden, projections := make(map[string]bool), make(map[string]*config.ProjectionConfig)
@@ -153,7 +184,7 @@ func (r updateRequest) targets(names toolNames) ([]toolTarget, error) {
 	requestedAs := make(map[string]string)
 	for _, requested := range slices.Sorted(maps.Keys(r.tools)) {
 		tool, found := names.resolve(requested)
-		if tool != anyTool && !config.ValidToolName.MatchString(tool) {
+		if tool != config.AnyTool && !config.ValidToolName.MatchString(tool) {
 			return nil, noSuchTool(r.server, requested)
 		}
 		if earlier, twice := requestedAs[tool]; twice {
@@ -168,27 +199,87 @@ func (r updateRequest) targets(names toolNames) ([]toolTarget, error) {
 }
 
 func (t toolTarget) check(names toolNames, file *config.ServerConfig) error {
-	switch {
-	case t.tool == anyTool && t.permission != "":
-		return errors.New(`"*" takes only a projection; name each tool to change its permission`)
-	case t.tool == anyTool, names.known && t.found:
-		return nil
-	case names.known && !t.onlyRemoves(file):
+	if t.tool == config.AnyTool {
+		return t.checkAnyTool(file)
+	}
+	if names.known {
+		if t.found || (t.addsNothing(file) && !names.hasInAnotherCase(t.tool)) {
+			return nil
+		}
 		return noSuchTool(names.server, t.requested)
-	case names.known, t.permission == "":
-		return nil
-	case !file.Permissions.Lists(t.tool), file.Permissions.Hides(t.tool) != t.permission.hides():
+	}
+	keepsPermission := file.Permissions.Lists(t.tool) && file.Permissions.Hides(t.tool) == t.permission.hides()
+	if t.permission != "" && !keepsPermission {
 		return notConnected(names.server, file)
 	}
 	return nil
 }
 
-// onlyRemoves lets a request name what the file still holds for a tool the server no longer lists, to clear it.
-func (t toolTarget) onlyRemoves(file *config.ServerConfig) bool {
+func (t toolTarget) checkAnyTool(file *config.ServerConfig) error {
+	if t.permission != "" {
+		return errors.New(`"*" takes only a projection; name each tool to change its permission`)
+	}
+	if t.newAlias(file) != "" {
+		return errors.New(`"*" can't have an alias; give the alias to one tool`)
+	}
+	return nil
+}
+
+// addsNothing lets a request repeat or remove what the file still holds for a tool the server no longer lists.
+func (t toolTarget) addsNothing(file *config.ServerConfig) bool {
 	if t.setsProjection && (t.projection != nil || file.Projections[t.tool] == nil) {
 		return false
 	}
 	return (t.setsProjection || t.permission != "") && (t.permission == "" || file.Permissions.Lists(t.tool))
+}
+
+// newAlias is empty when the tool keeps the alias the file has, so get_config's answer can always be sent back, and
+// when the alias is the tool's own name, which works like none.
+func (t toolTarget) newAlias(file *config.ServerConfig) string {
+	saved := file.Projections[t.tool]
+	rule := t.rule(saved)
+	if rule == nil || rule.Alias == t.tool || (saved != nil && saved.Alias == rule.Alias) {
+		return ""
+	}
+	return rule.Alias
+}
+
+// checkNewAliases refuses an alias that the registry would drop once the file holds all of the request's changes.
+func (n toolNames) checkNewAliases(
+	targets []toolTarget, file *config.ServerConfig, changes map[string]*config.ProjectionConfig,
+) error {
+	rules := make(map[string]*config.ProjectionConfig)
+	maps.Copy(rules, file.Projections)
+	maps.Copy(rules, changes)
+	tools := n.upstreamNames()
+	if !n.known {
+		tools = namesInFile(&config.ServerConfig{Permissions: file.Permissions, Projections: rules})
+	}
+	aliases := config.AliasesFromProjections(rules)
+	resolved := registry.ResolveAliases(tools, aliases)
+	for _, t := range targets {
+		if alias := t.newAlias(file); alias != "" && resolved.WasDropped(t.tool) {
+			delete(aliases, t.tool)
+			return aliasTaken(t.requested, alias, toolNamed(alias, tools, aliases))
+		}
+	}
+	return nil
+}
+
+func toolNamed(name string, tools []string, aliases map[string]string) string {
+	for _, tool := range tools {
+		if tool == name || aliases[tool] == name {
+			return tool
+		}
+	}
+	return ""
+}
+
+func aliasTaken(tool, alias, holder string) error {
+	return fmt.Errorf(
+		"%s can't have the alias %q because %s has that name, so nothing was changed; choose another alias",
+		tool, alias, holder,
+	)
 }
 
 func noSuchTool(server, tool string) error {

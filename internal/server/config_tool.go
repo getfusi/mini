@@ -35,7 +35,7 @@ func (s *Server) dispatchConfigureAction(ctx context.Context, p configureParams,
 	case "get_config":
 		return s.getConfig(session, p)
 	case "update_config":
-		return s.updateConfig(session, p.raw)
+		return s.updateConfig(session, p)
 	case "reload":
 		return s.reloadServerFiles()
 	case "add_server":

@@ -87,7 +87,7 @@ mini call -j S T 'ARGS' --projection 'RULE' | jq -c .data | wc -c    # size with
 
 **No terminal:**
 
-1. Start from the tool's `projection` in `get_config`'s answer, or the one under `*` if it has none, and add to it.
+1. Start from the tool's `projection` in `get_config`, or `*`'s if it has none. Add to it, without `alias`.
 2. Try it in this conversation only: `{"action":"update_config","server":"S","session_only":true,"tools":{"T":{"projection":RULE}}}`. Repeat the same call to T and check that only the fields you meant to remove are gone. If the user doesn't want it, send `"projection":null` the same way to end the trial.
 
 For each tool, show the user what goes, why, and the size before and after, then get a yes. Without a terminal, say that the sizes are rough.
@@ -132,7 +132,7 @@ mini call -j S T 'ARGS' | jq -c '{excluded, truncated}'    # same ARGS as in you
 
 `excluded` must list every field you removed, and `truncated` the text or lists you shortened. If one is missing, or a warning appears, fix the spelling and check again.
 
-**No terminal:** `update_config` refuses a name or setting it doesn't know, and its reply shows the tools' settings now. Repeat the call to the server's tool and check the fields are gone. If a tool turned on doesn't appear, a new chat picks it up.
+**No terminal:** `update_config` refuses what it doesn't know, and its reply shows the settings now, with a `note` if it couldn't check. Repeat the call to the server's tool and check the fields are gone. If a tool turned on doesn't appear, a new chat picks it up.
 
 ## 7. Tell the user how to undo it
 

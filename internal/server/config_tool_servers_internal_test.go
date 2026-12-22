@@ -86,9 +86,9 @@ func TestRemoveServerFromAgent_aSetProjectionOfTheNameWaitsUntilTheRemoveFinishe
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_, err := srv.updateConfig(newSession(srv.clock), json.RawMessage(
-			`{"server":"svc","tools":{"ping":{"projection":{"alias":"check"}}}}`,
-		))
+		_, err := srv.handleConfigure(t.Context(), json.RawMessage(
+			`{"action":"update_config","server":"svc","tools":{"ping":{"projection":{"alias":"check"}}}}`,
+		), newSession(srv.clock))
 		set <- err
 	}()
 	waitUntil(
