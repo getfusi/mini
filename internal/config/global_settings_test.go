@@ -59,6 +59,12 @@ func TestLoadMainRefusesAConfigItCannotLoadInFull(t *testing.T) {
 		{name: "invalid YAML", cfg: nil, rawYAML: "bad: [yaml\n", wantErr: "parse config"},
 		{name: "invalid response_format", cfg: badFormat, rawYAML: "", wantErr: "response_format"},
 		{name: "negative doc_text_limit", cfg: nil, rawYAML: "doc_text_limit: -1\n", wantErr: "doc_text_limit"},
+		{
+			name:    "a setting mini doesn't know",
+			cfg:     nil,
+			rawYAML: "log_levl: debug\n",
+			wantErr: "unknown setting on line 1;",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
