@@ -60,7 +60,7 @@ func TestShape_docTextLimit(t *testing.T) {
 			},
 		},
 		{
-			name:     "a long JSON field beside a long plain text block: both keep the string limit",
+			name:     "a long JSON field beside a long plain text block: both keep the text limit",
 			upstream: map[string]any{"content": []any{textBlock(jsonText(t, object)), textBlock(longString)}},
 			want: map[string]any{"content": []any{
 				textBlock(jsonText(t, withMini(
@@ -89,9 +89,9 @@ func TestShape_docTextLimit(t *testing.T) {
 			},
 		},
 		{
-			name:       "a string_limits rule for the wrapping field still wins",
+			name:       "a text_limits rule for the wrapping field still wins",
 			upstream:   map[string]any{"structuredContent": map[string]any{"result": bigText}},
-			projection: &config.ProjectionConfig{StringLimits: map[string]int{"result": 100}},
+			projection: &config.ProjectionConfig{TextLimits: map[string]int{"result": 100}},
 			want: map[string]any{
 				"structuredContent": withMini(
 					map[string]any{"result": strings.Repeat("x", 100)},
@@ -119,7 +119,7 @@ func TestShape_aShortNoteBesideALongFileLeavesTheFileWhole(t *testing.T) {
 	})
 }
 
-func TestShape_severalTextBlocksKeepTheStringLimit(t *testing.T) {
+func TestShape_severalTextBlocksKeepTheTextLimit(t *testing.T) {
 	blocks := make([]any, 4)
 	for i := range blocks {
 		blocks[i] = textBlock(strings.Repeat("x", 30000))

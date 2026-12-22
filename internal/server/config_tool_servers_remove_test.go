@@ -69,7 +69,7 @@ func TestRemoveServer_ReAddedServer_HasNoOldProjections(t *testing.T) {
 		"action": "update_config",
 		"server": "svc",
 		"tools": map[string]any{
-			"search": map[string]any{"projection": map[string]any{"string_limits": map[string]any{"text": 10}}},
+			"search": map[string]any{"projection": map[string]any{"text_limits": map[string]any{"text": 10}}},
 		},
 	}))
 	if !strings.Contains(toolResultText(t, resp), `"ok":true`) {

@@ -8,7 +8,7 @@ import (
 
 // Defaults are the global fallback limits when no projection config exists.
 type Defaults struct {
-	StringLimit        int
+	TextLimit          int
 	DocTextLimit       int
 	ContentFields      []string // field names auto-stripped when >= AutoStripThreshold chars
 	AutoStripThreshold int      // 0 = disabled
@@ -16,7 +16,7 @@ type Defaults struct {
 
 func DefaultsFrom(cfg *config.Config) *Defaults {
 	return &Defaults{
-		StringLimit:        cfg.DefaultStringLimit,
+		TextLimit:          cfg.DefaultTextLimit,
 		DocTextLimit:       cfg.DocTextLimit,
 		ContentFields:      cfg.ContentFields,
 		AutoStripThreshold: cfg.AutoStripThreshold,
@@ -27,10 +27,10 @@ func DefaultsFrom(cfg *config.Config) *Defaults {
 type effectiveConfig struct {
 	includeOnly        []string
 	exclude            [][]config.ExcludeStep
-	arrayLimits        map[string]int
-	stringLimits       map[string]int
-	defaultArrayLimit  int
-	defaultStringLimit int
+	listLimits         map[string]int
+	textLimits         map[string]int
+	defaultListLimit   int
+	defaultTextLimit   int
 	docTextLimit       int
 	stripContent       bool
 	contentFieldSet    map[string]bool // precomputed set for O(1) lookup
@@ -38,23 +38,23 @@ type effectiveConfig struct {
 	docText            *DocText
 }
 
-func (c *effectiveConfig) stringLimitFor(field string, path []string) int {
-	if v, ok := c.stringLimits[field]; ok {
+func (c *effectiveConfig) textLimitFor(field string, path []string) int {
+	if v, ok := c.textLimits[field]; ok {
 		return v
 	}
 	if c.docText != nil && c.docTextOn() && slices.Equal(c.docText.Path, path) {
 		return c.docTextLimit
 	}
-	return c.defaultStringLimit
+	return c.defaultTextLimit
 }
 
-func (c *effectiveConfig) arrayLimitFor(field string) int {
+func (c *effectiveConfig) listLimitFor(field string) int {
 	if field != "" {
-		if v, ok := c.arrayLimits[field]; ok {
+		if v, ok := c.listLimits[field]; ok {
 			return v
 		}
 	}
-	return c.defaultArrayLimit
+	return c.defaultListLimit
 }
 
 func mergeWithDefaults(cfg *config.ProjectionConfig, d *Defaults) *effectiveConfig {
@@ -68,7 +68,7 @@ func mergeWithDefaults(cfg *config.ProjectionConfig, d *Defaults) *effectiveConf
 
 func effectiveFromDefaults(d *Defaults) *effectiveConfig {
 	e := &effectiveConfig{
-		defaultStringLimit: d.StringLimit,
+		defaultTextLimit:   d.TextLimit,
 		docTextLimit:       d.DocTextLimit,
 		autoStripThreshold: d.AutoStripThreshold,
 	}
@@ -84,11 +84,11 @@ func effectiveFromDefaults(d *Defaults) *effectiveConfig {
 func applyProjectionConfig(e *effectiveConfig, cfg *config.ProjectionConfig) {
 	e.includeOnly = cfg.IncludeOnly
 	e.exclude = prepareExclusions(cfg.Exclude)
-	e.arrayLimits = cfg.ArrayLimits
-	if v, ok := cfg.ArrayLimits["default"]; ok {
-		e.defaultArrayLimit = v
+	e.listLimits = cfg.ListLimits
+	if v, ok := cfg.ListLimits["default"]; ok {
+		e.defaultListLimit = v
 	}
-	e.stringLimits = cfg.StringLimits
+	e.textLimits = cfg.TextLimits
 	if cfg.StripMarkup {
 		e.stripContent = true
 	}

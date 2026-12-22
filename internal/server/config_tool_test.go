@@ -39,7 +39,7 @@ func TestConfigureReload_loadsProjectionsFromDisk(t *testing.T) {
 	configtest.WriteProjections(t, dir, configtest.ProjectionFile{
 		ServerName: "myserver",
 		Tools: map[string]*config.ProjectionConfig{"search": {
-			StringLimits: map[string]int{"body": 50},
+			TextLimits: map[string]int{"body": 50},
 		}},
 	})
 
@@ -120,7 +120,7 @@ func TestProjectionTruncation_fieldNameAndChars(t *testing.T) {
 		"action": "update_config",
 		"server": "svc",
 		"tools": map[string]any{
-			"get_doc": map[string]any{"projection": map[string]any{"string_limits": map[string]any{"body": 50}}},
+			"get_doc": map[string]any{"projection": map[string]any{"text_limits": map[string]any{"body": 50}}},
 		},
 	}))
 

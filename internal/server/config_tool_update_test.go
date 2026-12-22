@@ -155,7 +155,7 @@ func TestUpdateConfig_aRequestWithOneMistakeSavesNothing(t *testing.T) {
 			"enabled or disabled",
 		},
 		"a path in a limit": {
-			`"new_tools":"disabled","tools":{"list_issues":{"projection":{"string_limits":{"issues[].body":9}}}}`,
+			`"new_tools":"disabled","tools":{"list_issues":{"projection":{"text_limits":{"issues[].body":9}}}}`,
 			"plain field name",
 		},
 		"an index in exclude": {
@@ -416,7 +416,7 @@ func serverFileText(t *testing.T, path string) string {
 func TestUpdateConfig_theToolsSchemaTakesWhatGetConfigReturns(t *testing.T) {
 	tr := newTracker(t, `command: fake
 projections:
-  list_issues: {alias: a, include_only: [b], exclude: [c], string_limits: {d: 1}, array_limits: {e: 1}, strip_markup: true, format: toon}
+  list_issues: {alias: a, include_only: [b], exclude: [c], text_limits: {d: 1}, list_limits: {e: 1}, strip_markup: true, format: toon}
 `)
 	var schema struct {
 		Properties struct {

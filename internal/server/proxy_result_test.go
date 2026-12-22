@@ -15,7 +15,7 @@ import (
 	"github.com/getfusi/mini/internal/server"
 )
 
-var arrayLimit = map[string]any{"array_limits": map[string]any{"default": 2}}
+var listLimit = map[string]any{"list_limits": map[string]any{"default": 2}}
 
 func jsonText(t *testing.T, v any) string {
 	t.Helper()
@@ -55,7 +55,7 @@ func decodeJSON(t *testing.T, text string) any {
 }
 
 func TestProxyResult_aTrimmedResultIsRecoverableWithRead(t *testing.T) {
-	srv, _ := newProxyServer(t, `{"content":[{"type":"text","text":"`+longList+`"}]}`, arrayLimit)
+	srv, _ := newProxyServer(t, `{"content":[{"type":"text","text":"`+longList+`"}]}`, listLimit)
 	content := callProxyTool(t, srv, map[string]any{})["content"].([]any)
 	if got := content[0].(map[string]any)["text"]; got != "[1,2]" {
 		t.Errorf("trimmed text = %v, want [1,2]", got)
@@ -85,7 +85,7 @@ func TestProxyResult_isReturnedAsSentWhenNothingIsTrimmed(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			srv, dir := newProxyServer(t, tc.upstream, arrayLimit)
+			srv, dir := newProxyServer(t, tc.upstream, listLimit)
 			assertDeepEqual(t, any(callProxyTool(t, srv, tc.args)), decodeJSON(t, tc.upstream))
 			assertNoFiles(t, dir)
 		})
@@ -129,7 +129,7 @@ func TestProxyResult_tokenStats(t *testing.T) {
 		}
 	})
 	t.Run("a trimmed result saves upstream minus returned tokens", func(t *testing.T) {
-		srv, _ := newProxyServer(t, upstream, arrayLimit)
+		srv, _ := newProxyServer(t, upstream, listLimit)
 		_, sessions, result := proxyStatsAfterCall(t, srv)
 		wantSaved := len(upstream)/3 - len(jsonText(t, result))/3
 		if sessions["est_tokens_saved"] != float64(wantSaved) || wantSaved <= 0 {

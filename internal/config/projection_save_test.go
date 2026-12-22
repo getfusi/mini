@@ -81,10 +81,10 @@ func TestEditServerFile_rules(t *testing.T) {
 		},
 		{
 			name: "empty lists and maps save as no restriction",
-			file: "command: mini\nprojections:\n  first: {include_only: [id], array_limits: {items: 5}}\n",
+			file: "command: mini\nprojections:\n  first: {include_only: [id], list_limits: {items: 5}}\n",
 			requested: &ProjectionConfig{
 				IncludeOnly: []string{},
-				ArrayLimits: map[string]int{},
+				ListLimits:  map[string]int{},
 				Exclude:     []string{"secret"},
 			},
 			want: map[string]*ProjectionConfig{"first": {Exclude: []string{"secret"}}},

@@ -13,7 +13,7 @@ import (
 	"github.com/getfusi/mini/internal/toolresult"
 )
 
-var docTextLimits = &projection.Defaults{StringLimit: 100, DocTextLimit: 1000}
+var docTextLimits = &projection.Defaults{TextLimit: 100, DocTextLimit: 1000}
 
 func TestDocText_whatProxyAndMiniCallKeepWhole(t *testing.T) {
 	text := func(c string) string { return `{"type":"text","text":"` + strings.Repeat(c, 3000) + `"}` }
@@ -109,8 +109,8 @@ type keptWhole struct {
 func (k keptWhole) check(t *testing.T, out string) {
 	t.Helper()
 	for c, want := range k.raised {
-		if got := longestRun(out, c) > docTextLimits.StringLimit; got != want {
-			t.Errorf("%s: %q kept past the string limit = %v, want %v: %.120s", k.path, c, got, want, out)
+		if got := longestRun(out, c) > docTextLimits.TextLimit; got != want {
+			t.Errorf("%s: %q kept past the text limit = %v, want %v: %.120s", k.path, c, got, want, out)
 		}
 	}
 }

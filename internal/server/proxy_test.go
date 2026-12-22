@@ -69,15 +69,15 @@ func TestProxy_Call_NoProjection_PassesRawJSON(t *testing.T) {
 	}
 }
 
-func TestProxy_Call_NoProjection_DefaultStringLimitApplies(t *testing.T) {
+func TestProxy_Call_NoProjection_DefaultTextLimitApplies(t *testing.T) {
 	cfg := config.DefaultConfig()
-	cfg.DefaultStringLimit = 10
+	cfg.DefaultTextLimit = 10
 	h := newProxyHarness(t, newTestServer(t, server.Params{Config: cfg}))
 	longVal := strings.Repeat("x", 800)
 	h.addUpstream("svc", textResult(`{"id":1,"body":"`+longVal+`","title":"`+longVal+`"}`), "get_item")
 
 	if text := h.callText("svc__get_item", nil); strings.Contains(text, longVal) {
-		t.Errorf("expected DefaultStringLimit to truncate long string, but got full value in: %s", text)
+		t.Errorf("expected DefaultTextLimit to truncate long string, but got full value in: %s", text)
 	}
 }
 
@@ -144,7 +144,7 @@ func TestProxy_IncludeFilter_PassthroughWhenAllFieldsIncluded(t *testing.T) {
 func TestProxy_Call_WithTruncation_ProjectionNote(t *testing.T) {
 	h := newProxyHarness(t, newTestServer(t, server.Params{}))
 	h.addUpstream("gh", textResult(`{"id":1,"body":"`+bulk+`"}`), "get_issue")
-	h.setProjection("gh", "get_issue", map[string]any{"string_limits": map[string]any{"body": 5}})
+	h.setProjection("gh", "get_issue", map[string]any{"text_limits": map[string]any{"body": 5}})
 
 	text := h.callText("gh__get_issue", nil)
 
@@ -166,8 +166,8 @@ func TestProxy_Call_WithExclusionAndTruncation(t *testing.T) {
 		`{"id":1,"secret":"hidden","body":"`+bulk+`"}`,
 	), "get_issue")
 	h.setProjection("gh", "get_issue", map[string]any{
-		"exclude":       []string{"secret"},
-		"string_limits": map[string]any{"body": 5},
+		"exclude":     []string{"secret"},
+		"text_limits": map[string]any{"body": 5},
 	})
 
 	text := h.callText("gh__get_issue", nil)

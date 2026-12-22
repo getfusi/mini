@@ -78,9 +78,9 @@ func TestParseExcludePathExplainsEachRejection(t *testing.T) {
 
 func TestValidateProjectionRefusesListPathsWhereAPlainFieldNameGoes(t *testing.T) {
 	refused := map[string]config.ProjectionConfig{
-		"include_only":  {IncludeOnly: []string{"issues[].title"}},
-		"string_limits": {StringLimits: map[string]int{"issues[].body": 5}},
-		"array_limits":  {ArrayLimits: map[string]int{"labels[]": 5}},
+		"include_only": {IncludeOnly: []string{"issues[].title"}},
+		"text_limits":  {TextLimits: map[string]int{"issues[].body": 5}},
+		"list_limits":  {ListLimits: map[string]int{"labels[]": 5}},
 	}
 	for option, rule := range refused {
 		if err := config.ValidateProjection(

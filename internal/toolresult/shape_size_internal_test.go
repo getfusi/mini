@@ -42,7 +42,7 @@ func TestShape_aSmallExclusion_isAppliedWithoutANotice(t *testing.T) {
 
 func TestShape_aSmallExclusionWithASmallCut_keepsTheExclusionAndTheFullText(t *testing.T) {
 	raw := json.RawMessage(`{"content":[{"type":"text","text":"{\"body\":\"abcdefghij\",\"token\":\"t0k3n\"}"}]}`)
-	cfg := &config.ProjectionConfig{Exclude: []string{"token"}, StringLimits: map[string]int{"body": 5}}
+	cfg := &config.ProjectionConfig{Exclude: []string{"token"}, TextLimits: map[string]int{"body": 5}}
 	shaped, _ := shapeWithDefaults(t, raw, cfg)
 	want := `{"content":[{"type":"text","text":"{\"body\":\"abcdefghij\"}"}]}`
 	if string(shaped.Raw) != want {
@@ -55,8 +55,8 @@ func TestShape_aResultIsNeverLargerThanTheUpstreams(t *testing.T) {
 		name string
 		cfg  *config.ProjectionConfig
 	}{
-		{name: "string limit", cfg: bodyLimit},
-		{name: "array limit", cfg: arrayLimit},
+		{name: "text limit", cfg: bodyLimit},
+		{name: "list limit", cfg: listLimit},
 		{name: "exclusion", cfg: &config.ProjectionConfig{Exclude: []string{"[].id"}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -76,7 +76,7 @@ func TestShape_aResultIsNeverLargerThanTheUpstreams(t *testing.T) {
 
 func TestShape_markupStrippingDoesNotDependOnWhetherACutPays(t *testing.T) {
 	raw := json.RawMessage(`{"content":[{"type":"text","text":"{\"desc\":\"<b>bold</b>\",\"title\":\"abcdefghij\"}"}]}`)
-	cfg := &config.ProjectionConfig{StripMarkup: true, StringLimits: map[string]int{"title": 5}}
+	cfg := &config.ProjectionConfig{StripMarkup: true, TextLimits: map[string]int{"title": 5}}
 	shaped, _ := shapeWithDefaults(t, raw, cfg)
 	want := `{"content":[{"type":"text","text":"{\"desc\":\"bold\",\"title\":\"abcdefghij\"}"}]}`
 	if string(shaped.Raw) != want {
@@ -89,7 +89,7 @@ const deepResultLevels = 9000
 var (
 	deepObjects          = strings.Repeat(`{"a":`, deepResultLevels) + "1" + strings.Repeat("}", deepResultLevels)
 	deepArrays           = strings.Repeat("[", deepResultLevels) + strings.Repeat("]", deepResultLevels)
-	bodyLimitWithExclude = &config.ProjectionConfig{Exclude: []string{"secret"}, StringLimits: bodyLimit.StringLimits}
+	bodyLimitWithExclude = &config.ProjectionConfig{Exclude: []string{"secret"}, TextLimits: bodyLimit.TextLimits}
 )
 
 func inTextBlock(t *testing.T, payload string) json.RawMessage {

@@ -10,15 +10,15 @@ import (
 	"github.com/getfusi/mini/internal/testutil"
 )
 
-func TestLoadLiteralDefaultStringLimit(t *testing.T) {
+func TestLoadLiteralDefaultTextLimit(t *testing.T) {
 	dir := t.TempDir()
-	testutil.WriteFile(t, filepath.Join(dir, "config.yaml"), "default_string_limit: 50\n")
+	testutil.WriteFile(t, filepath.Join(dir, "config.yaml"), "default_text_limit: 50\n")
 	got, err := config.LoadMain(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.DefaultStringLimit != 50 {
-		t.Fatalf("default_string_limit = %d, want 50 from user YAML", got.DefaultStringLimit)
+	if got.DefaultTextLimit != 50 {
+		t.Fatalf("default_text_limit = %d, want 50 from user YAML", got.DefaultTextLimit)
 	}
 }
 
@@ -90,11 +90,11 @@ func TestLoadMainRefusesAConfigItCannotLoadInFull(t *testing.T) {
 func TestLoadMainOrDefaultsKeepsMiniRunningOnABrokenConfig(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.yaml")
-	testutil.WriteFile(t, path, "default_string_limit: [oops\n")
+	testutil.WriteFile(t, path, "default_text_limit: [oops\n")
 
 	cfg, problem := config.LoadMainOrDefaults(dir)
 
-	if cfg == nil || cfg.DefaultStringLimit != config.DefaultConfig().DefaultStringLimit {
+	if cfg == nil || cfg.DefaultTextLimit != config.DefaultConfig().DefaultTextLimit {
 		t.Fatalf("LoadMainOrDefaults config = %#v, want the defaults", cfg)
 	}
 	if problem == nil || !strings.Contains(problem.Error(), path) || !strings.Contains(problem.Error(), "line 1") {
@@ -105,12 +105,12 @@ func TestLoadMainOrDefaultsKeepsMiniRunningOnABrokenConfig(t *testing.T) {
 func TestLoadMainOrDefaultsReportsNoProblemForAValidConfig(t *testing.T) {
 	dir := t.TempDir()
 	want := config.DefaultConfig()
-	want.DefaultStringLimit = 123
+	want.DefaultTextLimit = 123
 	configtest.WriteConfig(t, dir, want)
 
 	cfg, problem := config.LoadMainOrDefaults(dir)
 
-	if problem != nil || cfg.DefaultStringLimit != 123 {
-		t.Fatalf("LoadMainOrDefaults = (%d, %v), want (123, nil)", cfg.DefaultStringLimit, problem)
+	if problem != nil || cfg.DefaultTextLimit != 123 {
+		t.Fatalf("LoadMainOrDefaults = (%d, %v), want (123, nil)", cfg.DefaultTextLimit, problem)
 	}
 }

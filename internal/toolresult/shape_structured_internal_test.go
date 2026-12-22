@@ -63,7 +63,7 @@ func TestShape_projectsStructuredContentOnceAndMirrorsIt(t *testing.T) {
 		{
 			name:       "array structuredContent carries the notice as its last element",
 			upstream:   map[string]any{"structuredContent": longList, "content": []any{textBlock("list")}},
-			projection: arrayLimit,
+			projection: listLimit,
 			want: map[string]any{
 				"structuredContent": []any{
 					1,
@@ -83,7 +83,7 @@ func TestShape_projectsStructuredContentOnceAndMirrorsIt(t *testing.T) {
 				"structuredContent": longList,
 				"content":           []any{textBlock(jsonText(t, longList))},
 			},
-			projection: arrayLimit,
+			projection: listLimit,
 			want: map[string]any{
 				"structuredContent": trimmedList,
 				"content":           []any{textBlock(jsonText(t, trimmedList))},

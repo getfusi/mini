@@ -29,7 +29,7 @@ func TestIntegrationProjection_readRecoversProjectedData(t *testing.T) {
 		{
 			name:       "truncated string",
 			fixture:    `{"id":1,"body":"` + strings.Repeat("x", 1000) + `"}`,
-			projection: map[string]*config.ProjectionConfig{"get_item": {StringLimits: map[string]int{"body": 20}}},
+			projection: map[string]*config.ProjectionConfig{"get_item": {TextLimits: map[string]int{"body": 20}}},
 			wantByPath: map[string]string{
 				".content[0].text | fromjson | .body": `"` + strings.Repeat("x", 1000) + `"`,
 			},
@@ -37,7 +37,7 @@ func TestIntegrationProjection_readRecoversProjectedData(t *testing.T) {
 		{
 			name:       "truncated array",
 			fixture:    `{"id":1,"items":` + manyItems + `}`,
-			projection: map[string]*config.ProjectionConfig{"get_item": {ArrayLimits: map[string]int{"items": 1}}},
+			projection: map[string]*config.ProjectionConfig{"get_item": {ListLimits: map[string]int{"items": 1}}},
 			wantByPath: map[string]string{
 				".content[0].text | fromjson | .items": manyItems,
 			},

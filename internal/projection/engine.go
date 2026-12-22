@@ -20,7 +20,7 @@ type Result struct {
 	Summary      any
 	ExcludedKeys []string
 	Truncated    []Truncation
-	// LongStringsOutsideLists holds the paths of at most two kept strings longer than the default string limit
+	// LongStringsOutsideLists holds the paths of at most two kept strings longer than the default text limit
 	// that no list holds, when the doc text limit is on: a result's doc text is the only one there is.
 	LongStringsOutsideLists [][]string
 }
@@ -142,7 +142,7 @@ func projectNamedArray(arr []any, ctx projCtx, fieldName string) []any {
 	if ctx.pastNestingBound() {
 		return arr
 	}
-	arr, original := truncateArray(arr, ctx.cfg.arrayLimitFor(fieldName))
+	arr, original := truncateArray(arr, ctx.cfg.listLimitFor(fieldName))
 	out := make([]any, len(arr))
 	for i, v := range arr {
 		out[i] = project(v, ctx.child(fmt.Sprintf("[%d]", i), config.ExcludeStep{Array: true}, 0))
@@ -169,7 +169,7 @@ func projectString(s string, ctx projCtx, fieldName string) string {
 		(ctx.cfg.autoStripThreshold > 0 && len(s) >= ctx.cfg.autoStripThreshold && ctx.cfg.contentFieldSet[fieldName]) {
 		s = StripMarkup(s)
 	}
-	limit := ctx.cfg.stringLimitFor(fieldName, ctx.path)
+	limit := ctx.cfg.textLimitFor(fieldName, ctx.path)
 	if limit <= 0 && !ctx.cfg.docTextOn() {
 		return s
 	}

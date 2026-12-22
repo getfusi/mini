@@ -11,7 +11,7 @@ import (
 )
 
 var benchDefaults = &projection.Defaults{
-	StringLimit:        1000,
+	TextLimit:          1000,
 	ContentFields:      []string{"body"},
 	AutoStripThreshold: 500,
 }

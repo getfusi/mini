@@ -44,7 +44,7 @@ func TestIntegrationProxyMode_TrimmedArray_CarriesNoticeBlockAndReadRecoversIt(t
 	writeFakeServer(t, cfg, fakeServerParams{ServerName: "svc", Fixtures: dir})
 	configtest.WriteProjections(t, cfg, configtest.ProjectionFile{
 		ServerName: "svc",
-		Tools:      map[string]*config.ProjectionConfig{"list_items": {ArrayLimits: map[string]int{"default": 2}}},
+		Tools:      map[string]*config.ProjectionConfig{"list_items": {ListLimits: map[string]int{"default": 2}}},
 	})
 	c := startProxyServer(t, cfg)
 

@@ -55,13 +55,13 @@ func projectionSchema() map[string]any {
 	names := map[string]any{"type": "array", "items": map[string]any{"type": "string"}}
 	limits := map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "integer"}}
 	projection := object(map[string]any{
-		"include_only":  describe(names, "Top-level fields to keep"),
-		"exclude":       describe(names, "Paths to drop, such as issues[].author.avatar_url"),
-		"string_limits": describe(limits, "Most characters by plain field name; 0 keeps all"),
-		"array_limits":  describe(limits, "Most items by plain field name"),
-		"strip_markup":  map[string]any{"type": "boolean"},
-		"format":        enum(config.FormatJSON, config.FormatToon),
-		"alias":         prop("string", `Name agents see; "" removes it`),
+		"include_only": describe(names, "Top-level fields to keep"),
+		"exclude":      describe(names, "Paths to drop, such as issues[].author.avatar_url"),
+		"text_limits":  describe(limits, "Most characters by plain field name; 0 keeps all"),
+		"list_limits":  describe(limits, "Most items by plain field name"),
+		"strip_markup": map[string]any{"type": "boolean"},
+		"format":       enum(config.FormatJSON, config.FormatToon),
+		"alias":        prop("string", `Name agents see; "" removes it`),
 	})
 	projection["type"] = []string{"object", "null"}
 	return describe(

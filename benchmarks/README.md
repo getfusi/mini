@@ -16,7 +16,7 @@ GITHUB_TOKEN=... benchmarks/github-savings.sh [path/to/mini]
 
 It needs bash 4 or newer (macOS ships bash 3.2; `brew install bash`), curl and jq.
 
-**Method.** Each call goes to `api.githubcopilot.com/mcp` twice under MCP 2026-07-28, the version mini negotiates with it. *Raw* is the text a client that connects directly reads from the result. *Through mini* is the text `mini connect` returns for the same call with the bundled GitHub defaults and the global 2,000-character string limit. Both count every text item and embedded resource text, which is how `get_file_contents` returns a file. Tokens are approximated as characters / 4.
+**Method.** Each call goes to `api.githubcopilot.com/mcp` twice under MCP 2026-07-28, the version mini negotiates with it. *Raw* is the text a client that connects directly reads from the result. *Through mini* is the text `mini connect` returns for the same call with the bundled GitHub defaults and the global 2,000-character text limit. Both count every text item and embedded resource text, which is how `get_file_contents` returns a file. Tokens are approximated as characters / 4.
 
 The workload is six read calls an agent makes on each of golang/go, kubernetes/kubernetes and microsoft/vscode: `list_issues` (10 open), `issue_read` of that list's first issue, `list_pull_requests` (10 open), `pull_request_read` of that list's first pull request, `search_code` (10 results) and `get_file_contents` of README.md. The repositories change daily, so a rerun gives different numbers; the script prints the date and each call's arguments.
 

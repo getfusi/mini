@@ -62,10 +62,10 @@ Always offer trimming: "Want me to leave out parts of S's results that you never
 
 Pick two or three read-only tools the user relies on, starting with the most used, preferably ones that return lists. Call them with small, real arguments, such as a project they use, but don't reuse any from past chats. Propose leaving out only what is almost never useful: avatar links, colors, internal IDs no tool accepts, link templates with `{placeholders}`. Keep main text, names, normal links and IDs, and any field that mattered in past chats.
 
-A rule looks like `{"exclude":["issues[].author.avatar_url"],"string_limits":{"body":500}}`:
+A rule looks like `{"exclude":["issues[].author.avatar_url"],"text_limits":{"body":500}}`:
 
 - `exclude` removes fields by path from the top of the result. `[]` means every item in a list.
-- `string_limits` shortens text, and `array_limits` keeps only the first items of a list. Both take a plain field name such as `body`, never a path. `0` in `string_limits` keeps the text whole. Without a rule, mini cuts text at about 2,000 characters, or 25,000 when the result is one long document.
+- `text_limits` shortens text, and `list_limits` keeps only the first items of a list. Both take a plain field name such as `body`, never a path. `0` in `text_limits` keeps the text whole. Without a rule, mini cuts text at about 2,000 characters, or 25,000 when the result is one long document.
 - `include_only` keeps only the top-level fields you name. A path gives an empty result.
 - A tool's rule replaces the server's `*` rule, which covers tools without their own. Carry over the parts of `*` that still matter.
 
