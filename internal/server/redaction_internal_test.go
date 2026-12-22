@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/getfusi/mini/internal/config"
+	"github.com/getfusi/mini/internal/transport"
 )
 
 // net/http masks the password as *** but keeps the query, so both forms are covered.
@@ -46,7 +47,7 @@ func TestProxyToolFailure_aURLWithCredentials_reachesTheAgentWithoutThem(t *test
 func TestUpstreamStats_aCallErrorWithCredentials_recordsLastErrorWithoutThem(t *testing.T) {
 	u := &upstreamServer{cfg: config.ServerConfig{Name: "svc"}}
 
-	u.recordCallError(credentialedCallError())
+	u.recordError(&transport.ConnectionError{Err: credentialedCallError()})
 
 	lastError, _ := u.stats()["last_error"].(string)
 	assertNoCredentials(t, "last_error", lastError)

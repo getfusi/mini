@@ -388,3 +388,37 @@ func TestLoadServers_settingsMiniDoesNotKnow_breakOnlyTheirServerAndNameTheirLin
 		t.Errorf("error = %q, want %q", got, want)
 	}
 }
+
+func TestValidateServerFile_aTokenTypedInTheWrongPlaceIsNotRepeated(t *testing.T) {
+	const path = "/cfg/servers/svc.yaml"
+	cases := map[string]struct{ settings, want string }{
+		"in header names": {
+			"headers:\n  X-Good: a\n  X-Bad:SECRET: b\n  Y-Bad:SECRET: c\n",
+			"parse " + path + ": invalid header name on lines 4 and 5; put a space after the colon",
+		},
+		"in auth.header": {
+			"auth: {type: apikey, header: 'X-Key: SECRET', token: x}\n",
+			path + ": auth.header must be only a header's name, like X-API-Key",
+		},
+		"in a key that is there twice": {
+			"headers: {X-Key:SECRET, X-Key:SECRET}\n",
+			"parse " + path + ": yaml: unmarshal errors:\n  line 2: mapping key already defined at line 2",
+		},
+		"in a timeout": {
+			"tool_timeout: SECRET\n",
+			"invalid tool_timeout in " + path + ": use a number and a unit, like 30s or 5m, or 0 for no limit",
+		},
+		"in a projection option": {
+			"projections: {get: {exclude:SECRET}}\n",
+			"parse " + path + ": projection get: unknown projection option on line 2; options are alias, exclude,",
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			err := config.ValidateServerFile(path, []byte("url: https://x.test\n"+tc.settings))
+			if err == nil || !strings.HasPrefix(err.Error(), tc.want) || strings.Contains(err.Error(), "SECRET") {
+				t.Errorf("error = %v, want it to start with %q and not hold SECRET", err, tc.want)
+			}
+		})
+	}
+}

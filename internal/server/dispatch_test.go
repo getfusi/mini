@@ -4,6 +4,7 @@ package server_test
 
 import (
 	"context"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync/atomic"
@@ -242,17 +243,35 @@ type callOutcome struct {
 	wantLastError string
 }
 
+// Every agent can read the status, so what a server says to one agent must stay out of it.
+const (
+	upstreamsOwnWords   = "cannot open the private document"
+	callFailedForStatus = "the call failed; only the agent that made it got the error text"
+)
+
+func answersToolCall(reply mcptest.Reply) func(*testing.T) *mcptest.Server {
+	return func(t *testing.T) *mcptest.Server {
+		methods := map[string]mcptest.Method{"tools/call": func(mcptest.Request) mcptest.Reply { return reply }}
+		return mcptest.NewHTTP(t, mcptest.Upstream{Tools: pingTools, Methods: methods})
+	}
+}
+
 var callOutcomes = []callOutcome{
 	{name: "success", upstream: func(t *testing.T) *mcptest.Server {
 		return mcptest.NewHTTP(t, mcptest.Upstream{Tools: pingTools, Methods: pongMethods})
 	}},
-	{name: "tool error", upstream: func(t *testing.T) *mcptest.Server {
-		boom := mcptest.Reply{Result: map[string]any{
-			"isError": true, "content": []map[string]any{{"type": "text", "text": "boom"}},
-		}}
-		methods := map[string]mcptest.Method{"tools/call": func(mcptest.Request) mcptest.Reply { return boom }}
-		return mcptest.NewHTTP(t, mcptest.Upstream{Tools: pingTools, Methods: methods})
-	}, wantErrors: 1, wantLastError: "tool returned error: boom"},
+	{name: "tool error", upstream: answersToolCall(mcptest.Reply{Result: map[string]any{
+		"isError": true, "content": []map[string]any{{"type": "text", "text": upstreamsOwnWords}},
+	}}), wantErrors: 1, wantLastError: callFailedForStatus},
+	{name: "JSON-RPC error", upstream: answersToolCall(mcptest.Reply{
+		Error: &mcptest.Error{Code: -32000, Message: upstreamsOwnWords},
+	}), wantErrors: 1, wantLastError: callFailedForStatus},
+	{name: "unreadable answer", upstream: answersToolCall(mcptest.Reply{
+		Status: http.StatusOK, Body: []byte(upstreamsOwnWords),
+	}), wantErrors: 1, wantLastError: callFailedForStatus},
+	{name: "HTTP error with a body", upstream: answersToolCall(mcptest.Reply{
+		Status: http.StatusBadGateway, Body: []byte(upstreamsOwnWords),
+	}), wantErrors: 1, wantLastError: "the server answered with HTTP status 502"},
 	{name: "connection error", upstream: func(t *testing.T) *mcptest.Server {
 		return failingUpstream(t, upstreamFailure{fail: answerDropped})
 	}, wantErrors: 1},

@@ -66,6 +66,9 @@ func (sc *ServerConfig) check(path string) error {
 	if err := sc.Permissions.validate(); err != nil {
 		return fmt.Errorf("invalid permissions in %s: %w", path, err)
 	}
+	if sc.Auth != nil && !ValidHeaderName(sc.Auth.HeaderName()) {
+		return fmt.Errorf("%s: auth.header must be only a header's name, like X-API-Key", path)
+	}
 	if err := checkUnexpandedFields(*sc); err != nil {
 		return fmt.Errorf("%s: %w", path, err)
 	}
@@ -151,6 +154,9 @@ func (sc *ServerConfig) UnmarshalYAML(value *yaml.Node) error {
 	if err := refuseUnknownPermissionKeys(value); err != nil {
 		return err
 	}
+	if err := refuseInvalidHeaderNames(value); err != nil {
+		return err
+	}
 	*sc = ServerConfig(file.serverFields)
 	if file.Projections.Kind == 0 {
 		return nil
@@ -185,6 +191,26 @@ func refuseUnknownPermissionKeys(server *yaml.Node) error {
 	return fmt.Errorf(
 		"permissions takes only new_tools and tools, not %s; to turn a tool off, put NAME: disabled under tools", shown,
 	)
+}
+
+func refuseInvalidHeaderNames(server *yaml.Node) error {
+	var file struct {
+		Headers map[string]yaml.Node `yaml:"headers"`
+	}
+	if err := server.Decode(&file); err != nil {
+		return err
+	}
+	var lines []string
+	for name, value := range file.Headers {
+		if !ValidHeaderName(name) {
+			lines = append(lines, strconv.Itoa(value.Line))
+		}
+	}
+	if len(lines) == 0 {
+		return nil
+	}
+	// Give the line, not the name, because YAML reads a token as part of the name in {Authorization:abc}.
+	return fmt.Errorf("invalid header name on %s; put a space after the colon", listLines(lines))
 }
 
 var errProjectionsShape = errors.New("projections must list rules by tool name")
@@ -269,8 +295,12 @@ var tagInYAMLError = regexp.MustCompile(
 	`(?s)cannot unmarshal(?:( !!(?:str|int|float|bool|null|seq|map|timestamp|binary|merge))| !.*?) into `,
 )
 
+// YAML reads a missing space in {token:abc} as part of the key.
+var duplicateKeyInYAMLError = regexp.MustCompile(`mapping key ".*" already defined`)
+
 func parseFailure(path string, err error) error {
-	text := quotedInYAMLError.ReplaceAllString(err.Error(), "$1$2")
+	text := duplicateKeyInYAMLError.ReplaceAllString(err.Error(), "mapping key already defined")
+	text = quotedInYAMLError.ReplaceAllString(text, "$1$2")
 	return fmt.Errorf("parse %s: %s", path, tagInYAMLError.ReplaceAllString(text, "cannot unmarshal$1 into "))
 }
 

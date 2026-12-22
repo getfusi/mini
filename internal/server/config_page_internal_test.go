@@ -222,7 +222,7 @@ func TestConfigPageBackend_describesAMistakeInTheServersFileAndWhatStillApplies(
 			file: "command: echomcp\ntool_timeout: soon\n",
 			want: &configui.ConfigProblem{
 				UsesPrevious: true,
-				Detail:       `invalid tool_timeout in svc.yaml: invalid duration "soon": time: invalid duration "soon"`,
+				Detail:       "invalid tool_timeout in svc.yaml: use a number and a unit, like 30s or 5m, or 0 for no limit",
 			},
 		},
 		"another setting, but nothing runs, so the page says the file is unreadable": {

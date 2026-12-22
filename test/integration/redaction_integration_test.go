@@ -294,6 +294,22 @@ func TestIntegrationRedaction_malformedServerFile_showsNoCredentials(t *testing.
 		"a missing space makes the token part of a setting's name": {
 			"auth: {type: bearer, token:" + credentialSentinel + "}\n", "unknown setting on line 2",
 		},
+		"a missing space makes the token part of a header's name": {
+			"headers: {Authorization:Bearer " + credentialSentinel + "}\n", "invalid header name on line 2",
+		},
+		"a whole header typed as auth.header": {
+			"auth: {type: apikey, header: 'Authorization: " + credentialSentinel + "', token: x}\n",
+			"auth.header must be only a header's name",
+		},
+		"a missing space makes the token part of a key that is there twice": {
+			strings.Repeat("? headers:"+credentialSentinel+"\n", 2), "mapping key already defined at line 2",
+		},
+		"a token typed as a timeout": {
+			"tool_timeout: " + credentialSentinel + "\n", "use a number and a unit",
+		},
+		"a missing space makes the token part of a projection option": {
+			"projections: {get_item: {exclude:" + credentialSentinel + "}}\n", "unknown projection option on line 2",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

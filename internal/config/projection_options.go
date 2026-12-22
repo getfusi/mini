@@ -6,6 +6,7 @@ import (
 	"maps"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -34,8 +35,9 @@ func (p *ProjectionConfig) UnmarshalYAML(node *yaml.Node) error {
 		if err := node.Decode(&options); err != nil {
 			return err
 		}
-		if err := rejectUnknownProjectionOptions(slices.Collect(maps.Keys(options))); err != nil {
-			return err
+		if key, found := unknownProjectionOption(slices.Collect(maps.Keys(options))); found {
+			// Give the line, not the key, because YAML reads a token as a key in {exclude:abc}.
+			return unknownOptionError(fmt.Sprintf("on line %d", options[key].Line))
 		}
 	}
 	return node.Decode((*projectionFields)(p))
@@ -47,22 +49,21 @@ func (p *ProjectionConfig) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &options); err != nil {
 		return err
 	}
-	if err := rejectUnknownProjectionOptions(slices.Collect(maps.Keys(options))); err != nil {
-		return err
+	if key, found := unknownProjectionOption(slices.Collect(maps.Keys(options))); found {
+		return unknownOptionError(strconv.Quote(key))
 	}
 	return json.Unmarshal(data, (*projectionFields)(p))
 }
 
-func rejectUnknownProjectionOptions(keys []string) error {
+func unknownProjectionOption(keys []string) (string, bool) {
 	slices.Sort(keys)
-	for _, key := range keys {
-		if !slices.Contains(projectionOptions, key) {
-			return fmt.Errorf(
-				"unknown projection option %q; options are %s",
-				key,
-				strings.Join(projectionOptions, ", "),
-			)
-		}
+	i := slices.IndexFunc(keys, func(key string) bool { return !slices.Contains(projectionOptions, key) })
+	if i < 0 {
+		return "", false
 	}
-	return nil
+	return keys[i], true
+}
+
+func unknownOptionError(which string) error {
+	return fmt.Errorf("unknown projection option %s; options are %s", which, strings.Join(projectionOptions, ", "))
 }
