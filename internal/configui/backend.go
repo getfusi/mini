@@ -18,6 +18,7 @@ type Backend interface {
 var (
 	ErrUnknownServer    = errors.New("unknown server")
 	ErrCannotSave       = errors.New("couldn't save")
+	ErrFileHasMistake   = errors.New("the server's settings file has a mistake")
 	ErrNotConnected     = errors.New("the server's tools aren't known until it connects")
 	ErrChangedSinceLoad = errors.New("the tool settings changed since this page loaded")
 )

@@ -107,7 +107,8 @@ function applyEdits({ name, server, state, dispatch, replaceServer }: ApplyReque
 // fetching the file's current view brings it up at once instead of an alert that would repeat it.
 function onApplyFailed(err: unknown, { name, dispatch, replaceServer }: ApplyFailure): void {
   const refetch = field(err, "code") === "changed_since_load";
-  dispatch(refetch ? { type: "refused" } : { type: "failed", message: errorMessage(err, name) });
+  const untilFileFixed = field(err, "code") === "file_has_mistake";
+  dispatch(refetch ? { type: "refused" } : { type: "failed", message: errorMessage(err, name), untilFileFixed });
   if (!refetch) return;
   getServer()
     .then(replaceServer)

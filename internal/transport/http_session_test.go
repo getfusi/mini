@@ -5,9 +5,12 @@ package transport
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/getfusi/mini/internal/testutil"
@@ -52,6 +55,87 @@ func TestHTTPSession_renewalUsesNewlyNegotiatedVersion(t *testing.T) {
 	inits := m.requestsWithMethod("initialize")
 	if got := inits[len(inits)-1].protocolVersion; got != "" {
 		t.Errorf("renewal initialize header = %q, want none", got)
+	}
+}
+
+func TestHTTPSession_400ToAToolCall_isResentOnlyWhenItSaysTheSessionIsUnknown(t *testing.T) {
+	rpcError := func(id, message string) string {
+		return fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,"error":{"code":-32000,"message":%q}}`, id, message)
+	}
+	tests := []struct {
+		name, body string
+		wantCalls  int
+	}{
+		{"Python SDK's unknown session", "Bad Request: No valid session ID provided", 2},
+		{"TypeScript SDK's unknown session", rpcError("null", "Bad Request: Server not initialized"), 2},
+		{"an unknown session, with a trailing newline", "Invalid session ID\n", 2},
+		{"plain text about the arguments", "title is required", 1},
+		{"JSON that isn't JSON-RPC", `{"error":"title is required"}`, 1},
+		{"a tool's own text about a session", "Session not found in the calendar, created a new one", 1},
+		{"a tool's own JSON-RPC error about a session", rpcError("null", "Conference session not found"), 1},
+		{"an answer too long to read whole", rpcError("REQUEST_ID", strings.Repeat("x", 5000)), 1},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newSessionFake()
+			var calls atomic.Int32
+			srv := testutil.Serve(t, func(w http.ResponseWriter, r *http.Request) {
+				if method, id := peekRPCRequest(r); method == "tools/call" && calls.Add(1) == 1 {
+					w.WriteHeader(http.StatusBadRequest)
+					fmt.Fprint(w, strings.Replace(tc.body, "REQUEST_ID", string(id), 1)) //nolint:errcheck
+					return
+				}
+				m.handle(w, r)
+			})
+			conn := mustLegacyHTTPConn(t, HTTPConnectionConfig{URL: srv.URL})
+
+			_, err := conn.Call(t.Context(), "tools/call", json.RawMessage(`{"name":"create"}`))
+
+			if got := int(calls.Load()); got != tc.wantCalls {
+				t.Errorf("the server got the tool call %d times, want %d", got, tc.wantCalls)
+			}
+			var statusErr *HTTPStatusError
+			if resent := tc.wantCalls == 2; resent && err != nil {
+				t.Errorf("call = %v, want success in the new session", err)
+			} else if !resent && !errors.As(err, &statusErr) {
+				t.Errorf("call = %v, want the server's own 400", err)
+			}
+		})
+	}
+}
+
+func TestHTTPSession_unclear400ToAToolsList_isResentInANewSession(t *testing.T) {
+	m := newSessionFake()
+	srv := testutil.Serve(t, func(w http.ResponseWriter, r *http.Request) {
+		if peekRPCMethod(r) == "tools/list" && r.Header.Get("Mcp-Session-Id") == "s1" {
+			http.Error(w, "stale connection", http.StatusBadRequest)
+			return
+		}
+		m.handle(w, r)
+	})
+	conn := mustLegacyHTTPConn(t, HTTPConnectionConfig{URL: srv.URL})
+
+	if _, err := conn.Call(t.Context(), "tools/list", nil); err != nil {
+		t.Errorf("tools/list = %v, want success in a new session", err)
+	}
+}
+
+func TestHTTPSession_afterA400ThatWasNotResent_theNextToolCallStartsANewSession(t *testing.T) {
+	m := newSessionFake()
+	srv := testutil.Serve(t, func(w http.ResponseWriter, r *http.Request) {
+		if method, _ := peekRPCRequest(r); method == "tools/call" && r.Header.Get("Mcp-Session-Id") == "s1" {
+			http.Error(w, "stale connection", http.StatusBadRequest)
+			return
+		}
+		m.handle(w, r)
+	})
+	conn := mustLegacyHTTPConn(t, HTTPConnectionConfig{URL: srv.URL})
+	if _, err := conn.Call(t.Context(), "tools/call", nil); err == nil {
+		t.Fatal("first call succeeded, want the server's 400")
+	}
+
+	if _, err := conn.Call(t.Context(), "tools/call", nil); err != nil {
+		t.Errorf("second call = %v, want success in a new session", err)
 	}
 }
 

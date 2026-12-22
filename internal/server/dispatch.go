@@ -32,6 +32,9 @@ func (s *Server) dispatchRaw(ctx context.Context, p dispatchParams) (json.RawMes
 }
 
 func (s *Server) callBySessionMode(ctx context.Context, p dispatchParams) (json.RawMessage, error) {
+	if p.Upstream.group.Stopped() {
+		return nil, fmt.Errorf("server %q was reconfigured or removed; try again", p.Upstream.cfg.Name)
+	}
 	if p.Upstream.cfg.SessionMode == config.SessionModePerSession {
 		return s.callPerSession(ctx, p)
 	}
