@@ -14,7 +14,7 @@ func savePermissions(dir string, update PermissionsUpdate) error {
 	return err
 }
 
-func TestEditServerFile_changingOneToolKeepsEveryOtherLineAndComment(t *testing.T) {
+func TestEditServerFile_changesOnlyTheNamedPermissionsAndKeepsEveryComment(t *testing.T) {
 	dir := t.TempDir()
 	path := writeServerSource(t, dir, `# work account
 command: mini
@@ -31,6 +31,7 @@ projections:
 `)
 
 	err := savePermissions(dir, PermissionsUpdate{
+		NewTools:    "enabled",
 		Tools:       map[string]Permission{"list_issues": "disabled", "create_issue": "enabled"},
 		ServerTools: []string{"list_issues", "create_issue", "delete_issue"},
 	})
@@ -42,7 +43,7 @@ projections:
 command: mini
 permissions:
     # new ones need a look first
-    new_tools: disabled
+    new_tools: enabled
     tools:
         # reading is safe
         list_issues: disabled # used daily

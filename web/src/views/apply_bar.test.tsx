@@ -80,9 +80,10 @@ test("an Apply refused because the file changed shows the outside-change notice 
 test("Apply after Review sends what the page now shows as loaded, also when the file went back", async () => {
   const { api, user } = await openUnfoldedList(linear());
   await user.click(toolSwitch("get_team"));
-  api.view = { ...linear(), permissions: saved({ old_tool: "disabled", list_issues: "disabled" }) };
+  api.view = { ...linear(), permissions: saved({ old_tool: "disabled", save_issue: "disabled" }, "disabled") };
   await pollNow(api);
   await user.click(await screen.findByRole("button", { name: "Review" }));
+  expect(screen.getByText("New tools now stay disabled until you enable them.")).toBeTruthy();
   api.view = linear();
   await pollNow(api);
   await user.click(applyButton());

@@ -205,9 +205,10 @@ func TestConfigPageBackend_aServerWithNoFileAndNothingRunningIsUnknown(t *testin
 	srv := newInternalTestServer(t)
 
 	_, err := configPageBackend{srv}.Server("gone")
+	_, applyErr := configPageBackend{srv}.ApplyPermissions("gone", configui.ApplyRequest{Loaded: nothingDisabled})
 
-	if !errors.Is(err, configui.ErrUnknownServer) {
-		t.Errorf("Server(gone) = %v, want ErrUnknownServer", err)
+	if !errors.Is(err, configui.ErrUnknownServer) || !errors.Is(applyErr, configui.ErrUnknownServer) {
+		t.Errorf("Server(gone) = %v, and Apply = %v; want ErrUnknownServer from both", err, applyErr)
 	}
 }
 
@@ -328,14 +329,17 @@ func TestConfigPageBackend_aCommandNotOnMinisPathSaysToInstallItOrNameItsPath(t 
 
 func TestConfigPageBackend_applyDisablesForAgentsBeforeItRepliesWithoutAReconnect(t *testing.T) {
 	srv := newInternalTestServer(t)
-	sc := config.ServerConfig{Name: "svc", Command: testutil.Binary(t, "ECHOMCP_BIN")}
+	sc := config.ServerConfig{
+		Name: "svc", Command: testutil.Binary(t, "ECHOMCP_BIN"),
+		Permissions: &config.PermissionsConfig{Tools: map[string]config.Permission{"retired": "disabled"}},
+	}
 	configtest.WriteServer(t, srv.configDir, sc)
 	srv.start(sc)
 	srv.WaitForOpenLoops()
 	running := srv.upstreams.get("svc")
 
 	view, err := configPageBackend{srv}.ApplyPermissions("svc", configui.ApplyRequest{
-		Tools: map[string]config.Permission{"echo": "disabled"}, Loaded: nothingDisabled,
+		Tools: map[string]config.Permission{"echo": "disabled"}, Remove: []string{"retired"}, Loaded: sc.Permissions,
 	})
 
 	if err != nil || srv.ToolCount("svc") != 0 || srv.upstreams.get("svc") != running {
@@ -344,6 +348,9 @@ func TestConfigPageBackend_applyDisablesForAgentsBeforeItRepliesWithoutAReconnec
 	}
 	if view.Permissions.Enables("echo") || len(view.Tools) != 1 || view.Tools[0].Permission != "disabled" {
 		t.Errorf("view after Apply = %+v; want echo disabled in the saved permissions and in the tool list", view)
+	}
+	if view.Permissions.Lists("retired") {
+		t.Errorf("saved permissions = %+v, want retired's line removed", view.Permissions)
 	}
 }
 

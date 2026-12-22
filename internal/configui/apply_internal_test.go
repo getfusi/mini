@@ -48,37 +48,36 @@ func TestApply_savesTheSessionsServerWhateverTheRequestNames(t *testing.T) {
 	}
 }
 
-func TestApply_aFileMiniCantRewriteSaysWhichAndWhy(t *testing.T) {
-	p := newPage(t)
-	token := p.redeem(p.open("locked"))
-
-	status, body := p.do(request{
-		method: http.MethodPost,
-		path:   "/api/apply",
-		body:   `{"tools":{"a":"disabled"},"loaded":{"new_tools":"enabled","tools":{}}}`,
-		edit:   bearer(token),
-	})
-
-	if status != http.StatusUnprocessableEntity || !strings.Contains(string(body), `"cannot_save"`) ||
-		!strings.Contains(string(body), "locked.yaml") {
-		t.Errorf("POST /api/apply = %d %s, want 422 cannot_save naming the file", status, body)
+func TestApply_aRefusedSaveTellsTheClientAndTheUserWhy(t *testing.T) {
+	cases := map[string]struct {
+		status        int
+		code, message string
+	}{
+		"locked": {http.StatusUnprocessableEntity, "cannot_save", "locked.yaml"},
+		"stale":  {http.StatusConflict, "changed_since_load", "stale's tool settings changed outside this page"},
+		"offline": {
+			http.StatusConflict,
+			"not_connected",
+			"offline isn't connected, so mini can't check its tools and nothing was saved",
+		},
 	}
-}
+	for server, tc := range cases {
+		t.Run(server, func(t *testing.T) {
+			p := newPage(t)
+			token := p.redeem(p.open(server))
 
-func TestApply_aFileChangedSinceTheLoadIsAConflictTheClientCanTell(t *testing.T) {
-	p := newPage(t)
-	token := p.redeem(p.open("stale"))
+			status, body := p.do(request{
+				method: http.MethodPost,
+				path:   "/api/apply",
+				body:   `{"tools":{"a":"disabled"},"loaded":{"new_tools":"enabled","tools":{}}}`,
+				edit:   bearer(token),
+			})
 
-	status, body := p.do(request{
-		method: http.MethodPost,
-		path:   "/api/apply",
-		body:   `{"tools":{"a":"disabled"},"loaded":{"new_tools":"enabled","tools":{}}}`,
-		edit:   bearer(token),
-	})
-
-	if status != http.StatusConflict || !strings.Contains(string(body), `"changed_since_load"`) ||
-		!strings.Contains(string(body), "stale's tool settings changed outside this page") {
-		t.Errorf("POST /api/apply = %d %s, want 409 changed_since_load naming the server", status, body)
+			if status != tc.status || !strings.Contains(string(body), `"`+tc.code+`"`) ||
+				!strings.Contains(string(body), tc.message) {
+				t.Errorf("POST /api/apply = %d %s, want %d %s saying %q", status, body, tc.status, tc.code, tc.message)
+			}
+		})
 	}
 }
 
