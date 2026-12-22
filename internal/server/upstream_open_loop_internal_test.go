@@ -295,7 +295,7 @@ func TestHandshakeTimeout_onlyACommandServerNoAgentWaitsForGetsTimeToDownload(t 
 		handshake string
 		want      string
 	}{
-		"command server":                 {connect: throughOpenLoop, sc: command, want: "5m"},
+		"command server":                 {connect: throughOpenLoop, sc: command, want: "1m"},
 		"its own handshake_timeout wins": {connect: throughOpenLoop, sc: command, handshake: "7s", want: "7s"},
 		"URL server keeps the default": {
 			connect: throughOpenLoop, sc: config.ServerConfig{Name: "svc", Transport: config.TransportHTTP},

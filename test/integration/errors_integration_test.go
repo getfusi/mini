@@ -181,8 +181,8 @@ func TestIntegrationCLI_commandServerThatNeverAnswersStopsAtHandshakeTimeout(t *
 				FaultJSON: `{"method":"initialize","type":"hang"}`, HandshakeTimeout: "500ms",
 			})
 			_, stderr, code := runCLI(t, cfg, tc.args...)
-			want := "mini: connect to svc: no reply within handshake_timeout (500ms); raise handshake_timeout in " +
-				config.ServerPath(cfg, "svc") + " to wait longer\n"
+			want := "mini: connect to svc: it didn't start within handshake_timeout (500ms). Run its command in a " +
+				"terminal to see why, or raise handshake_timeout in " + config.ServerPath(cfg, "svc") + "\n"
 			if code != tc.wantCode || stderr != want {
 				t.Fatalf("mini %v: exit %d, stderr %q; want exit %d, %q", tc.args, code, stderr, tc.wantCode, want)
 			}

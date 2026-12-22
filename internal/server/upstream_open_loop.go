@@ -75,8 +75,8 @@ func (s *Server) runOpenLoop(u *upstreamServer, p openLoopParams) {
 	}
 }
 
-// npx, uvx and docker run can take minutes to download a server on its first start.
-const downloadTimeout = "5m"
+// npx, uvx and docker run can take a while to download a server on its first start.
+const downloadTimeout = "1m"
 
 func withDownloadTime(sc config.ServerConfig) config.ServerConfig {
 	if !sc.IsHTTPTransport() && sc.HandshakeTimeout == "" {
