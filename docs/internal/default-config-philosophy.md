@@ -4,13 +4,14 @@ This document explains the principles behind mini's bundled projection configs. 
 
 ---
 
-## Tool visibility
+## Tool permissions
 
-mini ships no visibility defaults: every upstream tool is visible. Approval is the client's job, and mini passes each tool's `readOnlyHint` and `destructiveHint` through unchanged so the client can use them. Users who want a tool hidden list it in their own server file:
+mini ships no permission defaults: every upstream tool is enabled. Approval is the client's job, and mini passes each tool's `readOnlyHint` and `destructiveHint` through unchanged so the client can use them. Users who want a tool disabled say so in their own server file:
 
 ```yaml
 permissions:
-  hidden: [delete_file]
+  tools:
+    delete_file: disabled
 ```
 
 ---

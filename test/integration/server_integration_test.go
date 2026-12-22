@@ -221,22 +221,20 @@ func TestIntegrationProxy_aServerRefusingConnectionsAtStartupLeavesTheOthersServ
 	}
 }
 
-func TestIntegrationServer_hiddenToolNotListed(t *testing.T) {
+func TestIntegrationServer_disabledToolNotListed(t *testing.T) {
 	t.Parallel()
 	cfg := t.TempDir()
 	writeFakeServer(t, cfg, fakeServerParams{
-		ServerName: "github",
-		Fixtures:   filepath.Join(fixturesDir, "github"),
-		Permissions: &config.PermissionsConfig{
-			Hidden: []string{"search_code"},
-		},
+		ServerName:  "github",
+		Fixtures:    filepath.Join(fixturesDir, "github"),
+		Permissions: &config.PermissionsConfig{Tools: map[string]config.Permission{"search_code": "disabled"}},
 	})
 	text := startServer(t, cfg).listTools()
 	if strings.Contains(text, `"name":"github__search_code"`) {
-		t.Errorf("hidden tool 'search_code' should not appear in list output")
+		t.Errorf("disabled tool 'search_code' should not appear in list output")
 	}
 	if !strings.Contains(text, "list_pull_requests") {
-		t.Errorf("non-hidden tool 'list_pull_requests' should appear in list output")
+		t.Errorf("enabled tool 'list_pull_requests' should appear in list output")
 	}
 }
 

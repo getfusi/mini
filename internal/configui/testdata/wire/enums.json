@@ -4,9 +4,9 @@
     "not_executable",
     "not_on_path"
   ],
-  "new_tools": [
-    "hidden",
-    "visible"
+  "permissions": [
+    "disabled",
+    "enabled"
   ],
   "server_name": "^_?[a-zA-Z0-9-]+(_[a-zA-Z0-9-]+)*$",
   "states": [

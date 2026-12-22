@@ -74,19 +74,10 @@ without rendering.
   Preact runs effects after paint, so wait (`waitFor`) for anything an effect does, such as moving focus.
 - A test fails on any `console.error`, which is where `preact/debug` reports misuse.
 
-## Enabled, disabled and the saved list
+## Permissions
 
-The page says a tool is enabled or disabled; the server file and the wire store a mode and a list whose
-meaning flips with the mode:
-
-| `new_tools` | "Automatically enable new tools" | a tool named in `listed` | a tool not named | server file key       |
-| ----------- | -------------------------------- | ------------------------ | ---------------- | --------------------- |
-| `visible`   | on                               | disabled                 | enabled          | `permissions.hidden`  |
-| `hidden`    | off                              | enabled                  | disabled         | `permissions.visible` |
-
-The Go handlers send each tool's state as `Tool.hidden`; `serverTools` turns it into `ToolView.enabled`,
-and everything after that speaks of enabled tools. The mode and the list are read by the helpers in
-`model/permission_edits.ts` (`savedNewTools`, `newToolsAfter`, `absentNames`, `permissionsAfter`,
-`savedChange`) and, through them, by the copy that describes them: the new-tools setting, the absent note
-and the card's absent summary, and the drift notice. Switching the mode rewrites the list so that no tool
-changes state, and a listed name the server doesn't offer is kept (the absent note) until it's removed.
+The server file, the wire and the page use the same words: a tool is `enabled` or `disabled`, and one without
+a line of its own has `new_tools`' permission. Apply sends only what the user changed, plus the permissions
+the page loaded; mini works out the lines to write (`PermissionsConfig.Updated`) and keeps every other tool as
+it is. A saved line for a tool the server doesn't offer shows in the absent note when it differs from
+`new_tools`.

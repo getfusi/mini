@@ -1,6 +1,7 @@
 import { vi } from "vitest";
-import type { CallResult, ServerView, Tool } from "../api/types.ts";
-import { field, isArray } from "../model/util.ts";
+import type { ApplyRequest, CallResult, Permission, Permissions, ServerView, Tool } from "../api/types.ts";
+import { permissionFor } from "../model/permission_edits.ts";
+import { isArray, isObject } from "../model/util.ts";
 
 export type ToolSpec = Partial<Tool> & { name: string };
 
@@ -9,10 +10,9 @@ export function readyServer(name: string, tools: ToolSpec[], saved: Partial<Serv
   return {
     name,
     state: "ready",
-    new_tools: "visible",
-    listed: [],
+    permissions: { new_tools: "enabled", tools: {} },
     ...saved,
-    tools: tools.map((t) => ({ hidden: false, ...t })),
+    tools: tools.map((t) => ({ permission: "enabled", ...t })),
   };
 }
 
@@ -72,20 +72,24 @@ function defaultReply(api: FakeAPI, path: string): Reply {
   return {};
 }
 
-// What mini's apply handler answers: the saved permissions, with each tool's state recomputed from them.
+// What mini's apply handler answers: the saved permissions with the changes made, and each tool's from them.
 function applied(api: FakeAPI, body: unknown): ServerView {
+  if (!isApplyRequest(body)) throw new Error("bad apply request");
+  const { new_tools, tools, remove } = body;
   const { view } = api;
-  const mode = field(body, "new_tools");
-  const names = field(body, "listed");
-  if ((mode !== "visible" && mode !== "hidden") || !isArray(names)) throw new Error("bad apply request");
-  const saved = names.map(String);
-  const listed = new Set(saved.map((n) => n.toLowerCase()));
-  const tools = view.tools.map((t): Tool => ({
-    ...t,
-    hidden: listed.has(t.name.toLowerCase()) === (mode === "visible"),
-  }));
-  api.view = { ...view, new_tools: mode, listed: saved, tools };
+  const kept = Object.entries(view.permissions.tools).filter(([name]) => !remove.includes(name));
+  const current = new_tools ? view.tools.map((t): [string, Permission] => [t.name, t.permission]) : [];
+  const permissions: Permissions = {
+    new_tools: new_tools ?? view.permissions.new_tools,
+    tools: { ...Object.fromEntries([...kept, ...current]), ...tools },
+  };
+  const offered = view.tools.map((t): Tool => ({ ...t, permission: permissionFor(permissions, t.name) }));
+  api.view = { ...view, permissions, tools: offered };
   return api.view;
+}
+
+function isApplyRequest(body: unknown): body is ApplyRequest {
+  return isObject(body) && isObject(body["tools"]) && isArray(body["remove"]) && isObject(body["loaded"]);
 }
 
 export function callResult(agent: unknown, raw: unknown = agent): CallResult {

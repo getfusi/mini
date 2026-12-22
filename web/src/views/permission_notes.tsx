@@ -1,14 +1,14 @@
-import type { NewToolsMode, ServerView } from "../api/types.ts";
+import type { Permission, ServerView } from "../api/types.ts";
 import { anyNameMatches } from "../model/listing.ts";
 import { message, nameList } from "../model/message.ts";
-import { absentNames, savedNewTools, type Edits } from "../model/permission_edits.ts";
+import { absentNames, absentPermission, type Edits } from "../model/permission_edits.ts";
 import { plural } from "../model/util.ts";
 import { MessageBody } from "./text.tsx";
 
-const ABSENT_COPY: Record<NewToolsMode, (n: number, server: string) => string> = {
-  visible: (n, server) =>
+const ABSENT_COPY: Record<Permission, (n: number, server: string) => string> = {
+  disabled: (n, server) =>
     `${plural(n, "it", "them")} as disabled, so ${plural(n, "it'll", "they'll")} stay disabled if ${server} adds ${plural(n, "it", "them")} back.`,
-  hidden: (n, server) =>
+  enabled: (n, server) =>
     `${plural(n, "it", "them")} as enabled, so ${plural(n, "it'll", "they'll")} be enabled if ${server} adds ${plural(n, "it", "them")} back.`,
 };
 
@@ -26,7 +26,7 @@ export function AbsentNote({ server, edits, onRemove, filter }: AbsentNoteProps)
   const prose = [
     `${server.name} doesn't offer `,
     ...nameList(names),
-    ` right now. Your configuration still lists ${ABSENT_COPY[savedNewTools(server)](names.length, server.name)}`,
+    ` right now. Your configuration still lists ${ABSENT_COPY[absentPermission(server)](names.length, server.name)}`,
   ];
   return (
     <section

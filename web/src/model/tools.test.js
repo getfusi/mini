@@ -6,8 +6,8 @@ test("serverTools reads annotations only when they're an object, enables a tool 
   const tools = serverTools({
     name: "linear",
     tools: [
-      { name: "a", hidden: false, annotations: [] },
-      { name: "b", annotations: { title: "From annotations" }, hidden: true },
+      { name: "a", permission: "enabled", annotations: [] },
+      { name: "b", annotations: { title: "From annotations" }, permission: "disabled" },
     ],
   });
   assert.deepEqual(

@@ -19,7 +19,7 @@ command: mini
 env: ["TOKEN=${TOKEN}"]
 custom: keep
 permissions:
-  hidden: [drop]   # too risky
+  tools: {drop: disabled}   # too risky
 projections:
   first:
     exclude: [secret]
@@ -31,7 +31,7 @@ projections:
 	want := &ProjectionConfig{Alias: "public_first", Exclude: []string{"hidden"}}
 	saved, err := EditServerFile(dir, "svc", func(current *ServerConfig) (ServerFileChange, error) {
 		return ServerFileChange{
-			Permissions: &PermissionsConfig{Hidden: []string{"drop"}},
+			Permissions: &PermissionsConfig{Tools: map[string]Permission{"drop": "disabled"}},
 			Projections: map[string]*ProjectionConfig{"first": want, "second": current.Projections["second"]},
 		}, nil
 	})
@@ -239,7 +239,7 @@ func TestEditServerFile_savesNothingWhenOneOfItsChangesCannotBeMade(t *testing.T
 
 	_, err := EditServerFile(dir, "svc", func(*ServerConfig) (ServerFileChange, error) {
 		return ServerFileChange{
-			Permissions: &PermissionsConfig{Hidden: []string{"first"}},
+			Permissions: &PermissionsConfig{Tools: map[string]Permission{"first": "disabled"}},
 			Projections: map[string]*ProjectionConfig{"first": {IncludeOnly: []string{"id"}}},
 		}, nil
 	})
@@ -265,7 +265,10 @@ func TestEditServerFile_savesRulesThatShareAnAnchorWhenOneRequestReplacesBoth(t 
 
 			_, err := EditServerFile(dir, "svc", func(*ServerConfig) (ServerFileChange, error) {
 				return ServerFileChange{
-					Permissions: &PermissionsConfig{Hidden: []string{"drop"}}, Projections: rules,
+					Permissions: &PermissionsConfig{
+						Tools: map[string]Permission{"drop": "disabled"},
+					},
+					Projections: rules,
 				}, nil
 			})
 			if err != nil {
@@ -279,9 +282,9 @@ func TestEditServerFile_savesRulesThatShareAnAnchorWhenOneRequestReplacesBoth(t 
 				}
 			}
 			file := string(testutil.ReadFile(t, path))
-			if !got.Permissions.Hides("drop") || !strings.Contains(file, "# mine") ||
+			if got.Permissions.Enables("drop") || !strings.Contains(file, "# mine") ||
 				!strings.Contains(file, "third: {exclude: [x]} # kept") {
-				t.Errorf("file =\n%s\nwant drop hidden and the rest as it was", file)
+				t.Errorf("file =\n%s\nwant drop disabled and the rest as it was", file)
 			}
 		})
 	}

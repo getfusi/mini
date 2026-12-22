@@ -15,10 +15,13 @@ func miniConfigSchema() map[string]any {
 			"action": enum(
 				"status", "get_config", "update_config", "reload", "add_server", "remove_server", "login",
 			),
-			"server":    prop("string", "Server name, for every action but status and reload"),
-			"tool":      prop("string", "get_config: only this tool"),
-			"tools":     toolChangesSchema(),
-			"new_tools": describe(enum(toolPermissions...), "update_config: permission of tools the server adds later"),
+			"server": prop("string", "Server name, for every action but status and reload"),
+			"tool":   prop("string", "get_config: only this tool"),
+			"tools":  toolChangesSchema(),
+			"new_tools": describe(
+				enum(config.KnownPermissions...),
+				"update_config: permission of tools the server adds later",
+			),
 			"session_only": prop(
 				"boolean", "update_config: try projections in this session, saving nothing; a null projection ends one",
 			),
@@ -34,7 +37,7 @@ func miniConfigSchema() map[string]any {
 // list instead of anyOf for null. Codex drops descriptions from a schema over 5,000 bytes.
 func toolChangesSchema() map[string]any {
 	change := object(map[string]any{
-		"permission": enum(toolPermissions...),
+		"permission": enum(config.KnownPermissions...),
 		"projection": projectionSchema(),
 		"read_only": prop(
 			"boolean",

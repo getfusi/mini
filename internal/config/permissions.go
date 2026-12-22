@@ -7,141 +7,140 @@ import (
 	"strings"
 )
 
-func (p *PermissionsConfig) Hides(toolName string) bool {
-	if p == nil {
-		return false
-	}
-	if p.NewToolsMode() == NewToolsHidden {
-		return !containsFold(p.Visible, toolName)
-	}
-	return containsFold(p.Hidden, toolName)
-}
-
-// HidesAtLeast reports whether p hides every tool other hides, whatever tools the server lists.
-func (p *PermissionsConfig) HidesAtLeast(other *PermissionsConfig) bool {
-	if other.NewToolsMode() == NewToolsHidden {
-		return p.NewToolsMode() == NewToolsHidden && !slices.ContainsFunc(p.Visible, other.Hides)
-	}
-	return !slices.ContainsFunc(other.Listed(), func(tool string) bool { return !p.Hides(tool) })
-}
-
-// MergeLimits combines two tool limits into one that shows every tool either shows.
-func MergeLimits(a, b *PermissionsConfig) *PermissionsConfig {
-	if !a.limitsTools() || !b.limitsTools() {
-		return nil
-	}
-	aAllows, bAllows := a.NewToolsMode() == NewToolsHidden, b.NewToolsMode() == NewToolsHidden
-	switch {
-	case aAllows && bAllows:
-		return &PermissionsConfig{NewTools: NewToolsHidden, Visible: unionFold(a.Visible, b.Visible)}
-	case aAllows:
-		return hidingOnly(subtractFold(b.Hidden, a.Visible))
-	case bAllows:
-		return hidingOnly(subtractFold(a.Hidden, b.Visible))
-	}
-	return hidingOnly(intersectFold(a.Hidden, b.Hidden))
-}
-
-func (p *PermissionsConfig) limitsTools() bool {
-	return p.NewToolsMode() == NewToolsHidden || len(p.Listed()) > 0
-}
-
-func hidingOnly(hidden []string) *PermissionsConfig {
-	if len(hidden) == 0 {
-		return nil
-	}
-	return &PermissionsConfig{Hidden: hidden}
-}
-
-func unionFold(a, b []string) []string {
-	var out []string
-	for _, name := range slices.Concat(a, b) {
-		if !containsFold(out, name) {
-			out = append(out, name)
-		}
-	}
-	return out
-}
-
-func intersectFold(a, b []string) []string {
-	return unionFold(slices.DeleteFunc(slices.Clone(a), func(name string) bool { return !containsFold(b, name) }), nil)
-}
-
-func subtractFold(a, b []string) []string {
-	return unionFold(slices.DeleteFunc(slices.Clone(a), func(name string) bool { return containsFold(b, name) }), nil)
-}
-
-func (p *PermissionsConfig) NewToolsMode() NewTools {
+func (p *PermissionsConfig) ForNewTools() Permission {
 	if p == nil || p.NewTools == "" {
-		return NewToolsVisible
+		return PermissionEnabled
 	}
 	return p.NewTools
 }
 
-// Listed is the list NewToolsMode reads: hidden names by default, visible names under new_tools: hidden.
-func (p *PermissionsConfig) Listed() []string {
+func (p *PermissionsConfig) For(tool string) Permission {
+	if name, listed := p.savedName(tool); listed {
+		return p.Tools[name]
+	}
+	return p.ForNewTools()
+}
+
+func (p *PermissionsConfig) Enables(tool string) bool { return p.For(tool) == PermissionEnabled }
+
+func (p *PermissionsConfig) Lists(tool string) bool {
+	_, listed := p.savedName(tool)
+	return listed
+}
+
+func (p *PermissionsConfig) ToolNames() []string {
 	if p == nil {
 		return nil
 	}
-	if p.NewToolsMode() == NewToolsHidden {
-		return p.Visible
-	}
-	return p.Hidden
+	return slices.Sorted(maps.Keys(p.Tools))
 }
 
-func (p *PermissionsConfig) Lists(tool string) bool { return containsFold(p.Listed(), tool) }
+func (p *PermissionsConfig) savedName(tool string) (name string, listed bool) {
+	if p == nil {
+		return tool, false
+	}
+	if _, exact := p.Tools[tool]; exact {
+		return tool, true
+	}
+	for name := range p.Tools {
+		if strings.EqualFold(name, tool) {
+			return name, true
+		}
+	}
+	return tool, false
+}
+
+func (p *PermissionsConfig) Set(tool string, permission Permission) {
+	// Skip it, or changing one tool would add a line for every tool the server lists.
+	if p.For(tool) == permission {
+		return
+	}
+	if p.Tools == nil {
+		p.Tools = make(map[string]Permission)
+	}
+	name, _ := p.savedName(tool)
+	p.Tools[name] = permission
+}
 
 type PermissionsUpdate struct {
-	NewTools    NewTools
-	Hidden      map[string]bool
+	NewTools    Permission
+	Tools       map[string]Permission
+	Remove      []string
 	ServerTools []string
 }
 
-// Updated leaves every tool u.Hidden doesn't name in the state it had, even when the mode changes.
 func (p *PermissionsConfig) Updated(u PermissionsUpdate) PermissionsConfig {
-	mode, listed := p.NewToolsMode(), p.Listed()
-	if u.NewTools != "" && u.NewTools != mode {
-		mode = u.NewTools
-		listed = slices.DeleteFunc(slices.Clone(u.ServerTools), func(tool string) bool {
-			return p.Hides(tool) == (mode == NewToolsHidden)
+	var next PermissionsConfig
+	if p != nil {
+		next = PermissionsConfig{NewTools: p.NewTools, Tools: maps.Clone(p.Tools)}
+	}
+	if u.NewTools != "" && u.NewTools != p.ForNewTools() {
+		next.NewTools = u.NewTools
+	}
+	for _, tool := range u.Remove {
+		name, _ := next.savedName(tool)
+		delete(next.Tools, name)
+	}
+	// Set these after the removals and new_tools, so that neither changes a tool the server lists.
+	for _, tool := range u.ServerTools {
+		next.Set(tool, p.For(tool))
+	}
+	for _, tool := range slices.Sorted(maps.Keys(u.Tools)) {
+		next.Set(tool, u.Tools[tool])
+	}
+	return next
+}
+
+func (p *PermissionsConfig) SameAs(other *PermissionsConfig) bool {
+	// Compare what each tool gets, because a line that repeats new_tools changes nothing.
+	return p.ForNewTools() == other.ForNewTools() &&
+		!slices.ContainsFunc(slices.Concat(p.ToolNames(), other.ToolNames()), func(tool string) bool {
+			return p.For(tool) != other.For(tool)
 		})
+}
+
+func (p *PermissionsConfig) DisablesAtLeast(other *PermissionsConfig) bool {
+	// Merging keeps the looser permission, so it leaves other as it was only when p is never looser.
+	return MergeLimits(p, other).SameAs(other)
+}
+
+func MergeLimits(a, b *PermissionsConfig) *PermissionsConfig {
+	var merged PermissionsConfig
+	if loosest(a.ForNewTools(), b.ForNewTools()) == PermissionDisabled {
+		merged.NewTools = PermissionDisabled
 	}
-	for _, tool := range slices.Sorted(maps.Keys(u.Hidden)) {
-		wantListed := u.Hidden[tool] == (mode == NewToolsVisible)
-		switch {
-		case wantListed == containsFold(listed, tool):
-		case wantListed:
-			listed = unionFold(listed, []string{tool})
-		default:
-			listed = subtractFold(listed, []string{tool})
-		}
+	for _, tool := range slices.Concat(a.ToolNames(), b.ToolNames()) {
+		merged.Set(tool, loosest(a.For(tool), b.For(tool)))
 	}
-	if mode == NewToolsHidden {
-		return PermissionsConfig{NewTools: mode, Visible: listed}
+	if merged.SameAs(nil) {
+		return nil
 	}
-	return PermissionsConfig{Hidden: listed}
+	return &merged
+}
+
+func loosest(a, b Permission) Permission {
+	if a == PermissionEnabled {
+		return a
+	}
+	return b
 }
 
 func (p *PermissionsConfig) validate() error {
 	if p == nil {
 		return nil
 	}
-	switch p.NewToolsMode() {
-	case NewToolsVisible:
-		if len(p.Visible) > 0 {
-			return fmt.Errorf("visible lists the only tools agents see, so it needs new_tools: hidden; " +
-				"to hide some tools and show the rest, list them under hidden instead")
+	if p.NewTools != "" && !p.NewTools.Valid() {
+		return fmt.Errorf("new_tools is %q; use enabled or disabled", p.NewTools)
+	}
+	seen := make(map[string]string)
+	for _, tool := range p.ToolNames() {
+		if !p.Tools[tool].Valid() {
+			return fmt.Errorf("tools.%s is %q; use enabled or disabled", tool, p.Tools[tool])
 		}
-	case NewToolsHidden:
-		if len(p.Hidden) > 0 {
-			return fmt.Errorf("new_tools: hidden shows only the tools under visible, so hidden can't be used with it")
+		if other, twice := seen[strings.ToLower(tool)]; twice {
+			return fmt.Errorf("tools has both %s and %s, which are the same tool; keep one", other, tool)
 		}
-	default:
-		return fmt.Errorf("new_tools is %q; use visible or hidden", p.NewTools)
+		seen[strings.ToLower(tool)] = tool
 	}
 	return nil
-}
-
-func containsFold(names []string, name string) bool {
-	return slices.ContainsFunc(names, func(listed string) bool { return strings.EqualFold(listed, name) })
 }

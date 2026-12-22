@@ -4,18 +4,21 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+
+	"github.com/getfusi/mini/internal/config"
 )
 
 type Backend interface {
 	Server(name string) (ServerView, error)
-	// ApplyVisibility saves req's permissions as the server's whole permissions and returns once agents see them.
-	ApplyVisibility(name string, req ApplyRequest) (ServerView, error)
+	// ApplyPermissions returns once agents see the change.
+	ApplyPermissions(name string, req ApplyRequest) (ServerView, error)
 	Call(ctx context.Context, req CallRequest) (CallResult, error)
 }
 
 var (
 	ErrUnknownServer    = errors.New("unknown server")
 	ErrCannotSave       = errors.New("couldn't save")
+	ErrNotConnected     = errors.New("the server's tools aren't known until it connects")
 	ErrChangedSinceLoad = errors.New("the tool settings changed since this page loaded")
 )
 
@@ -45,7 +48,8 @@ type ServerView struct {
 	ShellProfileError string `json:"shell_profile_error,omitempty"`
 	Untrusted         bool   `json:"untrusted,omitempty"`
 	Unreadable        bool   `json:"unreadable,omitempty"`
-	Permissions
+	// Permissions can name tools the server doesn't list.
+	Permissions config.PermissionsConfig `json:"permissions"`
 	// LastError is the last failed connect's own text, the one place an upstream's words reach the
 	// page: mini has no code for every way a connect can fail.
 	LastError string `json:"last_error,omitempty"`
@@ -60,22 +64,13 @@ type ServerView struct {
 	ToolCount    int    `json:"tool_count,omitempty"`
 }
 
-// Permissions is the file's saved mode and the list it applies, names with no current tool included.
-type Permissions struct {
-	NewTools string   `json:"new_tools"`
-	Listed   []string `json:"listed"`
-}
-
-// ApplyRequest is refused with ErrChangedSinceLoad, saving nothing, when the file no longer holds Loaded.
 type ApplyRequest struct {
-	Permissions
-	Loaded Permissions `json:"loaded"`
+	NewTools config.Permission            `json:"new_tools,omitempty"`
+	Tools    map[string]config.Permission `json:"tools"`
+	Remove   []string                     `json:"remove"`
+	// The save is refused with ErrChangedSinceLoad when the file no longer matches Loaded.
+	Loaded *config.PermissionsConfig `json:"loaded"`
 }
-
-const (
-	NewToolsVisible = "visible"
-	NewToolsHidden  = "hidden"
-)
 
 type CommandProblem string
 
@@ -86,11 +81,11 @@ const (
 )
 
 type Tool struct {
-	Name         string          `json:"name"`
-	Title        string          `json:"title,omitempty"`
-	Description  string          `json:"description,omitempty"`
-	Annotations  json.RawMessage `json:"annotations,omitempty"`
-	InputSchema  json.RawMessage `json:"inputSchema,omitempty"`
-	OutputSchema json.RawMessage `json:"outputSchema,omitempty"`
-	Hidden       bool            `json:"hidden"`
+	Name         string            `json:"name"`
+	Title        string            `json:"title,omitempty"`
+	Description  string            `json:"description,omitempty"`
+	Annotations  json.RawMessage   `json:"annotations,omitempty"`
+	InputSchema  json.RawMessage   `json:"inputSchema,omitempty"`
+	OutputSchema json.RawMessage   `json:"outputSchema,omitempty"`
+	Permission   config.Permission `json:"permission"`
 }

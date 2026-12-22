@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/getfusi/mini/internal/clock"
+	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/testutil"
 	"github.com/getfusi/mini/internal/webtheme"
 )
@@ -30,9 +31,9 @@ func (b fakeBackend) Server(name string) (ServerView, error) {
 	return view, nil
 }
 
-// ApplyVisibility refuses a server named "locked", as a file mini can't rewrite would, and one named "stale",
+// ApplyPermissions refuses a server named "locked", as a file mini can't rewrite would, and one named "stale",
 // as a file that changed since the page loaded would.
-func (b fakeBackend) ApplyVisibility(name string, req ApplyRequest) (ServerView, error) {
+func (b fakeBackend) ApplyPermissions(name string, req ApplyRequest) (ServerView, error) {
 	view, ok := b[name]
 	switch {
 	case !ok:
@@ -42,7 +43,7 @@ func (b fakeBackend) ApplyVisibility(name string, req ApplyRequest) (ServerView,
 	case name == "locked":
 		return ServerView{}, fmt.Errorf("%w locked.yaml: it uses a YAML anchor", ErrCannotSave)
 	}
-	view.Permissions = req.Permissions
+	view.Permissions = config.PermissionsConfig{NewTools: req.NewTools, Tools: req.Tools}
 	b[name] = view
 	return view, nil
 }
@@ -69,7 +70,9 @@ type page struct {
 func newPage(t *testing.T) *page {
 	t.Helper()
 	backend := fakeBackend{
-		"svc":    {Name: "svc", State: StateReady, Tools: []Tool{{Name: "getData"}, {Name: "drop", Hidden: true}}},
+		"svc": {Name: "svc", State: StateReady, Tools: []Tool{
+			{Name: "getData", Permission: "enabled"}, {Name: "drop", Permission: "disabled"},
+		}},
 		"other":  {Name: "other", State: StateReady},
 		"locked": {Name: "locked", State: StateReady},
 		"stale":  {Name: "stale", State: StateReady},
@@ -164,7 +167,8 @@ func TestPage_linkOpensASessionThatShowsItsServer(t *testing.T) {
 
 	viewStatus, view := p.do(request{method: http.MethodGet, path: "/api/server", body: "", edit: bearer(reply.Bearer)})
 
-	want := `{"name":"svc","state":"ready","new_tools":"visible","listed":[],"tools":[{"name":"getData","hidden":false},{"name":"drop","hidden":true}]}` + "\n"
+	want := `{"name":"svc","state":"ready","permissions":{"new_tools":"enabled","tools":{}},` +
+		`"tools":[{"name":"getData","permission":"enabled"},{"name":"drop","permission":"disabled"}]}` + "\n"
 	if viewStatus != http.StatusOK || string(view) != want {
 		t.Errorf("GET /api/server = %d %s, want %s", viewStatus, view, want)
 	}
@@ -204,8 +208,8 @@ func TestPage_serverWithNoToolsYetShowsAnEmptyList(t *testing.T) {
 
 	status, view := p.do(request{method: http.MethodGet, path: "/api/server", edit: bearer(token)})
 
-	if want := `{"name":"other","state":"ready","new_tools":"visible","listed":[],"tools":[]}` + "\n"; status != http.StatusOK ||
-		string(view) != want {
+	want := `{"name":"other","state":"ready","permissions":{"new_tools":"enabled","tools":{}},"tools":[]}` + "\n"
+	if status != http.StatusOK || string(view) != want {
 		t.Errorf("GET /api/server = %d %s, want %s", status, view, want)
 	}
 }

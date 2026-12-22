@@ -307,7 +307,7 @@ func TestIntegrationRedaction_malformedServerFile_showsNoCredentials(t *testing.
 	var applied json.RawMessage
 	page.do(pageRequest{
 		method: http.MethodPost, path: "/api/apply",
-		body: `{"new_tools":"visible","listed":["get_item"],"loaded":{"new_tools":"visible","listed":[]}}`,
+		body: `{"tools":{"get_item":"disabled"},"loaded":{"new_tools":"enabled","tools":{}}}`,
 	}, &applied)
 	out.add("config page Apply", string(applied))
 	out.cli("status")

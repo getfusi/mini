@@ -73,7 +73,7 @@ func TestIntegrationSecurity_PermissionCaseMismatch(t *testing.T) {
 	writeFakeServer(t, cfg, fakeServerParams{
 		ServerName:  "svc",
 		Fixtures:    dir,
-		Permissions: &config.PermissionsConfig{Hidden: []string{"MyTool"}},
+		Permissions: &config.PermissionsConfig{Tools: map[string]config.Permission{"MyTool": "disabled"}},
 	})
 
 	client := startServer(t, cfg)

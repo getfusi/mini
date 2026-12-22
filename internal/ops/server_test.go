@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -60,18 +61,15 @@ func TestAddServer_writtenFile(t *testing.T) {
 		sc := config.ServerConfig{
 			Name:        "guarded",
 			Command:     "run",
-			Permissions: &config.PermissionsConfig{Hidden: []string{"internal_tool"}},
+			Permissions: &config.PermissionsConfig{Tools: map[string]config.Permission{"internal_tool": "disabled"}},
 		}
 		if _, err := ops.AddServer(dir, sc); err != nil {
 			t.Fatalf("AddServer: %v", err)
 		}
 		var got config.ServerConfig
 		readYAML(t, filepath.Join(dir, "servers", "guarded.yaml"), &got)
-		if got.Permissions == nil {
-			t.Fatal("Permissions is nil after roundtrip")
-		}
-		if len(got.Permissions.Hidden) != 1 || got.Permissions.Hidden[0] != "internal_tool" {
-			t.Errorf("Hidden = %v, want [internal_tool]", got.Permissions.Hidden)
+		if !reflect.DeepEqual(got.Permissions, sc.Permissions) {
+			t.Errorf("Permissions = %+v, want %+v", got.Permissions, sc.Permissions)
 		}
 	})
 
@@ -126,7 +124,7 @@ func TestAddServer(t *testing.T) {
 			t.Errorf("added = %+v, want inline defaults in %s", added, filepath.Join(dir, "servers", "gh.yaml"))
 		}
 		if added.Config.Permissions != nil {
-			t.Errorf("added permissions = %+v, want none: mini ships no default visibility", added.Config.Permissions)
+			t.Errorf("added permissions = %+v, want none: mini ships no default permissions", added.Config.Permissions)
 		}
 		if got, err := config.LoadServer(dir, "gh"); err != nil || got.URL != github.URL {
 			t.Errorf("LoadServer(gh) = %#v, %v; want gh with URL %q", got, err, github.URL)

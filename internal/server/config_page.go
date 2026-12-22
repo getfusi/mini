@@ -26,9 +26,9 @@ func (b configPageBackend) Server(name string) (configui.ServerView, error) {
 	return view, nil
 }
 
-// ApplyVisibility replies once agents see the change, saving and reconciling under the name's lock so the reload
+// ApplyPermissions replies once agents see the change, saving and reconciling under the name's lock so the reload
 // loop has nothing left to apply.
-func (b configPageBackend) ApplyVisibility(name string, req configui.ApplyRequest) (configui.ServerView, error) {
+func (b configPageBackend) ApplyPermissions(name string, req configui.ApplyRequest) (configui.ServerView, error) {
 	s := b.s
 	if err := validateServerName(name); err != nil {
 		return configui.ServerView{}, configui.ErrUnknownServer
@@ -48,33 +48,40 @@ func (b configPageBackend) ApplyVisibility(name string, req configui.ApplyReques
 }
 
 func (s *Server) savePermissions(name string, req configui.ApplyRequest) error {
-	_, err := config.SaveServerPermissions(config.SavePermissionsParams{
-		ConfigDir: s.configDir, ServerName: name, NewTools: config.NewTools(req.NewTools), Listed: req.Listed,
-		Loaded: config.LoadedPermissions{NewTools: config.NewTools(req.Loaded.NewTools), Listed: req.Loaded.Listed},
-	})
+	_, err := config.EditServerFile(
+		s.configDir, name, func(file *config.ServerConfig) (config.ServerFileChange, error) {
+			names := s.toolNames(name, file)
+			switch {
+			case !file.Permissions.SameAs(req.Loaded):
+				return config.ServerFileChange{}, configui.ErrChangedSinceLoad
+			case !names.known:
+				return config.ServerFileChange{}, configui.ErrNotConnected
+			}
+			updated := file.Permissions.Updated(config.PermissionsUpdate{
+				NewTools: req.NewTools, Tools: req.Tools, Remove: req.Remove, ServerTools: names.upstreamNames(),
+			})
+			return config.ServerFileChange{Permissions: &updated}, nil
+		})
 	switch {
-	case errors.Is(err, config.ErrPermissionsChanged):
-		return configui.ErrChangedSinceLoad
+	case err == nil, errors.Is(err, configui.ErrChangedSinceLoad), errors.Is(err, configui.ErrNotConnected):
+		return err
 	case errors.Is(err, fs.ErrNotExist):
 		return configui.ErrUnknownServer
-	case err != nil:
-		return fmt.Errorf("%w %s: %w", configui.ErrCannotSave, config.ServerPath(s.configDir, name), err)
 	}
-	return nil
+	return fmt.Errorf("%w %s: %w", configui.ErrCannotSave, config.ServerPath(s.configDir, name), err)
 }
 
-// markSavedPermissions shows the file's permissions, which is what Apply keeps, including names no current tool has.
 func (s *Server) markSavedPermissions(view *configui.ServerView) {
+	// Read the file, not what is applied now, because the file is what Apply changes.
 	sc, found, err := config.LookupServer(s.configDir, view.Name)
 	if err != nil || !found {
 		return
 	}
-	view.Permissions = configui.Permissions{
-		NewTools: string(sc.Permissions.NewToolsMode()),
-		Listed:   append([]string{}, sc.Permissions.Listed()...),
+	if sc.Permissions != nil {
+		view.Permissions = *sc.Permissions
 	}
 	for i := range view.Tools {
-		view.Tools[i].Hidden = sc.Permissions.Hides(view.Tools[i].Name)
+		view.Tools[i].Permission = sc.Permissions.For(view.Tools[i].Name)
 	}
 }
 
@@ -179,7 +186,7 @@ func configPageTools(defs []transport.ToolDefinition, perm *config.PermissionsCo
 			Annotations:  def.Annotations,
 			InputSchema:  def.InputSchema,
 			OutputSchema: def.OutputSchema,
-			Hidden:       perm.Hides(def.Name),
+			Permission:   perm.For(def.Name),
 		})
 	}
 	return tools

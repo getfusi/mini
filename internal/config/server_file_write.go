@@ -113,11 +113,9 @@ func (c ServerFileChange) apply(path string, data []byte, current *ServerConfig)
 
 func (c ServerFileChange) edit(root *yaml.Node, current *ServerConfig) (*ServerConfig, error) {
 	want := *current
-	if c.Permissions != nil && !samePermissions(current.Permissions, c.Permissions) {
+	if c.Permissions != nil && !c.Permissions.SameAs(current.Permissions) {
 		want.Permissions = c.Permissions
-		if err := setPermissionsNode(root, *c.Permissions); err != nil {
-			return nil, err
-		}
+		setPermissionsNode(root, current.Permissions, c.Permissions)
 	}
 	projections, err := editProjections(root, current.Projections, c.Projections)
 	want.Projections = projections
@@ -126,7 +124,7 @@ func (c ServerFileChange) edit(root *yaml.Node, current *ServerConfig) (*ServerC
 
 func (sc *ServerConfig) sameSettings(other *ServerConfig) bool {
 	a, b := *sc, *other
-	if !samePermissions(a.Permissions, b.Permissions) || !maps.EqualFunc(a.Projections, b.Projections, sameRule) {
+	if !a.Permissions.SameAs(b.Permissions) || !maps.EqualFunc(a.Projections, b.Projections, sameRule) {
 		return false
 	}
 	a.Permissions, b.Permissions, a.Projections, b.Projections = nil, nil, nil, nil
@@ -205,6 +203,21 @@ func mappingValue(node *yaml.Node, key string) *yaml.Node {
 		}
 	}
 	return nil
+}
+
+func childMapping(node *yaml.Node, key string) *yaml.Node {
+	child := mappingValue(node, key)
+	if child == nil || child.Kind != yaml.MappingNode {
+		child = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+		setMappingValue(node, key, child)
+	}
+	return child
+}
+
+func removeEmptyMapping(node *yaml.Node, key string) {
+	if child := mappingValue(node, key); child != nil && len(child.Content) == 0 {
+		removeMappingValue(node, key)
+	}
 }
 
 func setMappingValue(node *yaml.Node, key string, value *yaml.Node) {

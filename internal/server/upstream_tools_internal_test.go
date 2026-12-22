@@ -319,7 +319,7 @@ func TestToolListRefreshKeepsAliasesAndPermissions(t *testing.T) {
 	c := newToolListConnection("svc", func(context.Context, int32) (transport.ToolList, error) {
 		return transport.ToolList{
 			Tools: []transport.ToolDefinition{
-				{Name: "visible", InputSchema: json.RawMessage(`{}`)},
+				{Name: "enabled", InputSchema: json.RawMessage(`{}`)},
 				{Name: "secret"},
 			},
 			Freshness: transport.FreshUntil(fc.Now()),
@@ -327,14 +327,14 @@ func TestToolListRefreshKeepsAliasesAndPermissions(t *testing.T) {
 	})
 	sc := config.ServerConfig{
 		Name:        "svc",
-		Projections: map[string]*config.ProjectionConfig{"visible": {Alias: "alias"}},
-		Permissions: &config.PermissionsConfig{Hidden: []string{"secret"}},
+		Projections: map[string]*config.ProjectionConfig{"enabled": {Alias: "alias"}},
+		Permissions: &config.PermissionsConfig{Tools: map[string]config.Permission{"secret": "disabled"}},
 	}
 	if err := s.AddConnection(t.Context(), sc, c); err != nil {
 		t.Fatal(err)
 	}
 	if got := readToolsList(s); !strings.Contains(got, "svc__alias") || strings.Contains(got, "secret") {
-		t.Fatalf("refreshed tools/list = %s; want the alias and no hidden tool", got)
+		t.Fatalf("refreshed tools/list = %s; want the alias and no disabled tool", got)
 	}
 	if _, err := s.reg.Lookup("svc.alias"); err != nil {
 		t.Fatalf("refreshed alias lookup: %v", err)

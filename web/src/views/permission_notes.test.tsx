@@ -1,6 +1,6 @@
 import { cleanup, render, screen } from "@testing-library/preact";
 import { expect, test } from "vitest";
-import type { ServerView } from "../api/types.ts";
+import type { Permission, Permissions, ServerView } from "../api/types.ts";
 import type { PermissionEditor } from "../hooks/permission_editor.ts";
 import { NO_EDITS, type Edits } from "../model/permission_edits.ts";
 import { readyServer } from "../testing/fake_api.ts";
@@ -9,8 +9,12 @@ import { ConfigureCard } from "./configure_card.tsx";
 import { NewToolsSetting } from "./new_tools_setting.tsx";
 import { AbsentNote, DroppedNote } from "./permission_notes.tsx";
 
+const absentTools = (...names: string[]): Permissions => ({
+  new_tools: "enabled",
+  tools: Object.fromEntries(names.map((name): [string, Permission] => [name, "disabled"])),
+});
 const linear = (saved: Partial<ServerView> = {}): ServerView =>
-  readyServer("linear", [{ name: "a" }], { listed: ["old_tool"], ...saved });
+  readyServer("linear", [{ name: "a" }], { permissions: absentTools("old_tool"), ...saved });
 const ignore = (): void => {};
 
 function absent(props: { server?: ServerView; edits?: Edits; filter?: string } = {}): string {
@@ -26,7 +30,7 @@ function absent(props: { server?: ServerView; edits?: Edits; filter?: string } =
 }
 
 test("the absent note names the tools the server stopped offering and says they stay disabled", () => {
-  expect(absent({ server: linear({ listed: ["old_tool", "older_tool"] }) })).toBe(
+  expect(absent({ server: linear({ permissions: absentTools("old_tool", "older_tool") }) })).toBe(
     "linear doesn't offer old_tool and older_tool right now. Your configuration still lists " +
       "them as disabled, so they'll stay disabled if linear adds them back.Remove from configuration",
   );
@@ -35,16 +39,16 @@ test("the absent note names the tools the server stopped offering and says they 
 
 test("the absent note words one name in the singular, and an allow-list's names as enabled", () => {
   expect(absent()).toContain("still lists it as disabled, so it'll stay disabled if linear adds it back.");
-  expect(absent({ server: linear({ new_tools: "hidden" }) })).toContain(
-    "still lists it as enabled, so it'll be enabled if linear adds it back.",
-  );
+  expect(
+    absent({ server: linear({ permissions: { new_tools: "disabled", tools: { old_tool: "enabled" } } }) }),
+  ).toContain("still lists it as enabled, so it'll be enabled if linear adds it back.");
 });
 
 test("the absent note hides while the filter matches none of its names, when every name is offered, and during a mode switch", () => {
   expect(absent({ filter: "issue" })).toBe("");
   expect(absent({ filter: " OLD " })).not.toBe("");
-  expect(absent({ server: linear({ listed: ["A"] }) })).toBe("");
-  expect(absent({ edits: { ...NO_EDITS, newTools: "hidden" } })).toBe("");
+  expect(absent({ server: linear({ permissions: absentTools("A") }) })).toBe("");
+  expect(absent({ edits: { ...NO_EDITS, newTools: "disabled" } })).toBe("");
 });
 
 test("the dropped note names the tools whose staged change went, politely", () => {
@@ -63,8 +67,8 @@ test("the new-tools setting explains what each state means, and a staged switch 
   expect(about(linear())).toBe(
     "MCP servers update their tools regularly. We recommend leaving this on so your agents get new tools.",
   );
-  expect(about(linear({ new_tools: "hidden" }))).toBe(off);
-  expect(about(linear(), { ...NO_EDITS, newTools: "hidden" })).toBe(off);
+  expect(about(linear({ permissions: { new_tools: "disabled", tools: { old_tool: "enabled" } } }))).toBe(off);
+  expect(about(linear(), { ...NO_EDITS, newTools: "disabled" })).toBe(off);
 });
 
 function applyBar(edits: Edits): void {

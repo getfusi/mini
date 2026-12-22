@@ -67,9 +67,9 @@ func TestOpen_listRefusedForAMissingLogin_returnsReauthRequiredAndRecordsIt(t *t
 }
 
 func TestProbe_countsOnlyTheToolsAnAgentSees(t *testing.T) {
-	upstream := mcptest.NewHTTP(t, mcptest.Upstream{Tools: []mcptest.Tool{{Name: "shown"}, {Name: "hidden"}}})
+	upstream := mcptest.NewHTTP(t, mcptest.Upstream{Tools: []mcptest.Tool{{Name: "shown"}, {Name: "disabled"}}})
 	sc := httpServer(upstream)
-	sc.Permissions = &config.PermissionsConfig{Hidden: []string{"hidden"}}
+	sc.Permissions = &config.PermissionsConfig{Tools: map[string]config.Permission{"disabled": "disabled"}}
 
 	n, err := invoke.Probe(
 		t.Context(),
@@ -77,7 +77,7 @@ func TestProbe_countsOnlyTheToolsAnAgentSees(t *testing.T) {
 	)
 
 	if err != nil || n != 1 {
-		t.Errorf("Probe = %d, %v; want 1 visible tool", n, err)
+		t.Errorf("Probe = %d, %v; want 1 enabled tool", n, err)
 	}
 }
 

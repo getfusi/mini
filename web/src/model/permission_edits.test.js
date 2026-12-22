@@ -2,6 +2,7 @@ import { test } from "vitest";
 import assert from "node:assert/strict";
 import {
   absentNames,
+  applyRequestAfter,
   changedUnderneath,
   driftOf,
   editCounts,
@@ -14,7 +15,7 @@ import {
   hasEdits,
   newToolsAfter,
   NO_EDITS,
-  permissionsAfter,
+  permissionFor,
   savedChange,
   setTools,
   enabledAfter,
@@ -23,21 +24,21 @@ import { serverTools } from "./tools.ts";
 
 const tool = (name, on = server) => serverTools(on).find((t) => t.name === name);
 
+const saved = (tools, new_tools = "enabled") => ({ new_tools, tools });
+
 const server = {
   name: "linear",
-  new_tools: "visible",
-  listed: ["Save_Issue", "old_tool"],
+  permissions: saved({ Save_Issue: "disabled", old_tool: "disabled" }),
   tools: [
-    { name: "list_issues", hidden: false },
-    { name: "save_issue", hidden: true },
-    { name: "get_team", hidden: false },
+    { name: "list_issues", permission: "enabled" },
+    { name: "save_issue", permission: "disabled" },
+    { name: "get_team", permission: "enabled" },
   ],
 };
 
 const allowList = {
   name: "linear",
-  new_tools: "hidden",
-  listed: ["list_issues", "get_team", "old_enabled"],
+  permissions: saved({ list_issues: "enabled", get_team: "enabled", old_enabled: "enabled" }, "disabled"),
   tools: server.tools,
 };
 
@@ -46,37 +47,35 @@ const enabledNames = (on, edits) =>
     .filter((t) => enabledAfter(t, edits))
     .map((t) => t.name);
 
-test("permissionsAfter with no edits sends the saved permissions unchanged", () => {
-  assert.deepEqual(permissionsAfter(server, NO_EDITS), { new_tools: "visible", listed: ["Save_Issue", "old_tool"] });
-  assert.deepEqual(permissionsAfter(allowList, NO_EDITS), { new_tools: "hidden", listed: allowList.listed });
-});
-
-test("permissionsAfter lists staged disables and drops staged enables, matching saved names case-insensitively", () => {
+test("Apply sends only the staged tools, with the permissions the page loaded", () => {
   const edits = flipTool(flipTool(NO_EDITS, tool("list_issues")), tool("save_issue"));
-  assert.deepEqual(permissionsAfter(server, edits).listed, ["old_tool", "list_issues"]);
+  assert.deepEqual(applyRequestAfter(server, edits), {
+    tools: { list_issues: "disabled", save_issue: "enabled" },
+    remove: [],
+    loaded: server.permissions,
+  });
 });
 
-test("Under an allow-list, permissionsAfter lists staged enables and drops staged disables", () => {
-  const edits = flipTool(flipTool(NO_EDITS, tool("list_issues", allowList)), tool("save_issue", allowList));
-  assert.deepEqual(permissionsAfter(allowList, edits).listed, ["get_team", "old_enabled", "save_issue"]);
+test("Switching new tools sends just the switch, either way, and no tool changes state", () => {
+  for (const [on, switched] of [
+    [server, "disabled"],
+    [allowList, "enabled"],
+  ]) {
+    const edits = flipNewTools(NO_EDITS, on);
+    assert.equal(newToolsAfter(on, edits), switched);
+    assert.deepEqual(applyRequestAfter(on, edits), {
+      new_tools: switched,
+      tools: {},
+      remove: [],
+      loaded: on.permissions,
+    });
+    assert.deepEqual(enabledNames(on, edits), enabledNames(on, NO_EDITS));
+  }
 });
 
-test("Turning new tools off lists the enabled tools, so no tool changes state", () => {
-  const edits = flipNewTools(NO_EDITS, server);
-  assert.equal(newToolsAfter(server, edits), "hidden");
-  assert.deepEqual(permissionsAfter(server, edits), { new_tools: "hidden", listed: ["list_issues", "get_team"] });
-  assert.deepEqual(enabledNames(server, edits), enabledNames(server, NO_EDITS));
-});
-
-test("Turning new tools back on lists the offered tools that are off, so no tool changes state", () => {
-  const edits = flipNewTools(NO_EDITS, allowList);
-  assert.deepEqual(permissionsAfter(allowList, edits), { new_tools: "visible", listed: ["save_issue"] });
-  assert.deepEqual(enabledNames(allowList, edits), enabledNames(allowList, NO_EDITS));
-});
-
-test("A mode switch keeps the tool changes staged with it", () => {
+test("A new-tools switch keeps the tool changes staged with it", () => {
   const edits = flipNewTools(flipTool(NO_EDITS, tool("get_team")), server);
-  assert.deepEqual(permissionsAfter(server, edits).listed, ["list_issues"]);
+  assert.deepEqual(applyRequestAfter(server, edits).tools, { get_team: "disabled" });
 });
 
 test("Flipping the new-tools switch twice stages nothing", () => {
@@ -85,13 +84,9 @@ test("Flipping the new-tools switch twice stages nothing", () => {
   assert.equal(hasEdits(server, edits), false);
 });
 
-test("permissionsAfter keeps absent saved names unless they were removed", () => {
-  assert.ok(permissionsAfter(server, flipTool(NO_EDITS, tool("get_team"))).listed.includes("old_tool"));
-  assert.deepEqual(permissionsAfter(server, flipRemoval(NO_EDITS, ["old_tool"])).listed, ["Save_Issue"]);
-  assert.deepEqual(permissionsAfter(allowList, flipRemoval(NO_EDITS, ["old_enabled"])).listed, [
-    "list_issues",
-    "get_team",
-  ]);
+test("Apply names the absent tools to remove only when they were removed", () => {
+  assert.deepEqual(applyRequestAfter(server, flipTool(NO_EDITS, tool("get_team"))).remove, []);
+  assert.deepEqual(applyRequestAfter(server, flipRemoval(NO_EDITS, ["old_tool"])).remove, ["old_tool"]);
 });
 
 test("Flipping a tool or the removal twice stages nothing", () => {
@@ -99,26 +94,31 @@ test("Flipping a tool or the removal twice stages nothing", () => {
     flipRemoval(flipTool(flipTool(NO_EDITS, tool("get_team")), tool("get_team")), ["old_tool"]),
     ["old_tool"],
   );
-  assert.deepEqual(permissionsAfter(server, edits).listed, ["Save_Issue", "old_tool"]);
+  assert.equal(hasEdits(server, edits), false);
   assert.deepEqual(editCounts(server, edits), { disable: 0, enable: 0, remove: 0, newTools: null });
 });
 
 test("A removal no longer applies once the server offers that tool again", () => {
   const edits = flipRemoval(NO_EDITS, ["old_tool"]);
-  const back = { ...server, tools: [...server.tools, { name: "old_tool", hidden: true }] };
-  assert.deepEqual(permissionsAfter(back, edits).listed, ["Save_Issue", "old_tool"]);
+  const back = { ...server, tools: [...server.tools, { name: "old_tool", permission: "disabled" }] };
+  assert.deepEqual(applyRequestAfter(back, edits).remove, []);
   assert.equal(editCounts(back, edits).remove, 0);
 });
 
-test("A mode switch makes a staged removal moot, so it isn't counted", () => {
+test("A new-tools switch makes a staged removal moot, so it isn't counted", () => {
   const edits = flipNewTools(flipRemoval(NO_EDITS, ["old_tool"]), server);
-  assert.deepEqual(editCounts(server, edits), { disable: 0, enable: 0, remove: 0, newTools: "hidden" });
+  assert.deepEqual(editCounts(server, edits), { disable: 0, enable: 0, remove: 0, newTools: "disabled" });
 });
 
-test("absentNames lists saved names no current tool matches, ignoring case", () => {
+test("absentNames lists the tools the server doesn't offer whose saved line differs from new tools", () => {
   assert.deepEqual(absentNames(server), ["old_tool"]);
   assert.deepEqual(absentNames(allowList), ["old_enabled"]);
-  assert.deepEqual(absentNames({ tools: [] }), []);
+  assert.deepEqual(absentNames({ tools: [], permissions: saved({ old_tool: "enabled" }) }), []);
+});
+
+test("a tool named like an object's own property has new tools' permission until it has a line", () => {
+  assert.equal(permissionFor(saved({}), "constructor"), "enabled");
+  assert.equal(permissionFor(saved({ constructor: "disabled" }), "constructor"), "disabled");
 });
 
 test("enabledAfter reads the saved state, flipped when staged", () => {
@@ -145,11 +145,11 @@ test("editCounts and editSummary describe the staged changes", () => {
 
 test("editSummary puts the new-tools switch first, in either direction", () => {
   assert.equal(
-    editSummary({ disable: 1, enable: 0, remove: 0, newTools: "hidden" }, "linear"),
+    editSummary({ disable: 1, enable: 0, remove: 0, newTools: "disabled" }, "linear"),
     "Turn off automatic enabling of new tools (tools enabled now stay enabled), disable 1 tool",
   );
   assert.equal(
-    editSummary({ disable: 0, enable: 0, remove: 0, newTools: "visible" }, "linear"),
+    editSummary({ disable: 0, enable: 0, remove: 0, newTools: "enabled" }, "linear"),
     "Turn on automatic enabling of new tools (tools you've disabled stay disabled)",
   );
 });
@@ -175,12 +175,12 @@ test("A staged change survives a server that is reconnecting and lists no tools"
   assert.deepEqual(state.dropped, []);
 });
 
-test("A staged edit keeps its meaning when the saved list changes underneath it", () => {
+test("A staged edit keeps its meaning when the saved permissions change underneath it", () => {
   const edits = flipTool(NO_EDITS, tool("get_team"));
   const moved = {
     ...server,
-    listed: [...server.listed, "get_team"],
-    tools: server.tools.map((t) => (t.name === "get_team" ? { ...t, hidden: true } : t)),
+    permissions: saved({ ...server.permissions.tools, get_team: "disabled" }),
+    tools: server.tools.map((t) => (t.name === "get_team" ? { ...t, permission: "disabled" } : t)),
   };
   assert.equal(enabledAfter(tool("get_team", moved), edits), false);
   assert.deepEqual(editCounts(moved, edits), { disable: 0, enable: 0, remove: 0, newTools: null });
@@ -191,23 +191,26 @@ test("A staged edit keeps its meaning when the saved list changes underneath it"
   );
 });
 
-test("changedUnderneath compares saved lists ignoring case and order, and notices a mode change", () => {
-  const saved = (names, newTools = "visible") => ({ newTools, names });
-  assert.equal(changedUnderneath(saved(["a", "B"]), saved(["b", "A"])), false);
-  assert.equal(changedUnderneath(saved(["a"]), saved(["a", "c"])), true);
-  assert.equal(changedUnderneath(saved(["a"]), saved(["a"], "hidden")), true);
-  assert.deepEqual(savedChange(saved(["a", "b"]), saved(["B", "c"])), {
-    newTools: null,
-    listing: "visible",
-    added: ["c"],
-    removed: ["a"],
-  });
-  assert.deepEqual(savedChange(saved(["a"]), saved(["b"], "hidden")), {
-    newTools: "hidden",
-    listing: "hidden",
-    added: [],
-    removed: [],
-  });
+test("savedChange says what changed between two saved permissions", () => {
+  const before = saved({ a: "disabled", B: "disabled" });
+  const cases = [
+    ["a tool disabled", saved({ a: "disabled", B: "disabled", c: "disabled" }), [{ name: "c", label: "Now disabled" }]],
+    ["a line gone", saved({ B: "disabled" }), [{ name: "a", label: "No longer disabled" }]],
+    ["a tool enabled", saved({ a: "enabled", B: "disabled" }), [{ name: "a", label: "No longer disabled" }]],
+    ["only case and order", saved({ b: "disabled", A: "disabled" }), []],
+    ["a line that repeats new tools", saved({ a: "disabled", B: "disabled", c: "enabled" }), []],
+  ];
+  for (const [what, after, tools] of cases) {
+    assert.deepEqual(savedChange(before, after), { newTools: null, tools }, what);
+    assert.equal(changedUnderneath(before, after), tools.length > 0, what);
+  }
+});
+
+test("savedChange reports only the switch when it kept every tool as it was", () => {
+  const before = saved({ a: "disabled" });
+  const after = saved({ a: "disabled", b: "enabled" }, "disabled");
+  assert.deepEqual(savedChange(before, after), { newTools: "disabled", tools: [] });
+  assert.equal(changedUnderneath(before, after), true);
 });
 
 const run = (...actions) => actions.reduce(editor, EDITOR_START);
@@ -246,9 +249,9 @@ test("editor clears the edits once applied, and keeps them when Apply fails", ()
 test("driftOf flags saved permissions changed under staged edits until they are reviewed", () => {
   const state = run(flip("list_issues"));
   assert.equal(driftOf(server, state), null);
-  const moved = { ...server, listed: [...server.listed, "get_team"] };
+  const moved = { ...server, permissions: saved({ ...server.permissions.tools, get_team: "disabled" }) };
   assert.deepEqual(driftOf(moved, state), {
-    change: { newTools: null, listing: "visible", added: ["get_team"], removed: [] },
+    change: { newTools: null, tools: [{ name: "get_team", label: "Now disabled" }] },
     reviewed: false,
   });
   const reviewed = editor(state, { type: "review", server: moved });
@@ -257,15 +260,9 @@ test("driftOf flags saved permissions changed under staged edits until they are 
 });
 
 test("editor takes the saved permissions as its base when the first edit is staged", () => {
-  const moved = { ...server, listed: ["save_issue"] };
+  const moved = { ...server, permissions: saved({ save_issue: "disabled" }) };
   const state = run(flip("list_issues", moved));
-  assert.deepEqual(
-    [state.base, state.seen],
-    [
-      { newTools: "visible", names: ["save_issue"] },
-      { newTools: "visible", names: ["save_issue"] },
-    ],
-  );
+  assert.deepEqual([state.base, state.seen], [moved.permissions, moved.permissions]);
 });
 
 test("setTools stages every given tool to one state, unstaging those already in it", () => {
@@ -277,7 +274,6 @@ test("setTools stages every given tool to one state, unstaging those already in 
       ["get_team", false],
     ],
   );
-  assert.deepEqual(permissionsAfter(server, edits).listed, ["Save_Issue", "old_tool", "list_issues", "get_team"]);
   assert.deepEqual(setTools(edits, serverTools(server), true).enabled, new Map([["save_issue", true]]));
 });
 

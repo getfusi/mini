@@ -128,7 +128,7 @@ func runCallCmd(p runCallParams) error {
 	if cc.rule, err = parseCandidateRule(p.flags.tryProjection); err != nil {
 		return &exitError{code: 2, err: err}
 	}
-	if cc.sc.Permissions.Hides(cc.toolName) {
+	if !cc.sc.Permissions.Enables(cc.toolName) {
 		return fmt.Errorf("tool not found: %s", cc.toolName)
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)

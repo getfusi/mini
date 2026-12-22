@@ -17,7 +17,7 @@ test("upstream names, titles, descriptions and argument text render as text, nev
 });
 
 test("each tool's switch is on while enabled and off while disabled", async () => {
-  await openUnfoldedList(readyServer("linear", [{ name: "a", hidden: true }, { name: "b" }]));
+  await openUnfoldedList(readyServer("linear", [{ name: "a", permission: "disabled" }, { name: "b" }]));
   expect(toolSwitch("a").getAttribute("aria-checked")).toBe("false");
   expect(toolSwitch("a").textContent).toBe("Disabled");
   expect(toolSwitch("b").getAttribute("aria-checked")).toBe("true");
@@ -29,7 +29,7 @@ test("the filter shows matching tools, names and titles first, marks the match, 
     readyServer("linear", [
       { name: "get_team", description: "Finds the issue's team." },
       { name: "list_issues", title: "List issues", description: "Lists `issue` rows." },
-      { name: "save_issue", hidden: true },
+      { name: "save_issue", permission: "disabled" },
       { name: "get_user" },
     ]),
   );
@@ -73,7 +73,7 @@ const mixed = readyServer("neon", [
   { name: "get_a", annotations: { readOnlyHint: true } },
   { name: "drop_a", annotations: { readOnlyHint: false, destructiveHint: true } },
   { name: "add_comment", annotations: { readOnlyHint: false } },
-  { name: "drop_b", hidden: true, annotations: { destructiveHint: true }, description: "Drops b." },
+  { name: "drop_b", permission: "disabled", annotations: { destructiveHint: true }, description: "Drops b." },
   { name: "search", annotations: { title: "Search", openWorldHint: true } },
 ]);
 

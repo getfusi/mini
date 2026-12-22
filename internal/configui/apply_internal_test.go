@@ -5,26 +5,25 @@ package configui
 import (
 	"encoding/json"
 	"net/http"
-	"slices"
 	"strings"
 	"testing"
 )
 
-func TestApply_savesTheListAndRepliesWithTheServerAfterIt(t *testing.T) {
+func TestApply_savesTheChangesAndRepliesWithTheServerAfterIt(t *testing.T) {
 	p := newPage(t)
 	token := p.redeem(p.open("svc"))
 
 	status, body := p.do(request{
 		method: http.MethodPost,
 		path:   "/api/apply",
-		body:   `{"new_tools":"visible","listed":["drop","gone"],"loaded":{"new_tools":"visible","listed":[]}}`,
+		body:   `{"new_tools":"disabled","tools":{"drop":"enabled"},"loaded":{"new_tools":"enabled","tools":{}}}`,
 		edit:   bearer(token),
 	})
 
 	var view ServerView
 	if err := json.Unmarshal(body, &view); status != http.StatusOK || err != nil ||
-		!slices.Equal(view.Listed, []string{"drop", "gone"}) || len(view.Tools) != 2 {
-		t.Errorf("POST /api/apply = %d %s, want the server's view with the list applied", status, body)
+		view.Permissions.NewTools != "disabled" || !view.Permissions.Enables("drop") || len(view.Tools) != 2 {
+		t.Errorf("POST /api/apply = %d %s, want the server's view with the changes made", status, body)
 	}
 }
 
@@ -35,16 +34,17 @@ func TestApply_savesTheSessionsServerWhateverTheRequestNames(t *testing.T) {
 	status, body := p.do(request{
 		method: http.MethodPost,
 		path:   "/api/apply?server=other",
-		body:   `{"new_tools":"visible","listed":["drop"],"server":"other","loaded":{"new_tools":"visible","listed":[]}}`,
+		body:   `{"tools":{"drop":"disabled"},"server":"other","loaded":{"new_tools":"enabled","tools":{}}}`,
 		edit:   bearer(token),
 	})
 
 	other, _ := p.m.backend.Server("other")
 	var view ServerView
 	err := json.Unmarshal(body, &view)
-	if status != http.StatusOK || err != nil || view.Name != "svc" || len(view.Listed) != 1 || other.Listed != nil {
-		t.Errorf("POST /api/apply naming other = %d %s (other's list %v), want svc saved and other untouched",
-			status, body, other.Listed)
+	if status != http.StatusOK || err != nil || view.Name != "svc" || view.Permissions.Enables("drop") ||
+		!other.Permissions.Enables("drop") {
+		t.Errorf("POST /api/apply naming other = %d %s (other's permissions %+v), want svc saved and other untouched",
+			status, body, other.Permissions)
 	}
 }
 
@@ -55,7 +55,7 @@ func TestApply_aFileMiniCantRewriteSaysWhichAndWhy(t *testing.T) {
 	status, body := p.do(request{
 		method: http.MethodPost,
 		path:   "/api/apply",
-		body:   `{"new_tools":"visible","listed":["a"],"loaded":{"new_tools":"visible","listed":[]}}`,
+		body:   `{"tools":{"a":"disabled"},"loaded":{"new_tools":"enabled","tools":{}}}`,
 		edit:   bearer(token),
 	})
 
@@ -72,7 +72,7 @@ func TestApply_aFileChangedSinceTheLoadIsAConflictTheClientCanTell(t *testing.T)
 	status, body := p.do(request{
 		method: http.MethodPost,
 		path:   "/api/apply",
-		body:   `{"new_tools":"visible","listed":["a"],"loaded":{"new_tools":"visible","listed":[]}}`,
+		body:   `{"tools":{"a":"disabled"},"loaded":{"new_tools":"enabled","tools":{}}}`,
 		edit:   bearer(token),
 	})
 
@@ -82,10 +82,12 @@ func TestApply_aFileChangedSinceTheLoadIsAConflictTheClientCanTell(t *testing.T)
 	}
 }
 
-func TestApply_aBodyWithoutTheListChangesNothing(t *testing.T) {
+func TestApply_refusesABodyItCantBeSureOf(t *testing.T) {
 	for _, body := range []string{
-		`{}`, `{"new_tools":"visible"}`, `{"new_tools":"visible","listed":null}`, `{"listed":[]}`, `{"new_tools":"off","listed":[]}`,
-		`{"new_tools":"visible","listed":[]}`, `{"new_tools":"visible","listed":[],"loaded":{"new_tools":"visible"}}`,
+		`{"tools":{"drop":"disabled"}}`,
+		`{"tools":{"drop":"disabled"},"loaded":{"new_tools":"enabled"}}`,
+		`{"new_tools":"off","loaded":{"new_tools":"enabled","tools":{}}}`,
+		`{"tools":{"drop":"approval"},"loaded":{"new_tools":"enabled","tools":{}}}`,
 	} {
 		p := newPage(t)
 		token := p.redeem(p.open("svc"))
@@ -95,7 +97,7 @@ func TestApply_aBodyWithoutTheListChangesNothing(t *testing.T) {
 		)
 
 		if status != http.StatusBadRequest {
-			t.Errorf("POST /api/apply %s = %d, want 400 rather than showing every tool", body, status)
+			t.Errorf("POST /api/apply %s = %d, want 400", body, status)
 		}
 	}
 }

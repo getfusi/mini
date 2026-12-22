@@ -87,7 +87,7 @@ mini call -j S T 'ARGS' --projection 'RULE' | jq -c .data | wc -c    # size with
 
 **No terminal:**
 
-1. Start from the tool's `projection` in `get_config`, or `*`'s if it has none. Add to it, without `alias`.
+1. Start from the tool's `projection` in `get_config`, or the `*` rule if it has none. Add to it, without `alias`.
 2. Try it in this conversation only: `{"action":"update_config","server":"S","session_only":true,"tools":{"T":{"projection":RULE}}}`. Repeat the same call to T and check that only the fields you meant to remove are gone. If the user doesn't want it, send `"projection":null` the same way to end the trial.
 
 For each tool, show the user what goes, why, and the size before and after, then get a yes. Without a terminal, say that the sizes are rough.
@@ -104,18 +104,22 @@ Note what is there so you can undo it. Then change only those parts with a small
 
 ```yaml
 permissions:
-  hidden: [create_issue, delete_issue]     # these are off, new tools are on
+  tools:
+    create_issue: disabled     # new tools stay on
+    delete_issue: disabled
 projections:
   list_issues:
     exclude: ["issues[].author.avatar_url"]
 ```
 
-To keep new tools off as well, remove `hidden:`, which can't be combined with this, and list the tools that stay on:
+To keep new tools off as well, add `new_tools: disabled`. It turns off every tool without a line, so give each tool that stays on its own:
 
 ```yaml
 permissions:
-  new_tools: hidden
-  visible: [list_issues, get_issue]
+  new_tools: disabled
+  tools:
+    list_issues: enabled
+    get_issue: enabled
 ```
 
 **No terminal:** make the same `update_config` call without `session_only`. That also ends the trial.

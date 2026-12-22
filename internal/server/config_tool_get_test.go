@@ -151,15 +151,20 @@ func (tr tracker) assertJSON(what, got, want string) {
 
 func TestGetConfig_reportsEachToolsSettingsAndThisSessionsTrials(t *testing.T) {
 	tr := newTracker(t, `command: fake
-permissions: {hidden: [Delete_Issue, retired]}
+permissions: {tools: {Delete_Issue: disabled, retired: disabled}}
 projections:
   list_issues: {alias: issues, exclude: [url]}
   gone: {exclude: [x]}
   "*": {string_limits: {body: 100}}
 `)
 	addEdgeConn(addConnectionParams{
-		T: t, Server: tr.srv, Connection: fakeConn("search", "drop"),
-		Config: config.ServerConfig{Name: "notes", Permissions: &config.PermissionsConfig{Hidden: []string{"drop"}}},
+		T:          t,
+		Server:     tr.srv,
+		Connection: fakeConn("search", "drop"),
+		Config: config.ServerConfig{
+			Name:        "notes",
+			Permissions: &config.PermissionsConfig{Tools: map[string]config.Permission{"drop": "disabled"}},
+		},
 	})
 	for _, trial := range []string{
 		`"server":"tracker","tools":{"issues":{"projection":{"include_only":["id"]}}}`,
@@ -203,7 +208,7 @@ func TestGetConfig_narrowsToOneToolByAnyOfItsNames(t *testing.T) {
 }
 
 func TestGetConfig_aServerThatNeverConnectedReturnsWhatItsFileSays(t *testing.T) {
-	tr := newDisconnectedTracker(t, `permissions: {new_tools: hidden, visible: [List_Issues]}
+	tr := newDisconnectedTracker(t, `permissions: {new_tools: disabled, tools: {List_Issues: enabled}}
 projections: {list_issues: {alias: issues, exclude: [url]}}
 `)
 

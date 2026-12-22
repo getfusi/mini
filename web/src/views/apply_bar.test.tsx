@@ -1,18 +1,25 @@
 import { screen, waitFor } from "@testing-library/preact";
 import { expect, test } from "vitest";
+import type { Permission, Permissions } from "../api/types.ts";
 import { apiError, readyServer, type Body } from "../testing/fake_api.ts";
 import { openUnfoldedList, pollNow, toolSwitch } from "../testing/page.tsx";
 
+const saved = (tools: Permissions["tools"], new_tools: Permission = "enabled"): Permissions => ({ new_tools, tools });
+
 const linear = () =>
-  readyServer("linear", [{ name: "list_issues" }, { name: "save_issue", hidden: true }, { name: "get_team" }], {
-    listed: ["save_issue", "old_tool"],
-  });
+  readyServer(
+    "linear",
+    [{ name: "list_issues" }, { name: "save_issue", permission: "disabled" }, { name: "get_team" }],
+    {
+      permissions: saved({ save_issue: "disabled", old_tool: "disabled" }),
+    },
+  );
 
 function applyButton(): HTMLElement {
   return screen.getByRole("button", { name: "Apply changes to linear" });
 }
 
-test("Apply sends the whole saved list with the staged changes, then says it's saved and hands focus to that", async () => {
+test("Apply sends the staged changes and the permissions the page loaded, then says it's saved and hands focus to that", async () => {
   const { api, user } = await openUnfoldedList(linear());
   await user.click(toolSwitch("list_issues"));
   await user.click(toolSwitch("save_issue"));
@@ -21,9 +28,9 @@ test("Apply sends the whole saved list with the staged changes, then says it's s
   await screen.findByText("Saved. Agents see the change now.");
   const apply = api.requests.find((r) => r.path === "/api/apply");
   expect(apply?.body).toEqual({
-    new_tools: "visible",
-    listed: ["old_tool", "list_issues"],
-    loaded: { new_tools: "visible", listed: ["save_issue", "old_tool"] },
+    tools: { list_issues: "disabled", save_issue: "enabled" },
+    remove: [],
+    loaded: linear().permissions,
   });
   await waitFor(() => expect(document.activeElement?.textContent).toBe("Saved. Agents see the change now."));
   expect(toolSwitch("list_issues").getAttribute("aria-checked")).toBe("false");
@@ -43,7 +50,7 @@ test("while Apply is in flight both buttons stay focusable but inert, and the st
   await user.click(screen.getByRole("button", { name: "Discard" }));
   await user.click(toolSwitch("list_issues"));
   expect(toolSwitch("list_issues").getAttribute("aria-checked")).toBe("true");
-  answer({ ...linear(), listed: ["save_issue", "old_tool", "get_team"] });
+  answer({ ...linear(), permissions: saved({ save_issue: "disabled", old_tool: "disabled", get_team: "disabled" }) });
   await screen.findByText("Saved. Agents see the change now.");
   expect(api.paths().filter((p) => p === "/api/apply")).toHaveLength(1);
 });
@@ -62,7 +69,7 @@ test("an Apply refused because the file changed shows the outside-change notice 
   const { api, user } = await openUnfoldedList(linear());
   await user.click(toolSwitch("get_team"));
   api.queue("/api/apply", apiError(409, "changed_since_load", "linear's tool settings changed outside this page."));
-  api.view = { ...linear(), listed: ["old_tool", "list_issues"] };
+  api.view = { ...linear(), permissions: saved({ old_tool: "disabled", list_issues: "disabled" }) };
   await user.click(applyButton());
   expect((await screen.findByRole("alert")).textContent).toMatch(/These settings changed outside this page/);
   expect(screen.getAllByRole("alert")).toHaveLength(1);
@@ -73,7 +80,7 @@ test("an Apply refused because the file changed shows the outside-change notice 
 test("Apply after Review sends what the page now shows as loaded, also when the file went back", async () => {
   const { api, user } = await openUnfoldedList(linear());
   await user.click(toolSwitch("get_team"));
-  api.view = { ...linear(), listed: ["old_tool", "list_issues"] };
+  api.view = { ...linear(), permissions: saved({ old_tool: "disabled", list_issues: "disabled" }) };
   await pollNow(api);
   await user.click(await screen.findByRole("button", { name: "Review" }));
   api.view = linear();
@@ -81,14 +88,14 @@ test("Apply after Review sends what the page now shows as loaded, also when the 
   await user.click(applyButton());
   await screen.findByText("Saved. Agents see the change now.");
   expect(api.requests.find((r) => r.path === "/api/apply")?.body).toMatchObject({
-    loaded: { new_tools: "visible", listed: ["save_issue", "old_tool"] },
+    loaded: linear().permissions,
   });
 });
 
 test("Apply waits while the saved settings changed outside the page, until the user reviews what changed", async () => {
   const { api, user } = await openUnfoldedList(linear());
   await user.click(toolSwitch("list_issues"));
-  api.view = { ...linear(), listed: ["old_tool", "get_team"] };
+  api.view = { ...linear(), permissions: saved({ old_tool: "disabled", get_team: "disabled" }) };
   await pollNow(api);
   await screen.findByText(/These settings changed outside this page/);
   expect(applyButton()).toHaveProperty("disabled", true);
@@ -107,20 +114,21 @@ test("Discard drops every staged change", async () => {
   expect(screen.queryByRole("region", { name: "Changes to tools" })).toBeNull();
 });
 
-test("turning automatic enabling off stages it, and Apply lists the enabled tools instead", async () => {
+test("turning automatic enabling off stages it, and Apply sends the switch", async () => {
   const { api, user } = await openUnfoldedList(linear());
   await user.click(screen.getByRole("switch", { name: /Automatically enable new tools/ }));
   expect(screen.getByText("will be disabled")).toBeTruthy();
   await user.click(applyButton());
   await screen.findByText("Saved. Agents see the change now.");
   expect(api.requests.find((r) => r.path === "/api/apply")?.body).toEqual({
-    new_tools: "hidden",
-    listed: ["list_issues", "get_team"],
-    loaded: { new_tools: "visible", listed: ["save_issue", "old_tool"] },
+    new_tools: "disabled",
+    tools: {},
+    remove: [],
+    loaded: linear().permissions,
   });
 });
 
-test("removing names the server no longer offers stages it, can be undone, and Apply leaves them out", async () => {
+test("removing names the server no longer offers stages it, can be undone, and Apply sends their names", async () => {
   const { api, user } = await openUnfoldedList(linear());
   await user.click(screen.getByRole("button", { name: "Remove from configuration" }));
   expect(screen.getByText("will be removed")).toBeTruthy();
@@ -130,9 +138,9 @@ test("removing names the server no longer offers stages it, can be undone, and A
   await user.click(applyButton());
   await screen.findByText("Saved. Agents see the change now.");
   expect(api.requests.find((r) => r.path === "/api/apply")?.body).toEqual({
-    new_tools: "visible",
-    listed: ["save_issue"],
-    loaded: { new_tools: "visible", listed: ["save_issue", "old_tool"] },
+    tools: {},
+    remove: ["old_tool"],
+    loaded: linear().permissions,
   });
 });
 

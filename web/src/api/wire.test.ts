@@ -11,7 +11,7 @@ import sessionReply from "../../../internal/configui/testdata/wire/session.json"
 import { SERVER_NAME } from "../model/util.ts";
 import {
   COMMAND_PROBLEMS,
-  NEW_TOOLS_MODES,
+  PERMISSIONS,
   STATES,
   type ApplyRequest,
   type CallRequest,
@@ -61,10 +61,10 @@ test("the wire types give each key the type the Go handlers send", () => {
   expectTypeOf(errorReply).toExtend<Wire<ErrorReply>>();
 });
 
-test("the page knows every state, command problem and new-tools mode mini sends", () => {
+test("the page knows every state, command problem and permission mini sends", () => {
   assert.deepEqual(STATES.toSorted(), enums.states);
   assert.deepEqual(COMMAND_PROBLEMS.toSorted(), enums.command_problems);
-  assert.deepEqual(NEW_TOOLS_MODES.toSorted(), enums.new_tools);
+  assert.deepEqual(PERMISSIONS.toSorted(), enums.permissions);
 });
 
 test("the page checks a server name with the same pattern as mini", () => {

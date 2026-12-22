@@ -346,7 +346,7 @@ func (plan *ImportPlan) noteCaveats(name string, g *serverGroup) {
 }
 
 func (plan *ImportPlan) noteToolLimits(miniCopy config.ServerConfig, e agentEntry) {
-	if !e.server.Disabled && !miniCopy.Permissions.HidesAtLeast(e.server.Config.Permissions) {
+	if !e.server.Disabled && !miniCopy.Permissions.DisablesAtLeast(e.server.Config.Permissions) {
 		plan.LoosenedLimits = append(plan.LoosenedLimits, LoosenedEntry{
 			Entry: AgentEntry{Agent: e.agent, Name: e.name}, Server: miniCopy.Name,
 		})

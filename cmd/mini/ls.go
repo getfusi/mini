@@ -27,10 +27,10 @@ func listServerTools(configDir, serverName string, out io.Writer) error {
 		return err
 	}
 	defer cleanup()
-	if err = printServerTools(out, serverName, listed.visible); err != nil {
+	if err = printServerTools(out, serverName, listed.enabled); err != nil {
 		return err
 	}
-	return printHiddenCount(out, listed, config.ServerPath(configDir, serverName))
+	return printDisabledCount(out, listed, config.ServerPath(configDir, serverName))
 }
 
 func printServerTools(out io.Writer, serverName string, tools []transport.ToolDefinition) error {
@@ -45,20 +45,15 @@ func printServerTools(out io.Writer, serverName string, tools []transport.ToolDe
 	return err
 }
 
-func printHiddenCount(out io.Writer, listed listedTools, serverFile string) error {
-	hidden := listed.hidden
-	if hidden == 0 {
+func printDisabledCount(out io.Writer, listed listedTools, serverFile string) error {
+	if listed.disabled == 0 {
 		return nil
 	}
 	noun := "tools"
-	if hidden == 1 {
+	if listed.disabled == 1 {
 		noun = "tool"
 	}
-	where := "permissions.hidden"
-	if listed.newTools == config.NewToolsHidden {
-		where = "not in permissions.visible"
-	}
-	_, err := fmt.Fprintf(out, "%d %s disabled for agents (%s in %s)\n", hidden, noun, where, serverFile)
+	_, err := fmt.Fprintf(out, "%d %s disabled for agents (permissions in %s)\n", listed.disabled, noun, serverFile)
 	return err
 }
 
@@ -75,7 +70,7 @@ func listToolDetail(p toolDetailParams) error {
 		return err
 	}
 	defer cleanup()
-	for _, t := range listed.visible {
+	for _, t := range listed.enabled {
 		if t.Name == p.ToolName {
 			return printToolDetail(p.Out, t)
 		}
@@ -84,9 +79,8 @@ func listToolDetail(p toolDetailParams) error {
 }
 
 type listedTools struct {
-	visible  []transport.ToolDefinition
-	hidden   int
-	newTools config.NewTools
+	enabled  []transport.ToolDefinition
+	disabled int
 }
 
 func fetchTools(configDir, serverName string) (listedTools, func(), error) {
@@ -107,13 +101,13 @@ func fetchTools(configDir, serverName string) (listedTools, func(), error) {
 		cancel()
 		conn.Close() //nolint:errcheck // The tools are the answer; closing a killed stdio process may report its exit status.
 	}
-	return visibleTools(toolList.Tools, sc.Permissions), cleanup, nil
+	return enabledTools(toolList.Tools, sc.Permissions), cleanup, nil
 }
 
-func visibleTools(tools []transport.ToolDefinition, perms *config.PermissionsConfig) listedTools {
+func enabledTools(tools []transport.ToolDefinition, perms *config.PermissionsConfig) listedTools {
 	all := len(tools)
-	visible := slices.DeleteFunc(tools, func(t transport.ToolDefinition) bool { return perms.Hides(t.Name) })
-	return listedTools{visible: visible, hidden: all - len(visible), newTools: perms.NewToolsMode()}
+	enabled := slices.DeleteFunc(tools, func(t transport.ToolDefinition) bool { return !perms.Enables(t.Name) })
+	return listedTools{enabled: enabled, disabled: all - len(enabled)}
 }
 
 func printToolTable(out io.Writer, tools []transport.ToolDefinition) error {

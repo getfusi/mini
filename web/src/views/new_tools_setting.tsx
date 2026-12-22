@@ -9,7 +9,7 @@ export interface NewToolsSettingProps {
 }
 
 export function NewToolsSetting({ server, edits, onFlip }: NewToolsSettingProps) {
-  const on = newToolsAfter(server, edits) === "visible";
+  const on = newToolsAfter(server, edits) === "enabled";
   const label = `Automatically enable new tools when ${server.name} updates the tool list`;
   const aboutID = `new-tools-${server.name}-about`;
   return (

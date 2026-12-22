@@ -98,13 +98,13 @@ Response files written to `~/.mini/internal/responses/` use:
 The `read` tool (proxy mode) validates requested paths using `filepath.EvalSymlinks` before checking they are within the response directory. Symlinks inside the store that point outside it are rejected — a symlink escape would allow reading arbitrary files accessible to the process user.
 
 
-## Tool visibility and approval
+## Tool permissions and approval
 
-A tool listed under `permissions.hidden`, or missing from `permissions.visible` under `new_tools: hidden`, is left out of discovery, and calls to it fail as not found, over MCP and in `mini call`. The config page still lists hidden tools and can run them, on purpose: it is where the user decides what to hide.
+A tool that is `disabled` under `permissions.tools`, or has no line there under `new_tools: disabled`, is left out of discovery, and calls to it fail as not found, over MCP and in `mini call`. The config page still lists disabled tools and can run them, on purpose: it is where the user decides what to disable.
 
-Agents can turn tools on and off too, through the `config` tool's `update_config`. So hiding a tool keeps agents from using it by accident; it doesn't stop an agent that sets out to turn it back on. To prevent that, block the `config` tool in the MCP client.
+Agents can turn tools on and off too, through the `config` tool's `update_config`. So disabling a tool keeps agents from using it by accident; it doesn't stop an agent that sets out to turn it back on. To prevent that, block the `config` tool in the MCP client.
 
-mini does not approve calls. Over MCP it exposes upstream tools directly with their `readOnlyHint` and `destructiveHint` annotations, so use your MCP client's approval settings for writes. `mini call` runs any visible tool; gate it with your agent's shell permission rules.
+mini does not approve calls. Over MCP it exposes upstream tools directly with their `readOnlyHint` and `destructiveHint` annotations, so use your MCP client's approval settings for writes. `mini call` runs any enabled tool; gate it with your agent's shell permission rules.
 
 
 ## OAuth security
