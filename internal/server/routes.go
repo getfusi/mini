@@ -105,10 +105,6 @@ func (s *Server) routeRequest(ctx context.Context, req transport.Request, sessio
 		return s.handleDiscover(), nil
 	case "initialize":
 		return s.handleInitialize(req.Params)
-	case "tools/list":
-		return s.handleToolsList(ctx, req.Params)
-	case "tools/call":
-		return s.handleToolsCall(ctx, req.Params, session)
 	case "ping":
 		return map[string]any{}, nil
 	case transport.NotificationInitialized:
@@ -117,6 +113,25 @@ func (s *Server) routeRequest(ctx context.Context, req transport.Request, sessio
 	case transport.NotificationCancelled:
 		handleCancelled(req.Params, session)
 		return nil, nil
+	default:
+		return s.routeFeatureRequest(ctx, req, session)
+	}
+}
+
+func (s *Server) routeFeatureRequest(ctx context.Context, req transport.Request, session *Session) (any, error) {
+	switch req.Method {
+	case "tools/list":
+		return s.handleToolsList(ctx, req.Params)
+	case "tools/call":
+		return s.handleToolsCall(ctx, req.Params, session)
+	case "skills/list":
+		return handleSkillsList()
+	case "skills/get":
+		return handleSkillsGet(req.Params)
+	case "resources/list":
+		return handleResourcesList()
+	case "resources/read":
+		return handleResourcesRead(req.Params)
 	default:
 		return nil, fmt.Errorf("%w: %s", errMethodNotFound, req.Method)
 	}
@@ -148,6 +163,7 @@ func (s *Server) handleInitialize(params json.RawMessage) (any, error) {
 	var p initializeClientParams
 	//nolint:errcheck // malformed params fall back to the newest legacy version.
 	json.Unmarshal(params, &p)
+	// Skills aren't declared here, because their extension needs revision 2026-07-28, where server/discover declares them.
 	return transport.InitializeResult{
 		ProtocolVersion: negotiatedLegacyVersion(p.ProtocolVersion),
 		Capabilities:    map[string]any{"tools": map[string]any{"listChanged": true}},
