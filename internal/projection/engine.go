@@ -29,8 +29,7 @@ type Result struct {
 // of the depth.
 const maxProjectedNesting = 128
 
-// Agents read a text that just stops as complete, even with a notice elsewhere in the result, and then tell the user
-// that what was cut doesn't exist.
+// Without a mark, agents take a cut text for the whole one and tell the user that the rest doesn't exist.
 const cutMarkFormat = " [mini cut the remaining %d characters]"
 
 type projCtx struct {
@@ -185,7 +184,7 @@ func projectString(s string, ctx projCtx, fieldName string) string {
 	kept := truncateAtBoundary(s, limit)
 	missing := runeCount - utf8.RuneCountInString(kept)
 	mark := fmt.Sprintf(cutMarkFormat, missing)
-	if missing <= len(mark) { // Cutting would make the text longer, which can also break its schema's maxLength.
+	if missing <= len(mark) { // a longer text could break its schema's maxLength
 		return s
 	}
 	*ctx.truncated = append(*ctx.truncated, cut{segments: ctx.path, isIndex: ctx.isIndex, chars: missing})

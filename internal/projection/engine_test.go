@@ -95,20 +95,16 @@ func TestStringTruncation_CJKUsesCharCount(t *testing.T) {
 }
 
 func TestStringTruncation_CJKTruncatesAtRuneCount(t *testing.T) {
-	// 1000 CJK chars = 3000 bytes. A 500-char limit should keep ~500 chars, not ~166.
+	// 1000 CJK chars = 3000 bytes. A 500-char limit should keep 500 chars, not ~166.
 	cjk := strings.Repeat("中", 1000)
 	value := map[string]any{"body": cjk}
 	result := projection.Apply(
 		projection.Params{Value: value, Config: nil, Defaults: &projection.Defaults{TextLimit: 500}},
 	)
 	m := result.Summary.(map[string]any)
-	kept, _, _ := strings.Cut(m["body"].(string), " [mini cut")
-	got := utf8.RuneCountInString(kept)
-	if got > 500 {
-		t.Errorf("expected at most 500 CJK chars, got %d", got)
-	}
-	if got < 450 {
-		t.Errorf("expected at least 450 CJK chars (near 500-char limit), got %d", got)
+	want := strings.Repeat("中", 500) + " [mini cut the remaining 500 characters]"
+	if m["body"] != want {
+		t.Errorf("body = %q, want %q", m["body"], want)
 	}
 }
 
@@ -264,6 +260,10 @@ func TestArrayElementOmissionPath(t *testing.T) {
 	want := []projection.Truncation{{JQPath: ".[]", Indexes: []int{0, 1}, Chars: 800}}
 	if !reflect.DeepEqual(result.Truncated, want) {
 		t.Errorf("truncated = %v, want %v", result.Truncated, want)
+	}
+	marked := strings.Repeat("x", 100) + " [mini cut the remaining 400 characters]"
+	if wantItems := []any{marked, marked, "short"}; !reflect.DeepEqual(result.Summary, wantItems) {
+		t.Errorf("items = %q, want %q", result.Summary, wantItems)
 	}
 }
 
