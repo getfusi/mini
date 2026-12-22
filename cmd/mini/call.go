@@ -12,7 +12,6 @@ import (
 	"os/signal"
 	"slices"
 	"strings"
-	"syscall"
 
 	"github.com/spf13/cobra"
 
@@ -131,7 +130,7 @@ func runCallCmd(p runCallParams) error {
 	if !cc.sc.Permissions.Enables(cc.toolName) {
 		return fmt.Errorf("tool not found: %s", cc.toolName)
 	}
-	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	ctx, cancel := shutdownContext(signal.NotifyContext)
 	defer cancel()
 	conn, err := dialCall(ctx, cc, newProviderRegistry(ctx))
 	if err != nil {
