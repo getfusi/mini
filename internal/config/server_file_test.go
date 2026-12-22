@@ -64,12 +64,12 @@ func TestValidateServerFile_mistakesInHowItIsWrittenSayHowToFixThem(t *testing.T
 		path        = "/cfg/servers/svc.yaml"
 		eachSetting = "; write each setting on its own line, like name: value, " +
 			"and indent the ones inside a group such as headers"
-		list   = "; write each item on its own line after a dash, like - NAME=value"
+		list   = "; write each item on its own line after a dash, like - value, or - NAME=value in env"
 		quotes = "; check for a missing or extra quote, comma, ] or }"
 		symbol = "; check its spaces, and put quotes around a value that starts with a symbol"
 		colons = "; check for a missing space after a colon, two settings on one line, extra indentation, " +
 			"or a value that needs quotes because it contains a colon"
-		lineUp    = "; line up its settings, and check its quotes and dashes"
+		lineUp    = "; line up its settings, and check its quotes, commas and dashes"
 		backslash = "; use single quotes, not double, around a value that contains a \\"
 	)
 	cases := map[string]struct{ settings, want string }{

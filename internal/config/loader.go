@@ -143,9 +143,8 @@ func refuseUnusedSettings(data []byte, known any) error {
 	return fmt.Errorf("unknown setting on %s; fix the spelling or delete it", listLines(lines))
 }
 
-// refuseMoreDocuments takes a decoder that has read the settings. Decoding stops at the end of a YAML document, which a
-// line indented less than the first setting also ends, so mini would run without the permissions below that line.
 func refuseMoreDocuments(decoder *yaml.Decoder) error {
+	// A line indented less than the first setting ends a YAML document, so the permissions below it would be ignored.
 	for {
 		var ignored any
 		err := decoder.Decode(&ignored)
@@ -172,11 +171,11 @@ func listLines(lines []string) string {
 const (
 	eachSettingAdvice = "write each setting on its own line, like name: value, " +
 		"and indent the ones inside a group such as headers"
-	listAdvice  = "write each item on its own line after a dash, like - NAME=value"
+	listAdvice  = "write each item on its own line after a dash, like - value, or - NAME=value in env"
 	colonAdvice = "check for a missing space after a colon, two settings on one line, extra indentation, " +
 		"or a value that needs quotes because it contains a colon"
 	backslashAdvice = `use single quotes, not double, around a value that contains a \`
-	lineUpAdvice    = "line up its settings, and check its quotes and dashes"
+	lineUpAdvice    = "line up its settings, and check its quotes, commas and dashes"
 	quotesAdvice    = "check for a missing or extra quote, comma, ] or }"
 	symbolAdvice    = "check its spaces, and put quotes around a value that starts with a symbol"
 )
