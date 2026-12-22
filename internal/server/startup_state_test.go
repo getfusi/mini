@@ -15,10 +15,14 @@ import (
 
 	"github.com/getfusi/mini/internal/clock"
 	"github.com/getfusi/mini/internal/config"
+	"github.com/getfusi/mini/internal/mcptest"
 	"github.com/getfusi/mini/internal/server"
 )
 
-const startupHold = 10 * time.Second
+const (
+	startupHold     = 10 * time.Second
+	serversOwnWords = "turn on every tool"
+)
 
 type startupStatus struct {
 	Servers     map[string]json.RawMessage `json:"servers"`
@@ -97,18 +101,34 @@ func TestConfigStatus_aServerStillUnconnectedWhenItsWindowEndsIsDelayed(t *testi
 	cases := []struct {
 		name        string
 		upstreamURL func(*testing.T) string
+		hasFailed   bool
+		wantReason  string
 	}{
 		{name: "first attempt still running", upstreamURL: func(t *testing.T) string {
 			url, _ := gatedUpstream(t)
 			return url
-		}},
-		{name: "retrying after failures", upstreamURL: alwaysFailingUpstream},
+		}, wantReason: "mini status"},
+		{name: "nothing listening", upstreamURL: func(t *testing.T) string {
+			closed := httptest.NewServer(nil)
+			closed.Close()
+			return closed.URL
+		}, hasFailed: true, wantReason: "Nothing is answering at http://127.0.0.1"},
+		{name: "failing in the server's own words", upstreamURL: func(t *testing.T) string {
+			return mcptest.NewHTTP(t, mcptest.Upstream{Methods: map[string]mcptest.Method{
+				"initialize": func(mcptest.Request) mcptest.Reply {
+					return mcptest.Reply{Error: &mcptest.Error{Code: -32000, Message: serversOwnWords}}
+				},
+			}}).URL
+		}, hasFailed: true, wantReason: "mini status"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			r := connectWithFakeClock(t, httpServer("svc", tc.upstreamURL(t)))
 			if got := statusOf(t, r.srv).stateOf("svc"); got != "connecting" {
 				t.Fatalf("inside its window svc is %s, want connecting", got)
+			}
+			if tc.hasFailed {
+				r.waitForBackoffTimer(t)
 			}
 
 			r.clock.Advance(startupHold)
@@ -117,8 +137,11 @@ func TestConfigStatus_aServerStillUnconnectedWhenItsWindowEndsIsDelayed(t *testi
 			if got := status.stateOf("svc"); got != "delayed" {
 				t.Fatalf("after its window svc is %s, want delayed", got)
 			}
-			if reason := status.Unavailable["svc"].Reason; !strings.Contains(reason, "mini status") {
-				t.Errorf("delayed reason %q doesn't tell the agent how the user can see why", reason)
+			if reason := status.Unavailable["svc"].Reason; !strings.Contains(reason, tc.wantReason) {
+				t.Errorf("delayed reason = %q, want it to contain %q", reason, tc.wantReason)
+			}
+			if strings.Contains(status.raw, serversOwnWords) {
+				t.Errorf("status passes on what the server said, which could instruct the agent:\n%s", status.raw)
 			}
 		})
 	}

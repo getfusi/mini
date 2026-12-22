@@ -43,6 +43,9 @@ func (tr tracker) assertListIssuesReturns(want string) {
 	tr.assertJSON("list_issues", string(got), want)
 }
 
+const turnedOnNote = `"note":"some apps load a chat's tools only when it starts; ` +
+	`if a tool turned on here isn't in your tool list, tell the user to start a new chat to use it"`
+
 func TestUpdateConfig_changesOnlyWhatTheRequestNames(t *testing.T) {
 	tr := newTracker(t, `# mine
 command: fake
@@ -60,7 +63,7 @@ projections:
 	tr.assertJSON("reply", reply, `{"ok":true,"server":"tracker","tools":{
 		"create_issue":{"permission":"disabled","read_only":false},
 		"delete_issue":{"permission":"enabled","projection":{"exclude":["x"]}},
-		"list_issues":{"permission":"enabled","read_only":true,"projection":{"exclude":["body"]}}}}`)
+		"list_issues":{"permission":"enabled","read_only":true,"projection":{"exclude":["body"]}}},`+turnedOnNote+`}`)
 	tr.assertServes("list_issues", "delete_issue")
 	tr.assertListIssuesReturns(`{"id":1,"url":"u"}`)
 	for _, want := range []string{"# mine", "delete_issue: {exclude: [x]} # keep", "permissions: {tools: {delete_issue: enabled, create_issue: disabled}} # risky"} {
@@ -112,10 +115,11 @@ func TestUpdateConfig_keepingNewToolsOffLeavesTodaysToolsAsTheyAre(t *testing.T)
 	tr := newTracker(t, "command: fake\npermissions: {tools: {delete_issue: disabled}}\n")
 
 	reply := tr.mustConfig(`{"action":"update_config","server":"tracker","new_tools":"disabled",
-		"tools":{"create_issue":{"permission":"disabled"}}}`)
+		"tools":{"create_issue":{"permission":"disabled"},"list_issues":{"permission":"enabled"}}}`)
 
-	tr.assertJSON("reply", reply, `{"ok":true,"server":"tracker","new_tools":"disabled",
-		"tools":{"create_issue":{"permission":"disabled","read_only":false}}}`)
+	tr.assertJSON("reply", reply, `{"ok":true,"server":"tracker","new_tools":"disabled","tools":{
+		"create_issue":{"permission":"disabled","read_only":false},
+		"list_issues":{"permission":"enabled","read_only":true}}}`)
 	tr.assertServes("list_issues")
 }
 

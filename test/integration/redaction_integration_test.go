@@ -92,12 +92,19 @@ func TestIntegrationRedaction_connectFailure_showsNoCredentials(t *testing.T) {
 	out := redactionDaemon(t, config.ServerConfig{URL: credentialedURL(closed, "/mcp")})
 
 	agent := connect(t, out.cfg)
-	out.add("config status", configStatus(agent))
+	var status string
+	waitFor(t, "config status to say why the server is down", func() bool {
+		status = configStatus(agent)
+		return strings.Contains(status, "Nothing is answering at "+closed)
+	})
+	out.add("config status", status)
+	toolError, _ := agent.execToolAllowError("svc", "get_item", nil)
+	out.add("tool_error", toolError)
 	out.cli("status")
 	out.cli("ls", "svc")
 
-	if !strings.Contains(strings.Join(out.seen, "\n"), "127.0.0.1") {
-		t.Fatalf("no output named the server, so the connect failure was never shown: %q", out.seen)
+	if !strings.Contains(toolError, closed) {
+		t.Fatalf("tool_error = %q, want it to name the server that is down", toolError)
 	}
 	out.assertNoCredentials()
 }
