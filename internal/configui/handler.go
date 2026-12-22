@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/response"
 	"github.com/getfusi/mini/internal/webtheme"
 )
@@ -133,43 +134,28 @@ func (m *Manager) serveServer(w http.ResponseWriter, _ *http.Request, s session)
 }
 
 func (m *Manager) serveApply(w http.ResponseWriter, r *http.Request, s session) {
-	var req applyBody
+	var req ApplyRequest
 	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req)
 	if err != nil || !req.valid() {
 		writeError(w, apiError{
-			http.StatusBadRequest, "bad_request",
-			"send the whole permissions as {\"new_tools\": \"visible\" or \"hidden\", \"listed\": [...]}, " +
-				"and the ones the page loaded as \"loaded\": {\"new_tools\": ..., \"listed\": [...]}",
+			http.StatusBadRequest,
+			"bad_request",
+			"send what changed as {\"new_tools\": \"enabled\" or \"disabled\", \"tools\": {NAME: \"enabled\" or \"disabled\"}, " +
+				"\"remove\": [NAME]}, and the permissions the page loaded as \"loaded\": {\"new_tools\": ..., \"tools\": {...}}",
 		})
 		return
 	}
-	view, err := m.backend.ApplyVisibility(s.server, ApplyRequest{
-		Permissions: req.permissions(), Loaded: req.Loaded.permissions(),
-	})
+	view, err := m.backend.ApplyPermissions(s.server, req)
 	writeServerView(w, serverReply{name: s.server, view: view, err: err})
 }
 
-type permissionsBody struct {
-	NewTools string `json:"new_tools"`
-	// required: a missing list must not read as an empty one
-	Listed *[]string `json:"listed"`
-}
-
-type applyBody struct {
-	permissionsBody
-	Loaded *permissionsBody `json:"loaded"`
-}
-
-func (b permissionsBody) valid() bool {
-	return b.Listed != nil && (b.NewTools == NewToolsVisible || b.NewTools == NewToolsHidden)
-}
-
-func (b permissionsBody) permissions() Permissions {
-	return Permissions{NewTools: b.NewTools, Listed: *b.Listed}
-}
-
-func (b applyBody) valid() bool {
-	return b.permissionsBody.valid() && b.Loaded != nil && b.Loaded.valid()
+func (r ApplyRequest) valid() bool {
+	for _, permission := range r.Tools {
+		if !permission.Valid() {
+			return false
+		}
+	}
+	return r.Loaded != nil && r.Loaded.Tools != nil && (r.NewTools == "" || r.NewTools.Valid())
 }
 
 type serverReply struct {
@@ -190,22 +176,27 @@ func writeServerView(w http.ResponseWriter, r serverReply) {
 	case errors.Is(err, ErrChangedSinceLoad):
 		writeError(w, apiError{http.StatusConflict, "changed_since_load", name +
 			"'s tool settings changed outside this page. Review the change, then apply again."})
+	case errors.Is(err, ErrNotConnected):
+		writeError(w, apiError{http.StatusConflict, "not_connected", name +
+			" isn't connected, so mini can't check its tools and nothing was saved. Apply again once it connects."})
 	case errors.Is(err, ErrCannotSave):
 		writeError(w, apiError{http.StatusUnprocessableEntity, "cannot_save", err.Error()})
 	case err != nil:
 		writeError(w, apiError{http.StatusInternalServerError, "internal", err.Error()})
 	default:
-		if view.Tools == nil {
-			view.Tools = []Tool{} // a server still connecting has none yet, and the page reads a list
-		}
-		if view.Listed == nil {
-			view.Listed = []string{}
-		}
-		if view.NewTools == "" {
-			view.NewTools = NewToolsVisible
-		}
-		writeJSON(w, http.StatusOK, view)
+		writeJSON(w, http.StatusOK, view.withDefaults())
 	}
+}
+
+func (v ServerView) withDefaults() ServerView {
+	if v.Tools == nil {
+		v.Tools = []Tool{}
+	}
+	v.Permissions.NewTools = v.Permissions.ForNewTools()
+	if v.Permissions.Tools == nil {
+		v.Permissions.Tools = map[string]config.Permission{}
+	}
+	return v
 }
 
 func writeExpired(w http.ResponseWriter) {

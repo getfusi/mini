@@ -66,18 +66,18 @@ func TestIntegrationConfigPage_aToolDisabledFromThePageLeavesTheAgentsToolList(t
 	agent.sendNotification("notifications/initialized", nil)
 	waitUntilListed(t, agent, listing{tool: "svc__create_pull_request", listed: true})
 
-	var view struct{ Listed []string }
+	var view struct{ Permissions config.PermissionsConfig }
 	status := page.do(pageRequest{
 		method: http.MethodPost,
 		path:   "/api/apply",
-		body:   `{"new_tools":"visible","listed":["create_pull_request"],"loaded":{"new_tools":"visible","listed":[]}}`,
+		body:   `{"tools":{"create_pull_request":"disabled"},"loaded":{"new_tools":"enabled","tools":{}}}`,
 	}, &view)
 
 	names := listedToolNames(t, agent)
 	if status != http.StatusOK || containsString(names, "svc__create_pull_request") ||
 		!containsString(names, "svc__list_issues") {
-		t.Errorf("after the page disabled create_pull_request (apply = %d, saved %v), the agent lists %v; "+
-			"want list_issues and not create_pull_request", status, view.Listed, names)
+		t.Errorf("after the page disabled create_pull_request (apply = %d, saved %+v), the agent lists %v; "+
+			"want list_issues and not create_pull_request", status, view.Permissions, names)
 	}
 }
 

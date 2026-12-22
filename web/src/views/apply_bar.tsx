@@ -1,4 +1,4 @@
-import type { NewToolsMode, ServerView } from "../api/types.ts";
+import type { Permission, ServerView } from "../api/types.ts";
 import type { PermissionEditor } from "../hooks/permission_editor.ts";
 import type { ToolListView } from "../hooks/tool_list.ts";
 import {
@@ -37,7 +37,7 @@ export function ApplyBar({ server, editor, list }: ApplyBarProps) {
           <MessageBody message={phase.message} />
         </div>
       )}
-      {pending && <ApplyActions server={server} editor={editor} held={drift !== null && !drift.reviewed} />}
+      {pending && <ApplyActions server={server} editor={editor} awaitingReview={drift !== null && !drift.reviewed} />}
     </section>
   );
 }
@@ -45,12 +45,11 @@ export function ApplyBar({ server, editor, list }: ApplyBarProps) {
 const SAVED = "Saved. Agents see the change now.";
 
 interface ApplyActionsProps extends Pick<ApplyBarProps, "server" | "editor"> {
-  // Apply writes the whole list, so it waits until the user has seen what changed under their edits.
-  readonly held: boolean;
+  readonly awaitingReview: boolean;
 }
 
 // Both buttons stay focusable but inert while Apply is in flight, so focus doesn't drop to the page.
-function ApplyActions({ server, editor, held }: ApplyActionsProps) {
+function ApplyActions({ server, editor, awaitingReview }: ApplyActionsProps) {
   const applying = editor.phase.kind === "applying";
   return (
     <div class="apply-actions">
@@ -66,7 +65,7 @@ function ApplyActions({ server, editor, held }: ApplyActionsProps) {
         type="button"
         class="button"
         aria-label={`Apply changes to ${server.name}`}
-        disabled={held}
+        disabled={awaitingReview}
         aria-disabled={applying}
         onClick={applying ? undefined : editor.apply}
       >
@@ -76,10 +75,9 @@ function ApplyActions({ server, editor, held }: ApplyActionsProps) {
   );
 }
 
-const DRIFT_STATES: Record<NewToolsMode, string> = { visible: "disabled", hidden: "enabled" };
-const DRIFT_MODES: Record<NewToolsMode, string> = {
-  visible: "New tools are now enabled automatically.",
-  hidden: "New tools now stay disabled until you enable them.",
+const DRIFT_NEW_TOOLS: Record<Permission, string> = {
+  enabled: "New tools are now enabled automatically.",
+  disabled: "New tools now stay disabled until you enable them.",
 };
 
 function DriftNotice({ drift, onReview }: { readonly drift: Drift; readonly onReview: () => void }) {
@@ -97,19 +95,13 @@ function DriftNotice({ drift, onReview }: { readonly drift: Drift; readonly onRe
   );
 }
 
-function DriftList({ change: { newTools, listing, added, removed } }: { readonly change: SavedChange }) {
-  const state = DRIFT_STATES[listing];
+function DriftList({ change: { newTools, tools } }: { readonly change: SavedChange }) {
   return (
     <ul class="drift-list">
-      {newTools !== null && <li key="mode">{DRIFT_MODES[newTools]}</li>}
-      {added.map((n) => (
-        <li key={`+${n}`}>
-          Now {state}: <code>{n}</code>
-        </li>
-      ))}
-      {removed.map((n) => (
-        <li key={`-${n}`}>
-          No longer {state}: <code>{n}</code>
+      {newTools !== null && <li key="new tools">{DRIFT_NEW_TOOLS[newTools]}</li>}
+      {tools.map(({ name, permission }) => (
+        <li key={`tool ${name}`}>
+          Now {permission}: <code>{name}</code>
         </li>
       ))}
     </ul>

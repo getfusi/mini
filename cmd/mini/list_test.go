@@ -98,37 +98,41 @@ func TestRunList(t *testing.T) {
 		}
 	})
 
-	t.Run("hidden tool is omitted from the tool list", func(t *testing.T) {
-		dir := writeServerWithHiddenTool(t)
+	t.Run("disabled tool is omitted from the tool list", func(t *testing.T) {
+		dir := writeServerWithDisabledTool(t)
 		var out bytes.Buffer
 		if err := runList(dir, []string{"gh"}, &out); err != nil {
 			t.Fatalf("runList: %v", err)
 		}
 		got := out.String()
 		if !strings.Contains(got, "list_issues") {
-			t.Errorf("visible tool missing from %q", got)
+			t.Errorf("enabled tool missing from %q", got)
 		}
 		if strings.Contains(got, "delete_repo") {
-			t.Errorf("hidden tool delete_repo listed: %q", got)
+			t.Errorf("disabled tool delete_repo listed: %q", got)
 		}
-		wantFooter := "1 tool disabled for agents (permissions.hidden in " + config.ServerPath(dir, "gh") + ")\n"
+		wantFooter := "1 tool disabled for agents (permissions in " + config.ServerPath(dir, "gh") + ")\n"
 		if !strings.HasSuffix(got, wantFooter) {
 			t.Errorf("output = %q, want it to end with %q", got, wantFooter)
 		}
 	})
 
-	t.Run("every tool hidden still says how many are hidden", func(t *testing.T) {
+	t.Run("every tool disabled still says how many are disabled", func(t *testing.T) {
 		srv := mcptest.NewHTTP(t, mcptest.Upstream{Tools: []mcptest.Tool{{Name: "a"}, {Name: "b"}}})
 		dir := t.TempDir()
 		configtest.WriteServer(t, dir, config.ServerConfig{
-			Name: "gh", Transport: "http", URL: srv.URL,
-			Permissions: &config.PermissionsConfig{Hidden: []string{"a", "b"}},
+			Name:      "gh",
+			Transport: "http",
+			URL:       srv.URL,
+			Permissions: &config.PermissionsConfig{
+				Tools: map[string]config.Permission{"a": "disabled", "b": "disabled"},
+			},
 		})
 		var out bytes.Buffer
 		if err := runList(dir, []string{"gh"}, &out); err != nil {
 			t.Fatalf("runList: %v", err)
 		}
-		want := "No tools available.\n2 tools disabled for agents (permissions.hidden in " + config.ServerPath(
+		want := "No tools available.\n2 tools disabled for agents (permissions in " + config.ServerPath(
 			dir,
 			"gh",
 		) + ")\n"
@@ -137,34 +141,42 @@ func TestRunList(t *testing.T) {
 		}
 	})
 
-	t.Run("under new_tools: hidden only listed tools show, and the footer says where the rest are", func(t *testing.T) {
-		srv := mcptest.NewHTTP(t, mcptest.Upstream{Tools: []mcptest.Tool{{Name: "a"}, {Name: "added_later"}}})
-		dir := t.TempDir()
-		configtest.WriteServer(t, dir, config.ServerConfig{
-			Name: "gh", Transport: "http", URL: srv.URL,
-			Permissions: &config.PermissionsConfig{NewTools: config.NewToolsHidden, Visible: []string{"a"}},
-		})
-		var out bytes.Buffer
-		if err := runList(dir, []string{"gh"}, &out); err != nil {
-			t.Fatalf("runList: %v", err)
-		}
-		got := out.String()
-		wantFooter := "1 tool disabled for agents (not in permissions.visible in " + config.ServerPath(
-			dir,
-			"gh",
-		) + ")\n"
-		if strings.Contains(got, "added_later") || !strings.HasSuffix(got, wantFooter) {
-			t.Errorf("output = %q, want added_later left out and the footer %q", got, wantFooter)
-		}
-	})
+	t.Run(
+		"under new_tools: disabled only enabled tools show, and the footer says where the rest are",
+		func(t *testing.T) {
+			srv := mcptest.NewHTTP(t, mcptest.Upstream{Tools: []mcptest.Tool{{Name: "a"}, {Name: "added_later"}}})
+			dir := t.TempDir()
+			configtest.WriteServer(t, dir, config.ServerConfig{
+				Name:      "gh",
+				Transport: "http",
+				URL:       srv.URL,
+				Permissions: &config.PermissionsConfig{
+					NewTools: "disabled",
+					Tools:    map[string]config.Permission{"a": "enabled"},
+				},
+			})
+			var out bytes.Buffer
+			if err := runList(dir, []string{"gh"}, &out); err != nil {
+				t.Fatalf("runList: %v", err)
+			}
+			got := out.String()
+			wantFooter := "1 tool disabled for agents (permissions in " + config.ServerPath(
+				dir,
+				"gh",
+			) + ")\n"
+			if strings.Contains(got, "added_later") || !strings.HasSuffix(got, wantFooter) {
+				t.Errorf("output = %q, want added_later left out and the footer %q", got, wantFooter)
+			}
+		},
+	)
 
-	t.Run("hidden tool detail is not found", func(t *testing.T) {
-		dir := writeServerWithHiddenTool(t)
+	t.Run("disabled tool detail is not found", func(t *testing.T) {
+		dir := writeServerWithDisabledTool(t)
 		var out bytes.Buffer
 		err := runList(dir, []string{"gh", "delete_repo"}, &out)
 		testutil.ErrorContains(t, err, `tool "delete_repo" not found`)
 		if out.Len() != 0 {
-			t.Errorf("output = %q, want nothing for a hidden tool", out.String())
+			t.Errorf("output = %q, want nothing for a disabled tool", out.String())
 		}
 	})
 
@@ -176,7 +188,7 @@ func TestRunList(t *testing.T) {
 	})
 }
 
-func writeServerWithHiddenTool(t *testing.T) string {
+func writeServerWithDisabledTool(t *testing.T) string {
 	t.Helper()
 	srv := mcptest.NewHTTP(t, mcptest.Upstream{Tools: []mcptest.Tool{{Name: "list_issues"}, {Name: "delete_repo"}}})
 	dir := t.TempDir()
@@ -184,7 +196,7 @@ func writeServerWithHiddenTool(t *testing.T) string {
 		Name:        "gh",
 		Transport:   "http",
 		URL:         srv.URL,
-		Permissions: &config.PermissionsConfig{Hidden: []string{"delete_repo"}},
+		Permissions: &config.PermissionsConfig{Tools: map[string]config.Permission{"delete_repo": "disabled"}},
 	})
 	return dir
 }

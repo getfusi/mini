@@ -42,15 +42,15 @@ func TestLookupMissing(t *testing.T) {
 	}
 }
 
-func TestHiddenToolsNotIndexed(t *testing.T) {
+func TestDisabledToolsNotIndexed(t *testing.T) {
 	reg := registry.New()
-	perm := &config.PermissionsConfig{Hidden: []string{"adminSettings"}}
+	perm := &config.PermissionsConfig{Tools: map[string]config.Permission{"adminSettings": "disabled"}}
 	reg.AddServer(serverParams("ci", defs("getBuild", "adminSettings"), perm))
 
 	all := reg.AllFull()
 	for _, e := range all {
 		if e.FullName == "ci.adminSettings" {
-			t.Fatal("hidden tool should not appear in All()")
+			t.Fatal("disabled tool should not appear in All()")
 		}
 	}
 }
@@ -111,25 +111,25 @@ func TestToolCount(t *testing.T) {
 	}
 }
 
-func TestToolCount_hiddenNotCounted(t *testing.T) {
+func TestToolCount_disabledNotCounted(t *testing.T) {
 	reg := registry.New()
-	perm := &config.PermissionsConfig{Hidden: []string{"secret"}}
-	reg.AddServer(serverParams("ci", defs("visible", "secret"), perm))
+	perm := &config.PermissionsConfig{Tools: map[string]config.Permission{"secret": "disabled"}}
+	reg.AddServer(serverParams("ci", defs("enabled", "secret"), perm))
 
 	if got := reg.ToolCount("ci"); got != 1 {
-		t.Errorf("expected 1 (hidden excluded), got %d", got)
+		t.Errorf("expected 1 (disabled excluded), got %d", got)
 	}
 }
 
-func TestHiddenMatchIsCaseInsensitive(t *testing.T) {
+func TestDisabledMatchIsCaseInsensitive(t *testing.T) {
 	reg := registry.New()
-	perm := &config.PermissionsConfig{Hidden: []string{"AdminTool"}}
+	perm := &config.PermissionsConfig{Tools: map[string]config.Permission{"AdminTool": "disabled"}}
 	reg.AddServer(serverParams("srv", defs("admintool"), perm))
 
 	all := reg.AllFull()
 	for _, e := range all {
 		if e.FullName == "srv.admintool" {
-			t.Error("case-insensitive hidden match failed: tool should be hidden")
+			t.Error("case-insensitive match failed: tool should be disabled")
 		}
 	}
 }

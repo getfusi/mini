@@ -1,123 +1,35 @@
 package config
 
-import (
-	"errors"
-	"slices"
+import "gopkg.in/yaml.v3"
 
-	"gopkg.in/yaml.v3"
-)
-
-type SavePermissionsParams struct {
-	ConfigDir, ServerName string
-	NewTools              NewTools
-	// Listed is the list the mode applies: see PermissionsConfig.Listed.
-	Listed []string
-	// Loaded is what the caller last saw in the file; the save is refused with ErrPermissionsChanged if it differs.
-	Loaded LoadedPermissions
-}
-
-type LoadedPermissions struct {
-	NewTools NewTools
-	Listed   []string
-}
-
-var ErrPermissionsChanged = errors.New("the file's permissions changed since they were loaded")
-
-// SaveServerPermissions replaces the file's permissions and keeps the rest of it, including the comments
-// outside the permissions it rewrites. It returns the permissions as saved.
-func SaveServerPermissions(p SavePermissionsParams) (PermissionsConfig, error) {
-	want, err := savedPermissions(p.NewTools, p.Listed)
-	if err != nil {
-		return PermissionsConfig{}, err
+func setPermissionsNode(root *yaml.Node, saved, want *PermissionsConfig) {
+	if saved == nil {
+		saved = &PermissionsConfig{}
 	}
-	loaded, err := savedPermissions(p.Loaded.NewTools, p.Loaded.Listed)
-	if err != nil {
-		return PermissionsConfig{}, err
+	permissions := childMapping(root, "permissions")
+	if want.NewTools != saved.NewTools {
+		setStringValue(permissions, "new_tools", string(want.NewTools))
 	}
-	_, err = EditServerFile(p.ConfigDir, p.ServerName, func(current *ServerConfig) (ServerFileChange, error) {
-		if !sameToolsIgnoringOrderAndCase(current.Permissions, loaded) {
-			return ServerFileChange{}, ErrPermissionsChanged
-		}
-		return ServerFileChange{Permissions: &want}, nil
-	})
-	if err != nil {
-		return PermissionsConfig{}, err
-	}
-	return want, nil
-}
-
-func savedPermissions(mode NewTools, listed []string) (PermissionsConfig, error) {
-	if err := (&PermissionsConfig{NewTools: mode}).validate(); err != nil {
-		return PermissionsConfig{}, err
-	}
-	names := dedupeFold(listed)
-	if mode == NewToolsHidden {
-		return PermissionsConfig{NewTools: NewToolsHidden, Visible: names}, nil
-	}
-	return PermissionsConfig{Hidden: names}, nil
-}
-
-func samePermissions(a, b *PermissionsConfig) bool {
-	return a.NewToolsMode() == b.NewToolsMode() && slices.Equal(a.Listed(), b.Listed())
-}
-
-func sameToolsIgnoringOrderAndCase(saved *PermissionsConfig, other PermissionsConfig) bool {
-	if saved.NewToolsMode() != other.NewToolsMode() {
-		return false
-	}
-	a, b := saved.Listed(), other.Listed()
-	return len(dedupeFold(a)) == len(dedupeFold(b)) &&
-		!slices.ContainsFunc(a, func(n string) bool { return !containsFold(b, n) }) &&
-		!slices.ContainsFunc(b, func(n string) bool { return !containsFold(a, n) })
-}
-
-func setPermissionsNode(root *yaml.Node, want PermissionsConfig) error {
-	permissions := mappingValue(root, "permissions")
-	if permissions == nil || permissions.Kind != yaml.MappingNode {
-		permissions = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
-		setMappingValue(root, "permissions", permissions)
-	}
-	fields := []struct {
-		key   string
-		value any
-		set   bool
-	}{
-		{"new_tools", string(want.NewTools), want.NewTools != ""},
-		{"hidden", want.Hidden, len(want.Hidden) > 0},
-		{"visible", want.Visible, len(want.Visible) > 0},
-	}
-	for _, f := range fields {
-		if !f.set {
-			removeMappingValue(permissions, f.key)
-			continue
-		}
-		if err := setEncodedValue(permissions, f.key, f.value); err != nil {
-			return err
+	tools := childMapping(permissions, "tools")
+	// Write only the lines that change, so the others keep their place and comments.
+	for _, tool := range want.ListedTools() {
+		if want.Tools[tool] != saved.Tools[tool] {
+			setStringValue(tools, tool, string(want.Tools[tool]))
 		}
 	}
-	if len(permissions.Content) == 0 {
-		removeMappingValue(root, "permissions")
-	}
-	return nil
-}
-
-// setEncodedValue replaces a key's value where it stands, so the key keeps its place and the comment above it.
-func setEncodedValue(mapping *yaml.Node, key string, value any) error {
-	var node yaml.Node
-	if err := node.Encode(value); err != nil {
-		return err
-	}
-	setMappingValue(mapping, key, &node)
-	return nil
-}
-
-func dedupeFold(names []string) []string {
-	out := []string{}
-	for _, name := range names {
-		if name == "" || containsFold(out, name) {
-			continue
+	for _, tool := range saved.ListedTools() {
+		if _, kept := want.Tools[tool]; !kept {
+			removeMappingValue(tools, tool)
 		}
-		out = append(out, name)
 	}
-	return out
+	removeEmptyMapping(permissions, "tools")
+	removeEmptyMapping(root, "permissions")
+}
+
+func setStringValue(mapping *yaml.Node, key, value string) {
+	node := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: value}
+	if old := mappingValue(mapping, key); old != nil {
+		node.HeadComment, node.LineComment, node.FootComment = old.HeadComment, old.LineComment, old.FootComment
+	}
+	setMappingValue(mapping, key, node)
 }

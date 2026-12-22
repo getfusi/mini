@@ -63,6 +63,7 @@ func (s *Server) tryProjections(session *Session, r updateRequest) (any, error) 
 type savedUpdate struct {
 	request       updateRequest
 	targets       []toolTarget
+	note          string
 	before, after *config.ServerConfig
 }
 
@@ -75,7 +76,9 @@ func (s *Server) saveUpdate(session *Session, r updateRequest) (any, error) {
 	update.after, err = config.EditServerFile(
 		s.configDir, r.server, func(file *config.ServerConfig) (change config.ServerFileChange, _ error) {
 			update.before = file
-			update.targets, change, refusal = r.plan(s.toolNames(r.server, file), file)
+			names := s.toolNames(r.server, file)
+			update.targets, change, refusal = r.plan(names, file)
+			update.note = names.uncheckedNote(file)
 			return change, refusal
 		})
 	if refusal != nil {
@@ -106,8 +109,8 @@ func (n toolNames) describeUpdate(u savedUpdate) updateReply {
 	if u.after == u.before {
 		notes = append(notes, "the file already had these settings")
 	}
-	if note := n.uncheckedNote(u.after); note != "" {
-		notes = append(notes, note)
+	if u.note != "" {
+		notes = append(notes, u.note)
 	}
 	return updateReply{OK: true, serverSettings: serverSettings{
 		Server: n.server, NewTools: u.request.newTools, Tools: tools, Note: strings.Join(notes, "; "),
@@ -137,8 +140,7 @@ func (r updateRequest) plan(
 	if err != nil {
 		return nil, none, err
 	}
-	mode := r.newTools.newTools()
-	if !names.known && mode != "" && mode != file.Permissions.NewToolsMode() {
+	if !names.known && r.newTools != "" && r.newTools != file.Permissions.ForNewTools() {
 		return nil, none, notConnected(r.server, file)
 	}
 	for _, t := range targets {
@@ -156,10 +158,10 @@ func (r updateRequest) plan(
 func (r updateRequest) fileChange(
 	targets []toolTarget, names toolNames, file *config.ServerConfig,
 ) config.ServerFileChange {
-	hidden, projections := make(map[string]bool), make(map[string]*config.ProjectionConfig)
+	permissions, projections := make(map[string]config.Permission), make(map[string]*config.ProjectionConfig)
 	for _, t := range targets {
 		if t.permission != "" {
-			hidden[t.tool] = t.permission.hides()
+			permissions[t.tool] = t.permission
 		}
 		if t.setsProjection {
 			projections[t.tool] = t.rule(file.Projections[t.tool])
@@ -167,10 +169,10 @@ func (r updateRequest) fileChange(
 	}
 	change := config.ServerFileChange{Projections: projections}
 	if r.changesPermissions() {
-		permissions := file.Permissions.Updated(config.PermissionsUpdate{
-			NewTools: r.newTools.newTools(), Hidden: hidden, ServerTools: names.upstreamNames(),
+		updated := file.Permissions.Updated(config.PermissionsUpdate{
+			NewTools: r.newTools, Tools: permissions, ServerTools: names.upstreamNames(),
 		})
-		change.Permissions = &permissions
+		change.Permissions = &updated
 	}
 	return change
 }
@@ -199,13 +201,14 @@ func (t toolTarget) check(names toolNames, file *config.ServerConfig) error {
 		return t.checkAnyTool(file)
 	}
 	if names.known {
-		// What the file still holds for a tool the server dropped can be cleared.
-		if t.found || (t.addsNothing(file) && !names.hasInAnotherCase(t.tool)) {
+		wrongCase := t.permission != "" && names.hasInAnotherCase(t.tool)
+		// For a tool the server dropped, only what the file already holds can change.
+		if t.found || (t.addsNothing(file) && !wrongCase) {
 			return nil
 		}
 		return noSuchTool(names.server, t.requested)
 	}
-	keepsPermission := file.Permissions.Lists(t.tool) && file.Permissions.Hides(t.tool) == t.permission.hides()
+	keepsPermission := file.Permissions.Lists(t.tool) && file.Permissions.For(t.tool) == t.permission
 	if t.permission != "" && !keepsPermission {
 		return notConnected(names.server, file)
 	}
@@ -245,6 +248,7 @@ func (n toolNames) checkNewAliases(
 	rules := make(map[string]*config.ProjectionConfig)
 	maps.Copy(rules, file.Projections)
 	maps.Copy(rules, changes)
+	maps.DeleteFunc(rules, func(_ string, rule *config.ProjectionConfig) bool { return rule == nil })
 	tools := n.upstreamNames()
 	if !n.known {
 		tools = namesInFile(&config.ServerConfig{Permissions: file.Permissions, Projections: rules})

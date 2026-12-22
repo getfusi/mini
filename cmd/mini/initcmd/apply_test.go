@@ -268,15 +268,19 @@ func TestApply_codexToolLimits_areKeptInMiniOrNamed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tickets.Permissions.Hides("read") || !tickets.Permissions.Hides("delete") {
-		t.Errorf("tickets permissions = %+v, want only read visible, as in Codex", tickets.Permissions)
+	if !tickets.Permissions.Enables("read") || tickets.Permissions.Enables("delete") {
+		t.Errorf("tickets permissions = %+v, want only read enabled, as in Codex", tickets.Permissions)
 	}
 	if got := results[0].Removed; !reflect.DeepEqual(got, []string{"files", "tickets"}) {
 		t.Errorf("removed = %v, want files and tickets: mini's copies serve both, and Codex reaches them there", got)
 	}
 	want := []LoosenedEntry{{Entry: AgentEntry{Agent: "Codex", Name: "files"}, Server: "files"}}
 	if !reflect.DeepEqual(plan.LoosenedLimits, want) {
-		t.Errorf("loosened = %+v, want %+v: mini's files shows the delete tool Codex hides", plan.LoosenedLimits, want)
+		t.Errorf(
+			"loosened = %+v, want %+v: mini's files enables the delete tool Codex disables",
+			plan.LoosenedLimits,
+			want,
+		)
 	}
 }
 

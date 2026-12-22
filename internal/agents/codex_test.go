@@ -128,18 +128,18 @@ func TestParseCodex_toolLimits_exposeTheToolsCodexExposes(t *testing.T) {
 	tests := []struct {
 		name    string
 		limits  string
-		visible []string
+		enabled []string
 	}{
-		{name: "no limits", limits: "", visible: tools},
-		{name: "enabled_tools only", limits: `enabled_tools = ["read", "write"]`, visible: []string{"read", "write"}},
-		{name: "disabled_tools only", limits: `disabled_tools = ["delete"]`, visible: []string{"read", "write"}},
+		{name: "no limits", limits: "", enabled: tools},
+		{name: "enabled_tools only", limits: `enabled_tools = ["read", "write"]`, enabled: []string{"read", "write"}},
+		{name: "disabled_tools only", limits: `disabled_tools = ["delete"]`, enabled: []string{"read", "write"}},
 		{
-			name:    "both: enabled_tools first, then disabled_tools hidden",
+			name:    "both: enabled_tools first, then disabled_tools",
 			limits:  "enabled_tools = [\"read\", \"delete\"]\ndisabled_tools = [\"delete\", \"write\"]",
-			visible: []string{"read"},
+			enabled: []string{"read"},
 		},
-		{name: "an empty enabled_tools", limits: "enabled_tools = []", visible: nil},
-		{name: "an empty disabled_tools", limits: "disabled_tools = []", visible: tools},
+		{name: "an empty enabled_tools", limits: "enabled_tools = []", enabled: nil},
+		{name: "an empty disabled_tools", limits: "disabled_tools = []", enabled: tools},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -147,15 +147,17 @@ func TestParseCodex_toolLimits_exposeTheToolsCodexExposes(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := visibleTools(servers["files"].Config, tools); !reflect.DeepEqual(got, tt.visible) {
-				t.Errorf("visible through mini = %v, want %v, the tools Codex exposes", got, tt.visible)
+			if got := enabledTools(servers["files"].Config, tools); !reflect.DeepEqual(got, tt.enabled) {
+				t.Errorf("enabled through mini = %v, want %v, the tools Codex exposes", got, tt.enabled)
 			}
 		})
 	}
 }
 
 func TestParseCodex_toolLimitsSurviveTheServerFile(t *testing.T) {
-	servers, err := ParseCodex([]byte("[mcp_servers.files]\ncommand = \"files-server\"\nenabled_tools = [\"read\"]\n"))
+	servers, err := ParseCodex(
+		[]byte("[mcp_servers.files]\ncommand = \"files-server\"\nenabled_tools = [\"read\", \"Read\"]\n"),
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,19 +171,19 @@ func TestParseCodex_toolLimitsSurviveTheServerFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got := visibleTools(written, []string{"read", "delete"}); !reflect.DeepEqual(got, []string{"read"}) {
-		t.Errorf("visible after writing files.yaml = %v, want [read]", got)
+	if got := enabledTools(written, []string{"read", "delete"}); !reflect.DeepEqual(got, []string{"read"}) {
+		t.Errorf("enabled after writing files.yaml = %v, want [read]", got)
 	}
 }
 
-func visibleTools(sc config.ServerConfig, tools []string) []string {
-	var visible []string
+func enabledTools(sc config.ServerConfig, tools []string) []string {
+	var enabled []string
 	for _, tool := range tools {
-		if !sc.Permissions.Hides(tool) {
-			visible = append(visible, tool)
+		if sc.Permissions.Enables(tool) {
+			enabled = append(enabled, tool)
 		}
 	}
-	return visible
+	return enabled
 }
 
 func TestReadCodex_aMalformedEntryIsAnError(t *testing.T) {

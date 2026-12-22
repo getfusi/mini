@@ -11,43 +11,15 @@ import (
 	"github.com/getfusi/mini/internal/config"
 )
 
-type toolPermission string
-
-const (
-	permissionEnabled  toolPermission = "enabled"
-	permissionDisabled toolPermission = "disabled"
-)
-
-var toolPermissions = []toolPermission{permissionEnabled, permissionDisabled}
-
-func permissionOf(hidden bool) toolPermission {
-	if hidden {
-		return permissionDisabled
-	}
-	return permissionEnabled
-}
-
-func (p toolPermission) hides() bool { return p == permissionDisabled }
-
-func (p toolPermission) newTools() config.NewTools {
-	switch p {
-	case permissionEnabled:
-		return config.NewToolsVisible
-	case permissionDisabled:
-		return config.NewToolsHidden
-	}
-	return ""
-}
-
 type updateRequest struct {
 	server      string
-	newTools    toolPermission
+	newTools    config.Permission
 	tools       map[string]toolChange
 	sessionOnly bool
 }
 
 type toolChange struct {
-	permission     toolPermission
+	permission     config.Permission
 	setsProjection bool
 	projection     *config.ProjectionConfig
 	setsAlias      bool
@@ -165,28 +137,20 @@ func decodeProjection(raw json.RawMessage) (rule *config.ProjectionConfig, setsA
 	return rule, options.Alias != nil, config.ValidateProjection(rule)
 }
 
-func decodePermission(fields map[string]json.RawMessage, key, where string) (toolPermission, error) {
+func decodePermission(fields map[string]json.RawMessage, key, where string) (config.Permission, error) {
 	if _, sent := fields[key]; !sent {
 		return "", nil
 	}
-	var p toolPermission
-	if err := decodeField(fields, key, &p); err != nil || !slices.Contains(toolPermissions, p) {
+	var p config.Permission
+	if err := decodeField(fields, key, &p); err != nil || !p.Valid() {
 		return "", fmt.Errorf(
 			"%s must be %s, not %s",
 			where,
-			permissionChoices(),
+			config.PermissionChoices(),
 			truncateRunes(string(fields[key]), 40),
 		)
 	}
 	return p, nil
-}
-
-func permissionChoices() string {
-	names := make([]string, len(toolPermissions))
-	for i, p := range toolPermissions {
-		names[i] = string(p)
-	}
-	return strings.Join(names, " or ")
 }
 
 func decodeFields(raw json.RawMessage, where string, known ...string) (map[string]json.RawMessage, error) {

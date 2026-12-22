@@ -8,9 +8,8 @@ import { serverTools } from "./tools.ts";
 const VIEW = {
   name: "linear",
   state: "ready",
-  new_tools: "visible",
-  listed: [],
-  tools: [{ name: "list_issues", hidden: false }],
+  permissions: { new_tools: "enabled", tools: {} },
+  tools: [{ name: "list_issues", permission: "enabled" }],
 };
 const internal = () => new APIError({ error: "internal", message: "read linear.yaml: input/output error" });
 const offline = () => new TypeError("Failed to fetch");
@@ -105,7 +104,7 @@ test("a poll that began before Apply's reply is dropped, even when it follows a 
   await advance(5000);
   await advance(1000);
   page.generation.current++;
-  answer({ ...VIEW, listed: ["stale"] });
+  answer({ ...VIEW, permissions: { new_tools: "enabled", tools: { stale: "disabled" } } });
   await advance(0); // lets the stale reply be handled before asserting it was dropped
   assert.equal(page.views.length, 1, "a view read before Apply must not overwrite Apply's reply");
   await advance(5000);

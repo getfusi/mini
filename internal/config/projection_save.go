@@ -52,12 +52,7 @@ func projectionNode(root *yaml.Node, tool string) *yaml.Node {
 }
 
 func setProjectionNode(root *yaml.Node, tool string, rule *yaml.Node) {
-	projections := mappingValue(root, "projections")
-	if projections == nil || projections.Kind != yaml.MappingNode {
-		projections = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
-		setMappingValue(root, "projections", projections)
-	}
-	setMappingValue(projections, tool, rule)
+	setMappingValue(childMapping(root, "projections"), tool, rule)
 }
 
 func removeProjectionNode(root *yaml.Node, tool string) {
@@ -66,9 +61,7 @@ func removeProjectionNode(root *yaml.Node, tool string) {
 		return
 	}
 	removeMappingValue(projections, tool)
-	if len(projections.Content) == 0 {
-		removeMappingValue(root, "projections")
-	}
+	removeEmptyMapping(root, "projections")
 }
 
 func hasAlias(node *yaml.Node) bool {

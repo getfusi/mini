@@ -10,14 +10,14 @@ import (
 // serverSettings leaves out the rest of a server's file, because its URL, headers and env can hold secrets.
 type serverSettings struct {
 	Server             string                              `json:"server"`
-	NewTools           toolPermission                      `json:"new_tools,omitempty"`
+	NewTools           config.Permission                   `json:"new_tools,omitempty"`
 	Tools              map[string]toolSettings             `json:"tools,omitempty"`
 	SessionProjections map[string]*config.ProjectionConfig `json:"session_projections,omitempty"`
 	Note               string                              `json:"note,omitempty"`
 }
 
 type toolSettings struct {
-	Permission toolPermission           `json:"permission,omitempty"`
+	Permission config.Permission        `json:"permission,omitempty"`
 	ReadOnly   *bool                    `json:"read_only,omitempty"`
 	Projection *config.ProjectionConfig `json:"projection,omitempty"`
 }
@@ -58,7 +58,7 @@ func (s *Server) readServerFile(server string) (*config.ServerConfig, error) {
 func (n toolNames) serverSettings(file *config.ServerConfig) serverSettings {
 	settings := serverSettings{
 		Server:             n.server,
-		NewTools:           permissionOf(file.Permissions.NewToolsMode() == config.NewToolsHidden),
+		NewTools:           file.Permissions.ForNewTools(),
 		Tools:              make(map[string]toolSettings),
 		SessionProjections: make(map[string]*config.ProjectionConfig),
 	}
@@ -89,7 +89,7 @@ func (n toolNames) toolSettings(tool string, file *config.ServerConfig) toolSett
 	}
 	settings.ReadOnly = readOnlyHint(e.Def.Annotations)
 	if n.known || file.Permissions.Lists(tool) {
-		settings.Permission = permissionOf(file.Permissions.Hides(tool))
+		settings.Permission = file.Permissions.For(tool)
 	}
 	return settings
 }

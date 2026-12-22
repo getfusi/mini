@@ -10,8 +10,12 @@ const HINTS = [{ readOnlyHint: true }, { readOnlyHint: false }, { destructiveHin
 const linear = (saved: Partial<ServerView> = {}) =>
   readyServer(
     "linear",
-    HINTS.map((annotations, i) => ({ name: `t${i}`, hidden: i === 0, annotations })),
-    { host: "mcp.linear.app", listed: ["t0", "gone"], ...saved },
+    HINTS.map((annotations, i) => ({ name: `t${i}`, permission: i === 0 ? "disabled" : "enabled", annotations })),
+    {
+      host: "mcp.linear.app",
+      permissions: { new_tools: "enabled", tools: { t0: "disabled", gone: "disabled" } },
+      ...saved,
+    },
   );
 
 test("opened by mini config, the page is the server's: its name, state, purpose and tools", async () => {
@@ -124,7 +128,7 @@ test("/ on the folded card opens the list and focuses its filter", async () => {
 
 test("a server that fails after the sign-in gets the failed panel and its notice, never the greeting", async () => {
   openedFrom("linear", { signIn: true });
-  renderApp({ name: "linear", state: "needs_login", new_tools: "visible", listed: [], tools: [] });
+  renderApp({ name: "linear", state: "needs_login", permissions: { new_tools: "enabled", tools: {} }, tools: [] });
   expect(await screen.findByText("Login failed")).toBeTruthy();
   expect(screen.getByText("mini login linear")).toBeTruthy();
   expect(screen.queryByText("Connected")).toBeNull();
@@ -137,8 +141,7 @@ test("a server that can't start says why and what to fix, and keeps its header",
     command: "npx",
     command_problem: "not_on_path",
     config_file: "/x/broken.yaml",
-    new_tools: "visible",
-    listed: [],
+    permissions: { new_tools: "enabled", tools: {} },
     tools: [],
   });
   expect(await screen.findByText("can't start")).toBeTruthy();

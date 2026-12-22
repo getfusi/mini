@@ -333,7 +333,7 @@ func TestBackgroundLoop_startAfterStopDoesNotRun(t *testing.T) {
 }
 
 func TestSetPermissions(t *testing.T) {
-	hidePing := &config.PermissionsConfig{Hidden: []string{"ping"}}
+	disablePing := &config.PermissionsConfig{Tools: map[string]config.Permission{"ping": "disabled"}}
 	running := func(t *testing.T) (*Server, *upstreamServer) {
 		t.Helper()
 		srv := newInternalTestServer(t)
@@ -344,32 +344,32 @@ func TestSetPermissions(t *testing.T) {
 		return srv, srv.upstreams.get("svc")
 	}
 
-	t.Run("a hidden tool stays hidden when the tools are published again", func(t *testing.T) {
+	t.Run("a disabled tool stays disabled when the tools are published again", func(t *testing.T) {
 		srv, u := running(t)
 
-		u.setPermissions(srv, hidePing)
+		u.setPermissions(srv, disablePing)
 		if !srv.reg.ConsumeListingChange() {
-			t.Fatal("hiding a listed tool reported no change to what agents see")
+			t.Fatal("disabling a listed tool reported no change to what agents see")
 		}
 		u.republishTools(srv)
 
 		if got := srv.ToolCount("svc"); got != 1 {
-			t.Errorf("svc lists %d tools after a republish, want 1 with ping hidden", got)
+			t.Errorf("svc lists %d tools after a republish, want 1 with ping disabled", got)
 		}
 	})
-	t.Run("hiding a tool the server doesn't offer changes nothing agents see", func(t *testing.T) {
+	t.Run("disabling a tool the server doesn't offer changes nothing agents see", func(t *testing.T) {
 		srv, u := running(t)
 
-		u.setPermissions(srv, &config.PermissionsConfig{Hidden: []string{"absent"}})
+		u.setPermissions(srv, &config.PermissionsConfig{Tools: map[string]config.Permission{"absent": "disabled"}})
 		if srv.reg.ConsumeListingChange() {
-			t.Error("hiding an absent tool reported a change, which would notify agents for nothing")
+			t.Error("disabling an absent tool reported a change, which would notify agents for nothing")
 		}
 	})
 	t.Run("a stopped incarnation publishes nothing", func(t *testing.T) {
 		srv, u := running(t)
 		u.beginStop()
 
-		u.setPermissions(srv, hidePing)
+		u.setPermissions(srv, disablePing)
 		if srv.reg.ConsumeListingChange() || srv.ToolCount("svc") != 2 {
 			t.Errorf("a stopped svc took the edit: %d tools listed, want its 2 left as they were", srv.ToolCount("svc"))
 		}

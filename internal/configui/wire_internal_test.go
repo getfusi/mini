@@ -64,22 +64,24 @@ func fullView() ServerView {
 		Name: "linear", State: StateConnecting, Host: "mcp.linear.app", ConfigFile: "/home/u/.mini/servers/linear.yaml",
 		Retrying: true, MissingEnv: []string{"LINEAR_KEY"}, UnsetEnvRemedy: "export `LINEAR_KEY`",
 		ShellProfileError: "couldn't run zsh", Untrusted: true, Unreadable: true,
-		Permissions: Permissions{NewTools: NewToolsHidden, Listed: []string{"list_issues"}},
-		LastError:   "connection refused", Command: "linear-mcp", CommandProblem: CommandNotOnPath,
+		Permissions: config.PermissionsConfig{
+			NewTools: "disabled", Tools: map[string]config.Permission{"list_issues": "enabled"},
+		},
+		LastError: "connection refused", Command: "linear-mcp", CommandProblem: CommandNotOnPath,
 		LoginRevoked: true, ToolCount: 1,
 		Tools: []Tool{{
 			Name: "list_issues", Title: "List issues", Description: "Lists issues.",
 			Annotations:  json.RawMessage(`{"readOnlyHint":true}`),
 			InputSchema:  json.RawMessage(`{"type":"object"}`),
 			OutputSchema: json.RawMessage(`{"type":"object"}`),
-			Hidden:       true,
+			Permission:   "enabled",
 		}},
 	}
 }
 
 // bareView sets only what has no omitempty, so its reply carries just the keys the page can rely on.
 func bareView() ServerView {
-	return ServerView{Name: "bare", State: StateReady, Tools: []Tool{{Name: "bare_tool"}}}
+	return ServerView{Name: "bare", State: StateReady, Tools: []Tool{{Name: "bare_tool", Permission: "enabled"}}}
 }
 
 func wireReplies(t *testing.T) map[string][]byte {
@@ -89,8 +91,12 @@ func wireReplies(t *testing.T) map[string][]byte {
 	p := &page{t: t, m: m, clock: nil, base: ""}
 	files := map[string][]byte{
 		"apply_request.json": indented(t, ApplyRequest{
-			Permissions: Permissions{NewTools: NewToolsHidden, Listed: []string{"list_issues"}},
-			Loaded:      Permissions{NewTools: NewToolsVisible, Listed: []string{}},
+			NewTools: "disabled",
+			Tools:    map[string]config.Permission{"list_issues": "enabled"},
+			Remove:   []string{"old_tool"},
+			Loaded: &config.PermissionsConfig{
+				NewTools: "enabled", Tools: map[string]config.Permission{"old_tool": "disabled"},
+			},
 		}),
 		"call_request.json": indented(t, CallRequest{Tool: "getData", Arguments: json.RawMessage(`{"id":1}`)}),
 	}
@@ -194,9 +200,7 @@ func wireEnums(t *testing.T) []byte {
 			file,
 			func(spec *ast.ValueSpec) bool { return typeName(spec) == "CommandProblem" },
 		),
-		"new_tools": constValues(t, file, func(spec *ast.ValueSpec) bool {
-			return strings.HasPrefix(spec.Names[0].Name, "NewTools")
-		}),
+		"permissions": slices.Sorted(slices.Values(config.KnownPermissions)),
 		"server_name": config.ValidServerName.String(),
 	}
 	return indented(t, enums)

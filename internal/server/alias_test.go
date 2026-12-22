@@ -5,6 +5,7 @@ package server_test
 import (
 	"context"
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -294,5 +295,87 @@ func TestAlias_setProjectionPreservesAliasOnReload(t *testing.T) {
 	}
 	if names["gh__get_pr"] {
 		t.Errorf("real name should not reappear after update_config+reload, got: %v", names)
+	}
+}
+
+func TestAlias_refusesAnAliasThatIsAnotherToolsName(t *testing.T) {
+	const settings = "projections: {list_issues: {alias: issues}, create_issue: {exclude: [x]}}\n"
+	cases := map[string]struct{ tools, holder string }{
+		"the server's name for it": {`"delete_issue":{"projection":{"alias":"create_issue"}}`, "create_issue"},
+		"its alias":                {`"delete_issue":{"projection":{"alias":"issues"}}`, "list_issues"},
+		"an alias in the same request": {
+			`"create_issue":{"projection":{"alias":"new"}},"delete_issue":{"projection":{"alias":"new"}}`,
+			"delete_issue",
+		},
+	}
+	for name, tc := range cases {
+		for state, newServer := range trackersOf(settings) {
+			t.Run(name+", "+state, func(t *testing.T) {
+				tr := newServer(t)
+				before := tr.file()
+
+				text := tr.refusal(`{"action":"update_config","server":"tracker","tools":{` + tc.tools + `}}`)
+
+				if !strings.Contains(text, tc.holder+" has that name") || tr.file() != before {
+					t.Errorf("error = %q, want it to name %s and save nothing; file:\n%s", text, tc.holder, tr.file())
+				}
+			})
+		}
+	}
+}
+
+func TestAlias_twoToolsCanSwapAliasesInOneRequest(t *testing.T) {
+	for state, newServer := range trackersOf("projections: {list_issues: {alias: a}, create_issue: {alias: b}}\n") {
+		t.Run(state, func(t *testing.T) {
+			tr := newServer(t)
+
+			tr.mustConfig(`{"action":"update_config","server":"tracker",
+				"tools":{"a":{"projection":{"alias":"b"}},"b":{"projection":{"alias":"a"}}}}`)
+
+			for name, want := range map[string]string{"list_issues": "b", "create_issue": "a"} {
+				got := tr.settings(`{"action":"get_config","server":"tracker","tool":"` + name + `"}`).Tools
+				if _, ok := got[want]; !ok {
+					t.Errorf("%s = %v, want it named %s", name, got, want)
+				}
+			}
+		})
+	}
+}
+
+func TestAlias_onlyNullOrAnEmptyAliasGivesAnAliasedToolItsOwnNameBack(t *testing.T) {
+	cases := map[string]struct{ rule, wantTool, wantRule string }{
+		"a rule without alias": {`{"exclude":["body"]}`, "issues", `{"alias":"issues","exclude":["body"]}`},
+		"an empty alias":       {`{"exclude":["body"],"alias":""}`, "list_issues", `{"exclude":["body"]}`},
+		"null":                 {`null`, "list_issues", ""},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			tr := newTracker(t, "command: fake\nprojections: {list_issues: {alias: issues, exclude: [url]}}\n")
+
+			reply := tr.mustConfig(
+				`{"action":"update_config","server":"tracker","tools":{"issues":{"projection":` + tc.rule + `}}}`,
+			)
+
+			projection := ""
+			if tc.wantRule != "" {
+				projection = `,"projection":` + tc.wantRule
+			}
+			tr.assertJSON("reply", reply, `{"ok":true,"server":"tracker",
+				"tools":{"`+tc.wantTool+`":{"permission":"enabled","read_only":true`+projection+`}}}`)
+			tr.assertServes(tc.wantTool, "create_issue", "delete_issue")
+		})
+	}
+}
+
+func TestAlias_beforeTheServerConnectsAToolCanTakeANameTheRequestFrees(t *testing.T) {
+	tr := newDisconnectedTracker(t, "projections: {issues: {exclude: [x]}, list_issues: {exclude: [url]}}\n")
+
+	tr.mustConfig(`{"action":"update_config","server":"tracker","tools":{
+		"issues":{"projection":null},"list_issues":{"projection":{"alias":"issues"}}}}`)
+
+	got := tr.settings(`{"action":"get_config","server":"tracker"}`).Tools
+	want := map[string]toolSettings{"issues": {Projection: &config.ProjectionConfig{Alias: "issues"}}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("tools = %+v, want only list_issues, named issues", got)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -338,20 +339,30 @@ func (a *AuthConfig) Clone() *AuthConfig {
 	return &cp
 }
 
-// PermissionsConfig hides the tools in Hidden by default; under NewToolsHidden it shows only the tools in
-// Visible, so a tool the server adds later stays hidden until it is listed.
 type PermissionsConfig struct {
-	NewTools NewTools `yaml:"new_tools,omitempty"`
-	Hidden   []string `yaml:"hidden,omitempty"`
-	Visible  []string `yaml:"visible,omitempty"`
+	// NewTools also covers every tool without a line in Tools.
+	NewTools Permission            `yaml:"new_tools,omitempty" json:"new_tools"`
+	Tools    map[string]Permission `yaml:"tools,omitempty"     json:"tools"`
 }
 
-type NewTools string
+type Permission string
 
 const (
-	NewToolsVisible NewTools = "visible"
-	NewToolsHidden  NewTools = "hidden"
+	PermissionEnabled  Permission = "enabled"
+	PermissionDisabled Permission = "disabled"
 )
+
+var KnownPermissions = []Permission{PermissionEnabled, PermissionDisabled}
+
+func (p Permission) Valid() bool { return slices.Contains(KnownPermissions, p) }
+
+func PermissionChoices() string {
+	names := make([]string, len(KnownPermissions))
+	for i, p := range KnownPermissions {
+		names[i] = string(p)
+	}
+	return strings.Join(names, " or ")
+}
 
 // ProjectionConfig defines how to trim tool responses.
 type ProjectionConfig struct {

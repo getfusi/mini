@@ -87,7 +87,7 @@ func writeImportNotes(b *strings.Builder, r Report) {
 	}
 	for _, l := range r.Import.LoosenedLimits {
 		entry, file := printableEntryName(l.Entry.Name), config.ServerPath(r.ConfigDir, l.Server)
-		fmt.Fprintf(b, "%s in %s hides tools that mini's %s shows to every agent; to hide them, edit %s\n",
+		fmt.Fprintf(b, "%s in %s disables tools that mini's %s enables for every agent; to disable them, edit %s\n",
 			entry, l.Entry.Agent, l.Server, file)
 	}
 	for _, name := range slices.Sorted(maps.Keys(r.Import.StaticHeaders)) {

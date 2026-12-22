@@ -70,8 +70,8 @@ env_http_headers = { X-Team = "MINI_TEST_NEVER_SET" }
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tickets.Permissions.Hides("read") || !tickets.Permissions.Hides("delete") {
-		t.Errorf("tickets permissions = %+v, want only Codex's enabled_tools visible", tickets.Permissions)
+	if !tickets.Permissions.Enables("read") || tickets.Permissions.Enables("delete") {
+		t.Errorf("tickets permissions = %+v, want only Codex's enabled_tools enabled", tickets.Permissions)
 	}
 	for _, name := range []string{"paused", "templated"} {
 		if _, err := os.Stat(filepath.Join(configDir, "servers", name+".yaml")); !os.IsNotExist(err) {
