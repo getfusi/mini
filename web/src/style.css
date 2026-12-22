@@ -48,6 +48,7 @@ main {
   margin-top: 18px;
 }
 .sign-in-rule + .server,
+.sign-in-rule + .notice,
 .sign-in-rule ~ .configure-loading {
   margin-top: 28px;
 }

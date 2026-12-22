@@ -45,10 +45,11 @@ export interface Tool {
   permission: Permission;
 }
 
-export interface TrimmingProblem {
+export interface ConfigProblem {
+  only_trimming_rules?: boolean;
   rule?: string;
   detail: string;
-  uses_previous_rules?: boolean;
+  uses_previous?: boolean;
 }
 
 export interface ServerView {
@@ -62,7 +63,7 @@ export interface ServerView {
   shell_profile_error?: string;
   untrusted?: boolean;
   unreadable?: boolean;
-  trimming_problem?: TrimmingProblem;
+  config_problem?: ConfigProblem;
   permissions: Permissions;
   last_error?: string;
   command?: string;

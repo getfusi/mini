@@ -7,6 +7,8 @@ import (
 	"io/fs"
 	"net/url"
 	"os/exec"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/getfusi/mini/internal/config"
@@ -73,6 +75,9 @@ func (s *Server) savePermissions(name string, req configui.ApplyRequest) error {
 func (s *Server) describeSavedSettings(view *configui.ServerView) {
 	// Read the file, not what is applied now, because the file is what Apply changes.
 	sc, found, err := config.LookupServer(s.configDir, view.Name)
+	if err != nil && s.isKnownServer(view.Name) {
+		view.ConfigProblem = &configui.ConfigProblem{Detail: problemDetail(view.ConfigFile, err), UsesPrevious: true}
+	}
 	if err != nil || !found {
 		return
 	}
@@ -83,12 +88,17 @@ func (s *Server) describeSavedSettings(view *configui.ServerView) {
 		view.Tools[i].Permission = sc.Permissions.For(view.Tools[i].Name)
 	}
 	if se := sc.ProjectionsErr; se != nil {
-		view.TrimmingProblem = &configui.TrimmingProblem{
+		view.ConfigProblem = &configui.ConfigProblem{
+			OnlyTrimmingRules: true,
 			Rule:              transport.RedactURLs(se.Rule),
-			Detail:            transport.RedactURLs(se.Reason),
-			UsesPreviousRules: s.projections.has(sc.Name),
+			Detail:            problemDetail(view.ConfigFile, se.Err),
+			UsesPrevious:      s.projections.has(sc.Name),
 		}
 	}
+}
+
+func problemDetail(file string, err error) string {
+	return transport.RedactURLs(strings.ReplaceAll(err.Error(), file, filepath.Base(file)))
 }
 
 func (s *Server) configPageAfterLogin(name string) func() string {

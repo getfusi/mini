@@ -156,6 +156,9 @@ func (sc *ServerConfig) UnmarshalYAML(value *yaml.Node) error {
 		return nil
 	}
 	sc.Projections, sc.ProjectionsErr = decodeProjections(&file.Projections)
+	if se := sc.ProjectionsErr; se != nil && se.Rule == "" {
+		se.Line = keyLine(value, "projections")
+	}
 	return nil
 }
 
@@ -184,10 +187,33 @@ func refuseUnknownPermissionKeys(server *yaml.Node) error {
 	)
 }
 
+var errProjectionsShape = errors.New("projections must list rules by tool name")
+
+func resolvedNode(node *yaml.Node) *yaml.Node {
+	if node.Kind == yaml.AliasNode {
+		return node.Alias
+	}
+	return node
+}
+
+// keyLine is 0 for a key that comes through a merge.
+func keyLine(mapping *yaml.Node, key string) int {
+	content := resolvedNode(mapping).Content
+	for i := 0; i+1 < len(content); i += 2 {
+		if content[i].Value == key {
+			return content[i].Line
+		}
+	}
+	return 0
+}
+
 func decodeProjections(node *yaml.Node) (map[string]*ProjectionConfig, *SourceError) {
 	var rules map[string]yaml.Node
 	if err := node.Decode(&rules); err != nil {
-		return nil, &SourceError{Err: err, Line: node.Line}
+		if resolvedNode(node).Kind != yaml.MappingNode {
+			err = errProjectionsShape
+		}
+		return nil, &SourceError{Err: err}
 	}
 	if rules == nil {
 		return nil, nil
@@ -202,7 +228,11 @@ func decodeProjections(node *yaml.Node) (map[string]*ProjectionConfig, *SourceEr
 			err = ValidateProjection(p)
 		}
 		if err != nil {
-			return nil, &SourceError{Err: fmt.Errorf("projection %s: %w", tool, err), Rule: tool, Line: rule.Line}
+			return nil, &SourceError{
+				Err:  fmt.Errorf("projection %s: %w", tool, err),
+				Rule: tool,
+				Line: keyLine(node, tool),
+			}
 		}
 		projections[tool] = p
 	}
@@ -226,8 +256,7 @@ func decodeServerFile(path, name string, data []byte) (*ServerConfig, error) {
 	}
 	s.Name = name
 	if se := s.ProjectionsErr; se != nil {
-		se.Path, se.ServerName, se.Reason = path, name, withoutValues(se.Err)
-		se.Err = parseFailure(path, se.Err)
+		se.Path, se.ServerName, se.Err = path, name, parseFailure(path, se.Err)
 	}
 	return &s, nil
 }
@@ -241,12 +270,8 @@ var tagInYAMLError = regexp.MustCompile(
 )
 
 func parseFailure(path string, err error) error {
-	return fmt.Errorf("parse %s: %s", path, withoutValues(err))
-}
-
-func withoutValues(yamlErr error) string {
-	text := quotedInYAMLError.ReplaceAllString(yamlErr.Error(), "$1$2")
-	return tagInYAMLError.ReplaceAllString(text, "cannot unmarshal$1 into ")
+	text := quotedInYAMLError.ReplaceAllString(err.Error(), "$1$2")
+	return fmt.Errorf("parse %s: %s", path, tagInYAMLError.ReplaceAllString(text, "cannot unmarshal$1 into "))
 }
 
 // ReadUnexpandedServer reads a server file as written, before ${VAR} expansion.

@@ -16,7 +16,7 @@ import { ConfigurePrompt } from "./configure_prompt.tsx";
 import { HeadingsAt } from "./headings.tsx";
 import { NewToolsSetting } from "./new_tools_setting.tsx";
 import { AbsentNote, DroppedNote } from "./permission_notes.tsx";
-import { RefreshNotice, ServerHeader, StatusNotice, TrimmingNotice } from "./server_status.tsx";
+import { RefreshNotice, ServerHeader, StatusNotice, ConfigNotice } from "./server_status.tsx";
 import { NotReady, SignedInPanel } from "./sign_in.tsx";
 import { ToolList } from "./tool_list.tsx";
 
@@ -82,8 +82,8 @@ function ReadyServer({ name, greeted, fade, refresh, tools }: ReadyServerProps) 
       {layout === "page" && <ServerHeader server={server} />}
       {layout === "page" && <p class="purpose">{PURPOSE}</p>}
       {refresh}
-      <TrimmingNotice server={server} />
       {loginRejected && <StatusNotice server={server} />}
+      <ConfigNotice server={server} />
       {layout === "page" ? (
         <HeadingsAt level={2}>
           <ToolsEditor {...tools} />

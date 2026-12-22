@@ -3,7 +3,7 @@ import {
   type CommandProblem,
   type ServerView,
   type State,
-  type TrimmingProblem,
+  type ConfigProblem,
 } from "../api/types.ts";
 import { code, link, message, partsFromBackticks, type Message, type MessagePart } from "./message.ts";
 import { isArray, text } from "./util.ts";
@@ -77,7 +77,7 @@ export function serverStatus(server: ServerView): ServerStatus {
 function readyStatus(server: ServerView): ServerStatus {
   const { name } = server;
   if (server.login_revoked !== true) {
-    return { kind: server.trimming_problem ? "invalid_config" : "ready", message: message([]) };
+    return { kind: server.config_problem ? "invalid_config" : "ready", message: message([]) };
   }
   return {
     kind: "needs_login",
@@ -160,14 +160,15 @@ function missingEnvMessage(server: ServerView, missing: string[]): Message {
   return message(parts);
 }
 
-export function trimmingMessage(server: ServerView, { rule, uses_previous_rules }: TrimmingProblem): Message {
-  const outcome = uses_previous_rules ? "is still using the previous ones" : "isn't using them";
+export function configProblemMessage(server: ServerView, problem: ConfigProblem): Message {
+  const { only_trimming_rules: onlyRules, rule, uses_previous: usesPrevious } = problem;
+  const broken = onlyRules ? "trimming rules have" : "settings file has";
+  const outcome = usesPrevious ? `is still using the previous ${onlyRules ? "ones" : "settings"}` : "isn't using them";
   const toolsWork = serverStatus(server).kind === "invalid_config" ? " Its tools still work." : "";
   const file = text(server.config_file).split(/[\\/]/).at(-1);
   return message([
-    `${server.name}'s trimming rules have a mistake, so mini ${outcome}.${toolsWork} Fix `,
-    ...(rule ? ["the ", code(rule), " rule"] : ["them"]),
-    " in ",
+    `${server.name}'s ${broken} a mistake, so mini ${outcome}.${toolsWork} Fix `,
+    ...(rule ? ["the ", code(rule), " rule in "] : [onlyRules ? "them in " : ""]),
     file ? code(file) : serverFile(server),
     ".",
   ]);

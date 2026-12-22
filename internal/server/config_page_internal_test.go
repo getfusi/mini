@@ -6,6 +6,7 @@ import (
 	"errors"
 	"maps"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -192,26 +193,68 @@ func TestConfigPageBackend_namesAURLServersHostAloneAndNoHostForAStdioServer(t *
 	}
 }
 
-func TestConfigPageBackend_saysWhichTrimmingRulesApplyWhenTheFilesFail(t *testing.T) {
-	previous := map[string]*config.ProjectionConfig{"getData": {Exclude: []string{"a"}}}
-	for usesPrevious, live := range map[bool]map[string]*config.ProjectionConfig{false: nil, true: previous} {
-		srv := newInternalTestServer(t)
-		srv.projections.setServer("svc", live)
-		writeServerFile(t, srv, "command: echomcp\nprojections: {getData: {exclude: ['https://me:secret@h/p?k=1']}}\n")
+func TestConfigPageBackend_describesAMistakeInTheServersFileAndWhatStillApplies(t *testing.T) {
+	rules := map[string]*config.ProjectionConfig{"getData": {Exclude: []string{"a"}}}
+	cases := map[string]struct {
+		file       string
+		live       map[string]*config.ProjectionConfig
+		notRunning bool
+		want       *configui.ConfigProblem
+	}{
+		"trimming rules, with none in use; a URL loses its secrets": {
+			file: "command: echomcp\nprojections: {getData: {format: 'https://me:secret@h/p?k=1'}}\n",
+			want: &configui.ConfigProblem{
+				OnlyTrimmingRules: true,
+				Rule:              "getData",
+				Detail:            `parse svc.yaml: projection getData: format: invalid response format "https://h/p": must be "json" or "toon"`,
+			},
+		},
+		"trimming rules, with the previous ones in use; a secret typed as a value stays hidden": {
+			file: "command: echomcp\nprojections: {getData: {exclude: lin_api_secret}}\n", live: rules,
+			want: &configui.ConfigProblem{
+				OnlyTrimmingRules: true,
+				Rule:              "getData",
+				UsesPrevious:      true,
+				Detail:            "parse svc.yaml: projection getData: yaml: unmarshal errors:\n  line 2: cannot unmarshal !!str into []string",
+			},
+		},
+		"another setting": {
+			file: "command: echomcp\ntool_timeout: soon\n",
+			want: &configui.ConfigProblem{
+				UsesPrevious: true,
+				Detail:       `invalid tool_timeout in svc.yaml: invalid duration "soon": time: invalid duration "soon"`,
+			},
+		},
+		"another setting, but nothing runs, so the page says the file is unreadable": {
+			file: "command: echomcp\ntool_timeout: soon\n", notRunning: true,
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			srv := newInternalTestServer(t)
+			if !tc.notRunning {
+				addConnectedServer(t, srv, config.ServerConfig{Name: "svc", Command: "echomcp"})
+			}
+			srv.projections.setServer("svc", tc.live)
+			writeServerFile(t, srv, tc.file)
 
-		view, err := configPageBackend{srv}.Server("svc")
+			view, err := configPageBackend{srv}.Server("svc")
 
-		problem := view.TrimmingProblem
-		if err != nil || problem == nil {
-			t.Fatalf("Server(svc) = %+v, %v; want its trimming problem", view, err)
-		}
-		if problem.Rule != "getData" || problem.UsesPreviousRules != usesPrevious {
-			t.Errorf("problem = %+v; want rule getData and uses previous rules %t", problem, usesPrevious)
-		}
-		if !strings.Contains(problem.Detail, `invalid exclude path "https://h/p"`) ||
-			strings.Contains(problem.Detail, srv.configDir) {
-			t.Errorf("detail = %q; want the reason with the URL redacted, without the file's path", problem.Detail)
-		}
+			if err != nil || !reflect.DeepEqual(view.ConfigProblem, tc.want) {
+				t.Errorf("config problem = %+v, %v; want %+v", view.ConfigProblem, err, tc.want)
+			}
+		})
+	}
+}
+
+func TestConfigPageBackend_aRunningServersDeletedFileIsNotAMistake(t *testing.T) {
+	srv := newInternalTestServer(t)
+	addConnectedServer(t, srv, config.ServerConfig{Name: "svc", Command: "echomcp"})
+
+	view, err := configPageBackend{srv}.Server("svc")
+
+	if err != nil || view.State != configui.StateReady || view.ConfigProblem != nil {
+		t.Errorf("Server(svc) = %+v, %v; want ready with no config problem", view, err)
 	}
 }
 

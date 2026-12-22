@@ -204,8 +204,12 @@ func projectionsRemedy(se config.SourceError) string {
 	if se.Rule != "" {
 		fix = "the " + se.Rule + " rule"
 	}
-	return singleLine(fmt.Errorf("trimming rules have a mistake; fix %s on line %d of %s (details: `mini config %s`)",
-		fix, se.Line, filepath.Base(se.Path), se.ServerName))
+	place := "in"
+	if se.Line > 0 {
+		place = fmt.Sprintf("on line %d of", se.Line)
+	}
+	return singleLine(fmt.Errorf("trimming rules have a mistake; fix %s %s %s (to see why, run `mini test`)",
+		fix, place, filepath.Base(se.Path)))
 }
 
 func probeStatus(ctx context.Context, probe probeFunc, sc config.ServerConfig) statusRow {

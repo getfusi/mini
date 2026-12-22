@@ -204,15 +204,48 @@ func TestLoadServers_projectionOptionErrorNamesToolAndDiscardsSiblingRules(t *te
 		!strings.Contains(sc.ProjectionsErr.Err.Error(), `"passthrough"`) {
 		t.Errorf("ProjectionsErr = %v, want offending tool and inherited option", sc.ProjectionsErr.Err)
 	}
-	if sc.ProjectionsErr.Rule != "bad" || sc.ProjectionsErr.Line != 7 {
-		t.Errorf(
-			"mistake in rule %q on line %d, want bad on line 7, where its settings start",
-			sc.ProjectionsErr.Rule,
-			sc.ProjectionsErr.Line,
-		)
-	}
 	if !servers.IsEnabled("svc") || len(servers.BrokenProjections()) != 1 {
 		t.Errorf("server state = %+v, want enabled server and one projection failure", servers)
+	}
+}
+
+func TestLoadServer_aProjectionsMistake_isLocatedByItsRuleNameAndLine(t *testing.T) {
+	cases := map[string]struct {
+		file       string
+		rule       string
+		line       int
+		wantReason string
+	}{
+		"a rule over several lines": {
+			file: "command: echo\nprojections:\n  bad:\n    include_only: 5\n", rule: "bad", line: 3,
+		},
+		"rules reached through an alias": {
+			file: "command: echo\n<<:\n  projections: &rules\n    bad: {include_only: 5}\nprojections: *rules\n",
+			rule: "bad", line: 4,
+		},
+		"a merged rule, whose line isn't known": {
+			file: "command: echo\nprojections:\n  <<: {bad: {include_only: 5}}\n", rule: "bad",
+		},
+		"a list instead of rules by name": {
+			file: "command: echo\nprojections:\n  - include_only: [id]\n", line: 2,
+			wantReason: ".yaml: projections must list rules by tool name",
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			testutil.WriteFile(t, config.ServerPath(dir, "svc"), tc.file)
+
+			sc, err := config.LoadServer(dir, "svc")
+
+			if err != nil || sc.ProjectionsErr == nil {
+				t.Fatalf("LoadServer = %+v, %v; want a projections mistake", sc, err)
+			}
+			got := *sc.ProjectionsErr
+			if got.Rule != tc.rule || got.Line != tc.line || !strings.HasSuffix(got.Err.Error(), tc.wantReason) {
+				t.Errorf("mistake = %+v; want rule %q, line %d, reason %q", got, tc.rule, tc.line, tc.wantReason)
+			}
+		})
 	}
 }
 
