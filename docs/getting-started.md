@@ -6,14 +6,21 @@ mini runs on macOS and Linux. Windows isn't supported yet.
 
 Pick one. Each installs the same `mini` program.
 
+The install script puts mini in `/usr/local/bin`, or `~/.local/bin` if that isn't writable:
+
 ```bash
-# The install script puts mini in /usr/local/bin, or ~/.local/bin if that isn't writable
 curl -fsSL https://mini.getfusi.com/install.sh | sh
+```
 
-# Homebrew
+Homebrew:
+
+```bash
 brew install --cask getfusi/tap/mini
+```
 
-# Go 1.27 or newer
+Go 1.27 or newer:
+
+```bash
 go install github.com/getfusi/mini/cmd/mini@latest
 ```
 

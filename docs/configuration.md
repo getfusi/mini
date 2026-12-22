@@ -155,7 +155,7 @@ When you add a server mini recognizes, such as GitHub, it copies its starting se
 
 A trimmed result carries a `__mini` note with a `file` and the paths that were cut:
 
-```json
+```json {.output}
 {
   "__mini": {
     "msg": "Response filtered, some fields were excluded or truncated, use read(<file>, <jq filter>) to fetch full values.",

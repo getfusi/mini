@@ -12,11 +12,13 @@ It connects to each server and shows `ok` or the error, with what to do. It runs
 
 All your agents share one mini that runs in the background. The first agent that needs it starts it, and it keeps the environment and `config.yaml` it started with. When that agent's app didn't read your shell profile, mini reads the variables your server files use from your login shell as it starts.
 
+To restart it with your terminal's current environment:
+
 ```bash
-mini daemon status    # is it running
-mini daemon restart   # restart it with your terminal's current environment
-mini daemon stop      # stop it; the next agent starts it again
+mini daemon restart
 ```
+
+`mini daemon status` says whether it's running. `mini daemon stop` stops it, and the next agent starts it again.
 
 Restart after you change an environment variable a server uses, change `config.yaml`, or install a command a server runs. Your agents stay connected. Changes to server files don't need a restart.
 

@@ -138,6 +138,24 @@ var partials = template.Must(template.New("partials").Funcs(funcs).Parse(`
   <p>mini is open source under the <a href="https://github.com/getfusi/mini/blob/main/LICENSE">MIT license</a>. © 2026 The mini authors.</p>
   <p><a class="made-by" href="https://getfusi.com"><img src="/fusi-icon.webp" alt="" width="20" height="20">mini is made by fusi</a></p>
 </footer>
+{{- end}}
+{{- define "copy-script"}}<p class="visually-hidden" role="status" id="copy-status"></p>
+<script>
+const copyStatus = document.getElementById("copy-status");
+for (const button of document.querySelectorAll("button.copy")) {
+  button.addEventListener("click", async () => {
+    const text = button.previousElementSibling.textContent.replace(/\n$/, "");
+    try {
+      await navigator.clipboard.writeText(text);
+      button.textContent = "Copied";
+    } catch {
+      button.textContent = "Select and copy";
+    }
+    copyStatus.textContent = button.textContent;
+    setTimeout(() => { button.textContent = "Copy"; copyStatus.textContent = ""; }, 2000);
+  });
+}
+</script>
 {{- end}}`))
 
 func withPartials(name, src string) (*template.Template, error) {

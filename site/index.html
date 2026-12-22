@@ -1,4 +1,4 @@
-{{- /* docsgen (site/docsgen) renders this page, filling in the head-assets, top-nav and footer the docs share from site/docsgen/layout.go. */ -}}
+{{- /* docsgen (site/docsgen) renders this page, filling in the head-assets, top-nav, footer and copy-script the docs share from site/docsgen/layout.go. */ -}}
 <!doctype html>
 <html lang="en">
 <head>
@@ -36,8 +36,8 @@
         </ul>
       </div>
       <div class="command hero-command">
-        <code id="hero-install">curl -fsSL https://mini.getfusi.com/<wbr>install.sh | sh</code>
-        <button type="button" class="copy" data-copy="hero-install">Copy</button>
+        <code>curl -fsSL https://mini.getfusi.com/<wbr>install.sh | sh</code>
+        <button type="button" class="copy">Copy</button>
       </div>
       <p class="platforms">For macOS and Linux. <a href="#install">Other ways to install</a></p>
     </div>
@@ -113,8 +113,8 @@
         <h3>Install script</h3>
         <p>Downloads the latest release and puts <code>mini</code> in <code>/usr/local/bin</code> or <code>~/.local/bin</code>. Each release is checksummed, and the script verifies it. It never asks for an admin password.</p>
         <div class="command">
-          <code id="install-script">curl -fsSL https://mini.getfusi.com/<wbr>install.sh | sh</code>
-          <button type="button" class="copy" data-copy="install-script">Copy</button>
+          <code>curl -fsSL https://mini.getfusi.com/<wbr>install.sh | sh</code>
+          <button type="button" class="copy">Copy</button>
         </div>
         <p class="note"><a href="https://github.com/getfusi/mini/blob/main/install.sh">Read the script first</a>. To choose the folder, set <code>MINI_INSTALL_DIR</code>.</p>
       </div>
@@ -122,16 +122,16 @@
         <h3>Homebrew</h3>
         <p>If you already use Homebrew, it keeps mini up to date with your other tools.</p>
         <div class="command">
-          <code id="install-brew">brew install --cask getfusi/tap/mini</code>
-          <button type="button" class="copy" data-copy="install-brew">Copy</button>
+          <code>brew install --cask getfusi/tap/mini</code>
+          <button type="button" class="copy">Copy</button>
         </div>
       </div>
       <div class="route">
         <h3>Go</h3>
         <p>If you have Go 1.27 or newer, build mini from source.</p>
         <div class="command">
-          <code id="install-go">go install github.com/getfusi/<wbr>mini/cmd/mini@latest</code>
-          <button type="button" class="copy" data-copy="install-go">Copy</button>
+          <code>go install github.com/getfusi/<wbr>mini/cmd/mini@latest</code>
+          <button type="button" class="copy">Copy</button>
         </div>
       </div>
     </div>
@@ -141,8 +141,8 @@
     <h2 id="start">Get started</h2>
     <p class="lead">Run one command and answer a few questions:</p>
     <div class="command start-command">
-      <code id="init">mini init</code>
-      <button type="button" class="copy" data-copy="init">Copy</button>
+      <code>mini init</code>
+      <button type="button" class="copy">Copy</button>
     </div>
     <ol class="steps">
       <li>It finds the tools your agents already use and brings them into mini.</li>
@@ -175,19 +175,6 @@
 
 {{template "footer" .}}
 
-<script>
-for (const button of document.querySelectorAll("button.copy")) {
-  button.addEventListener("click", async () => {
-    const text = document.getElementById(button.dataset.copy).textContent;
-    try {
-      await navigator.clipboard.writeText(text);
-      button.textContent = "Copied";
-    } catch {
-      button.textContent = "Select and copy";
-    }
-    setTimeout(() => { button.textContent = "Copy"; }, 2000);
-  });
-}
-</script>
+{{template "copy-script"}}
 </body>
 </html>

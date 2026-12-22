@@ -75,6 +75,8 @@ abbr { text-decoration: underline dotted; cursor: help; }
 .command code { flex: 1; min-width: 0; padding: 4px 0; font-size: 15px; overflow-wrap: anywhere; }
 .copy { flex: none; min-height: 40px; padding: 0 14px; border: 0; border-radius: 9px; background: var(--primary-fill); color: var(--on-fill); font: 700 14px var(--display); cursor: pointer; }
 .copy:hover { background: var(--fill-hover); }
+@media (scripting: none) { .copy { display: none; } }
+.visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .hero-command code { font-size: 13px; }
 .hero-command { width: 100%; margin-top: 22px; border-color: var(--hero-field-line); background: var(--hero-field); color: var(--hero-field-ink); box-shadow: var(--hero-field-shadow); }
 
