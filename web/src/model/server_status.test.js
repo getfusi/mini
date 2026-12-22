@@ -48,7 +48,7 @@ test("serverStatus says what happened and one next step for each state", () => {
     [
       { state: "needs_token" },
       "needs_token",
-      `linear needs a token before it can connect. Create one on its website and add it to ${file}. This page updates once it connects. [See how to add a token](https://mini.getfusi.com/docs/logins/)`,
+      `linear needs a token before it can connect. Create one on its website and add it to ${file}. This page updates once it connects. [See how to add a token](https://mini.getfusi.com/docs/logins/#tokens-and-api-keys)`,
     ],
     [
       { state: "failed", missing_env: ["LINEAR_KEY"], unset_env_remedy: oneRemedy },

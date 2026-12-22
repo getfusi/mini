@@ -26,7 +26,7 @@ func loginRemedy(p loginRemedyParams, err error) error {
 	name := p.server.Name
 	var turnedAway *transport.UnauthorizedError
 	var remedy *transport.AuthRemedyError
-	needsToken := ops.AskForToken(p.configDir, p.server, err)
+	needsToken := ops.AsNeedsTokenError(p.configDir, p.server, err)
 	switch {
 	case refreshRanOutOfTime(err, p.commandEndedBy):
 		return explained(err, "couldn't renew the login for %s in time, try again", name)

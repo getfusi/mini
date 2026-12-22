@@ -43,7 +43,7 @@ const STATUS_OF_STATE: Record<State, (server: ServerView) => ServerStatus> = {
     kind: "needs_token",
     message: message([
       `${server.name} needs a token before it can connect. Create one on its website and add it to ${serverFile(server)}. This page updates once it connects. `,
-      link("See how to add a token", "https://mini.getfusi.com/docs/logins/"),
+      link("See how to add a token", "https://mini.getfusi.com/docs/logins/#tokens-and-api-keys"),
     ]),
   }),
   failed: (server) => ({ kind: "failed", message: failedMessage(server) }),

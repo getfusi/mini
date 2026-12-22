@@ -68,17 +68,17 @@ func (s *Server) loadLoginServer(ctx context.Context, p authFlowParams) (config.
 	if err != nil {
 		return config.ServerConfig{}, err
 	}
-	if p.FromAgent && ops.NeedsToken(sc) {
-		return config.ServerConfig{}, errors.New(
-			ops.TokenStepForAgent(p.Server, config.ServerPath(s.configDir, p.Server)),
-		)
-	}
 	// An agent can't enable the server it logs in to, so its login would end with nothing connected.
 	if p.FromAgent && !sc.IsEnabled() {
 		return config.ServerConfig{}, fmt.Errorf(
 			`server %q is disabled; enable it, or log in with "mini login %s"`,
 			p.Server,
 			p.Server,
+		)
+	}
+	if p.FromAgent && ops.NeedsToken(sc) {
+		return config.ServerConfig{}, errors.New(
+			ops.TokenStepForAgent(p.Server, config.ServerPath(s.configDir, p.Server)),
 		)
 	}
 	return sc, ctx.Err()

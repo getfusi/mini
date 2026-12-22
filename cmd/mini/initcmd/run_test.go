@@ -255,7 +255,7 @@ func TestRun_initKeepsManualGuidanceAcrossRuns(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, name := range []string{"github", "asana"} {
-				want := "needs a token or key: add it to " + name + ".yaml"
+				want := "needs a token or key: add it to " + name + ".yaml as https://mini.getfusi.com/docs/logins/#tokens-and-api-keys shows"
 				if got := statusNamed(t, statuses, name).Step(name+".yaml", "mini login "+name); got != want {
 					t.Errorf("%s step = %q, want %q", name, got, want)
 				}
@@ -275,7 +275,10 @@ func TestRun_initKeepsManualGuidanceAcrossRuns(t *testing.T) {
 				requireLines(
 					t,
 					summary,
-					"needs a token or key: add it to "+config.ServerPath(setup.ConfigDir, name),
+					"needs a token or key: add it to "+config.ServerPath(
+						setup.ConfigDir,
+						name,
+					)+" as https://mini.getfusi.com/docs/logins/#tokens-and-api-keys shows",
 				)
 			}
 		})

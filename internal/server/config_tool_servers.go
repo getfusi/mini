@@ -80,8 +80,7 @@ func explainFailedAdd(sc config.ServerConfig, err error) error {
 	if !errors.As(err, &needsToken) {
 		return err
 	}
-	// The failed add deletes the server's file, so there is none to put the token in yet. The URL goes last, since
-	// redaction takes any text touching it as part of it.
+	// Keep the URL last, because redaction takes any text touching it as part of it.
 	return fmt.Errorf(
 		"add_server: %s needs a token, which mini never takes from an agent, so it wasn't added. "+
 			"Never ask for the token in chat. Ask the user to run this, which says where the token goes: "+

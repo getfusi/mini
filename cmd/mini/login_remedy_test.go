@@ -28,7 +28,7 @@ func TestLoginRemedy_aServerWithNoCredentialGetsTheStepThatWorks(t *testing.T) {
 	const github = "https://api.githubcopilot.com/mcp/"
 	logIn := "svc needs a login; run `mini login svc`"
 	addToken := "svc needs a token; add it to " + config.ServerPath("/cfg", "svc") +
-		" as https://mini.getfusi.com/docs/logins/ shows"
+		" as https://mini.getfusi.com/docs/logins/#tokens-and-api-keys shows"
 	oauth := &config.AuthConfig{Type: config.AuthTypeOAuth2}
 	ownApp := &config.AuthConfig{Type: config.AuthTypeOAuth2, ClientID: "own-app"}
 	for _, tc := range []struct {

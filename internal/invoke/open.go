@@ -195,7 +195,7 @@ func markOAuthIfRequired(ctx context.Context, p DialParams, connErr error) error
 	if err != nil {
 		p.Logger.Warn("persist discovered oauth requirement", "server", p.Server.Name, "err", err)
 	}
-	if needsToken := ops.AskForToken(p.ConfigDir, p.Server, connErr); needsToken != nil {
+	if needsToken := ops.AsNeedsTokenError(p.ConfigDir, p.Server, connErr); needsToken != nil {
 		return needsToken
 	}
 	if !required {

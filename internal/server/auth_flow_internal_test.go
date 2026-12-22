@@ -218,21 +218,25 @@ func TestApplyEditBeforeLogin_aRunningServerItsFileNowDisables_isStopped(t *test
 }
 
 func TestHandleLogin_aDisabledServer_isRefusedWithTheRemedy(t *testing.T) {
-	srv := newInternalAuthTestServer(t)
-	t.Cleanup(srv.Close)
-	disabled := false
-	configtest.WriteServer(t, srv.configDir, config.ServerConfig{
-		Name:    "svc",
-		URL:     "https://mcp.example.com/mcp",
-		Enabled: &disabled,
-		Auth:    &config.AuthConfig{Type: config.AuthTypeOAuth2},
-	})
+	for name, url := range map[string]string{
+		"logs in through a browser": "https://mcp.example.com/mcp",
+		"needs a token":             "https://api.githubcopilot.com/mcp/",
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv := newInternalAuthTestServer(t)
+			t.Cleanup(srv.Close)
+			configtest.WriteServer(t, srv.configDir, config.ServerConfig{
+				Name: "svc", URL: url, Enabled: new(false),
+				Auth: &config.AuthConfig{Type: config.AuthTypeOAuth2},
+			})
 
-	_, err := srv.handleLogin(t.Context(), "svc")
+			_, err := srv.handleLogin(t.Context(), "svc")
 
-	testutil.ErrorContains(t, err, `log in with "mini login svc"`)
-	if srv.hasAuthFlow("svc") {
-		t.Error("a login is waiting for a disabled server, which nothing would start once it finishes")
+			testutil.ErrorContains(t, err, `"svc" is disabled; enable it, or log in with "mini login svc"`)
+			if srv.hasAuthFlow("svc") {
+				t.Error("a login is waiting for a disabled server, which nothing would start once it finishes")
+			}
+		})
 	}
 }
 

@@ -127,7 +127,7 @@ func (s ServerStatus) Step(file, login string) string {
 		}
 	case NeedsTokenState:
 	}
-	return "needs a token or key: add it to " + file
+	return fmt.Sprintf("needs a token or key: add it to %s as %s shows", file, ops.TokenDocsURL)
 }
 
 func sendsOwnCredential(sc config.ServerConfig) bool {

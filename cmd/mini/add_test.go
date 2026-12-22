@@ -398,7 +398,7 @@ func TestConnectAndAuthorizeIfNeeded_gitHubGoesStraightToAddingAToken(t *testing
 	connectAndAuthorizeIfNeeded(dir, "github", &out)
 
 	want := "github needs a token; add it to " + config.ServerPath(dir, "github") +
-		" as https://mini.getfusi.com/docs/logins/ shows\n"
+		" as https://mini.getfusi.com/docs/logins/#tokens-and-api-keys shows\n"
 	if out.String() != want {
 		t.Errorf("output = %q, want only %q", out.String(), want)
 	}

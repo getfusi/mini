@@ -66,10 +66,10 @@ func TestSummary_aRunWithoutScreensListsWhatNoScreenShowed(t *testing.T) {
 		t,
 		plainSummary(report),
 		"These servers need one more step:\n",
-		"  github  needs a token or key: add it to /cfg/servers/github.yaml\n",
+		"  github  needs a token or key: add it to /cfg/servers/github.yaml as https://mini.getfusi.com/docs/logins/#tokens-and-api-keys shows\n",
 		"  asana   needs your own OAuth app: follow the comment at the top of /cfg/servers/asana.yaml\n",
 		"  notion  needs a login, run: mini --config '/srv/my mini' login notion\n",
-		"  search  needs a token or key: add it to /cfg/servers/search.yaml\n",
+		"  search  needs a token or key: add it to /cfg/servers/search.yaml as https://mini.getfusi.com/docs/logins/#tokens-and-api-keys shows\n",
 		"Already configured in mini: linear\n",
 		"Imported from your agents instead of the catalog: slack\n",
 	)

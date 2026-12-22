@@ -153,7 +153,7 @@ test("a server that can't start says why and what to fix, and keeps its header",
 test("a server that needs a token links to how to add one, in a new tab so this page keeps watching for it", async () => {
   renderApp({ name: "github", state: "needs_token", permissions: { new_tools: "enabled", tools: {} }, tools: [] });
   const help = await screen.findByRole("link", { name: "See how to add a token" });
-  expect(help.getAttribute("href")).toBe("https://mini.getfusi.com/docs/logins/");
+  expect(help.getAttribute("href")).toBe("https://mini.getfusi.com/docs/logins/#tokens-and-api-keys");
   expect(help.getAttribute("target")).toBe("_blank");
   expect(screen.queryByText(/mini login/)).toBeNull();
 });
