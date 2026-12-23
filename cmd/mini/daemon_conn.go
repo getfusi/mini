@@ -20,7 +20,7 @@ import (
 type daemonConnectParams struct {
 	invoke.DialParams
 	callFollows bool
-	direct      bool
+	noDaemon    bool
 }
 
 const lostMiniAnswer = "lost mini before it answered; the call may have run, so check before you repeat it"
@@ -54,7 +54,7 @@ func canUseDaemon(ctx context.Context, p daemonConnectParams) (string, bool, err
 	if ctx.Err() != nil {
 		return "", false, ctx.Err()
 	}
-	if p.direct || sc.UnsetEnv != nil || !sc.IsEnabled() || sc.SessionMode == config.SessionModePerSession ||
+	if p.noDaemon || sc.UnsetEnv != nil || !sc.IsEnabled() || sc.SessionMode == config.SessionModePerSession ||
 		daemon.CheckSocketPath(p.ConfigDir) != nil {
 		return "", false, nil //nolint:nilerr // connecting directly reports the error
 	}

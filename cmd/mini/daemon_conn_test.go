@@ -14,7 +14,7 @@ import (
 
 func TestCanUseDaemon_preservesIndependentExecutionAndTrust(t *testing.T) {
 	for _, p := range []daemonConnectParams{
-		{direct: true},
+		{noDaemon: true},
 		{DialParams: invoke.DialParams{Server: config.ServerConfig{SessionMode: config.SessionModePerSession}}},
 		{DialParams: invoke.DialParams{Server: config.ServerConfig{Enabled: new(false)}}},
 		{DialParams: invoke.DialParams{Server: config.ServerConfig{UnsetEnv: errors.New("missing"), AgentAdded: true}}},
@@ -38,9 +38,9 @@ func TestCanUseDaemon_preservesIndependentExecutionAndTrust(t *testing.T) {
 	}
 }
 
-func TestListDirectRequiresServer(t *testing.T) {
-	err := runList(listParams{Direct: true}, nil)
-	if err == nil || !strings.Contains(err.Error(), "--direct requires a server name") {
+func TestListNoDaemonRequiresServer(t *testing.T) {
+	err := runList(listParams{NoDaemon: true}, nil)
+	if err == nil || !strings.Contains(err.Error(), "--no-daemon requires a server name") {
 		t.Fatalf("missing server error = %v", err)
 	}
 }

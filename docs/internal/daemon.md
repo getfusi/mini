@@ -49,7 +49,7 @@ flowchart LR
   `/server/tools`, then dispatches once over `/server/call`; named `mini ls` requests only the tools.
   Both routes use the same admission checks as `/mcp`. Expanded connection settings and effective
   private-address policy must match. Projections, permissions and output remain local to the CLI.
-  `mini call --direct` and named `mini ls --direct` use the terminal's environment; shared commands inherit mini's environment.
+  `mini call --no-daemon` and named `mini ls --no-daemon` use the terminal's environment; shared commands inherit mini's environment.
   Plain `mini ls`, `mini test` and `mini status` keep their existing paths.
 
 A call prepares its folder connection before starting `tool_timeout`, using `handshake_timeout`

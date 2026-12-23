@@ -14,7 +14,7 @@ import (
 	"github.com/getfusi/mini/internal/testutil"
 )
 
-func TestIntegrationCLICall_runningMiniMatchesDirect(t *testing.T) {
+func TestIntegrationCLICall_runningMiniMatchesNoDaemon(t *testing.T) {
 	cfg := shortConfigDir(t)
 	fixtures := mockFixtureDir(
 		t,
@@ -32,15 +32,15 @@ func TestIntegrationCLICall_runningMiniMatchesDirect(t *testing.T) {
 		{"call", "svc", "fail_tool"},
 		{"call", "svc", "unknown"},
 	} {
-		assertSharedCallMatchesDirect(t, cfg, args)
+		assertSharedCallMatchesNoDaemon(t, cfg, args)
 	}
 }
 
-func assertSharedCallMatchesDirect(t *testing.T, cfg string, args []string) {
+func assertSharedCallMatchesNoDaemon(t *testing.T, cfg string, args []string) {
 	t.Helper()
 	out, stderr, code := runCLI(t, cfg, args...)
-	directArgs := append(append([]string{}, args...), "--direct")
-	wantOut, wantErr, wantCode := runCLI(t, cfg, directArgs...)
+	noDaemonArgs := append(append([]string{}, args...), "--no-daemon")
+	wantOut, wantErr, wantCode := runCLI(t, cfg, noDaemonArgs...)
 	if normalizeCallFile(out) != normalizeCallFile(wantOut) || stderr != wantErr || code != wantCode {
 		t.Fatalf("%v: shared (%s,%s,%d), direct (%s,%s,%d)", args, out, stderr, code, wantOut, wantErr, wantCode)
 	}
@@ -80,7 +80,7 @@ func TestIntegrationCLI_directStartsOwnProcess(t *testing.T) {
 		if got := string(testutil.ReadFile(t, starts)); got != before {
 			t.Fatalf("%v started a process through mini", args)
 		}
-		if _, stderr, code := runCLI(t, cfg, append(args, "--direct")...); code != 0 {
+		if _, stderr, code := runCLI(t, cfg, append(args, "--no-daemon")...); code != 0 {
 			t.Fatalf("direct %v: %d %s", args, code, stderr)
 		}
 		if got := string(testutil.ReadFile(t, starts)); got != before+"start\n" {
@@ -89,7 +89,7 @@ func TestIntegrationCLI_directStartsOwnProcess(t *testing.T) {
 	}
 }
 
-func TestIntegrationCLICall_runningMiniHTTPFailuresMatchDirect(t *testing.T) {
+func TestIntegrationCLICall_runningMiniHTTPFailuresMatchNoDaemon(t *testing.T) {
 	for _, mode := range []string{"down", "modern403"} {
 		t.Run(mode, func(t *testing.T) {
 			cfg := shortConfigDir(t)
@@ -104,7 +104,7 @@ func TestIntegrationCLICall_runningMiniHTTPFailuresMatchDirect(t *testing.T) {
 			if mode == "down" {
 				upstream.Close()
 			}
-			assertSharedCallMatchesDirect(t, cfg, []string{"call", "svc", "get_item"})
+			assertSharedCallMatchesNoDaemon(t, cfg, []string{"call", "svc", "get_item"})
 		})
 	}
 }

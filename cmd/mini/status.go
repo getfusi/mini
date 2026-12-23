@@ -22,7 +22,7 @@ import (
 const noServersConfigured = "no servers yet; run `mini init` to pick some from the catalog, or `mini add NAME --url URL`"
 
 func newLsCmd(opts *rootOptions) *cobra.Command {
-	var direct bool
+	var noDaemon bool
 	cmd := &cobra.Command{
 		Use:     "ls [SERVER] [TOOL]",
 		Aliases: []string{"list"},
@@ -32,13 +32,13 @@ func newLsCmd(opts *rootOptions) *cobra.Command {
 		Args:    usageArgs(cobra.MaximumNArgs(2)),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runList(listParams{
-				ConfigDir: opts.configDir, Out: cmd.OutOrStdout(), Direct: direct,
+				ConfigDir: opts.configDir, Out: cmd.OutOrStdout(), NoDaemon: noDaemon,
 			}, args)
 		},
 	}
 	cmd.Flags().BoolVar(
-		&direct, "direct", false,
-		"connect from this terminal, with its environment, instead of through the running mini",
+		&noDaemon, "no-daemon", false,
+		"connect to the server from this terminal, with its environment, instead of through the mini daemon",
 	)
 	return cmd
 }
@@ -55,8 +55,8 @@ func newStatusCmd(opts *rootOptions) *cobra.Command {
 
 func runList(p listParams, args []string) error {
 	if len(args) == 0 {
-		if p.Direct {
-			return usageErrf("--direct requires a server name")
+		if p.NoDaemon {
+			return usageErrf("--no-daemon requires a server name")
 		}
 		return listAllServers(p.ConfigDir, p.Out)
 	}

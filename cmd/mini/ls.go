@@ -63,7 +63,7 @@ type listParams struct {
 	ServerName string
 	ToolName   string
 	Out        io.Writer
-	Direct     bool
+	NoDaemon   bool
 }
 
 func listToolDetail(p listParams) error {
@@ -94,7 +94,7 @@ func fetchTools(p listParams) (listedTools, func(), error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	conn, toolList, err := openCommandConnection(
 		ctx,
-		daemonConnectParams{direct: p.Direct, DialParams: invoke.DialParams{
+		daemonConnectParams{noDaemon: p.NoDaemon, DialParams: invoke.DialParams{
 			Config: cfg, Server: *sc, ConfigDir: configDir, ProviderRegistry: newProviderRegistry(ctx),
 			Logger: textLogger(os.Stderr, slog.LevelError), Clock: clock.System(),
 		}},
