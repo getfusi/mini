@@ -232,13 +232,13 @@ func TestIntegrationDaemon_sessionIsolation(t *testing.T) {
 	}
 }
 
-func TestIntegrationDaemon_standaloneFlag(t *testing.T) {
+func TestIntegrationDaemon_noDaemonFlag(t *testing.T) {
 	t.Parallel()
 	dir := mockFixtureDir(t, map[string]string{"ping": `{"ok":true}`})
 	cfg := shortConfigDir(t)
 	writeFakeServer(t, cfg, fakeServerParams{ServerName: "svc", Fixtures: dir})
 
-	// No daemon running — --standalone should work without trying to start one.
+	// No daemon running — --no-daemon should work without trying to start one.
 	client := startServer(t, cfg)
 	if e := client.execResult("svc", "ping", nil); e.IsError {
 		t.Errorf("standalone mode: expected ok=true, got: %+v", e)

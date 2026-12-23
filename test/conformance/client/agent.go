@@ -43,7 +43,7 @@ type metaOnlyParams struct {
 
 func openAgent(mini miniCLI) (*agentDriver, error) {
 	ctx, cancel := context.WithCancel(mini.ctx)
-	command := miniCommand(ctx, mini.bin, "--config", mini.configDir, "connect", "--standalone")
+	command := miniCommand(ctx, mini.bin, "--config", mini.configDir, "connect", "--no-daemon")
 	input, err := command.StdinPipe()
 	if err != nil {
 		cancel()

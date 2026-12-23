@@ -108,7 +108,7 @@ func TestIntegrationCLI_connect_badConfigServesOnDefaults(t *testing.T) {
 	settings := filepath.Join(cfg, "config.yaml")
 	testutil.WriteFile(t, settings, "not: valid: yaml: :::")
 
-	_, stderr, code := run(runParams{T: t, Bin: bin, ConfigDir: cfg, Args: []string{"connect", "--standalone"}})
+	_, stderr, code := run(runParams{T: t, Bin: bin, ConfigDir: cfg, Args: []string{"connect", "--no-daemon"}})
 
 	if code != 0 {
 		t.Errorf("connect with a broken config.yaml exited %d, want 0 so agents keep their servers\n%s", code, stderr)
