@@ -184,7 +184,8 @@ func (s *Server) waitForFirstConnect(ctx context.Context, u *upstreamServer) {
 	for waited := false; ; waited = true {
 		// Two connects at once would both renew a login that is due.
 		changed, now := s.startupChanged.wait(), s.clock.Now()
-		if !u.isFirstConnecting(now) && !(waited && u.isFinishingConnect(now)) {
+		connecting := u.isFirstConnecting(now) || waited && u.isFinishingConnect(now)
+		if !connecting {
 			return
 		}
 		windowEnd := s.clock.NewTimer(u.windowEnd().Sub(now))
