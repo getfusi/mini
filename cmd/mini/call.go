@@ -237,8 +237,8 @@ func (cc callContext) dialParams(providers *provider.Registry) invoke.DialParams
 }
 
 func dialCall(ctx context.Context, cc callContext, providers *provider.Registry) (transport.Connection, error) {
-	conn, _, err := openCLIConnection(ctx, daemonConnectParams{
-		DialParams: cc.dialParams(providers), startServer: true, noDaemon: cc.flags.noDaemon,
+	conn, err := openForCall(ctx, daemonConnectParams{
+		DialParams: cc.dialParams(providers), noDaemon: cc.flags.noDaemon,
 	})
 	return conn, cc.explainLogin(err)
 }

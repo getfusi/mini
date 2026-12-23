@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 
 	"github.com/getfusi/mini/internal/config"
@@ -58,7 +59,7 @@ func normalizeCallFile(out string) string {
 	return string(raw)
 }
 
-func TestIntegrationCLICall_throughMiniRunsTheServerInTheCallersFolder(t *testing.T) {
+func TestIntegrationCLICall_throughMiniRunsTheServerInTheCallersFolderAndKeepsIt(t *testing.T) {
 	cfg, folder := shortConfigDir(t), t.TempDir()
 	server := callLoggingServer(t)
 	configtest.WriteServer(t, cfg, server)
@@ -67,7 +68,7 @@ func TestIntegrationCLICall_throughMiniRunsTheServerInTheCallersFolder(t *testin
 		t.Fatalf("call from another folder: %d %s", code, stderr)
 	}
 	requireCallsServedIn(t, folder, 1)
-	waitForProcesses(t, server, 2) // mini keeps the main process and the folder's; a direct call's would be gone
+	waitForProcesses(t, server, 2)
 }
 
 func TestIntegrationCLI_directStartsOwnProcess(t *testing.T) {
@@ -102,22 +103,54 @@ func TestIntegrationCLI_directStartsOwnProcess(t *testing.T) {
 }
 
 func TestIntegrationCLICall_runningMiniHTTPFailuresMatchNoDaemon(t *testing.T) {
-	for _, mode := range []string{"down", "modern403"} {
-		t.Run(mode, func(t *testing.T) {
+	call, ls := []string{"call", "svc", "get_item"}, []string{"ls", "svc"}
+	for name, tc := range map[string]struct {
+		mode string
+		args []string
+	}{
+		"call, down": {"down", call}, "ls, down": {"down", ls}, "call, modern403": {"modern403", call},
+	} {
+		t.Run(name, func(t *testing.T) {
 			cfg := shortConfigDir(t)
 			upstream := newFakeHTTPMCP(t, nil).srv
-			if mode == "modern403" {
+			if tc.mode == "modern403" {
 				upstream.Close()
 				upstream = modernRefusingServer(t)
 			}
 			configtest.WriteConfig(t, cfg, &config.Config{DisableLoginBrowserOpen: true})
 			writeHTTPServer(t, cfg, httpServerParams{ServerName: "svc", URL: upstream.URL})
 			startDaemon(t, cfg)
-			if mode == "down" {
+			if tc.mode == "down" {
 				upstream.Close()
 			}
-			assertSharedCallMatchesNoDaemon(t, cfg, []string{"call", "svc", "get_item"})
+			assertSharedCallMatchesNoDaemon(t, cfg, tc.args)
 		})
+	}
+}
+
+func TestIntegrationCLI_aToolAddedAfterMiniConnected_matchesNoDaemon(t *testing.T) {
+	var added atomic.Bool
+	upstream := mcptest.NewHTTP(t, mcptest.Upstream{Methods: map[string]mcptest.Method{
+		"tools/list": func(mcptest.Request) mcptest.Reply {
+			tools := []mcptest.Tool{{Name: "get_item", InputSchema: json.RawMessage(`{"type":"object"}`)}}
+			if added.Load() {
+				tools = append(tools, mcptest.Tool{Name: "new_tool", InputSchema: json.RawMessage(`{"type":"object"}`)})
+			}
+			return mcptest.Reply{Result: map[string]any{"tools": tools}}
+		},
+		"tools/call": func(mcptest.Request) mcptest.Reply {
+			return mcptest.Reply{Error: &mcptest.Error{Code: -32602, Message: "bad arguments"}}
+		},
+	}})
+	cfg := shortConfigDir(t)
+	configtest.WriteConfig(t, cfg, &config.Config{DisableLoginBrowserOpen: true})
+	writeHTTPServer(t, cfg, httpServerParams{ServerName: "svc", URL: upstream.URL})
+	startDaemon(t, cfg)
+	added.Store(true)
+	for _, args := range [][]string{
+		{"ls", "svc"}, {"ls", "svc", "new_tool"}, {"call", "svc", "new_tool"}, {"call", "svc", "missing"},
+	} {
+		assertSharedCallMatchesNoDaemon(t, cfg, args)
 	}
 }
 

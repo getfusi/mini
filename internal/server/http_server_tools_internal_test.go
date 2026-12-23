@@ -4,7 +4,9 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -17,36 +19,82 @@ import (
 	"github.com/getfusi/mini/internal/transport"
 )
 
-func TestCLIListing_doesNotStartAFolderProcess(t *testing.T) {
-	f := newCLIFixture(t)
-	f.failOnStart(t)
-	if w := f.post(t.Context(), daemon.ServerToolsPath); w.Code != 200 {
-		t.Fatal(w.Code, w.Body)
+func (f cliFixture) listedTools(t *testing.T) string {
+	t.Helper()
+	w := f.post(t.Context(), daemon.ServerToolsPath)
+	var tools []transport.ToolDefinition
+	if err := json.Unmarshal(w.Body.Bytes(), &tools); w.Code != 200 || err != nil {
+		t.Fatalf("listing = %d %s", w.Code, w.Body)
+	}
+	names := make([]string, len(tools))
+	for i, tool := range tools {
+		names[i] = tool.Name
+	}
+	return strings.Join(names, " ")
+}
+
+func connWithTool(name string) *transport.FakeConnection {
+	return &transport.FakeConnection{Tools: []transport.ToolDefinition{{Name: name}}}
+}
+
+func TestCLIListing_withNoRunningFolderProcess_asksTheMainOneAndStartsNothing(t *testing.T) {
+	for name, folderConn := range map[string]transport.Connection{"none": nil, "exited": &closedCLIConn{}} {
+		t.Run(name, func(t *testing.T) {
+			f := newCLIFixture(t)
+			f.failOnStart(t)
+			f.u.conn = connWithTool("main_tool")
+			if folderConn != nil {
+				owner, end := f.srv.acquireFolder(f.folder)
+				defer end()
+				owner.SetConn(f.u, folderConn)
+			}
+			if got := f.listedTools(t); got != "main_tool" {
+				t.Fatalf("listed %q, want the main process's tool", got)
+			}
+		})
 	}
 }
 
-func TestCLIListing_afterItsListExpires_asksTheServerAgain(t *testing.T) {
-	s, fc := newToolListTestServer(t)
-	c := newToolListConnection("svc", func(_ context.Context, n int32) (transport.ToolList, error) {
-		return toolListNamed(oldThenNew(n), transport.FreshUntil(fc.Now().Add(time.Second))), nil
-	})
-	addToolListConnection(t, s, c)
-	u := s.upstreams.get("svc")
-	hash, err := u.savedSettings().ConnectionHash(false)
-	if err != nil {
-		t.Fatal(err)
+func TestCLIListing_asksTheRunningFolderProcess(t *testing.T) {
+	f := newCLIFixture(t)
+	f.failOnStart(t)
+	f.u.conn = connWithTool("main_tool")
+	owner, end := f.srv.acquireFolder(f.folder)
+	defer end()
+	owner.SetConn(f.u, connWithTool("folder_tool"))
+	if got := f.listedTools(t); got != "folder_tool" {
+		t.Fatalf("listed %q, want the tool of the process that serves this folder", got)
 	}
-	f := cliFixture{
-		srv: s, u: u,
-		req: daemon.ServerToolRequest{Server: "svc", SettingsHash: hash}, folder: t.TempDir(),
-	}
-	fc.Advance(time.Second)
+}
 
+func TestCLIListing_onALostConnection_reportsItAndReconnects(t *testing.T) {
+	f := newCLIFixture(t)
+	f.folder = ""
+	f.u.conn = &transport.FakeConnection{Err: &transport.ConnectionError{Err: io.ErrUnexpectedEOF}}
 	w := f.post(t.Context(), daemon.ServerToolsPath)
-
-	if got := w.Body.String(); w.Code != 200 || !strings.Contains(got, `"new"`) || strings.Contains(got, `"old"`) {
-		t.Fatalf("listing after expiry = %d %s, want only the server's new tool", w.Code, got)
+	if w.Code != 422 || !strings.Contains(w.Body.String(), "list tools from svc: unexpected EOF") {
+		t.Fatalf("listing = %d %s, want the failure", w.Code, w.Body)
 	}
+	if !f.u.isOpenLoopRunning() {
+		t.Error("the lost connection wasn't reconnected, so every later listing fails too")
+	}
+}
+
+func TestCLIListing_aServerThatNeverAnswersStopsAtHandshakeTimeout(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newCLIFixtureFor(t, config.ServerConfig{Name: "svc", Command: "svc", HandshakeTimeout: "7s"})
+		f.folder = ""
+		f.u.conn = newToolListConnection("svc", func(ctx context.Context, _ int32) (transport.ToolList, error) {
+			<-ctx.Done()
+			return transport.ToolList{}, ctx.Err()
+		})
+		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+		defer cancel()
+		w := f.post(ctx, daemon.ServerToolsPath)
+		if w.Code != 422 || !strings.Contains(w.Body.String(), "handshake_timeout (7s)") {
+			t.Fatalf("listing = %d %s, want it stopped by handshake_timeout", w.Code, w.Body)
+		}
+	})
 }
 
 func TestCLICalls_startOnce(t *testing.T) { synctest.Test(t, cliStartsOnce) }
@@ -56,7 +104,6 @@ func cliStartsOnce(t *testing.T) {
 	entered, release := make(chan struct{}), make(chan struct{})
 	var starts atomic.Int32
 	f.u.open = heldCLIStart(entered, release, &starts)
-	f.req.StartServer = true
 	first := f.backgroundPrepare(t)
 	testutil.WaitForReceive(t, entered, "folder startup")
 	second := f.backgroundPrepare(t)
@@ -74,8 +121,7 @@ func cliStartsOnce(t *testing.T) {
 
 func TestCLIStartupFailure_neverFallsBack(t *testing.T) {
 	f := newCLIFixture(t)
-	f.req.StartServer = true
-	w := f.post(t.Context(), daemon.ServerToolsPath)
+	w := f.post(t.Context(), daemon.ServerPreparePath)
 	if w.Code != 422 || !strings.Contains(w.Body.String(), "start failed") || f.u.calls.Load() != 0 {
 		t.Fatalf("prepare = %d %s", w.Code, w.Body)
 	}
@@ -84,7 +130,7 @@ func TestCLIStartupFailure_neverFallsBack(t *testing.T) {
 func (f cliFixture) backgroundPrepare(t *testing.T) <-chan error {
 	t.Helper()
 	return testutil.RunInBackground(func() error {
-		w := f.post(t.Context(), daemon.ServerToolsPath)
+		w := f.post(t.Context(), daemon.ServerPreparePath)
 		if w.Code != 200 {
 			return errors.New(w.Body.String())
 		}
@@ -129,10 +175,9 @@ func TestCLIPreparation_aStartThatNeverEndsStopsAtTheTimeLimit(t *testing.T) {
 			Name: "svc", Command: "svc", HandshakeTimeout: "0", ToolTimeout: "7s",
 		})
 		f.u.open = heldCLIStart(make(chan struct{}), nil, new(atomic.Int32))
-		f.req.StartServer = true
 		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 		defer cancel()
-		w := f.post(ctx, daemon.ServerToolsPath)
+		w := f.post(ctx, daemon.ServerPreparePath)
 		if w.Code != 422 || !strings.Contains(w.Body.String(), "svc didn't start within tool_timeout (7s)") {
 			t.Fatalf("prepare = %d %s, want it stopped by tool_timeout", w.Code, w.Body)
 		}
@@ -143,7 +188,7 @@ func TestCLIPreparation_declinesAPerSessionServer(t *testing.T) {
 	f := newCLIFixtureFor(t, config.ServerConfig{
 		Name: "svc", Command: "svc", SessionMode: config.SessionModePerSession,
 	})
-	if w := f.post(t.Context(), daemon.ServerToolsPath); w.Code != 409 {
+	if w := f.post(t.Context(), daemon.ServerPreparePath); w.Code != 409 {
 		t.Fatalf("prepare = %d, want 409: a terminal has no session to run the server in", w.Code)
 	}
 }
@@ -163,8 +208,8 @@ func TestCLIPreparation_aFolderMiniMayNotOpenDeclinesOnlyServersThatRunInIt(t *t
 		t.Run(name, func(t *testing.T) {
 			f := newCLIFixtureFor(t, tc.server)
 			f.failOnStart(t)
-			f.folder, f.req.StartServer = folder, true
-			if w := f.post(t.Context(), daemon.ServerToolsPath); w.Code != tc.want {
+			f.folder = folder
+			if w := f.post(t.Context(), daemon.ServerPreparePath); w.Code != tc.want {
 				t.Fatalf("prepare = %d %s, want %d", w.Code, w.Body, tc.want)
 			}
 		})
@@ -184,7 +229,7 @@ func TestCLIPreparation_declinesAtOnceWhenTheConnectingServerHasOtherSettings(t 
 		f.startFirstConnect()
 		f.req.SettingsHash = "edited"
 		start := time.Now()
-		if w := f.post(t.Context(), daemon.ServerToolsPath); w.Code != 409 || time.Since(start) != 0 {
+		if w := f.post(t.Context(), daemon.ServerPreparePath); w.Code != 409 || time.Since(start) != 0 {
 			t.Fatalf("prepare = %d after %s, want 409 without waiting", w.Code, time.Since(start))
 		}
 	})
@@ -207,6 +252,7 @@ func TestCLIPreparation_declinesAsSoonAsTheConnectingServerIsRemoved(t *testing.
 func TestCLIPreparation_waitsUntilTheFirstConnectHasFinished(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newCLIFixture(t)
+		f.folder = ""
 		f.startFirstConnect()
 		prepared := f.backgroundPrepare(t)
 		synctest.Wait()

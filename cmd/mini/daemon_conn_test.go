@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/getfusi/mini/internal/clock"
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/daemon"
 	"github.com/getfusi/mini/internal/invoke"
@@ -83,7 +84,7 @@ func TestConnectThroughDaemon_settingsHashFollowsThePrivateAddressPolicy(t *test
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = connectThroughDaemon(t.Context(), daemonConnectParams{
+		_, _, err = openAndListTools(t.Context(), daemonConnectParams{
 			DialParams: invoke.DialParams{Config: cfg, ConfigDir: configDir, Server: server},
 		})
 		if err != nil || sent.SettingsHash != want {
@@ -93,13 +94,12 @@ func TestConnectThroughDaemon_settingsHashFollowsThePrivateAddressPolicy(t *test
 	}
 }
 
-func TestOpenCLIConnection_aStartThatFailsInMiniIsReportedNotRetriedDirectly(t *testing.T) {
+func TestOpenForCall_aStartThatFailsInMiniIsReportedNotRetriedDirectly(t *testing.T) {
 	configDir := startFakeMini(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusUnprocessableEntity)
 		w.Write([]byte(`{"message":"svc printed a stack trace and exited"}`))
 	})
-	_, _, err := openCLIConnection(t.Context(), daemonConnectParams{
-		startServer: true,
+	_, err := openForCall(t.Context(), daemonConnectParams{
 		DialParams: invoke.DialParams{
 			Config: config.DefaultConfig(), ConfigDir: configDir,
 			Server: config.ServerConfig{Name: "svc", Command: "/nonexistent/svc-mcp"},
@@ -113,16 +113,19 @@ func TestOpenCLIConnection_aStartThatFailsInMiniIsReportedNotRetriedDirectly(t *
 type cliMock struct {
 	t     *testing.T
 	mode  string
+	tools string
 	calls atomic.Int32
 }
 
 func (m *cliMock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path == daemon.ServerToolsPath {
-		if m.mode == "old" {
-			w.WriteHeader(404)
-			return
-		}
-		w.Write([]byte(`[]`))
+	switch {
+	case r.URL.Path == daemon.ServerPreparePath && m.mode == "old":
+		w.WriteHeader(404)
+		return
+	case r.URL.Path == daemon.ServerPreparePath:
+		return
+	case r.URL.Path == daemon.ServerToolsPath:
+		m.answerListing(w)
 		return
 	}
 	m.calls.Add(1)
@@ -143,6 +146,15 @@ func (m *cliMock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func (m *cliMock) answerListing(w http.ResponseWriter) {
+	if m.tools == "" {
+		w.WriteHeader(422)
+		w.Write([]byte(`{"message":"listing failed"}`))
+		return
+	}
+	w.Write([]byte(m.tools))
+}
+
 func dropCLIAnswer(w http.ResponseWriter) {
 	h, ok := w.(http.Hijacker)
 	if !ok {
@@ -159,7 +171,7 @@ func TestDaemonConn_commitsOnceAndClassifiesLostAnswers(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			mock := &cliMock{t: t, mode: mode}
 			conn := &daemonConn{socket: daemon.SocketPath(startFakeMini(t, mock.ServeHTTP))}
-			err := conn.prepare(t.Context())
+			_, err := conn.ask(t.Context(), daemon.ServerPreparePath)
 			if mode == "old" {
 				if !errors.Is(err, errConnectDirectly) || mock.calls.Load() != 0 {
 					t.Fatal("old mini didn't decline", err)
@@ -201,6 +213,35 @@ func (m *cliMock) checkAnswer(raw json.RawMessage, err error) {
 		testutil.ErrorContains(
 			t, err, "lost mini before it answered; the call may have run, so check before you repeat it",
 		)
+	}
+}
+
+func TestCallTool_aRejectedCallThroughMini_saysNoSuchToolOnlyWhenTheServerLacksIt(t *testing.T) {
+	const noTool = "mini: svc has no tool op; `mini ls svc` lists its tools\n"
+	for name, tc := range map[string]struct{ tools, want string }{
+		"the server has it":   {tools: `[{"name":"op"}]`},
+		"the server lacks it": {tools: `[{"name":"other"}]`, want: noTool},
+		"the listing fails":   {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			mock := &cliMock{t: t, mode: "rejected", tools: tc.tools}
+			configDir := startFakeMini(t, mock.ServeHTTP)
+			conn := &daemonConn{socket: daemon.SocketPath(configDir)}
+			var err error
+			stderr := testutil.CaptureStderr(t, func() {
+				err = callTool(t.Context(), conn, callContext{
+					cfg: config.DefaultConfig(), sc: &config.ServerConfig{Name: "svc"}, configDir: configDir,
+					serverName: "svc", toolName: "op", params: map[string]any{"id": json.Number("9007199254740993")},
+					clock: clock.System(),
+				})
+			})
+			if stderr != tc.want {
+				t.Errorf("stderr = %q, want %q", stderr, tc.want)
+			}
+			if err == nil || err.Error() != "unknown tool" || mock.calls.Load() != 1 {
+				t.Errorf("error = %v after %d calls, want the call's own error after one", err, mock.calls.Load())
+			}
+		})
 	}
 }
 

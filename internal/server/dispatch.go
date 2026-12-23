@@ -92,23 +92,27 @@ func (s *Server) callOwned(ctx context.Context, p dispatchParams) (json.RawMessa
 
 type connCall struct {
 	upstream  *upstreamServer
-	connOwner *Session // nil means the server's main connection
+	connOwner *Session
 	conn      transport.Connection
 	call      transport.ToolCallParams
 }
 
 func (s *Server) callThenRecover(ctx context.Context, c connCall) (json.RawMessage, error) {
 	raw, err := c.upstream.callTool(ctx, c.conn, c.call)
+	s.recoverConn(c, err)
+	return raw, err
+}
+
+func (s *Server) recoverConn(c connCall, err error) {
 	if !needsReconnect(err) {
-		return raw, err
+		return
 	}
 	if c.connOwner == nil {
 		s.reconnect(c.upstream)
-		return raw, err
+		return
 	}
 	s.logger.Warn("closing a failed connection", "server", c.upstream.cfg.Name, "err", err)
 	c.connOwner.ForgetAndCloseConn(c.upstream, c.conn)
-	return raw, err
 }
 
 func (s *Server) getOrDialSessionConn(

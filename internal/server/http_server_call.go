@@ -2,7 +2,6 @@ package server
 
 import (
 	"cmp"
-	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -14,8 +13,8 @@ import (
 	"github.com/getfusi/mini/internal/transport"
 )
 
-func (s *Server) serveCLITools(w http.ResponseWriter, r *http.Request) {
-	req, u, ok := s.readCLIRequest(w, r)
+func (s *Server) serveCLIPrepare(w http.ResponseWriter, r *http.Request) {
+	_, u, ok := s.readCLIRequest(w, r)
 	if !ok {
 		return
 	}
@@ -24,24 +23,47 @@ func (s *Server) serveCLITools(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer release()
-	if !req.StartServer {
-		s.awaitFreshListing(r.Context(), u)
-	} else if owner != nil {
-		if err := s.startServerFor(r.Context(), u, owner); err != nil {
-			s.writeCLICallError(w, s.cliCallError(u, err))
-			return
-		}
+	if owner == nil {
+		return
 	}
-	u.mu.RLock()
-	tools := u.toolDefs
-	u.mu.RUnlock()
-	json.NewEncoder(w).Encode(tools) //nolint:errcheck // A failed write has no fallback.
+	if err := s.startServerFor(r.Context(), u, owner); err != nil {
+		s.writeCLICallError(w, s.cliCallError(u, err))
+	}
 }
 
-func (s *Server) awaitFreshListing(ctx context.Context, u *upstreamServer) {
-	wait, cancel := context.WithTimeout(ctx, discoveryWait)
-	defer cancel()
-	s.awaitFreshToolLists(wait, []*upstreamServer{u})
+func (s *Server) serveCLITools(w http.ResponseWriter, r *http.Request) {
+	_, u, ok := s.readCLIRequest(w, r)
+	if !ok {
+		return
+	}
+	owner, release, ok := s.folderOwnerForCLI(w, r, u)
+	if !ok {
+		return
+	}
+	defer release()
+	c := runningConn(u, owner)
+	if c.conn == nil {
+		http.Error(w, "not connected", http.StatusConflict)
+		return
+	}
+	list, err := invoke.ListToolsOrExplain(r.Context(), c.conn, invoke.DialParams{
+		Logger: s.logger, Config: s.cfg, Server: u.cfg, ConfigDir: s.configDir,
+	})
+	if err != nil {
+		s.recoverConn(c, err)
+		s.writeCLICallError(w, s.cliCallError(u, err))
+		return
+	}
+	json.NewEncoder(w).Encode(list.Tools) //nolint:errcheck // A failed write has no fallback.
+}
+
+func runningConn(u *upstreamServer, owner *Session) connCall {
+	if owner != nil {
+		if conn := owner.Conn(u); conn != nil && !closedConnection(conn) {
+			return connCall{upstream: u, connOwner: owner, conn: conn}
+		}
+	}
+	return connCall{upstream: u, conn: u.currentConn()}
 }
 
 func (s *Server) serveCLICall(w http.ResponseWriter, r *http.Request) {
@@ -127,7 +149,7 @@ func (s *Server) findRequestedServer(
 	req daemon.ServerToolRequest,
 ) (*upstreamServer, bool) {
 	if u := s.upstreams.get(req.Server); u != nil {
-		if r.URL.Path == daemon.ServerToolsPath && s.hasSettings(u, req.SettingsHash) {
+		if r.URL.Path != daemon.ServerCallPath && s.hasSettings(u, req.SettingsHash) {
 			s.waitForFirstConnect(r.Context(), u)
 		}
 		s.reconnectIfClosed(u)

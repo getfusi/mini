@@ -92,7 +92,7 @@ func fetchTools(p listParams) (listedTools, func(), error) {
 		return listedTools{}, nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	conn, toolList, err := openCLIConnection(
+	conn, toolList, err := openAndListTools(
 		ctx,
 		daemonConnectParams{noDaemon: p.NoDaemon, DialParams: invoke.DialParams{
 			Config: cfg, Server: *sc, ConfigDir: configDir, ProviderRegistry: newProviderRegistry(ctx),

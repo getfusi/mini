@@ -68,8 +68,7 @@ func (f cliFixture) post(ctx context.Context, path string) *httptest.ResponseRec
 
 func (f cliFixture) prepare(t *testing.T) {
 	t.Helper()
-	f.req.StartServer = true
-	if w := f.post(t.Context(), daemon.ServerToolsPath); w.Code != 200 {
+	if w := f.post(t.Context(), daemon.ServerPreparePath); w.Code != 200 {
 		t.Fatalf("prepare = %d: %s", w.Code, w.Body)
 	}
 }
