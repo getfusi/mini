@@ -147,7 +147,7 @@ func TestIntegrationCLICall_toolTimeoutEndsASlowCall(t *testing.T) {
 	cfg := writeSlowGetItemServer(t, "300ms")
 	_, stderr, code := runCLI(t, cfg, "call", "svc", "get_item")
 	want := "mini: svc's get_item didn't finish within tool_timeout (300ms); raise tool_timeout in " +
-		config.ServerPath(cfg, "svc") + " to allow longer\n"
+		config.ServerPath(cfg, "svc") + " to allow longer; the tool may still finish, so check before you repeat it\n"
 	if code != 1 || stderr != want {
 		t.Fatalf(
 			"mini call on a 1.5s tool with tool_timeout 300ms: exit %d, stderr %q; want exit 1, %q",

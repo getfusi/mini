@@ -89,13 +89,20 @@ func fetchTools(configDir, serverName string) (listedTools, func(), error) {
 		return listedTools{}, nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	conn, toolList, err := invoke.Open(ctx, invoke.OpenParams{DialParams: invoke.DialParams{
-		Config: cfg, Server: *sc, ConfigDir: configDir, ProviderRegistry: newProviderRegistry(ctx),
-		Logger: textLogger(os.Stderr, slog.LevelError), Clock: clock.System(),
-	}})
+	conn, toolList, err := openCommandConnection(
+		ctx,
+		daemonConnectParams{configDir: configDir, cfg: cfg, sc: *sc},
+		invoke.DialParams{
+			Config: cfg, Server: *sc, ConfigDir: configDir, ProviderRegistry: newProviderRegistry(ctx),
+			Logger: textLogger(os.Stderr, slog.LevelError), Clock: clock.System(),
+		},
+	)
 	if err != nil {
 		cancel()
-		return listedTools{}, nil, cmp.Or(loginRemedy(loginRemedyParams{configDir: configDir, server: *sc}, err), err)
+		return listedTools{}, nil, cmp.Or(
+			invoke.LoginRemedy(invoke.LoginRemedyParams{ConfigDir: configDir, Server: *sc}, err),
+			err,
+		)
 	}
 	cleanup := func() {
 		cancel()

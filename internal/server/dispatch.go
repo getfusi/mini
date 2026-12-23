@@ -107,7 +107,7 @@ func (s *Server) getOrDialSessionConn(
 		return nil, err
 	}
 	defer unlock()
-	if conn := session.Conn(upstream); conn != nil {
+	if conn := reusableSessionConn(upstream, session); conn != nil {
 		return conn, nil
 	}
 	conn, err := s.openSessionConn(ctx, upstream, session)
@@ -158,4 +158,18 @@ func refuseIfRetiredWhileDialing(
 	session.ForgetAndCloseConn(upstream, conn)
 	session.deleteDialLock(upstream)
 	return nil, fmt.Errorf("server %q was reconfigured or removed while connecting; try again", upstream.cfg.Name)
+}
+
+func closedConnection(conn transport.Connection) bool {
+	c, ok := conn.(interface{ IsClosed() bool })
+	return ok && c.IsClosed()
+}
+
+func reusableSessionConn(upstream *upstreamServer, session *Session) transport.Connection {
+	conn := session.Conn(upstream)
+	if conn != nil && closedConnection(conn) {
+		session.ForgetAndCloseConn(upstream, conn)
+		return nil
+	}
+	return conn
 }

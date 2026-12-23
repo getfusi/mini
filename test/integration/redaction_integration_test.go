@@ -135,6 +135,7 @@ func checkToolCallFailureShowsNoCredentials(t *testing.T, mode config.SessionMod
 	toolError, _ := agent.execToolAllowError("svc", "get_item", nil)
 	out.add("tool_error", toolError)
 	out.add("config page call", tryToolOnConfigPage(t, out.cfg))
+	out.cli("call", "svc", "get_item")
 	out.add("config status", configStatus(agent))
 	out.cli("status")
 

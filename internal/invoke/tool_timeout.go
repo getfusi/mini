@@ -66,8 +66,11 @@ func (e *toolTimeoutError) Error() string {
 	name := e.call.Server.Name
 	limit := cmp.Or(e.call.Server.ToolTimeout, e.limit.String())
 	return fmt.Sprintf(
-		"%s's %s didn't finish within tool_timeout (%s); raise tool_timeout in %s to allow longer",
-		name, e.call.Tool, limit, config.ServerPath(e.call.ConfigDir, name),
+		"%s's %s didn't finish within tool_timeout (%s); raise tool_timeout in %s to allow longer; the tool may still finish, so check before you repeat it",
+		name,
+		e.call.Tool,
+		limit,
+		config.ServerPath(e.call.ConfigDir, name),
 	)
 }
 

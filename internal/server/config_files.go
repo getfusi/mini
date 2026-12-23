@@ -3,7 +3,6 @@ package server
 import (
 	"maps"
 	"os"
-	"reflect"
 	"slices"
 	"sync"
 	"time"
@@ -296,11 +295,5 @@ func (u *upstreamServer) savedSettings() config.ServerConfig {
 }
 
 func sameSettings(a, b config.ServerConfig) bool {
-	for _, sc := range []*config.ServerConfig{&a, &b} {
-		// these apply without a reconnect, and UnsetEnv only explains a failure
-		sc.Projections, sc.ProjectionsErr, sc.UnsetEnv, sc.Enabled, sc.Permissions = nil, nil, nil, nil, nil
-	}
-	// Fields added later compare too: a needless reconnect costs seconds, a missed edit leaves old
-	// settings running.
-	return reflect.DeepEqual(a, b)
+	return config.SameConnectionSettings(a, b)
 }

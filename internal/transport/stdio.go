@@ -259,3 +259,5 @@ func describeEnd(waitErr error) string {
 	}
 	return fmt.Sprintf("exited (%s)", waitErr)
 }
+
+func (c *StdioConnection) IsClosed() bool { return c.isClosed() }

@@ -18,6 +18,7 @@ import (
 
 	"github.com/getfusi/mini/internal/clock"
 	"github.com/getfusi/mini/internal/config"
+	"github.com/getfusi/mini/internal/daemon"
 	"github.com/getfusi/mini/internal/testutil"
 	"github.com/getfusi/mini/internal/transport"
 )
@@ -410,6 +411,11 @@ func TestDispatch_permissionDeniedFolderUsesNoFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.Chmod(folder, 0o700) })
+	f := newTerminalFixture(t)
+	f.folder = folder
+	if w := f.post(t.Context(), daemon.ServerToolsPath); w.Code != 409 || f.u.calls.Load() != 0 {
+		t.Fatalf("terminal used forbidden folder: %d", w.Code)
+	}
 	for _, mode := range []config.SessionMode{"", config.SessionModePerSession} {
 		t.Run(string(mode), func(t *testing.T) { checkDeniedFolder(t, folder, mode) })
 	}

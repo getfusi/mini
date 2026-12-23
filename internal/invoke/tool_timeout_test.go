@@ -67,7 +67,7 @@ func TestInvokeRaw_namesToolTimeoutWhenTheCallRunsOut(t *testing.T) {
 		ConfigDir: "/cfg",
 		Tool:      "op",
 	})
-	want := "svc's op didn't finish within tool_timeout (0.05s); raise tool_timeout in /cfg/servers/svc.yaml to allow longer"
+	want := "svc's op didn't finish within tool_timeout (0.05s); raise tool_timeout in /cfg/servers/svc.yaml to allow longer; the tool may still finish, so check before you repeat it"
 	if err == nil || err.Error() != want || !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("InvokeRaw error = %v, want %q", err, want)
 	}

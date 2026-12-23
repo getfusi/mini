@@ -9,6 +9,8 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/getfusi/mini/internal/invoke"
+
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/ops"
 	"github.com/getfusi/mini/internal/transport"
@@ -82,7 +84,7 @@ func connectionState(sc config.ServerConfig, err error) string {
 		return "needs-token"
 	case errors.Is(err, transport.ErrReauthRequired):
 		return "needs-login"
-	case errors.As(err, &unauthorized) && sendsOwnCredential(sc):
+	case errors.As(err, &unauthorized) && invoke.SendsOwnCredential(sc):
 		return "token-refused"
 	case errors.As(err, &unauthorized):
 		return "needs-login"

@@ -67,6 +67,7 @@ echo '{"repoName": "facebook/react"}' | mini call deepwiki read_wiki_structure -
 
 | Flag | Description |
 |---|---|
+| `--direct` | connect from this terminal, with its environment, instead of through the running mini |
 | `-j, --json` | JSON output (projected envelope, default) |
 | `-t, --toon` | TOON format (token-oriented object notation) |
 | `-r, --raw` | raw upstream response, no projection |

@@ -121,8 +121,8 @@ func probeWith(cfg *config.Config, configDir string, providers *provider.Registr
 		tools, err := invoke.Probe(ctx, invoke.ProbeParams{
 			Config: cfg, ConfigDir: configDir, Server: sc, ProviderRegistry: providers,
 		})
-		remedy := loginRemedy(
-			loginRemedyParams{configDir: configDir, server: sc, commandEndedBy: context.Cause(ctx)},
+		remedy := invoke.LoginRemedy(
+			invoke.LoginRemedyParams{ConfigDir: configDir, Server: sc, CommandEndedBy: context.Cause(ctx)},
 			err,
 		)
 		return tools, cmp.Or(remedy, err)
@@ -172,7 +172,7 @@ func printBrokenServerRows(w io.Writer, broken []config.SourceError) error {
 			"%s\t%s\terror: %s\t-\n",
 			se.ServerName,
 			unknownTransport,
-			singleLine(se.Err),
+			invoke.SingleLine(se.Err),
 		); err != nil {
 			return fmt.Errorf("write broken server row: %w", err)
 		}
@@ -208,7 +208,7 @@ func projectionsRemedy(se config.SourceError) string {
 	if se.Line > 0 {
 		place = fmt.Sprintf("on line %d of", se.Line)
 	}
-	return singleLine(fmt.Errorf("trimming rules have a mistake; fix %s %s %s (to see why, run `mini test`)",
+	return invoke.SingleLine(fmt.Errorf("trimming rules have a mistake; fix %s %s %s (to see why, run `mini test`)",
 		fix, place, filepath.Base(se.Path)))
 }
 
@@ -219,7 +219,7 @@ func probeStatus(ctx context.Context, probe probeFunc, sc config.ServerConfig) s
 	}
 	tools, err := probe(ctx, sc)
 	if err != nil {
-		row.status, row.failed = "error: "+singleLine(err), true
+		row.status, row.failed = "error: "+invoke.SingleLine(err), true
 		return row
 	}
 	row.status = "ok"

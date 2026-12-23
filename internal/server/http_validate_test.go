@@ -116,22 +116,24 @@ func TestDaemonAuth_LoginRejectsWhatMCPRejects(t *testing.T) {
 			r.Header.Set("Origin", "http://evil.com")
 		}, http.StatusForbidden},
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			req, err := http.NewRequest(http.MethodPost, ts.URL+"/login", bytes.NewReader([]byte(`{"server":"svc"}`)))
-			if err != nil {
-				t.Fatal(err)
-			}
-			tc.prepare(req)
-			resp, err := http.DefaultClient.Do(req)
-			if err != nil {
-				t.Fatal(err)
-			}
-			resp.Body.Close()
-			if resp.StatusCode != tc.want {
-				t.Errorf("got %d, want %d", resp.StatusCode, tc.want)
-			}
-		})
+	for _, path := range []string{"/login", "/server/tools", "/server/call"} {
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				req, err := http.NewRequest(http.MethodPost, ts.URL+path, bytes.NewReader([]byte(`{"server":"svc"}`)))
+				if err != nil {
+					t.Fatal(err)
+				}
+				tc.prepare(req)
+				resp, err := http.DefaultClient.Do(req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				resp.Body.Close()
+				if resp.StatusCode != tc.want {
+					t.Errorf("got %d, want %d", resp.StatusCode, tc.want)
+				}
+			})
+		}
 	}
 }
 
