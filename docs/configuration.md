@@ -40,7 +40,7 @@ mini call github list_issues '{"owner":"golang","repo":"go","perPage":3}'
 mini call -r github list_issues '{"owner":"golang","repo":"go","perPage":3}'
 ```
 
-`mini call` uses the running mini, so it reaches the same server your agent is using. For example, it sees the page your agent has open in Playwright, if you run it from the same project. A server that runs on your computer gets the environment variables mini was started with. To use the ones in your terminal instead, such as `AWS_PROFILE=staging`, add `--direct`. `--direct` connects to the server separately. If you changed the server itself, `mini ls SERVER --direct` shows its new tools; run `mini daemon restart` for your agents to get them.
+`mini call` uses the running mini, so it reaches the same server your agent is using. For example, it sees the page your agent has open in Playwright, if you run it from the same project. A server that runs on your computer gets the environment variables mini was started with. To use the ones in your terminal instead, such as `AWS_PROFILE=staging`, add `--direct`, or [name the variable in the server's file](logins.md#environment-variables). `--direct` connects to the server separately. If you changed the server itself, `mini ls SERVER --direct` shows its new tools; run `mini daemon restart` for your agents to get them.
 
 The page runs on `127.0.0.1` and opens with a one-time link, so only you can use it. The link works for 10 minutes; to open the page again, or in another browser, run `mini config SERVER` for a new one.
 

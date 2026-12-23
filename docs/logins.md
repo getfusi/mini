@@ -89,6 +89,15 @@ env:
 
 mini runs in the background and keeps the environment it started with. Apps opened from the Dock or a desktop menu, like Claude Desktop, don't read your shell profile, so when one of them starts mini and a variable is missing, mini reads it from your login shell, the way a new terminal would. It keeps only the variables your server files name, and a server an agent added never gets them. If your profile fails or takes longer than 10 seconds, `mini status` says so. A mini that serves one agent on its own, with `mini connect --standalone` or when the background mini can't start, uses only the environment its app gave it.
 
+A server that runs as a local command also sees the other variables mini was started with, even if its file doesn't name them. Setting one in your terminal doesn't change it for a server that's already running: if mini started with `AWS_PROFILE=prod`, then `AWS_PROFILE=staging mini call aws whoami` still uses `prod`. To use your terminal's value for one call, add `--direct`. To have `mini call` always use it, name the variable in the server's file:
+
+```yaml
+env:
+  - AWS_PROFILE=${AWS_PROFILE}
+```
+
+`mini call` then connects separately whenever your terminal's value differs from mini's. The variable now has to be set, or mini doesn't connect to that server. Your agents always use the value mini has. To change it for them, start mini with the new value: `AWS_PROFILE=staging mini daemon restart`.
+
 After you add or change a variable:
 
 1. Export it in your shell profile and open a new terminal.
