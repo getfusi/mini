@@ -14,12 +14,13 @@
 - **More time for slow servers** — a server that has to download first gets up to 1 minute to start, and a tool call gets 55 seconds instead of 30. `handshake_timeout` and `tool_timeout` change these limits.
 - **Each project gets its own local servers** — a server that runs on your computer, such as Playwright or Serena, now starts in your project's folder, with one copy for each project. Files land in the right project, and two projects no longer share a browser tab. `session_mode: shared` goes back to one copy.
 - **No leftover browsers** — mini gives a server time to close its browser before stopping it, and stops a project's servers about 5 minutes after its last chat closes.
-- **`mini call` uses the running mini** — it answers faster and works with the same server as your agent. `--direct` connects from your terminal instead.
+- **`mini call` uses the running mini** — it answers faster and works with the same server as your agent. `--no-daemon` connects from your terminal instead.
 - **No repeated tool calls** — mini never sends a tool call twice after an error that leaves it unclear whether the tool ran, and never sends one to a server you changed or removed while the call was starting.
 - **One problem no longer stops mini** — a server that sends a broken reply, or a `read` filter that crashes, no longer takes mini down with it, and a filter stops after 5 seconds.
 - **Complete tool lists** — mini uses a server's tool list only when all of it loaded, and refuses a server with more than 1,000 tools.
 - **Exact numbers** — a long number, such as an ID, reaches the server exactly as you typed it in `mini call` or on the config page.
 - **Clearer reloads** — when your agent asks mini to reload its settings, mini names any server it skipped because it was busy.
+- **Renamed flag** — `mini connect --standalone` is now `mini connect --no-daemon`. If an agent's settings use the old flag, change it there.
 - **Removed** — `mini completion`, and the `--from-*` options of `mini add`. To import servers, use `mini init --from`.
 
 ## v0.1.1 — 2026-12-07
