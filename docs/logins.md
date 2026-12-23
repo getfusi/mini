@@ -87,9 +87,9 @@ env:
 
 `${NAME}` works in `headers`, `env`, `auth.token` and `auth.client_secret`. If a variable isn't set, mini doesn't connect to that server, and `mini status` names the missing variable.
 
-mini runs in the background and keeps the environment it started with. Apps opened from the Dock or a desktop menu, like Claude Desktop, don't read your shell profile, so when one of them starts mini and a variable is missing, mini reads it from your login shell, the way a new terminal would. It keeps only the variables your server files name, and a server an agent added never gets them. If your profile fails or takes longer than 10 seconds, `mini status` says so. A mini that serves one agent on its own, with `mini connect --standalone` or when the background mini can't start, uses only the environment its app gave it.
+mini runs in the background and keeps the environment it started with. Apps opened from the Dock or a desktop menu, like Claude Desktop, don't read your shell profile, so when one of them starts mini and a variable is missing, mini reads it from your login shell, the way a new terminal would. It keeps only the variables your server files name, and a server an agent added never gets them. If your profile fails or takes longer than 10 seconds, `mini status` says so. A mini that serves one agent on its own, with `mini connect --no-daemon` or when the background mini can't start, uses only the environment its app gave it.
 
-A server that runs as a local command also sees the other variables mini was started with, even if its file doesn't name them. Setting one in your terminal doesn't change it for a server that's already running: if mini started with `AWS_PROFILE=prod`, then `AWS_PROFILE=staging mini call aws whoami` still uses `prod`. To use your terminal's value for one call, add `--direct`. To have `mini call` always use it, name the variable in the server's file:
+A server that runs as a local command also sees the other variables mini was started with, even if its file doesn't name them. Setting one in your terminal doesn't change it for a server that's already running: if mini started with `AWS_PROFILE=prod`, then `AWS_PROFILE=staging mini call aws whoami` still uses `prod`. To use your terminal's value for one call, add `--no-daemon`. To have `mini call` always use it, name the variable in the server's file:
 
 ```yaml
 env:

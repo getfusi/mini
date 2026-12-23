@@ -202,12 +202,12 @@ mini call -t github list_issues '{"owner":"golang","repo":"go","state":"open","p
 mini call -r github get_file_contents '{"owner":"golang","repo":"go","path":"README.md"}'
 ```
 
-It uses the running mini when there is one. Add `--direct` to connect from your terminal instead.
+It uses the running mini when there is one. Add `--no-daemon` to connect from your terminal instead.
 
 ## Commands
 
 ```
-mini connect [--standalone]               Connect an agent (stdio MCP)
+mini connect [--no-daemon]                Connect an agent (stdio MCP)
 mini daemon                               Run as a shared background daemon
 mini daemon status                        Check whether the daemon is running
 mini daemon restart                       Restart it with this version and your current environment
