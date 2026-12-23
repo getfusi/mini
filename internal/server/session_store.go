@@ -3,6 +3,8 @@ package server
 import (
 	"context"
 	"log/slog"
+	"maps"
+	"slices"
 	"sync"
 	"time"
 
@@ -75,9 +77,7 @@ func (st *sessionStore) closeAll() {
 	sessions := st.sessions
 	st.sessions = make(map[string]*Session)
 	st.mu.Unlock()
-	for _, session := range sessions {
-		session.Close()
-	}
+	inParallel(maps.Values(sessions), (*Session).Close)
 }
 
 func (st *sessionStore) count() int {
@@ -97,9 +97,7 @@ func (st *sessionStore) snapshotSessions() []*Session {
 }
 
 func (st *sessionStore) closeServerConnections(upstream *upstreamServer) {
-	for _, s := range st.snapshotSessions() {
-		s.CloseRetiredConn(upstream)
-	}
+	inParallel(slices.Values(st.snapshotSessions()), func(s *Session) { s.CloseRetiredConn(upstream) })
 }
 
 type sessionMetrics struct {
@@ -153,7 +151,7 @@ func (st *sessionStore) collectIdleSessions(deadline time.Time) []evictedSession
 }
 
 func (st *sessionStore) evictIdle(deadline time.Time) {
-	for _, e := range st.collectIdleSessions(deadline) {
+	inParallel(slices.Values(st.collectIdleSessions(deadline)), func(e evictedSession) {
 		slog.Info(
 			"session evicted",
 			"session_id",
@@ -163,7 +161,7 @@ func (st *sessionStore) evictIdle(deadline time.Time) {
 		)
 		e.session.markAborted()
 		e.session.Close()
-	}
+	})
 }
 
 // RunSessionEviction blocks until ctx is canceled.

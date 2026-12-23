@@ -15,7 +15,11 @@ import (
 	"time"
 )
 
-const daemonStopTimeout = 5 * time.Second
+const (
+	daemonHTTPDrainMax = 5 * time.Second
+	upstreamStopMax    = (2 + 3) * time.Second
+	daemonStopTimeout  = daemonHTTPDrainMax + upstreamStopMax + 2*time.Second
+)
 
 var configDirsWithDaemons sync.Map
 

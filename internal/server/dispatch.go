@@ -43,7 +43,7 @@ func (s *Server) callBySessionMode(ctx context.Context, p dispatchParams) (json.
 
 func (s *Server) callShared(ctx context.Context, p dispatchParams) (json.RawMessage, error) {
 	// The call runs outside u.mu, so a reconnect needn't wait for in-flight calls. Closing mid-call is safe: HTTP
-	// Close stops only the notification listener, and stdio Close kills the subprocess, which fails the call.
+	// Close stops only the notification listener, and stdio Close fails the call before it ends the subprocess.
 	conn := p.Upstream.currentConn()
 	if conn == nil {
 		return nil, fmt.Errorf("server %q is still connecting; try again in a few seconds", p.Upstream.cfg.Name)

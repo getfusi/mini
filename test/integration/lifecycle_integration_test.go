@@ -252,7 +252,7 @@ func TestIntegrationLifecycle_tenServersSimultaneously(t *testing.T) {
 
 const stuckInitialize = `{"method":"initialize","type":"slow_initialize","delay_ms":30000}`
 
-const daemonDrainBound = 10 * time.Second
+const daemonDrainBound = daemonStopTimeout
 
 // Outlasts one 5s config poll, yet ends inside waitUntilFakeExited's 10s.
 const initializeStuckPastOneReloadTick = `{"method":"initialize","type":"slow_initialize","delay_ms":9000}`

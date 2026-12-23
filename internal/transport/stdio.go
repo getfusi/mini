@@ -169,7 +169,8 @@ func (c *StdioConnection) shutdownProcess() error {
 }
 
 const (
-	silentExitGrace    = 2 * time.Second
+	exitGrace          = 2 * time.Second
+	terminateGrace     = 3 * time.Second
 	installFinishLimit = 5 * time.Minute
 	oneShotFinishLimit = 5 * time.Second
 	stderrDrainLimit   = 500 * time.Millisecond
@@ -184,35 +185,32 @@ func (c *StdioConnection) endProcess() error {
 	}
 	exited := make(chan error, 1)
 	go func() { exited <- c.awaitExit() }()
-	if c.sawMCPMessage.Load() {
-		return c.kill(exited)
-	}
-	// A silent npx may still be installing the server. A kill would leave a broken install that fails every later
-	// start; SIGTERM makes npx undo it.
 	select {
 	case err := <-exited:
 		return err
-	case <-c.clock.After(silentExitGrace):
-		c.cmd.Process.Signal(syscall.SIGTERM) //nolint:errcheck // Windows has no SIGTERM; killAfter ends it there
-		if c.command.LongLived {
-			go c.killAfter(installFinishLimit, exited)
-		} else {
-			c.killAfter(oneShotFinishLimit, exited) // a goroutine would end with the command and never kill
-		}
-		return errStillRunning
+	case <-c.clock.After(exitGrace):
 	}
+	c.cmd.Process.Signal(syscall.SIGTERM) //nolint:errcheck // Windows has no SIGTERM; killAfter ends it there
+	if c.sawMCPMessage.Load() {
+		return c.killAfter(terminateGrace, exited)
+	}
+	// A silent npx may still be installing the server. A kill would leave a broken install that fails every later
+	// start; SIGTERM makes npx undo it.
+	if c.command.LongLived {
+		go c.killAfter(installFinishLimit, exited) //nolint:errcheck // Close has returned, so nobody reads how it ended
+	} else {
+		c.killAfter(oneShotFinishLimit, exited) //nolint:errcheck // errStillRunning says more than how it was killed
+	}
+	return errStillRunning
 }
 
-func (c *StdioConnection) kill(exited <-chan error) error {
-	c.cmd.Process.Kill() //nolint:errcheck // an exited child may reject Kill; Wait observes its exit status.
-	return <-exited
-}
-
-func (c *StdioConnection) killAfter(limit time.Duration, exited <-chan error) {
+func (c *StdioConnection) killAfter(limit time.Duration, exited <-chan error) error {
 	select {
-	case <-exited:
+	case err := <-exited:
+		return err
 	case <-c.clock.After(limit):
-		c.kill(exited) //nolint:errcheck // Close reports errStillRunning, not how it ended
+		c.cmd.Process.Kill() //nolint:errcheck // an exited child may reject Kill; Wait observes its exit status.
+		return <-exited
 	}
 }
 
@@ -234,7 +232,7 @@ func (c *StdioConnection) closeDone() {
 
 func (c *StdioConnection) abandon() {
 	c.closeDone()
-	_ = c.shutdownProcess() //nolint:errcheck // the caller reports why the connection ended
+	go c.shutdownProcess() //nolint:errcheck // the failed call must not wait for the server to exit; Close does
 }
 
 func describeEnd(waitErr error) string {

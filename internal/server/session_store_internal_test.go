@@ -6,6 +6,8 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"strconv"
+	"sync"
 	"testing"
 	"time"
 
@@ -214,6 +216,75 @@ func TestSessionStore_closeAll_closesAndForgetsEverySession(t *testing.T) {
 	if !first.Closed || !second.Closed || st.count() != 0 {
 		t.Fatalf("closed = %v/%v, sessions left = %d", first.Closed, second.Closed, st.count())
 	}
+}
+
+func TestStop_whenServersAreSlowToExit_closesThemTogether(t *testing.T) {
+	for name, stop := range map[string]func(t *testing.T, first, second transport.Connection){
+		"mini stops": func(t *testing.T, first, second transport.Connection) {
+			srv := newInternalTestServer(t)
+			for name, conn := range map[string]transport.Connection{"one": first, "two": second} {
+				if err := srv.AddConnection(t.Context(), config.ServerConfig{Name: name}, conn); err != nil {
+					t.Error(err)
+				}
+			}
+			srv.Close()
+		},
+		"mini stops with shared and chat servers": func(t *testing.T, first, second transport.Connection) {
+			srv := newInternalTestServer(t)
+			if err := srv.AddConnection(t.Context(), config.ServerConfig{Name: "shared"}, first); err != nil {
+				t.Fatal(err)
+			}
+			srv.sessions.getOrCreate("chat").SetConn(upstreamNamed("private"), second)
+			srv.Close()
+		},
+		"mini stops with several chats": func(_ *testing.T, first, second transport.Connection) {
+			sessionsUsing(upstreamNamed("svc"), first, second).closeAll()
+		},
+		"a server used by several chats is retired": func(_ *testing.T, first, second transport.Connection) {
+			retired := upstreamNamed("svc")
+			sessionsUsing(retired, first, second).closeServerConnections(retired)
+		},
+		"idle chats expire": func(_ *testing.T, first, second transport.Connection) {
+			st := sessionsUsing(upstreamNamed("svc"), first, second)
+			st.evictIdle(st.clock.Now().Add(time.Hour))
+		},
+		"a chat with several servers ends": func(_ *testing.T, first, second transport.Connection) {
+			session := newSession(clock.NewFake())
+			session.SetConn(upstreamNamed("one"), first)
+			session.SetConn(upstreamNamed("two"), second)
+			session.Close()
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			bothClosing := &sync.WaitGroup{}
+			bothClosing.Add(2)
+			stopped := testutil.RunInBackground(func() error {
+				stop(t, &exitsWithTheOthers{closing: bothClosing}, &exitsWithTheOthers{closing: bothClosing})
+				return nil
+			})
+			testutil.WaitForReceive(t, stopped, "both servers to be closing at the same time")
+		})
+	}
+}
+
+func sessionsUsing(upstream *upstreamServer, conns ...transport.Connection) *sessionStore {
+	st := newSessionStore(clock.NewFake())
+	for i, conn := range conns {
+		st.getOrCreate(strconv.Itoa(i)).SetConn(upstream, conn)
+	}
+	return st
+}
+
+// exitsWithTheOthers is a server whose Close returns only once every server sharing closing is being closed.
+type exitsWithTheOthers struct {
+	transport.FakeConnection
+	closing *sync.WaitGroup
+}
+
+func (c *exitsWithTheOthers) Close() error {
+	c.closing.Done()
+	c.closing.Wait()
+	return c.FakeConnection.Close()
 }
 
 func TestSessionStore_closeServerConnections_onlyClosesTheRetiredServer(t *testing.T) {
