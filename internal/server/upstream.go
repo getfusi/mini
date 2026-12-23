@@ -29,6 +29,7 @@ type upstreamServer struct {
 
 	mu                 sync.RWMutex
 	conn               transport.Connection
+	mainFolder         serverFolder
 	toolDefs           []transport.ToolDefinition
 	appliedPermissions *config.PermissionsConfig
 	ready              bool
@@ -95,6 +96,23 @@ func (u *upstreamServer) callTool(
 		u.recordError(toolErr.Error())
 	}
 	return raw, toolErr
+}
+
+func (u *upstreamServer) openMainProcess(
+	ctx context.Context,
+	sc config.ServerConfig,
+) (transport.Connection, transport.ToolList, error) {
+	folder := folderForMainProcess()
+	u.mu.Lock()
+	u.mainFolder = folder
+	u.mu.Unlock()
+	return u.open(ctx, sc, folder.path)
+}
+
+func (u *upstreamServer) mainProcessFolder() serverFolder {
+	u.mu.RLock()
+	defer u.mu.RUnlock()
+	return u.mainFolder
 }
 
 func (u *upstreamServer) currentConn() transport.Connection {

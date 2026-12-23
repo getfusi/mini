@@ -17,31 +17,50 @@ const (
 	unusedServerCheckInterval = time.Minute
 )
 
-func sameFolder(a, b string) bool {
-	infoA, errA := os.Stat(a)
-	infoB, errB := os.Stat(b)
-	return errA == nil && errB == nil && os.SameFile(infoA, infoB)
+type serverFolder struct {
+	path     string
+	identity os.FileInfo // nil if the folder was never seen to exist
+	deleted  bool
 }
 
-func folderForMainProcess() string {
-	if own, err := os.Getwd(); err == nil && sameFolder(own, ".") {
-		return own
+func serverFolderAt(path string) serverFolder {
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		path = resolved
+	}
+	identity, _ := os.Stat(path) //nolint:errcheck // Starting a server there reports a missing folder.
+	return serverFolder{path: path, identity: identity}
+}
+
+func (f serverFolder) same(other serverFolder) bool {
+	if f.identity == nil || other.identity == nil {
+		return f.path == other.path
+	}
+	// Linux can give a deleted folder's file number to the next new folder.
+	reused := (f.deleted || other.deleted) && f.path != other.path
+	return !reused && os.SameFile(f.identity, other.identity)
+}
+
+func folderForMainProcess() serverFolder {
+	if path, err := os.Getwd(); err == nil {
+		if own := serverFolderAt(path); own.same(serverFolderAt(".")) {
+			return own
+		}
 	}
 	// Many servers can't start in a deleted folder, and without a main process no chat gets their tools.
 	home, _ := os.UserHomeDir() //nolint:errcheck // Without a home, the server starts in mini's own folder.
-	return home
+	return serverFolderAt(home)
 }
 
-func (s *Server) separateConnOwner(sc config.ServerConfig, chat *Session) (owner *Session, release func()) {
+func (s *Server) separateConnOwner(u *upstreamServer, chat *Session) (owner *Session, release func()) {
 	folder := chat.allowedServerFolder()
 	switch {
-	case sc.SessionMode == config.SessionModePerSession:
+	case u.cfg.SessionMode == config.SessionModePerSession:
 		return chat, func() {}
-	case sc.SessionMode == config.SessionModeShared, sc.IsHTTPTransport(), allowsOneCopyPerComputer(sc),
-		folder == "", sameFolder(folder, "."):
+	case u.cfg.SessionMode == config.SessionModeShared, u.cfg.IsHTTPTransport(), allowsOneCopyPerComputer(u.cfg),
+		folder.path == "", folder.same(u.mainProcessFolder()):
 		return nil, func() {}
 	}
-	return s.acquireFolder(folder)
+	return s.sessionsByFolder.acquireForFolder(folder)
 }
 
 // Chrome DevTools uses one browser profile per computer, so a second copy fails to open its browser.
@@ -53,45 +72,6 @@ func allowsOneCopyPerComputer(sc config.ServerConfig) bool {
 	})
 }
 
-func (s *Server) acquireFolder(folder string) (*Session, func()) {
-	key := s.canonicalFolder(folder)
-	info, _ := os.Stat(key) //nolint:errcheck // a deleted folder keeps its servers until another takes its place
-	// Git worktrees are often deleted and made again at the same path.
-	if known := s.sessionsByFolder.get(key); known != nil && known.startedInDeletedFolder(info) {
-		s.sessionsByFolder.setAside(key, known)
-	}
-	owner, release := s.sessionsByFolder.acquire(key)
-	owner.mu.Lock()
-	owner.serverFolder = key
-	if owner.serverFolderInfo == nil {
-		owner.serverFolderInfo = info
-	}
-	owner.mu.Unlock()
-	return owner, release
-}
-
-func (s *Session) startedInDeletedFolder(current os.FileInfo) bool {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return s.serverFolderInfo != nil && current != nil && !os.SameFile(s.serverFolderInfo, current)
-}
-
-func (s *Server) canonicalFolder(folder string) string {
-	if resolved, err := filepath.EvalSymlinks(folder); err == nil {
-		folder = resolved
-	}
-	if s.sessionsByFolder.get(folder) != nil {
-		return folder
-	}
-	// macOS ignores case, so another spelling can name the same folder.
-	for _, owner := range s.sessionsByFolder.snapshotSessions() {
-		if known := owner.allowedServerFolder(); sameFolder(known, folder) {
-			return known
-		}
-	}
-	return folder
-}
-
 func (s *Server) closeUnusedServers() {
 	chats := s.sessions.snapshotSessions()
 	for _, chat := range chats {
@@ -100,7 +80,7 @@ func (s *Server) closeUnusedServers() {
 		}
 		// A quiet chat may still need the browser it opened.
 		chat.touch()
-		if owner := s.sessionsByFolder.get(s.canonicalFolder(chat.allowedServerFolder())); owner != nil {
+		if owner := s.sessionsByFolder.getForFolder(chat.lastServerFolder()); owner != nil {
 			owner.touch()
 		}
 	}

@@ -70,7 +70,7 @@ func TestSessionSetFolder_ignoresAFolderItCannotStartAServerIn(t *testing.T) {
 	for _, header := range []string{"", "relative%2Ffolder", "%2Fbad%zz"} {
 		session.setServerFolder(header)
 	}
-	if got, want := session.allowedServerFolder(), "/work/projeto é"; got != want {
+	if got, want := session.allowedServerFolder().path, "/work/projeto é"; got != want {
 		t.Errorf("folder = %q, want %q kept", got, want)
 	}
 }

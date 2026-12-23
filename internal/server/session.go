@@ -20,20 +20,19 @@ import (
 )
 
 type Session struct {
-	mu               sync.RWMutex
-	projections      map[string]*config.ProjectionConfig
-	conns            map[*upstreamServer]transport.Connection
-	lastUsed         time.Time
-	activeCalls      int
-	serverFolder     string
-	serverFolderInfo os.FileInfo
-	folderWarning    sync.Once
-	clock            clock.Clock
-	toolsChanged     toolsChangedOutbox
-	dialLocksMu      sync.Mutex
-	dialLocks        map[*upstreamServer]chan struct{}
-	inFlightMu       sync.Mutex
-	inFlight         map[string]context.CancelFunc
+	mu            sync.RWMutex
+	projections   map[string]*config.ProjectionConfig
+	conns         map[*upstreamServer]transport.Connection
+	lastUsed      time.Time
+	activeCalls   int
+	serverFolder  serverFolder
+	folderWarning sync.Once
+	clock         clock.Clock
+	toolsChanged  toolsChangedOutbox
+	dialLocksMu   sync.Mutex
+	dialLocks     map[*upstreamServer]chan struct{}
+	inFlightMu    sync.Mutex
+	inFlight      map[string]context.CancelFunc
 
 	initDone      chan struct{}
 	initAbort     chan struct{}
@@ -71,27 +70,40 @@ func newSession(clock clock.Clock) *Session {
 }
 
 func (s *Session) setServerFolder(header string) {
-	folder, err := url.PathUnescape(header)
-	if err != nil || !filepath.IsAbs(folder) {
+	path, err := url.PathUnescape(header)
+	if err != nil || !filepath.IsAbs(path) {
 		return
 	}
+	s.rememberServerFolder(serverFolderAt(path))
+}
+
+func (s *Session) rememberServerFolder(folder serverFolder) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if folder.identity == nil && s.serverFolder.identity != nil {
+		// Its servers may still run, and finding them takes the identity it had.
+		s.serverFolder.deleted = true
+		return
+	}
 	s.serverFolder = folder
 }
 
-func (s *Session) allowedServerFolder() string {
+func (s *Session) lastServerFolder() serverFolder {
 	s.mu.RLock()
-	folder := s.serverFolder
-	s.mu.RUnlock()
+	defer s.mu.RUnlock()
+	return s.serverFolder
+}
+
+func (s *Session) allowedServerFolder() serverFolder {
+	folder := s.lastServerFolder()
 	// macOS keeps apps out of Documents and Desktop until the user allows them, and Node exits when started there.
-	if folder == "" || !isForbidden(folder) {
+	if folder.path == "" || !isForbidden(folder.path) {
 		return folder
 	}
 	s.folderWarning.Do(func() {
 		slog.Warn("mini isn't allowed to open the chat's folder, so its servers start in mini's own")
 	})
-	return ""
+	return serverFolder{}
 }
 
 func isForbidden(folder string) bool {

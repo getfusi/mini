@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/url"
 	"os"
@@ -24,15 +25,22 @@ type startRecorder struct {
 	upstream *upstreamServer
 	folders  []string
 	started  []*transport.FakeConnection
+	startErr error
 }
 
 func newStartRecorder(sc config.ServerConfig) *startRecorder {
-	r := &startRecorder{upstream: &upstreamServer{cfg: sc, clock: clock.NewFake(), conn: answeringConn()}}
+	r := &startRecorder{upstream: &upstreamServer{
+		cfg: sc, clock: clock.NewFake(), conn: answeringConn(), mainFolder: folderForMainProcess(),
+	}}
 	r.upstream.open = func(_ context.Context, _ config.ServerConfig, dir string) (
 		transport.Connection, transport.ToolList, error,
 	) {
+		r.folders = append(r.folders, dir)
+		if r.startErr != nil {
+			return nil, transport.ToolList{}, r.startErr
+		}
 		conn := answeringConn()
-		r.folders, r.started = append(r.folders, dir), append(r.started, conn)
+		r.started = append(r.started, conn)
 		return conn, transport.ToolList{}, nil
 	}
 	return r
@@ -82,7 +90,7 @@ func TestDispatch_startsAProcessInTheChatsFolderOnlyForAServerThatRunsPerFolder(
 			srv, server := newInternalTestServer(t), newStartRecorder(tc.sc)
 			server.call(t, srv, chatIn(srv, "chat", tc.folder))
 			if started := len(server.folders) == 1 &&
-				sameFolder(server.folders[0], project); started != tc.starts {
+				serverFolderAt(server.folders[0]).same(serverFolderAt(project)); started != tc.starts {
 				t.Errorf(
 					"started in %q, want its own process in the chat's folder: %v",
 					server.folders,
@@ -105,9 +113,6 @@ func TestDispatch_chatsWhoseFoldersAreTheSameShareAProcess(t *testing.T) {
 	}
 	srv, server := newInternalTestServer(t), newStartRecorder(command("svc"))
 
-	if srv.canonicalFolder(link) != srv.canonicalFolder(project) {
-		t.Error("a chat's first call through a link must not depend on another chat having named the folder")
-	}
 	server.call(t, srv, chatIn(srv, "first", project))
 	server.call(t, srv, chatIn(srv, "second", link))
 	server.call(t, srv, chatIn(srv, "elsewhere", t.TempDir()))
@@ -120,36 +125,114 @@ func TestDispatch_chatsWhoseFoldersAreTheSameShareAProcess(t *testing.T) {
 	}
 }
 
-func TestDispatch_aFolderMadeAgainGetsANewProcessAndTheOldOneCloses(t *testing.T) {
-	var logs bytes.Buffer
-	srv, fc := newEvictionTestServer(t, &logs)
+func TestDispatch_aDeletedFolderKeepsItsProcessUntilTheFolderIsMadeAgain(t *testing.T) {
+	for name, throughLink := range map[string]bool{"direct path": false, "path through a symlink": true} {
+		t.Run(name, func(t *testing.T) { checkFolderDeletedAndMadeAgain(t, throughLink) })
+	}
+}
+
+func checkFolderDeletedAndMadeAgain(t *testing.T, throughLink bool) {
+	t.Helper()
+	srv, fc := newEvictionTestServer(t, &bytes.Buffer{})
 	pass := startEvictionLoop(t, srv, fc)
 	server := newStartRecorder(command("svc"))
-	project := filepath.Join(t.TempDir(), "worktree")
-	if err := os.Mkdir(project, 0o755); err != nil {
-		t.Fatal(err)
+	project := makeFolder(t, filepath.Join(t.TempDir(), "worktree"))
+	chatFolder := project
+	if throughLink {
+		chatFolder = filepath.Join(t.TempDir(), "link")
+		if err := os.Symlink(project, chatFolder); err != nil {
+			t.Fatal(err)
+		}
 	}
-	before, after := chatIn(srv, "before", project), chatIn(srv, "after", project)
-	after.openToolsChangedStream()
-	server.call(t, srv, before)
+	chatIn(srv, "chat", chatFolder).openToolsChangedStream()
+	callFromChat := func() { server.call(t, srv, chatIn(srv, "chat", chatFolder)) }
+
+	callFromChat()
 	// Moved, not deleted: a new folder could otherwise get the deleted one's file number.
-	if err := os.Rename(project, project+"-old"); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(project, 0o755); err != nil {
-		t.Fatal(err)
-	}
-
-	server.call(t, srv, after)
-	server.call(t, srv, before)
+	moveFolder(t, project, project+"-old")
+	callFromChat()
 	pass(7 * time.Minute)
-
-	if len(server.started) != 2 {
-		t.Fatalf("started %d processes, want one for each of the two folders", len(server.started))
+	if len(server.started) != 1 || server.started[0].Closed {
+		t.Fatalf(
+			"once the folder was gone: started in %q, first closed = %v; want the open chat to keep its first process",
+			server.folders,
+			server.started[0].Closed,
+		)
 	}
+
+	makeFolder(t, project)
+	callFromChat()
+	if len(server.started) != 2 || server.started[0].Closed {
+		t.Fatalf(
+			"once the folder was made again: started in %q, first closed = %v; want a second process, the first left open",
+			server.folders,
+			server.started[0].Closed,
+		)
+	}
+	pass(7 * time.Minute)
 	if !server.started[0].Closed || server.started[1].Closed {
 		t.Errorf("closed = %v and %v, want only the old folder's process closed",
 			server.started[0].Closed, server.started[1].Closed)
+	}
+}
+
+func makeFolder(t *testing.T, path string) string {
+	t.Helper()
+	if err := os.Mkdir(path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func moveFolder(t *testing.T, from, to string) {
+	t.Helper()
+	if err := os.Rename(from, to); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDispatch_aDeletedFoldersChatIsNotServedFromAnotherFolderWithTheSameFileNumber(t *testing.T) {
+	srv, server := newInternalTestServer(t), newStartRecorder(command("svc"))
+	deleted := makeFolder(t, filepath.Join(t.TempDir(), "deleted"))
+	chatIn(srv, "stranded", deleted)
+	other := filepath.Join(t.TempDir(), "other")
+	moveFolder(t, deleted, other) // gives other the file number, as Linux can when it reuses one
+	server.call(t, srv, chatIn(srv, "elsewhere", other))
+
+	server.call(t, srv, chatIn(srv, "stranded", deleted))
+
+	if len(server.folders) != 2 || filepath.Base(server.folders[1]) != "deleted" {
+		t.Errorf("started in %q, want the second start in the deleted folder, where it fails", server.folders)
+	}
+}
+
+func TestDispatch_aServerThatCannotStartIsTriedOncePerCall(t *testing.T) {
+	srv, server := newInternalTestServer(t), newStartRecorder(command("svc"))
+	server.startErr = errors.New("exit status 1")
+	chat := chatIn(srv, "chat", t.TempDir())
+
+	for call := 1; call <= 2; call++ {
+		_, _, err := srv.dispatchRaw(
+			t.Context(),
+			dispatchParams{Upstream: server.upstream, Tool: "ping", Session: chat},
+		)
+		if !errors.Is(err, server.startErr) {
+			t.Fatalf("call %d error = %v, want the start's error", call, err)
+		}
+		if len(server.folders) != call {
+			t.Fatalf("%d starts after %d calls, want one per call", len(server.folders), call)
+		}
+	}
+}
+
+func TestClose_closesTheServersOfFolders(t *testing.T) {
+	srv, server := newInternalTestServer(t), newStartRecorder(command("svc"))
+	server.call(t, srv, chatIn(srv, "chat", t.TempDir()))
+
+	srv.Close()
+
+	if !server.started[0].Closed {
+		t.Error("the folder's server still runs after mini stopped")
 	}
 }
 

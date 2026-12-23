@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -173,40 +174,57 @@ func TestIntegrationSession_aServerRunsOncePerFolder(t *testing.T) {
 	waitForProcesses(t, server, 0)
 }
 
-func TestIntegrationSession_stoppingTheDaemonLeavesNoFoldersServer(t *testing.T) {
-	t.Parallel()
-	cfg, server := shortConfigDir(t), callLoggingServer(t)
-	configtest.WriteServer(t, cfg, server)
-	startDaemon(t, cfg)
-	connectIn(t, cfg, t.TempDir()).execResult("svc", "get_item", nil)
-	waitForProcesses(t, server, 2)
-
-	stopDaemons(cfg)
-
-	waitForProcesses(t, server, 0)
+func serverThatRefusesADeletedFolder(t *testing.T, fixtures string) config.ServerConfig {
+	t.Helper()
+	server := fakeServerConfig(fakeServerParams{ServerName: "svc", Fixtures: fixtures})
+	startUnlessDeleted := `/bin/pwd -P >/dev/null && exec "$0" "$@"`
+	server.Args = append([]string{"-c", startUnlessDeleted, server.Command}, server.Args...)
+	server.Command = "/bin/sh"
+	return server
 }
 
-func TestIntegrationSession_deletingTheDaemonsFolderAffectsOnlyItsOwnChats(t *testing.T) {
-	t.Parallel()
-	cfg, server := shortConfigDir(t), callLoggingServer(t)
+func waitForProcessToEnd(t *testing.T, pattern string, pid int) {
+	t.Helper()
+	deadline := time.Now().Add(20 * time.Second)
+	for slices.Contains(pgrep(pattern), pid) {
+		if time.Now().After(deadline) {
+			t.Fatal("the server's first main process still runs, want it replaced after the edit")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func TestIntegrationSession_deletingTheDaemonsFolderAffectsOnlyItsOwnChatsOnceTheServerRestarts(t *testing.T) {
+	t.Setenv("HOME", t.TempDir()) // the main server restarts there
+	cfg, fixtures := shortConfigDir(t), mockFixtureDir(t, map[string]string{"get_item": `{"id":1}`})
+	server := serverThatRefusesADeletedFolder(t, fixtures)
 	configtest.WriteServer(t, cfg, server)
-	daemonFolder, folderA := filepath.Join(t.TempDir(), "worktree"), t.TempDir()
+	daemonFolder := filepath.Join(t.TempDir(), "worktree")
 	if err := os.Mkdir(daemonFolder, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	stranded := connectIn(t, cfg, daemonFolder)
 	waitForDaemonServersConnected(t, cfg)
-	chatInA := connectIn(t, cfg, folderA)
+	chatElsewhere := connectIn(t, cfg, t.TempDir())
+	mainProcess := pgrep(fixtures)
+	if len(mainProcess) != 1 {
+		t.Fatalf("%d processes of the server run, want only the main one", len(mainProcess))
+	}
 	if err := os.Remove(daemonFolder); err != nil {
 		t.Fatal(err)
 	}
 
+	if result := stranded.execResult("svc", "get_item", nil); result.IsError {
+		t.Fatalf("call while the main process still runs = %+v, want it to succeed", result)
+	}
+
 	server.ToolTimeout = "20s"
 	configtest.WriteServer(t, cfg, server)
-	chatInA.waitUntilCallSucceeds("svc", "get_item")
+	waitForProcessToEnd(t, fixtures, mainProcess[0])
+	waitUntilListed(t, chatElsewhere, listing{tool: "svc__get_item", listed: true})
+	chatElsewhere.waitUntilCallSucceeds("svc", "get_item")
 	result := stranded.execResult("svc", "get_item", nil)
-
 	if !result.IsError || !strings.Contains(result.Text, "folder this chat was started in no longer exists") {
-		t.Errorf("call = %+v, want an error saying the chat's folder is gone", result)
+		t.Errorf("call after the restart = %+v, want an error saying the chat's folder is gone", result)
 	}
 }

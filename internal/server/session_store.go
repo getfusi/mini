@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"maps"
 	"slices"
@@ -10,6 +9,7 @@ import (
 	"time"
 
 	"github.com/getfusi/mini/internal/clock"
+	"github.com/getfusi/mini/internal/transport"
 )
 
 type sessionStore struct {
@@ -73,14 +73,31 @@ func (st *sessionStore) delete(id string) {
 	}
 }
 
-func (st *sessionStore) setAside(id string, s *Session) {
+func (st *sessionStore) acquireForFolder(folder serverFolder) (*Session, func()) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	if st.sessions[id] == s {
-		delete(st.sessions, id)
-		// Still stored, so that its calls can finish and it closes once idle.
-		st.sessions[fmt.Sprintf("%s\x00%p", id, s)] = s
+	owner := st.getForFolderLocked(folder)
+	if owner == nil {
+		owner, _ = st.getOrCreateLocked(transport.NewSessionID())
 	}
+	owner.rememberServerFolder(folder)
+	owner.beginCall()
+	return owner, owner.endCall
+}
+
+func (st *sessionStore) getForFolder(folder serverFolder) *Session {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return st.getForFolderLocked(folder)
+}
+
+func (st *sessionStore) getForFolderLocked(folder serverFolder) *Session {
+	for _, owner := range st.sessions {
+		if owner.lastServerFolder().same(folder) {
+			return owner
+		}
+	}
+	return nil
 }
 
 func (st *sessionStore) closeAll() {

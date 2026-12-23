@@ -51,10 +51,12 @@ flowchart LR
 - **Folders.** The daemon runs in the folder of whatever started it, which may be another project or `/`.
   So `mini connect` sends its own folder with every request, and a command server runs once per folder:
   chats in the same folder share a process. `internal/server/folder.go` decides which one serves a call.
-  Each server also has a main process in the daemon's folder. It supplies the tool list and serves chats
-  in that folder, chats whose folder isn't known, and servers with `session_mode: shared`. A folder's
-  processes close 5 minutes after its last chat leaves, which mini sees when the chat's notification
-  stream ends.
+  Each server also has a main process in the daemon's folder, or in the home folder if the daemon's was
+  deleted before the server started. It supplies the tool list and serves chats in the folder it started
+  in, chats whose folder isn't known, and servers with `session_mode: shared`. A folder's processes close
+  5 minutes after its last chat leaves, which mini sees when the chat's notification stream ends. After a
+  folder is deleted, its chats keep using the processes still running there, and get an error once none
+  is. A folder made again at the same path gets new processes.
 
 ## How a chat connects
 

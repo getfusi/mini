@@ -34,7 +34,7 @@ func (s *Server) callWithinTimeouts(
 	call invoke.ToolCall,
 	p dispatchParams,
 ) (json.RawMessage, error) {
-	owner, release := s.separateConnOwner(p.Upstream.cfg, p.Session)
+	owner, release := s.separateConnOwner(p.Upstream, p.Session)
 	defer release()
 	p.connOwner = owner
 	if p.startsCommand() {
@@ -110,7 +110,7 @@ func (s *Server) getOrDialSessionConn(
 	if conn := session.Conn(upstream); conn != nil {
 		return conn, nil
 	}
-	conn, _, err := upstream.open(ctx, upstream.cfg, session.allowedServerFolder())
+	conn, _, err := upstream.open(ctx, upstream.cfg, session.allowedServerFolder().path)
 	if err != nil {
 		return nil, err
 	}

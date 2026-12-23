@@ -41,7 +41,7 @@ func (s *Server) replaceConnected(u *upstreamServer, c connected) error {
 }
 
 func (s *Server) openAndReplace(ctx context.Context, u *upstreamServer) error {
-	conn, tools, err := u.open(ctx, u.cfg, folderForMainProcess())
+	conn, tools, err := u.openMainProcess(ctx, u.cfg)
 	if err != nil {
 		u.cancel()
 		return err

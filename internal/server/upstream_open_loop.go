@@ -60,7 +60,7 @@ func (s *Server) runOpenLoop(u *upstreamServer, p openLoopParams) {
 		backoff = nextBackoff(backoff)
 	}
 	for {
-		conn, tools, err := u.open(u.ctx, withDownloadTime(u.cfg), folderForMainProcess())
+		conn, tools, err := u.openMainProcess(u.ctx, withDownloadTime(u.cfg))
 		if err == nil {
 			s.adoptConn(u, conn, tools)
 			s.notifyIfToolsChanged()
