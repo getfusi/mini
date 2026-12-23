@@ -13,8 +13,10 @@ import (
 	"os"
 	"os/exec"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -179,20 +181,70 @@ func TestIntegrationStartSubprocess_prefixesUpstreamStderr(t *testing.T) {
 	}
 }
 
-func TestIntegrationStdioClose_killsAServerThatSpokeMCPAtOnceAndRepeatsItsResult(t *testing.T) {
+func TestIntegrationStdioClose_killsAServerThatSpokeMCPButWontStopAndRepeatsItsResult(t *testing.T) {
 	t.Parallel()
-	conn := startShell(t, shellParams{script: answersOnceThenIgnoresStdin})
+	fake := clock.NewFake()
+	conn := startShell(t, shellParams{script: "trap '' TERM; " + answersOnceThenIgnoresStdin, clock: fake})
 	if _, err := conn.Call(t.Context(), "ping", nil); err != nil {
 		t.Fatal(err)
 	}
-	// The clock never advances, so a Close that gives the server time to finish hangs here.
 	closed := testutil.RunInBackground(conn.Close)
-	first := testutil.WaitForReceive(t, closed, "Close to kill an upstream that ignores stdin EOF")
+	waitForTimers(t, fake, 1)
+	fake.Advance(closedStdinGrace)
+	waitForTimers(t, fake, 1)
+	fake.Advance(sigtermGrace)
+	first := testutil.WaitForReceive(t, closed, "Close to kill a server that ignores its closed stdin and SIGTERM")
 	if second := conn.Close(); first == nil || fmt.Sprint(second) != fmt.Sprint(first) {
 		t.Fatalf("Close = %v, then %v; want the kill reported both times", first, second)
 	}
 	if !conn.isClosed() {
 		t.Fatal("closed connection still reports healthy")
+	}
+}
+
+func TestIntegrationStdioClose_letsAServerStopTheHelperItStarted(t *testing.T) {
+	t.Parallel()
+	stopsItsHelperOnceStdinCloses := `sleep 60 >/dev/null 2>&1 & helper=$!
+		read -r _; echo '{"jsonrpc":"2.0","id":1,"result":'$helper'}'
+		cat >/dev/null; kill $helper; wait $helper; exit 0`
+	conn := startShell(t, shellParams{script: stopsItsHelperOnceStdinCloses})
+	helperPID, err := conn.Call(t.Context(), "ping", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.Atoi(string(helperPID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	helper, err := os.FindProcess(pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { helper.Kill() })
+	// The clock never advances, so this also hangs if Close waits longer than the server needs.
+	closed := testutil.RunInBackground(conn.Close)
+	if err := testutil.WaitForReceive(t, closed, "the server to exit"); err != nil {
+		t.Errorf("Close = %v, want the server's own successful exit", err)
+	}
+	if err := helper.Signal(syscall.Signal(0)); !errors.Is(err, os.ErrProcessDone) {
+		t.Fatalf("signalling the helper = %v, want it gone with its server", err)
+	}
+}
+
+func TestIntegrationStdioClose_terminatesAServerThatSpokeMCPAndIgnoresItsClosedStdin(t *testing.T) {
+	t.Parallel()
+	fake := clock.NewFake()
+	conn := startShell(t, shellParams{script: answersOnceThenIgnoresStdin, clock: fake})
+	if _, err := conn.Call(t.Context(), "ping", nil); err != nil {
+		t.Fatal(err)
+	}
+	closed := testutil.RunInBackground(conn.Close)
+	waitForTimers(t, fake, 1)
+	fake.Advance(closedStdinGrace)
+	// The clock stays short of sigtermGrace, so only SIGTERM can end the server.
+	err := testutil.WaitForReceive(t, closed, "the server to be terminated")
+	if !strings.Contains(fmt.Sprint(err), syscall.SIGTERM.String()) {
+		t.Fatalf("Close = %v, want the server ended by SIGTERM", err)
 	}
 }
 
@@ -211,7 +263,7 @@ func TestIntegrationStdioClose_terminatesASilentServerThatIgnoresItsClosedStdin(
 	conn := startShell(t, shellParams{script: "exec sleep 60", clock: fake})
 	closed := testutil.RunInBackground(conn.Close)
 	waitForTimers(t, fake, 1)
-	fake.Advance(silentExitGrace)
+	fake.Advance(closedStdinGrace)
 	testutil.WaitForReceive(t, closed, "Close to stop waiting")
 	// The clock stays short of installFinishLimit, so only SIGTERM can end the server.
 	testutil.WaitForReceive(t, conn.stderr.done, "the server to be terminated")
@@ -226,7 +278,7 @@ func TestIntegrationStdioClose_whileMiniKeepsRunningKillsASilentServerAtTheLimit
 	testutil.WaitForReceive(t, logs.writing, "the server to ignore SIGTERM")
 	closed := testutil.RunInBackground(conn.Close)
 	waitForTimers(t, fake, 1)
-	fake.Advance(silentExitGrace)
+	fake.Advance(closedStdinGrace)
 	if err := testutil.WaitForReceive(t, closed, "Close to stop waiting"); !errors.Is(err, errStillRunning) {
 		t.Fatalf("Close = %v, want errStillRunning", err)
 	}
@@ -244,7 +296,7 @@ func TestIntegrationStdioClose_inAOneShotCommandReturnsOnlyOnceASilentServerIsKi
 	testutil.WaitForReceive(t, logs.writing, "the server to ignore SIGTERM")
 	closed := testutil.RunInBackground(conn.Close)
 	waitForTimers(t, fake, 1)
-	fake.Advance(silentExitGrace)
+	fake.Advance(closedStdinGrace)
 	waitForTimers(t, fake, 1)
 	select {
 	case <-closed:
@@ -279,6 +331,8 @@ func TestIntegrationStdioClose_returnsWhenAChildOfTheServerHoldsStderr(t *testin
 	}
 	closed := testutil.RunInBackground(conn.Close)
 	waitForTimers(t, fake, 1)
+	fake.Advance(closedStdinGrace) // SIGTERM ends the server, not its child
+	waitForTimers(t, fake, 2)
 	fake.Advance(stderrDrainLimit)
 	testutil.WaitForReceive(t, closed, "Close to stop reading the stderr the server's child holds")
 }

@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"log/slog"
+	"maps"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -182,11 +183,12 @@ func (s *Session) deleteDialLock(upstream *upstreamServer) {
 func (s *Session) Close() {
 	s.cancelListens()
 	s.mu.Lock()
-	for _, conn := range s.conns {
-		conn.Close() //nolint:errcheck // Session shutdown has no caller to receive connection cleanup errors.
-	}
+	conns := s.conns
 	s.conns = make(map[*upstreamServer]transport.Connection)
 	s.mu.Unlock()
+	inParallel(maps.Values(conns), func(conn transport.Connection) {
+		conn.Close() //nolint:errcheck // Session shutdown has no caller to receive connection cleanup errors.
+	})
 	s.closeToolsChangedStreams()
 	slog.Debug("session closed")
 }

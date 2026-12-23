@@ -15,7 +15,8 @@ import (
 	"time"
 )
 
-const daemonStopTimeout = 5 * time.Second
+// mini gives running calls 5s to finish, then servers 5s to close.
+const daemonStopTimeout = 12 * time.Second
 
 var configDirsWithDaemons sync.Map
 

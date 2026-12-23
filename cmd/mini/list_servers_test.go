@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -130,5 +131,50 @@ func TestRunListShowsServerWithBrokenProjectionsAsReady(t *testing.T) {
 	}
 	if got := strings.Join(strings.Fields(out.String()), " "); !strings.Contains(got, "badproj http ready") {
 		t.Errorf("server that still connects is not ready: %s", out.String())
+	}
+}
+
+func TestCheckServersDoesNotSerializeConnections(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	started := make(chan struct{})
+	probe := func(ctx context.Context, sc config.ServerConfig) (int, error) {
+		if sc.Name == "two" {
+			close(started)
+			return 1, nil
+		}
+		select {
+		case <-started:
+		case <-ctx.Done():
+			return 0, ctx.Err()
+		}
+		return 1, nil
+	}
+	servers := []config.ServerConfig{{Name: "one"}, {Name: "two"}}
+	results := checkServers(checkServersParams{Context: ctx, Probe: probe, Servers: servers, Timeout: time.Second})
+	if len(results) != 2 || results[0].name != "one" || results[1].name != "two" || results[0].err != nil ||
+		results[1].err != nil {
+		t.Fatalf("results = %+v; want one and two successful in order", results)
+	}
+}
+
+func TestCheckServersKeepsDisabledProjectionErrors(t *testing.T) {
+	servers := []config.ServerConfig{
+		{Name: "disabled", Enabled: new(false)},
+		{
+			Name:           "broken",
+			Enabled:        new(false),
+			ProjectionsErr: &config.SourceError{Err: errors.New("invalid projection")},
+		},
+	}
+	probe := func(context.Context, config.ServerConfig) (int, error) {
+		t.Error("disabled server was probed")
+		return 0, nil
+	}
+	results := checkServers(
+		checkServersParams{Context: t.Context(), Probe: probe, Servers: servers, Timeout: time.Second},
+	)
+	if len(results) != 1 || results[0].name != "broken" || results[0].err == nil {
+		t.Fatalf("results = %+v; want only broken with projection error", results)
 	}
 }
