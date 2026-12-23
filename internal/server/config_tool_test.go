@@ -359,7 +359,7 @@ func TestConfigureStatusAndReload_sayWhyAServerFileDoesNotLoad(t *testing.T) {
 	t.Cleanup(srv.Close)
 	want := []string{
 		path + ": unknown setting on line 2; fix the spelling or delete it",
-		"parse " + untrimmed + `: projection getData: format: invalid response format "xml": must be "json" or "toon"`,
+		untrimmed + `: projection getData: format: invalid response format "xml": must be "json" or "toon"`,
 	}
 	for _, action := range []string{"status", "reload"} {
 		text := toolResultText(t, serve(t, srv, callTool("config", map[string]any{"action": action})))
