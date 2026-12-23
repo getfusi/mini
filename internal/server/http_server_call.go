@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"time"
 
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/daemon"
@@ -150,7 +151,7 @@ func (s *Server) findRequestedServer(
 	req daemon.ServerRequest,
 ) (daemon.ServerRequest, *upstreamServer, bool) {
 	u := s.upstreams.get(req.Server)
-	if r.URL.Path == daemon.ServerToolsPath {
+	if r.URL.Path == daemon.ServerToolsPath && s.hasSettings(u, req.Settings) {
 		s.waitForFirstConnect(r.Context(), u)
 	}
 	if u == nil || !s.isConnectedWithSettings(u, req.Settings) {
@@ -161,25 +162,29 @@ func (s *Server) findRequestedServer(
 }
 
 func (s *Server) isConnectedWithSettings(u *upstreamServer, settings string) bool {
-	running, err := u.savedSettings().ConnectionHash(u.cfg.AgentAdded && !s.cfg.DangerousAllowPrivateURLs)
 	if conn := u.currentConn(); conn != nil && closedConnection(conn) {
 		s.reconnect(u)
 		return false
 	}
-	return u.cfg.SessionMode != config.SessionModePerSession && err == nil && running == settings &&
+	return u.cfg.SessionMode != config.SessionModePerSession && s.hasSettings(u, settings) &&
 		u.currentConn() != nil &&
 		!u.isOpenLoopRunning() &&
 		u.startupState(s.clock.Now()).phase() == phaseConnected
 }
 
+func (s *Server) hasSettings(u *upstreamServer, settings string) bool {
+	if u == nil {
+		return false
+	}
+	running, err := u.savedSettings().ConnectionHash(u.cfg.AgentAdded && !s.cfg.DangerousAllowPrivateURLs)
+	return err == nil && running == settings
+}
+
 func (s *Server) waitForFirstConnect(ctx context.Context, u *upstreamServer) {
-	for u != nil {
+	for waited := false; ; waited = true {
 		// Two connects at once would both renew a login that is due.
 		changed, now := s.startupChanged.wait(), s.clock.Now()
-		u.mu.RLock()
-		waiting := u.lastConnectErr == nil && u.startupStateLocked(now).phase() == phaseConnecting
-		u.mu.RUnlock()
-		if !waiting {
+		if !u.isFirstConnecting(now) && !(waited && u.isFinishingConnect(now)) {
 			return
 		}
 		windowEnd := s.clock.NewTimer(u.windowEnd().Sub(now))
@@ -189,6 +194,18 @@ func (s *Server) waitForFirstConnect(ctx context.Context, u *upstreamServer) {
 			return
 		}
 	}
+}
+
+func (u *upstreamServer) isFirstConnecting(now time.Time) bool {
+	u.mu.RLock()
+	defer u.mu.RUnlock()
+	return !u.group.Stopped() && u.lastConnectErr == nil && u.startupStateLocked(now).phase() == phaseConnecting
+}
+
+func (u *upstreamServer) isFinishingConnect(now time.Time) bool {
+	u.mu.RLock()
+	defer u.mu.RUnlock()
+	return !u.group.Stopped() && u.ready && u.openLoopRunning && now.Before(u.windowEnd())
 }
 
 func (s *Server) cliCallError(u *upstreamServer, err error) daemon.ServerCallError {

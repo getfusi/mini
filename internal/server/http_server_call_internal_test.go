@@ -294,6 +294,54 @@ func TestCLIPreparation_unavailableMainDeclines(t *testing.T) {
 	}
 }
 
+func (f cliFixture) startFirstConnect() {
+	f.u.mu.Lock()
+	defer f.u.mu.Unlock()
+	f.u.conn, f.u.ready, f.u.openLoopRunning = nil, false, true
+	f.u.holdStartedAt = f.srv.clock.Now()
+}
+
+func TestCLIPreparation_declinesAtOnceWhenTheConnectingServerHasOtherSettings(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newCLIFixture(t)
+		f.startFirstConnect()
+		f.req.Settings = "edited"
+		start := time.Now()
+		if w := f.post(t.Context(), daemon.ServerToolsPath); w.Code != 409 || time.Since(start) != 0 {
+			t.Fatalf("prepare = %d after %s, want 409 without waiting", w.Code, time.Since(start))
+		}
+	})
+}
+
+func TestCLIPreparation_declinesAsSoonAsTheConnectingServerIsRemoved(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newCLIFixture(t)
+		f.startFirstConnect()
+		start := time.Now()
+		prepared := f.backgroundPrepare(t)
+		synctest.Wait()
+		f.srv.remove("svc", retireRemoved)
+		if err := testutil.WaitForReceive(t, prepared, "the declined request"); err == nil || time.Since(start) != 0 {
+			t.Fatalf("prepare = %v after %s, want it declined on removal", err, time.Since(start))
+		}
+	})
+}
+
+func TestCLIPreparation_waitsUntilTheFirstConnectHasFinished(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newCLIFixture(t)
+		f.startFirstConnect()
+		prepared := f.backgroundPrepare(t)
+		synctest.Wait()
+		f.srv.adoptConn(f.u, answeringConn(), transport.ToolList{})
+		synctest.Wait()
+		f.srv.endOpenLoop(f.u)
+		if err := testutil.WaitForReceive(t, prepared, "the prepared request"); err != nil {
+			t.Fatalf("prepare = %v, want it to use the server that just connected", err)
+		}
+	})
+}
+
 func (f cliFixture) backgroundCall(ctx context.Context) <-chan error {
 	return testutil.RunInBackground(func() error {
 		w := f.post(ctx, daemon.ServerCallPath)
