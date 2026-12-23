@@ -232,7 +232,7 @@ func TestStop_whenServersAreSlowToExit_closesThemTogether(t *testing.T) {
 		"mini stops with shared and chat servers": func(t *testing.T, first, second transport.Connection) {
 			srv := newInternalTestServer(t)
 			if err := srv.AddConnection(t.Context(), config.ServerConfig{Name: "shared"}, first); err != nil {
-				t.Fatal(err)
+				t.Error(err)
 			}
 			srv.sessions.getOrCreate("chat").SetConn(upstreamNamed("private"), second)
 			srv.Close()
