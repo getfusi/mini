@@ -23,7 +23,7 @@ type DialParams struct {
 	ConfigDir        string
 	ProviderRegistry *provider.Registry
 	LongLived        bool
-	Dir              string // where a command server starts; empty means mini's own folder
+	Dir              string
 }
 
 func Dial(ctx context.Context, p DialParams) (transport.Connection, error) {

@@ -37,9 +37,8 @@ func WithinToolTimeout(
 	return raw, err
 }
 
-// WithinStartTimeout runs start, which gets a command server ready for one call, under the server's handshake_timeout.
-// The limit also covers waiting while another call starts the server. With handshake_timeout "0", tool_timeout limits
-// it, so a server stuck starting can't hold the call forever.
+// WithinStartTimeout bounds startup and waiting for another start by handshake_timeout,
+// falling back to tool_timeout when handshake_timeout is "0". Both "0" means no limit.
 func WithinStartTimeout(ctx context.Context, c ToolCall, start func(context.Context) error) error {
 	limit, bounded := handshakeTimeout(c.Server.HandshakeTimeout)
 	if !bounded {

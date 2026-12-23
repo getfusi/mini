@@ -2,9 +2,12 @@ package server
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"log/slog"
 	"maps"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -17,18 +20,19 @@ import (
 )
 
 type Session struct {
-	mu           sync.RWMutex
-	projections  map[string]*config.ProjectionConfig
-	conns        map[*upstreamServer]transport.Connection
-	lastUsed     time.Time
-	activeCalls  int
-	folder       string // where the agent started mini; empty when unknown
-	clock        clock.Clock
-	toolsChanged toolsChangedOutbox
-	dialLocksMu  sync.Mutex
-	dialLocks    map[*upstreamServer]chan struct{}
-	inFlightMu   sync.Mutex
-	inFlight     map[string]context.CancelFunc
+	mu            sync.RWMutex
+	projections   map[string]*config.ProjectionConfig
+	conns         map[*upstreamServer]transport.Connection
+	lastUsed      time.Time
+	activeCalls   int
+	folder        string // where the agent started mini; empty when unknown
+	folderWarning sync.Once
+	clock         clock.Clock
+	toolsChanged  toolsChangedOutbox
+	dialLocksMu   sync.Mutex
+	dialLocks     map[*upstreamServer]chan struct{}
+	inFlightMu    sync.Mutex
+	inFlight      map[string]context.CancelFunc
 
 	initDone      chan struct{}
 	initAbort     chan struct{}
@@ -77,8 +81,24 @@ func (s *Session) setFolder(header string) {
 
 func (s *Session) startFolder() string {
 	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return s.folder
+	folder := s.folder
+	s.mu.RUnlock()
+	if folder == "" || !isForbidden(folder) {
+		return folder
+	}
+	s.folderWarning.Do(func() {
+		slog.Warn("mini isn't allowed to open the chat's folder, so its servers start in mini's own")
+	})
+	return ""
+}
+
+// macOS keeps apps out of Documents and Desktop until the user allows them, and Node exits when started in such a folder.
+func isForbidden(folder string) bool {
+	dir, err := os.Open(folder)
+	if err == nil {
+		err = dir.Close()
+	}
+	return errors.Is(err, fs.ErrPermission)
 }
 
 func (s *Session) markInitialized() {

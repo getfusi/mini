@@ -49,7 +49,6 @@ type upstreamServer struct {
 	lastErrMsg     atomic.Pointer[string]
 }
 
-// dir is the folder a command server starts in; empty means mini's own.
 type openFunc func(ctx context.Context, sc config.ServerConfig, dir string) (
 	transport.Connection, transport.ToolList, error,
 )

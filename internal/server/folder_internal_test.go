@@ -212,3 +212,41 @@ func TestDispatch_aFolderProcessThatChangesItsToolsLogsTheSettingOnce(t *testing
 		t.Errorf("the log names the setting %d times, want once: %s", got, logs.String())
 	}
 }
+
+func TestDispatch_permissionDeniedFolderUsesNoFolder(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can open chmod 000 folders")
+	}
+	folder := t.TempDir()
+	if err := os.Chmod(folder, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(folder, 0o700) })
+	for _, mode := range []config.SessionMode{"", config.SessionModePerSession} {
+		t.Run(string(mode), func(t *testing.T) { checkDeniedFolder(t, folder, mode) })
+	}
+}
+
+func checkDeniedFolder(t *testing.T, folder string, mode config.SessionMode) {
+	t.Helper()
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	srv := newInternalTestServer(t)
+	server := newStartRecorder(config.ServerConfig{Command: "svc", SessionMode: mode})
+	chat := chatIn(srv, "chat", folder)
+	server.call(t, srv, chat)
+	chat.setFolder(url.PathEscape(folder))
+	server.call(t, srv, chat)
+	want := 0
+	if mode == config.SessionModePerSession {
+		want = 1
+	}
+	if len(server.folders) != want || (want == 1 && server.folders[0] != "") {
+		t.Errorf("started in %q, want %d starts with no folder", server.folders, want)
+	}
+	if strings.Count(logs.String(), "level=WARN") != 1 || strings.Contains(logs.String(), folder) {
+		t.Error("want one warning without the folder path")
+	}
+}
