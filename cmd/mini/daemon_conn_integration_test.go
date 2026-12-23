@@ -14,13 +14,13 @@ import (
 	"github.com/getfusi/mini/internal/testutil"
 )
 
-type terminalMock struct {
+type cliMock struct {
 	t     *testing.T
 	mode  string
 	calls atomic.Int32
 }
 
-func (m *terminalMock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func (m *cliMock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == daemon.ServerToolsPath {
 		if m.mode == "old" {
 			w.WriteHeader(404)
@@ -38,13 +38,13 @@ func (m *terminalMock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "conflict":
 		w.WriteHeader(409)
 	case "lost":
-		dropTerminalAnswer(w)
+		dropCLIAnswer(w)
 	default:
 		w.Write([]byte(`{"content":[],"isError":true}`))
 	}
 }
 
-func dropTerminalAnswer(w http.ResponseWriter) {
+func dropCLIAnswer(w http.ResponseWriter) {
 	h, ok := w.(http.Hijacker)
 	if !ok {
 		return
@@ -59,7 +59,7 @@ func TestIntegrationDaemonConnection_commitsOnceAndClassifiesLostAnswers(t *test
 	for _, mode := range []string{"old", "conflict", "lost", "success"} {
 		t.Run(mode, func(t *testing.T) {
 			socket := daemon.SocketPath(testutil.ShortTempDir(t))
-			mock := &terminalMock{t: t, mode: mode}
+			mock := &cliMock{t: t, mode: mode}
 			testutil.StartUnixServer(t, socket, mock.ServeHTTP)
 			conn, err := (&daemonConn{socket: socket}).prepare(t.Context())
 			if mode == "old" {
@@ -89,7 +89,7 @@ func TestIntegrationDaemonConnection_failedDialAfterPreparation(t *testing.T) {
 	}
 }
 
-func (m *terminalMock) checkAnswer(raw json.RawMessage, err error) {
+func (m *cliMock) checkAnswer(raw json.RawMessage, err error) {
 	t, mode, mock := m.t, m.mode, m
 	if mock.calls.Load() != 1 {
 		t.Fatal("dispatch count", mock.calls.Load())

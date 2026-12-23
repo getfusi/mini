@@ -8,8 +8,8 @@ import (
 )
 
 func connectionSettings(sc ServerConfig) ServerConfig {
-	// Fields added later compare too: a needless reconnect costs seconds, a missed edit leaves old
-	// settings running. These fields apply without reconnecting; UnsetEnv only explains a failure.
+	// Cleared by name so that a new setting counts by default: a needless reconnect costs seconds, but a missed edit
+	// leaves the old settings running.
 	sc.Projections, sc.ProjectionsErr, sc.UnsetEnv, sc.Enabled, sc.Permissions = nil, nil, nil, nil, nil
 	return sc
 }

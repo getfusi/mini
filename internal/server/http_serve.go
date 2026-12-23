@@ -22,9 +22,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case daemon.ConfigPagePath:
 		s.serveConfigPage(w, r)
 	case daemon.ServerToolsPath:
-		s.serveServerTools(w, r)
+		s.serveCLITools(w, r)
 	case daemon.ServerCallPath:
-		s.serveServerCall(w, r)
+		s.serveCLICall(w, r)
 	case daemon.StatusPath:
 		s.serveStatus(w, r)
 	default:

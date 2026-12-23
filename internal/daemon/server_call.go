@@ -15,10 +15,10 @@ const (
 )
 
 type ServerRequest struct {
-	Prepare  bool                      `json:"prepare,omitempty"`
-	Server   string                    `json:"server"`
-	Settings string                    `json:"settings"`
-	Call     *transport.ToolCallParams `json:"call,omitempty"`
+	CallFollows bool                      `json:"call_follows,omitempty"`
+	Server      string                    `json:"server"`
+	Settings    string                    `json:"settings"`
+	Call        *transport.ToolCallParams `json:"call,omitempty"`
 }
 
 type ServerCallError struct {

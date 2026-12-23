@@ -239,7 +239,7 @@ func (cc callContext) dialParams(providers *provider.Registry) invoke.DialParams
 
 func dialCall(ctx context.Context, cc callContext, providers *provider.Registry) (transport.Connection, error) {
 	conn, _, err := openCommandConnection(ctx, daemonConnectParams{
-		DialParams: cc.dialParams(providers), prepare: true, direct: cc.flags.direct,
+		DialParams: cc.dialParams(providers), callFollows: true, direct: cc.flags.direct,
 	})
 	return conn, cc.explainLogin(err)
 }

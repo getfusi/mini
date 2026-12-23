@@ -19,8 +19,8 @@ import (
 
 type daemonConnectParams struct {
 	invoke.DialParams
-	prepare bool
-	direct  bool
+	callFollows bool
+	direct      bool
 }
 
 const lostMiniAnswer = "lost mini before it answered; the call may have run, so check before you repeat it"
@@ -33,7 +33,7 @@ type daemonConn struct {
 }
 
 func connectThroughDaemon(ctx context.Context, p daemonConnectParams) (transport.Connection, error) {
-	folder, ok, err := daemonCandidate(ctx, p)
+	folder, ok, err := canUseDaemon(ctx, p)
 	if !ok || err != nil {
 		return nil, err
 	}
@@ -44,12 +44,12 @@ func connectThroughDaemon(ctx context.Context, p daemonConnectParams) (transport
 	}
 	c := &daemonConn{
 		socket: daemon.SocketPath(p.ConfigDir), token: token, folder: folder,
-		request: daemon.ServerRequest{Server: p.Server.Name, Settings: settings, Prepare: p.prepare},
+		request: daemon.ServerRequest{Server: p.Server.Name, Settings: settings, CallFollows: p.callFollows},
 	}
 	return c.prepare(ctx)
 }
 
-func daemonCandidate(ctx context.Context, p daemonConnectParams) (string, bool, error) {
+func canUseDaemon(ctx context.Context, p daemonConnectParams) (string, bool, error) {
 	sc := p.Server
 	if ctx.Err() != nil {
 		return "", false, ctx.Err()
@@ -96,7 +96,7 @@ func openCommandConnection(
 	if err != nil {
 		return nil, transport.ToolList{}, err
 	}
-	if !p.prepare {
+	if !p.callFollows {
 		return invoke.Open(ctx, invoke.OpenParams{DialParams: p.DialParams})
 	}
 	conn, err = invoke.DialWithinHandshake(ctx, p.DialParams)

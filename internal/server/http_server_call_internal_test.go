@@ -27,14 +27,14 @@ import (
 	"github.com/getfusi/mini/internal/transport"
 )
 
-type terminalFixture struct {
+type cliFixture struct {
 	srv    *Server
 	u      *upstreamServer
 	req    daemon.ServerRequest
 	folder string
 }
 
-func newTerminalFixture(t *testing.T) terminalFixture {
+func newCLIFixture(t *testing.T) cliFixture {
 	t.Helper()
 	s := newInternalTestServer(t)
 	sc := config.ServerConfig{Name: "svc", Command: "svc"}
@@ -45,13 +45,13 @@ func newTerminalFixture(t *testing.T) terminalFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return terminalFixture{
+	return cliFixture{
 		srv: s, u: s.upstreams.get("svc"),
 		req: daemon.ServerRequest{Server: "svc", Settings: hash}, folder: t.TempDir(),
 	}
 }
 
-func (f terminalFixture) post(ctx context.Context, path string) *httptest.ResponseRecorder {
+func (f cliFixture) post(ctx context.Context, path string) *httptest.ResponseRecorder {
 	raw, _ := json.Marshal(f.req)
 	r := httptest.NewRequest(http.MethodPost, "http://localhost"+path, bytes.NewReader(raw)).WithContext(ctx)
 	r.Header.Set(daemon.FolderHeader, url.PathEscape(f.folder))
@@ -60,15 +60,15 @@ func (f terminalFixture) post(ctx context.Context, path string) *httptest.Respon
 	return w
 }
 
-func (f terminalFixture) prepare(t *testing.T) {
+func (f cliFixture) prepare(t *testing.T) {
 	t.Helper()
-	f.req.Prepare = true
+	f.req.CallFollows = true
 	if w := f.post(t.Context(), daemon.ServerToolsPath); w.Code != 200 {
 		t.Fatalf("prepare = %d: %s", w.Code, w.Body)
 	}
 }
 
-func (f terminalFixture) call(t *testing.T) *httptest.ResponseRecorder {
+func (f cliFixture) call(t *testing.T) *httptest.ResponseRecorder {
 	t.Helper()
 	f.req.Call = &transport.ToolCallParams{
 		Name:      "ping",
@@ -77,8 +77,8 @@ func (f terminalFixture) call(t *testing.T) *httptest.ResponseRecorder {
 	return f.post(t.Context(), daemon.ServerCallPath)
 }
 
-func TestTerminalListing_doesNotStartAndCallDoesNotDial(t *testing.T) {
-	f := newTerminalFixture(t)
+func TestCLIListing_doesNotStartAndCallDoesNotDial(t *testing.T) {
+	f := newCLIFixture(t)
 	f.u.open = func(context.Context, config.ServerConfig, string) (transport.Connection, transport.ToolList, error) {
 		t.Error("unexpected start")
 		return nil, transport.ToolList{}, errors.New("start")
@@ -98,7 +98,7 @@ func TestTerminalListing_doesNotStartAndCallDoesNotDial(t *testing.T) {
 	}
 }
 
-func TestTerminalListing_afterItsListExpires_asksTheServerAgain(t *testing.T) {
+func TestCLIListing_afterItsListExpires_asksTheServerAgain(t *testing.T) {
 	s, fc := newToolListTestServer(t)
 	c := newToolListConnection("svc", func(_ context.Context, n int32) (transport.ToolList, error) {
 		return toolListNamed(oldThenNew(n), transport.FreshUntil(fc.Now().Add(time.Second))), nil
@@ -109,7 +109,7 @@ func TestTerminalListing_afterItsListExpires_asksTheServerAgain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := terminalFixture{
+	f := cliFixture{
 		srv: s, u: u,
 		req: daemon.ServerRequest{Server: "svc", Settings: hash}, folder: t.TempDir(),
 	}
@@ -122,14 +122,14 @@ func TestTerminalListing_afterItsListExpires_asksTheServerAgain(t *testing.T) {
 	}
 }
 
-func TestTerminalCalls_startOnce(t *testing.T) { synctest.Test(t, terminalStartsOnce) }
+func TestCLICalls_startOnce(t *testing.T) { synctest.Test(t, cliStartsOnce) }
 
-func terminalStartsOnce(t *testing.T) {
-	f := newTerminalFixture(t)
+func cliStartsOnce(t *testing.T) {
+	f := newCLIFixture(t)
 	entered, release := make(chan struct{}), make(chan struct{})
 	var starts atomic.Int32
-	f.u.open = heldTerminalStart(entered, release, &starts)
-	f.req.Prepare = true
+	f.u.open = heldCLIStart(entered, release, &starts)
+	f.req.CallFollows = true
 	first := f.backgroundPrepare(t)
 	testutil.WaitForReceive(t, entered, "folder startup")
 	second := f.backgroundPrepare(t)
@@ -145,11 +145,11 @@ func terminalStartsOnce(t *testing.T) {
 	}
 }
 
-func TestTerminalCall_keepsFolderAliveUntilFiveMinutesAfterCancellation(t *testing.T) {
-	f := newTerminalFixture(t)
+func TestCLICall_keepsFolderAliveUntilFiveMinutesAfterCancellation(t *testing.T) {
+	f := newCLIFixture(t)
 	fc := clock.NewFake()
 	f.srv.clock = fc
-	f.srv.folders = newSessionStore(fc)
+	f.srv.sessionsByFolder = newSessionStore(fc)
 	c := &callUntilCancelled{FakeConnection: answeringConn(), entered: make(chan struct{})}
 	owner, end := f.srv.acquireFolder(f.folder)
 	owner.SetConn(f.u, c)
@@ -158,7 +158,7 @@ func TestTerminalCall_keepsFolderAliveUntilFiveMinutesAfterCancellation(t *testi
 	defer cancel()
 	f.req.Call = &transport.ToolCallParams{Name: "ping"}
 	done := f.backgroundCall(ctx)
-	testutil.WaitForReceive(t, c.entered, "terminal dispatch")
+	testutil.WaitForReceive(t, c.entered, "the call to reach the server")
 	fc.Advance(time.Hour)
 	f.srv.closeUnusedServers()
 	if c.Closed {
@@ -171,7 +171,7 @@ func TestTerminalCall_keepsFolderAliveUntilFiveMinutesAfterCancellation(t *testi
 	f.checkIdleCompletion(t, fc, c)
 }
 
-func (f terminalFixture) checkIdleCompletion(t *testing.T, fc *clock.Fake, c *callUntilCancelled) {
+func (f cliFixture) checkIdleCompletion(t *testing.T, fc *clock.Fake, c *callUntilCancelled) {
 	t.Helper()
 	fc.Advance(5 * time.Minute)
 	f.srv.closeUnusedServers()
@@ -185,39 +185,39 @@ func (f terminalFixture) checkIdleCompletion(t *testing.T, fc *clock.Fake, c *ca
 	}
 }
 
-func TestTerminalStartupFailure_neverFallsBack(t *testing.T) {
-	f := newTerminalFixture(t)
+func TestCLIStartupFailure_neverFallsBack(t *testing.T) {
+	f := newCLIFixture(t)
 	f.u.open = func(context.Context, config.ServerConfig, string) (transport.Connection, transport.ToolList, error) {
 		return nil, transport.ToolList{}, errors.New("start failed; fix the command")
 	}
-	f.req.Prepare = true
+	f.req.CallFollows = true
 	w := f.post(t.Context(), daemon.ServerToolsPath)
 	if w.Code != 422 || !strings.Contains(w.Body.String(), "start failed") || f.u.calls.Load() != 0 {
 		t.Fatalf("prepare = %d %s", w.Code, w.Body)
 	}
 }
 
-func TestTerminalCall_returnsRawToolErrorsAndRPCFailures(t *testing.T) {
-	for i, tc := range []terminalAnswer{
+func TestCLICall_returnsRawToolErrorsAndRPCFailures(t *testing.T) {
+	for i, tc := range []cliAnswer{
 		{raw: `{"content":[],"isError":true}`, code: 200},
 		{err: &transport.RPCError{Code: -32602, Message: "unknown tool"}, code: 422},
 		{err: &transport.ConnectionError{Err: errors.New("lost")}, code: 422, uncertain: true},
 		{err: io.ErrUnexpectedEOF, code: 422},
 	} {
-		t.Run(fmt.Sprint(i), func(t *testing.T) { checkTerminalAnswer(t, tc) })
+		t.Run(fmt.Sprint(i), func(t *testing.T) { checkCLIAnswer(t, tc) })
 	}
 }
 
-type terminalAnswer struct {
+type cliAnswer struct {
 	raw       string
 	err       error
 	code      int
 	uncertain bool
 }
 
-func checkTerminalAnswer(t *testing.T, tc terminalAnswer) {
+func checkCLIAnswer(t *testing.T, tc cliAnswer) {
 	t.Helper()
-	f := newTerminalFixture(t)
+	f := newCLIFixture(t)
 	f.folder = ""
 	f.u.conn = &transport.FakeConnection{
 		Responses: map[string]json.RawMessage{"tools/call": json.RawMessage(tc.raw)},
@@ -238,7 +238,7 @@ func checkTerminalAnswer(t *testing.T, tc terminalAnswer) {
 	}
 }
 
-func (f terminalFixture) backgroundPrepare(t *testing.T) <-chan error {
+func (f cliFixture) backgroundPrepare(t *testing.T) <-chan error {
 	t.Helper()
 	return testutil.RunInBackground(func() error {
 		w := f.post(t.Context(), daemon.ServerToolsPath)
@@ -249,7 +249,7 @@ func (f terminalFixture) backgroundPrepare(t *testing.T) <-chan error {
 	})
 }
 
-func heldTerminalStart(entered, release chan struct{}, starts *atomic.Int32) openFunc {
+func heldCLIStart(entered, release chan struct{}, starts *atomic.Int32) openFunc {
 	return func(ctx context.Context, _ config.ServerConfig, _ string) (transport.Connection, transport.ToolList, error) {
 		starts.Add(1)
 		close(entered)
@@ -262,14 +262,14 @@ func heldTerminalStart(entered, release chan struct{}, starts *atomic.Int32) ope
 	}
 }
 
-type closedTerminalConn struct{ transport.FakeConnection }
+type closedCLIConn struct{ transport.FakeConnection }
 
-func (*closedTerminalConn) IsClosed() bool { return true }
-func TestTerminalPreparation_replacesAndClosesDeadFolderConnection(t *testing.T) {
-	f := newTerminalFixture(t)
+func (*closedCLIConn) IsClosed() bool { return true }
+func TestCLIPreparation_replacesAndClosesDeadFolderConnection(t *testing.T) {
+	f := newCLIFixture(t)
 	owner, end := f.srv.acquireFolder(f.folder)
 	defer end()
-	dead := &closedTerminalConn{}
+	dead := &closedCLIConn{}
 	owner.SetConn(f.u, dead)
 	f.u.open = func(context.Context, config.ServerConfig, string) (transport.Connection, transport.ToolList, error) {
 		return answeringConn(), transport.ToolList{}, nil
@@ -283,9 +283,9 @@ func TestTerminalPreparation_replacesAndClosesDeadFolderConnection(t *testing.T)
 	}
 }
 
-func TestTerminalPreparation_unavailableMainDeclines(t *testing.T) {
-	for _, conn := range []transport.Connection{nil, &closedTerminalConn{}} {
-		f := newTerminalFixture(t)
+func TestCLIPreparation_unavailableMainDeclines(t *testing.T) {
+	for _, conn := range []transport.Connection{nil, &closedCLIConn{}} {
+		f := newCLIFixture(t)
 		f.u.conn = conn
 		f.u.openLoopRunning = true
 		if w := f.call(t); w.Code != 409 || f.u.calls.Load() != 0 {
@@ -294,7 +294,7 @@ func TestTerminalPreparation_unavailableMainDeclines(t *testing.T) {
 	}
 }
 
-func (f terminalFixture) backgroundCall(ctx context.Context) <-chan error {
+func (f cliFixture) backgroundCall(ctx context.Context) <-chan error {
 	return testutil.RunInBackground(func() error {
 		w := f.post(ctx, daemon.ServerCallPath)
 		if w.Code != 422 {
@@ -304,7 +304,7 @@ func (f terminalFixture) backgroundCall(ctx context.Context) <-chan error {
 	})
 }
 
-func TestTerminalCallMayHaveRun(t *testing.T) {
+func TestCLICallMayHaveRun(t *testing.T) {
 	cases := []struct {
 		name string
 		err  error
@@ -322,7 +322,7 @@ func TestTerminalCallMayHaveRun(t *testing.T) {
 			if tc.name != "plain server error" {
 				err = &transport.ConnectionError{Err: err}
 			}
-			if got := terminalCallMayHaveRun(err); got != tc.want {
+			if got := cliCallMayHaveRun(err); got != tc.want {
 				t.Fatalf("may have run = %v, want %v", got, tc.want)
 			}
 		})

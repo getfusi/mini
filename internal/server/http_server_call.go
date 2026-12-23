@@ -14,21 +14,20 @@ import (
 	"github.com/getfusi/mini/internal/transport"
 )
 
-func (s *Server) serveServerTools(w http.ResponseWriter, r *http.Request) {
-	req, u, ok := s.serverRequest(w, r)
+func (s *Server) serveCLITools(w http.ResponseWriter, r *http.Request) {
+	req, u, ok := s.readCLIRequest(w, r)
 	if !ok {
 		return
 	}
-	owner, release, ok := s.terminalOwner(w, r, u)
+	owner, release, ok := s.cliConnOwner(w, r, u)
 	if !ok {
 		return
 	}
 	defer release()
-	if err := s.prepareTerminal(
-		r.Context(),
-		terminalCall{upstream: u, owner: owner, prepare: req.Prepare},
-	); err != nil {
-		s.writeServerCallError(w, u, err)
+	if !req.CallFollows {
+		s.awaitFreshListing(r.Context(), u)
+	} else if err := s.startOwnersServer(r.Context(), u, owner); err != nil {
+		s.writeCLIError(w, u, err)
 		return
 	}
 	u.mu.RLock()
@@ -37,17 +36,13 @@ func (s *Server) serveServerTools(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(tools) //nolint:errcheck // A failed write has no fallback.
 }
 
-func (s *Server) prepareTerminal(ctx context.Context, p terminalCall) error {
-	if !p.prepare {
-		s.awaitFreshListing(ctx, p.upstream)
+func (s *Server) startOwnersServer(ctx context.Context, u *upstreamServer, owner *Session) error {
+	if owner == nil {
 		return nil
 	}
-	if p.owner == nil {
-		return nil
-	}
-	call := invoke.ToolCall{Server: p.upstream.cfg, ConfigDir: s.configDir}
+	call := invoke.ToolCall{Server: u.cfg, ConfigDir: s.configDir}
 	return invoke.WithinStartTimeout(ctx, call, func(ctx context.Context) error {
-		_, err := s.getOrDialSessionConn(ctx, p.upstream, p.owner)
+		_, err := s.getOrDialSessionConn(ctx, u, owner)
 		return err
 	})
 }
@@ -58,12 +53,12 @@ func (s *Server) awaitFreshListing(ctx context.Context, u *upstreamServer) {
 	s.awaitFreshToolLists(wait, []*upstreamServer{u})
 }
 
-func (s *Server) serveServerCall(w http.ResponseWriter, r *http.Request) {
-	req, u, ok := s.serverRequest(w, r)
+func (s *Server) serveCLICall(w http.ResponseWriter, r *http.Request) {
+	req, u, ok := s.readCLIRequest(w, r)
 	if !ok {
 		return
 	}
-	owner, release, ok := s.terminalOwner(w, r, u)
+	owner, release, ok := s.cliConnOwner(w, r, u)
 	if !ok {
 		return
 	}
@@ -76,63 +71,62 @@ func (s *Server) serveServerCall(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, daemon.CallNotSent, http.StatusConflict)
 		return
 	}
-	s.dispatchTerminalCall(w, r, terminalCall{upstream: u, owner: owner, conn: conn, call: *req.Call})
+	s.dispatchCLICall(w, r, cliCall{upstream: u, owner: owner, conn: conn, call: *req.Call})
 }
 
-type terminalCall struct {
-	prepare  bool
+type cliCall struct {
 	upstream *upstreamServer
 	owner    *Session
 	conn     transport.Connection
 	call     transport.ToolCallParams
 }
 
-func (s *Server) dispatchTerminalCall(w http.ResponseWriter, r *http.Request, p terminalCall) {
+func (s *Server) dispatchCLICall(w http.ResponseWriter, r *http.Request, p cliCall) {
 	u, owner, conn := p.upstream, p.owner, p.conn
 	raw, err := u.callTool(r.Context(), conn, p.call)
 	if needsReconnect(err) {
 		if owner == nil {
 			s.reconnect(u)
 		} else {
-			s.evictAndCloseOwnedConn(dispatchParams{Upstream: u, owner: owner}, conn, err)
+			s.evictAndCloseOwnedConn(dispatchParams{Upstream: u, connOwner: owner}, conn, err)
 		}
 	}
 	if raw == nil && err != nil {
-		failure := s.terminalFailure(u, err)
-		if terminalCallMayHaveRun(err) {
+		failure := s.cliCallError(u, err)
+		if cliCallMayHaveRun(err) {
 			failure.Message += "; the call may have run, so check before you repeat it"
 		}
-		s.writeTerminalFailure(w, failure)
+		s.writeCLICallError(w, failure)
 		return
 	}
 	w.Write(raw) //nolint:errcheck // A failed write has no fallback.
 }
 
-func (s *Server) terminalOwner(w http.ResponseWriter, r *http.Request, u *upstreamServer) (*Session, func(), bool) {
+func (s *Server) cliConnOwner(w http.ResponseWriter, r *http.Request, u *upstreamServer) (*Session, func(), bool) {
 	if u.cfg.IsHTTPTransport() {
 		return nil, func() {}, true
 	}
 	chat := newSession(s.clock)
-	chat.setFolder(r.Header.Get(daemon.FolderHeader))
-	if isForbidden(chat.folder) {
+	chat.setServerFolder(r.Header.Get(daemon.FolderHeader))
+	if isForbidden(chat.serverFolder) {
 		http.Error(w, "folder unavailable; connect directly", http.StatusConflict)
 		return nil, nil, false
 	}
-	owner, release := s.connOwner(u.cfg, chat)
+	owner, release := s.separateConnOwner(u.cfg, chat)
 	return owner, release, true
 }
 
-func (s *Server) writeServerCallError(w http.ResponseWriter, u *upstreamServer, err error) {
-	s.writeTerminalFailure(w, s.terminalFailure(u, err))
+func (s *Server) writeCLIError(w http.ResponseWriter, u *upstreamServer, err error) {
+	s.writeCLICallError(w, s.cliCallError(u, err))
 }
 
-func (s *Server) writeTerminalFailure(w http.ResponseWriter, body daemon.ServerCallError) {
+func (s *Server) writeCLICallError(w http.ResponseWriter, body daemon.ServerCallError) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusUnprocessableEntity)
 	json.NewEncoder(w).Encode(body) //nolint:errcheck // a failed write has no one left to tell
 }
 
-func (s *Server) serverRequest(w http.ResponseWriter, r *http.Request) (daemon.ServerRequest, *upstreamServer, bool) {
+func (s *Server) readCLIRequest(w http.ResponseWriter, r *http.Request) (daemon.ServerRequest, *upstreamServer, bool) {
 	var req daemon.ServerRequest
 	if !s.admitLocalRequest(w, r) {
 		return req, nil, false
@@ -147,10 +141,10 @@ func (s *Server) serverRequest(w http.ResponseWriter, r *http.Request) (daemon.S
 		http.Error(w, "invalid request; try again", http.StatusBadRequest)
 		return req, nil, false
 	}
-	return s.matchServerRequest(w, r, req)
+	return s.findRequestedServer(w, r, req)
 }
 
-func (s *Server) matchServerRequest(
+func (s *Server) findRequestedServer(
 	w http.ResponseWriter,
 	r *http.Request,
 	req daemon.ServerRequest,
@@ -159,14 +153,14 @@ func (s *Server) matchServerRequest(
 	if r.URL.Path == daemon.ServerToolsPath {
 		s.waitForFirstConnect(r.Context(), u)
 	}
-	if u == nil || !s.servesAs(u, req.Settings) {
+	if u == nil || !s.isConnectedWithSettings(u, req.Settings) {
 		http.Error(w, "not connected with those settings", http.StatusConflict)
 		return req, nil, false
 	}
 	return req, u, true
 }
 
-func (s *Server) servesAs(u *upstreamServer, settings string) bool {
+func (s *Server) isConnectedWithSettings(u *upstreamServer, settings string) bool {
 	running, err := u.savedSettings().ConnectionHash(u.cfg.AgentAdded && !s.cfg.DangerousAllowPrivateURLs)
 	if conn := u.currentConn(); conn != nil && closedConnection(conn) {
 		s.reconnect(u)
@@ -180,7 +174,7 @@ func (s *Server) servesAs(u *upstreamServer, settings string) bool {
 
 func (s *Server) waitForFirstConnect(ctx context.Context, u *upstreamServer) {
 	for u != nil {
-		// Two connects at once would both renew a login that is due. One that already failed isn't worth waiting for.
+		// Two connects at once would both renew a login that is due.
 		changed, now := s.startupChanged.wait(), s.clock.Now()
 		u.mu.RLock()
 		waiting := u.lastConnectErr == nil && u.startupStateLocked(now).phase() == phaseConnecting
@@ -197,7 +191,7 @@ func (s *Server) waitForFirstConnect(ctx context.Context, u *upstreamServer) {
 	}
 }
 
-func (s *Server) terminalFailure(u *upstreamServer, err error) daemon.ServerCallError {
+func (s *Server) cliCallError(u *upstreamServer, err error) daemon.ServerCallError {
 	if daemon.IsDialError(err) {
 		err = invoke.PlainConnectError(u.cfg.URL, err)
 	}
@@ -210,7 +204,7 @@ func (s *Server) terminalFailure(u *upstreamServer, err error) daemon.ServerCall
 	return failure
 }
 
-func terminalCallMayHaveRun(err error) bool {
+func cliCallMayHaveRun(err error) bool {
 	var status *transport.HTTPStatusError
 	return transport.IsConnectionError(err) && !daemon.IsDialError(err) &&
 		(!errors.As(err, &status) || status.StatusCode < 400 || status.StatusCode >= 500)

@@ -411,7 +411,7 @@ func TestDispatch_permissionDeniedFolderUsesNoFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.Chmod(folder, 0o700) })
-	f := newTerminalFixture(t)
+	f := newCLIFixture(t)
 	f.folder = folder
 	if w := f.post(t.Context(), daemon.ServerToolsPath); w.Code != 409 || f.u.calls.Load() != 0 {
 		t.Fatalf("terminal used forbidden folder: %d", w.Code)

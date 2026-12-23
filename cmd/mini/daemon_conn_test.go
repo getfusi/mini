@@ -12,7 +12,7 @@ import (
 	"github.com/getfusi/mini/internal/testutil"
 )
 
-func TestDaemonCandidate_preservesIndependentExecutionAndTrust(t *testing.T) {
+func TestCanUseDaemon_preservesIndependentExecutionAndTrust(t *testing.T) {
 	for _, p := range []daemonConnectParams{
 		{direct: true},
 		{DialParams: invoke.DialParams{Server: config.ServerConfig{SessionMode: config.SessionModePerSession}}},
