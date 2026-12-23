@@ -20,7 +20,7 @@ type RunParams struct {
 	Client    *http.Client
 	SessionID string
 	Token     string
-	Folder    string // where the agent started mini, so its per_session command servers start there too
+	Folder    string // where the agent started mini, so its command servers start there too
 	In        io.Reader
 	Out       io.Writer
 	Resolver  *DaemonResolver // nil = standalone, no recovery
