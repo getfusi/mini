@@ -57,11 +57,25 @@ func isChromeDevTools(sc config.ServerConfig) bool {
 
 func (s *Server) acquireFolder(folder string) (*Session, func()) {
 	key := s.folderKey(folder)
+	info, _ := os.Stat(key) //nolint:errcheck // a deleted folder keeps its servers until another takes its place
+	if known := s.folders.get(key); known != nil && known.isInDeletedFolder(info) {
+		s.folders.setAside(key, known)
+	}
 	owner, release := s.folders.acquire(key)
 	owner.mu.Lock()
 	owner.folder = key
+	if owner.folderInfo == nil {
+		owner.folderInfo = info
+	}
 	owner.mu.Unlock()
 	return owner, release
+}
+
+// A server started in a folder that was deleted and made again, as git worktrees are, still runs in the deleted one.
+func (s *Session) isInDeletedFolder(current os.FileInfo) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.folderInfo != nil && current != nil && !os.SameFile(s.folderInfo, current)
 }
 
 // folderKey names a folder the same way however a chat reached it: through a symlink, or in another case on macOS.

@@ -113,6 +113,39 @@ func TestDispatch_chatsWhoseFoldersAreTheSameShareAProcess(t *testing.T) {
 	}
 }
 
+func TestDispatch_aFolderMadeAgainGetsANewProcessAndTheOldOneCloses(t *testing.T) {
+	var logs bytes.Buffer
+	srv, fc := newEvictionTestServer(t, &logs)
+	pass := startEvictionLoop(t, srv, fc)
+	server := newStartRecorder(command("svc"))
+	project := filepath.Join(t.TempDir(), "worktree")
+	if err := os.Mkdir(project, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	before, after := chatIn(srv, "before", project), chatIn(srv, "after", project)
+	after.openToolsChangedStream()
+	server.call(t, srv, before)
+	// Moved, not deleted: a new folder could otherwise get the deleted one's file number.
+	if err := os.Rename(project, project+"-old"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(project, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	server.call(t, srv, after)
+	server.call(t, srv, before)
+	pass(7 * time.Minute)
+
+	if len(server.started) != 2 {
+		t.Fatalf("started %d processes, want one for each of the two folders", len(server.started))
+	}
+	if !server.started[0].Closed || server.started[1].Closed {
+		t.Errorf("closed = %v and %v, want only the old folder's process closed",
+			server.started[0].Closed, server.started[1].Closed)
+	}
+}
+
 // startEvictionLoop returns a function that lets time pass, one server check at a time.
 func startEvictionLoop(t *testing.T, srv *Server, fc *clock.Fake) (pass func(time.Duration)) {
 	t.Helper()

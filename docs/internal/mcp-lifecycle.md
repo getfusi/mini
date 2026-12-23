@@ -227,7 +227,7 @@ mini supports both eras on each side:
   MCP message is killed 3 seconds after that. One that never has may be an `npx` that is still installing:
   SIGTERM makes it undo the install, which a kill would leave broken, so mini gives it 5 minutes. A one-shot
   command such as `mini ls` gives it 5 seconds, because nothing could kill it later. Signals reach only the
-  command's own process; servers that stop together are closed in parallel.
+  command's own process; mini closes all its servers in parallel when it stops.
 - **Input requests.** A modern upstream can answer `tools/call` with
   `resultType: "input_required"`. mini passes it unchanged to a modern agent, and
   forwards the agent's retry with its answers. Legacy agents and `mini call` get a

@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"maps"
 	"slices"
@@ -69,6 +70,17 @@ func (st *sessionStore) delete(id string) {
 	st.mu.Unlock()
 	if s != nil {
 		s.Close()
+	}
+}
+
+// setAside frees id for a new session. The old one stays in the store, so that its calls can finish and it still closes
+// once idle.
+func (st *sessionStore) setAside(id string, s *Session) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if st.sessions[id] == s {
+		delete(st.sessions, id)
+		st.sessions[fmt.Sprintf("%s\x00%p", id, s)] = s
 	}
 }
 

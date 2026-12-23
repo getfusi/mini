@@ -26,6 +26,7 @@ type Session struct {
 	lastUsed      time.Time
 	activeCalls   int
 	folder        string // where the agent started mini; empty when unknown
+	folderInfo    os.FileInfo
 	folderWarning sync.Once
 	clock         clock.Clock
 	toolsChanged  toolsChangedOutbox
