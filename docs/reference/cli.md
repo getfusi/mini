@@ -100,7 +100,7 @@ mini connect [flags]
 | Flag | Description |
 |---|---|
 | `--log-level string` | log level (debug\|info\|warn\|error) |
-| `--standalone` | skip daemon detection, serve directly (useful for debugging) |
+| `--no-daemon` | run a separate mini for this agent instead of using the mini daemon |
 
 ## mini daemon
 
