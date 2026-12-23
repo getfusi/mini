@@ -58,6 +58,18 @@ func normalizeCallFile(out string) string {
 	return string(raw)
 }
 
+func TestIntegrationCLICall_throughMiniRunsTheServerInTheCallersFolder(t *testing.T) {
+	cfg, folder := shortConfigDir(t), t.TempDir()
+	server := callLoggingServer(t)
+	configtest.WriteServer(t, cfg, server)
+	startDaemon(t, cfg)
+	if _, stderr, code := runCLIIn(t, cliFolders{Config: cfg, Working: folder}, "call", "svc", "get_item"); code != 0 {
+		t.Fatalf("call from another folder: %d %s", code, stderr)
+	}
+	requireCallsServedIn(t, folder, 1)
+	waitForProcesses(t, server, 2) // mini keeps the main process and the folder's; a direct call's would be gone
+}
+
 func TestIntegrationCLI_directStartsOwnProcess(t *testing.T) {
 	cfg := shortConfigDir(t)
 	fixtures := mockFixtureDir(t, map[string]string{"get_item": `{"ok":true}`})

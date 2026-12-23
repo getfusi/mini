@@ -36,10 +36,7 @@ func newLsCmd(opts *rootOptions) *cobra.Command {
 			}, args)
 		},
 	}
-	cmd.Flags().BoolVar(
-		&noDaemon, "no-daemon", false,
-		"connect to the server from this terminal, with its environment, instead of through the mini daemon",
-	)
+	cmd.Flags().BoolVar(&noDaemon, "no-daemon", false, noDaemonHelp)
 	return cmd
 }
 

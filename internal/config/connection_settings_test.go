@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"reflect"
 	"testing"
 )
@@ -25,6 +26,31 @@ func TestConnectionHash_matchesReloadFieldSelection(t *testing.T) {
 	b, _ := base.ConnectionHash(true)
 	if a == b {
 		t.Fatal("effective private-address policy omitted")
+	}
+}
+
+func TestSameConnectionSettings(t *testing.T) {
+	disabled := false
+	base := ServerConfig{Name: "svc", URL: "https://mcp.example.com"}
+	same := map[string]func(*ServerConfig){
+		"projections": func(sc *ServerConfig) {
+			sc.Projections = map[string]*ProjectionConfig{"*": {IncludeOnly: []string{"a"}}}
+		},
+		"broken projections": func(sc *ServerConfig) { sc.ProjectionsErr = &SourceError{} },
+		"unset env":          func(sc *ServerConfig) { sc.UnsetEnv = errors.New("unset") },
+		"enabled":            func(sc *ServerConfig) { sc.Enabled = &disabled },
+	}
+	for name, edit := range same {
+		edited := base
+		edit(&edited)
+		if !SameConnectionSettings(base, edited) {
+			t.Errorf("%s: want no reconnect for a change that applies without one", name)
+		}
+	}
+	trusted := base
+	trusted.AgentAdded = true
+	if SameConnectionSettings(base, trusted) {
+		t.Error("agent_added: want a reconnect, so trusting a server starts it")
 	}
 }
 

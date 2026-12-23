@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -19,87 +20,102 @@ import (
 
 type daemonConnectParams struct {
 	invoke.DialParams
-	callFollows bool
+	startServer bool
 	noDaemon    bool
 }
+
+const noDaemonHelp = "connect to the server from this terminal, with its environment, instead of through the mini daemon"
+
+var errConnectDirectly = errors.New("the running mini can't take this command; connect directly")
 
 const lostMiniAnswer = "lost mini before it answered; the call may have run, so check before you repeat it"
 
 type daemonConn struct {
 	socket, token string
 	folder        string
-	request       daemon.ServerRequest
+	request       daemon.ServerToolRequest
 	tools         []transport.ToolDefinition
 }
 
-func connectThroughDaemon(ctx context.Context, p daemonConnectParams) (transport.Connection, error) {
-	folder, ok, err := canUseDaemon(ctx, p)
-	if !ok || err != nil {
+func connectThroughDaemon(ctx context.Context, p daemonConnectParams) (*daemonConn, error) {
+	folder, err := folderForDaemon(ctx, p)
+	if err != nil {
 		return nil, err
 	}
 	token, tokenErr := daemon.ReadToken(p.ConfigDir)
-	settings, hashErr := p.Server.ConnectionHash(p.Server.AgentAdded && !p.Config.DangerousAllowPrivateURLs)
+	settingsHash, hashErr := p.Server.ConnectionHash(p.Server.AgentAdded && !p.Config.DangerousAllowPrivateURLs)
 	if tokenErr != nil || hashErr != nil {
-		return nil, nil //nolint:nilerr // nothing was sent, so the caller connects directly
+		return nil, errConnectDirectly
 	}
 	c := &daemonConn{
 		socket: daemon.SocketPath(p.ConfigDir), token: token, folder: folder,
-		request: daemon.ServerRequest{Server: p.Server.Name, Settings: settings, CallFollows: p.callFollows},
+		request: daemon.ServerToolRequest{
+			Server: p.Server.Name, SettingsHash: settingsHash, StartServer: p.startServer,
+		},
 	}
-	return c.prepare(ctx)
-}
-
-func canUseDaemon(ctx context.Context, p daemonConnectParams) (string, bool, error) {
-	sc := p.Server
-	if ctx.Err() != nil {
-		return "", false, ctx.Err()
-	}
-	if p.noDaemon || sc.UnsetEnv != nil || !sc.IsEnabled() || sc.SessionMode == config.SessionModePerSession ||
-		daemon.CheckSocketPath(p.ConfigDir) != nil {
-		return "", false, nil //nolint:nilerr // connecting directly reports the error
-	}
-	if !sc.IsHTTPTransport() {
-		if err := invoke.CheckCommandPermission(p.Config, sc); err != nil {
-			return "", false, err
-		}
-	}
-	folder, err := os.Getwd()
-	if err != nil && !sc.IsHTTPTransport() {
-		return "", false, nil
-	}
-	return folder, daemon.SocketHealthy(daemon.SocketPath(p.ConfigDir)), ctx.Err()
-}
-
-func (c *daemonConn) prepare(ctx context.Context) (transport.Connection, error) {
-	status, body, err := c.post(ctx, daemon.ServerToolsPath, c.request)
-	if ctx.Err() != nil {
-		return nil, ctx.Err()
-	}
-	if status == http.StatusUnprocessableEntity {
-		return nil, decodeCallError(body)
-	}
-	if err != nil || status != http.StatusOK || json.Unmarshal(body, &c.tools) != nil {
-		return nil, nil //nolint:nilerr // nothing was sent, so the caller connects directly
+	if err := c.prepare(ctx); err != nil {
+		return nil, err
 	}
 	return c, nil
 }
 
-func openCommandConnection(
+func folderForDaemon(ctx context.Context, p daemonConnectParams) (string, error) {
+	sc := p.Server
+	if ctx.Err() != nil {
+		return "", ctx.Err()
+	}
+	if p.needsOwnConnection() || daemon.CheckSocketPath(p.ConfigDir) != nil {
+		return "", errConnectDirectly
+	}
+	if !sc.IsHTTPTransport() {
+		if err := invoke.CheckCommandPermission(p.Config, sc); err != nil {
+			return "", err
+		}
+	}
+	folder, err := os.Getwd()
+	if err != nil && !sc.IsHTTPTransport() {
+		return "", errConnectDirectly
+	}
+	if !daemon.SocketHealthy(daemon.SocketPath(p.ConfigDir)) {
+		return "", cmp.Or(ctx.Err(), errConnectDirectly)
+	}
+	return folder, nil
+}
+
+func (p daemonConnectParams) needsOwnConnection() bool {
+	sc := p.Server
+	return p.noDaemon || sc.UnsetEnv != nil || !sc.IsEnabled() || sc.SessionMode == config.SessionModePerSession
+}
+
+func (c *daemonConn) prepare(ctx context.Context) error {
+	status, body, err := c.post(ctx, daemon.ServerToolsPath, c.request)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if status == http.StatusUnprocessableEntity {
+		return decodeCallError(body)
+	}
+	if err != nil || status != http.StatusOK || json.Unmarshal(body, &c.tools) != nil {
+		return errConnectDirectly
+	}
+	return nil
+}
+
+func openCLIConnection(
 	ctx context.Context,
 	p daemonConnectParams,
 ) (transport.Connection, transport.ToolList, error) {
-	conn, err := connectThroughDaemon(ctx, p)
-	if conn != nil {
-		tools, listErr := conn.ListTools(ctx)
-		return conn, tools, listErr
+	shared, err := connectThroughDaemon(ctx, p)
+	if err == nil {
+		return shared, transport.ToolList{Tools: shared.tools}, nil
 	}
-	if err != nil {
+	if !errors.Is(err, errConnectDirectly) {
 		return nil, transport.ToolList{}, err
 	}
-	if !p.callFollows {
+	if !p.startServer {
 		return invoke.Open(ctx, invoke.OpenParams{DialParams: p.DialParams})
 	}
-	conn, err = invoke.DialWithinHandshake(ctx, p.DialParams)
+	conn, err := invoke.DialWithinHandshake(ctx, p.DialParams)
 	return conn, transport.ToolList{}, err
 }
 
@@ -120,7 +136,7 @@ func (c *daemonConn) Call(ctx context.Context, _ string, params json.RawMessage)
 	switch {
 	case ctx.Err() != nil:
 		return nil, ctx.Err()
-	case daemon.IsDialError(err):
+	case transport.IsDialError(err):
 		return nil, errors.New(daemon.CallNotSent)
 	case err != nil:
 		return nil, errors.New(lostMiniAnswer)
@@ -145,7 +161,7 @@ func decodeCallError(body []byte) error {
 	return transport.RedactedError(errors.New(failed.Message))
 }
 
-func (c *daemonConn) post(ctx context.Context, path string, body daemon.ServerRequest) (int, []byte, error) {
+func (c *daemonConn) post(ctx context.Context, path string, body daemon.ServerToolRequest) (int, []byte, error) {
 	raw, err := json.Marshal(body)
 	if err != nil {
 		return 0, nil, err

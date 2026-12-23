@@ -9,9 +9,8 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/getfusi/mini/internal/invoke"
-
 	"github.com/getfusi/mini/internal/config"
+	"github.com/getfusi/mini/internal/invoke"
 	"github.com/getfusi/mini/internal/ops"
 	"github.com/getfusi/mini/internal/transport"
 )

@@ -43,7 +43,7 @@ func classifyForward(sess DaemonSession, body []byte) forwardOutcome {
 // Dial-phase errors prove the request never reached the daemon (no bytes sent); everything
 // else is treated as potentially post-send (fail safe — never double-execute a write).
 func classifyDoError(body []byte, err error) forwardOutcome {
-	if daemon.IsDialError(err) {
+	if transport.IsDialError(err) {
 		return forwardOutcome{
 			kind: outcomeTransportDown,
 			resp: daemonErrorResponse(body, "daemon unreachable: "+err.Error()),

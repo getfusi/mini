@@ -275,7 +275,7 @@ func (s *Server) loginSavedSinceAuthFailed(name string) bool {
 
 func (s *Server) settingsChanged(sc config.ServerConfig) bool {
 	u := s.upstreams.get(sc.Name)
-	return u != nil && !sameSettings(u.savedSettings(), sc)
+	return u != nil && !config.SameConnectionSettings(u.savedSettings(), sc)
 }
 
 func (u *upstreamServer) loginSavedAtFailure() time.Time {
@@ -292,8 +292,4 @@ func (u *upstreamServer) savedSettings() config.ServerConfig {
 		saved.Auth = u.detectedAuth
 	}
 	return saved
-}
-
-func sameSettings(a, b config.ServerConfig) bool {
-	return config.SameConnectionSettings(a, b)
 }

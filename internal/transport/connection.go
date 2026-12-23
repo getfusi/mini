@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
+	"syscall"
 )
 
 // MaxMessageBytes is the largest JSON-RPC message mini reads, from an upstream, the daemon or the agent.
@@ -20,6 +22,14 @@ func (e *ConnectionError) Unwrap() error { return e.Err }
 func IsConnectionError(err error) bool {
 	var connectionErr *ConnectionError
 	return errors.As(err, &connectionErr)
+}
+
+func IsDialError(err error) bool {
+	if errors.Is(err, syscall.ECONNREFUSED) {
+		return true
+	}
+	var opErr *net.OpError
+	return errors.As(err, &opErr) && opErr.Op == "dial"
 }
 
 // ToolDefinition follows the MCP Tool schema:

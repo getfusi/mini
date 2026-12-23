@@ -43,8 +43,7 @@ func newCallCmd(opts *rootOptions) *cobra.Command {
 			return runCallCmd(runCallParams{configDir: opts.configDir, args: args, flags: f})
 		},
 	}
-	cmd.Flags().
-		BoolVar(&f.noDaemon, "no-daemon", false, "connect to the server from this terminal, with its environment, instead of through the mini daemon")
+	cmd.Flags().BoolVar(&f.noDaemon, "no-daemon", false, noDaemonHelp)
 	addCallOutputFlags(cmd, &f)
 	return cmd
 }
@@ -238,8 +237,8 @@ func (cc callContext) dialParams(providers *provider.Registry) invoke.DialParams
 }
 
 func dialCall(ctx context.Context, cc callContext, providers *provider.Registry) (transport.Connection, error) {
-	conn, _, err := openCommandConnection(ctx, daemonConnectParams{
-		DialParams: cc.dialParams(providers), callFollows: true, noDaemon: cc.flags.noDaemon,
+	conn, _, err := openCLIConnection(ctx, daemonConnectParams{
+		DialParams: cc.dialParams(providers), startServer: true, noDaemon: cc.flags.noDaemon,
 	})
 	return conn, cc.explainLogin(err)
 }
