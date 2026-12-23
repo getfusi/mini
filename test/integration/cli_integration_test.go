@@ -187,7 +187,7 @@ func TestIntegrationCLI_test_reportsEachServerOnceWhateverFailedToLoad(t *testin
 	if rows := testRowsFor(stdout, "unprojected"); len(rows) != 1 || rows[0][0] != "FAIL" {
 		t.Errorf("unprojected rows = %q; want one FAIL row, for its projections", rows)
 	}
-	if want := "/no/such/server: no such file or directory; projections: parse "; !strings.Contains(stdout, want) {
+	if want := "/no/such/server: no such file or directory; projections: "; !strings.Contains(stdout, want) {
 		t.Errorf("stdout %q; want unreachable's connect error, then its projections mistake: %q", stdout, want)
 	}
 	if rows := testRowsFor(stdout, "web"); len(rows) != 1 || rows[0][2] == "stdio" {

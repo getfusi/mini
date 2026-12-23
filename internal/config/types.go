@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -14,6 +15,9 @@ type TimeoutSpec struct {
 	Enabled  bool
 }
 
+// Leaves out the value, which can be a token typed on the wrong line.
+var errBadTimeout = errors.New("use a number and a unit, like 30s or 5m, or 0 for no limit")
+
 // ParseTimeoutSpec decodes the three-way timeout convention: "" returns def enabled,
 // "0" disables, any other value is parsed as a positive duration.
 // Duration is only meaningful when Enabled is true.
@@ -26,10 +30,10 @@ func ParseTimeoutSpec(spec string, def time.Duration) (TimeoutSpec, error) {
 	}
 	d, err := time.ParseDuration(spec)
 	if err != nil {
-		return TimeoutSpec{}, fmt.Errorf("invalid duration %q: %w", spec, err)
+		return TimeoutSpec{}, errBadTimeout
 	}
 	if d <= 0 {
-		return TimeoutSpec{}, fmt.Errorf("invalid duration %q: must be positive", spec)
+		return TimeoutSpec{}, errBadTimeout
 	}
 	return TimeoutSpec{Duration: d, Enabled: true}, nil
 }
