@@ -15,11 +15,8 @@ import (
 	"time"
 )
 
-const (
-	daemonHTTPDrainMax = 5 * time.Second
-	upstreamStopMax    = (2 + 3) * time.Second
-	daemonStopTimeout  = daemonHTTPDrainMax + upstreamStopMax + 2*time.Second
-)
+// mini gives running calls 5s to finish, then servers 5s to close.
+const daemonStopTimeout = 12 * time.Second
 
 var configDirsWithDaemons sync.Map
 
