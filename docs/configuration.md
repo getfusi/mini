@@ -40,6 +40,8 @@ mini call github list_issues '{"owner":"golang","repo":"go","perPage":3}'
 mini call -r github list_issues '{"owner":"golang","repo":"go","perPage":3}'
 ```
 
+`mini call` uses the running mini, so it reaches the same server your agent is using. For example, it sees the page your agent has open in Playwright, if you run it from the same project. A server that runs on your computer gets the environment variables mini was started with. To use the ones in your terminal instead, such as `AWS_PROFILE=staging`, add `--direct`. `--direct` connects to the server separately.
+
 The page runs on `127.0.0.1` and opens with a one-time link, so only you can use it. The link works for 10 minutes; to open the page again, or in another browser, run `mini config SERVER` for a new one.
 
 ## Disable a tool
@@ -176,10 +178,21 @@ Other settings in a server file:
 | `enabled: false` | Turns the server off without removing it. |
 | `tool_timeout: 5m` | How long one tool call may take, such as `90s` or `5m`. The default is 55 seconds. `0` removes the limit. |
 | `handshake_timeout: 3m` | How long mini waits for the server to start and connect. The default is 30 seconds, or 1 minute when mini starts a local command in the background, since the first start may have to download it. `0` removes the limit. |
+| `session_mode: shared` | Runs one copy of the server for all your projects. See [Servers that run on your computer](#servers-that-run-on-your-computer). |
 | `permissions.tools` | `enabled` or `disabled` for each tool, by name. |
 | `permissions.new_tools: disabled` | Keeps tools without a line under `permissions.tools` disabled, including ones the server adds later. |
 
 When you add a server mini recognizes, such as GitHub, it copies its starting settings into the server's file, where you can change or delete them. They're all in [mini's source](https://github.com/getfusi/mini/tree/main/internal/defaults/projections).
+
+## Servers that run on your computer
+
+Some servers run as a command on your computer, such as Playwright, which controls a browser, or Serena, which edits code. mini starts a copy of each one for every project you use it in, in that project's folder. Screenshots and other files land in the project you're working on, and two projects don't share a browser tab. Chats in the same project share one copy.
+
+- **Starting:** the first call in a project waits for the server to start.
+- **Stopping:** a project's copy stops about 5 minutes after its last chat closes, and closes any browser it opened. In the project whose chat first started mini, it keeps running until mini stops.
+- **Sharing:** to run one copy for all your projects, add `session_mode: shared` to the server's file. Chrome DevTools always works this way, because only one copy can run at a time.
+
+This works in Claude Code and Codex. Cursor uses one mini for all its windows, so mini can't tell which project you're in, and all your projects share one copy.
 
 ## Get back what mini cut
 

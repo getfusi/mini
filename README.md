@@ -202,6 +202,8 @@ mini call -t github list_issues '{"owner":"golang","repo":"go","state":"open","p
 mini call -r github get_file_contents '{"owner":"golang","repo":"go","path":"README.md"}'
 ```
 
+It uses the running mini when there is one. Add `--direct` to connect from your terminal instead.
+
 ## Commands
 
 ```

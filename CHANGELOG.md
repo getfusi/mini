@@ -12,6 +12,9 @@
 - **Long documents stay whole** — a result's one long text keeps up to 25,000 characters instead of 2,000. Where mini does cut text, a mark such as `[mini cut 2969 chars]` shows it.
 - **Clearer logins** — `mini auth` is now `mini login`, and your agent can start a login too. When a server such as GitHub needs a token instead, mini says so and links to the steps.
 - **More time for slow servers** — a server that has to download first gets up to 1 minute to start, and a tool call gets 55 seconds instead of 30. `handshake_timeout` and `tool_timeout` change these limits.
+- **Each project gets its own local servers** — a server that runs on your computer, such as Playwright or Serena, now starts in your project's folder, with one copy for each project. Files land in the right project, and two projects no longer share a browser tab. `session_mode: shared` goes back to one copy.
+- **No leftover browsers** — mini gives a server time to close its browser before stopping it, and stops a project's servers about 5 minutes after its last chat closes.
+- **`mini call` uses the running mini** — it answers faster and works with the same server as your agent. `--direct` connects from your terminal instead.
 - **No repeated tool calls** — mini never sends a tool call twice after an error that leaves it unclear whether the tool ran, and never sends one to a server you changed or removed while the call was starting.
 - **One problem no longer stops mini** — a server that sends a broken reply, or a `read` filter that crashes, no longer takes mini down with it, and a filter stops after 5 seconds.
 - **Complete tool lists** — mini uses a server's tool list only when all of it loaded, and refuses a server with more than 1,000 tools.
