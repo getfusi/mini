@@ -169,8 +169,8 @@ func (c *StdioConnection) shutdownProcess() error {
 }
 
 const (
-	exitGrace          = 2 * time.Second
-	terminateGrace     = 3 * time.Second
+	closedStdinGrace   = 2 * time.Second
+	sigtermGrace       = 3 * time.Second
 	installFinishLimit = 5 * time.Minute
 	oneShotFinishLimit = 5 * time.Second
 	stderrDrainLimit   = 500 * time.Millisecond
@@ -188,11 +188,11 @@ func (c *StdioConnection) endProcess() error {
 	select {
 	case err := <-exited:
 		return err
-	case <-c.clock.After(exitGrace):
+	case <-c.clock.After(closedStdinGrace):
 	}
 	c.cmd.Process.Signal(syscall.SIGTERM) //nolint:errcheck // Windows has no SIGTERM; killAfter ends it there
 	if c.sawMCPMessage.Load() {
-		return c.killAfter(terminateGrace, exited)
+		return c.killAfter(sigtermGrace, exited)
 	}
 	// A silent npx may still be installing the server. A kill would leave a broken install that fails every later
 	// start; SIGTERM makes npx undo it.

@@ -259,7 +259,7 @@ func TestStop_whenServersAreSlowToExit_closesThemTogether(t *testing.T) {
 			bothClosing := &sync.WaitGroup{}
 			bothClosing.Add(2)
 			stopped := testutil.RunInBackground(func() error {
-				stop(t, &exitsWithTheOthers{closing: bothClosing}, &exitsWithTheOthers{closing: bothClosing})
+				stop(t, &closesOnceAllAreClosing{closing: bothClosing}, &closesOnceAllAreClosing{closing: bothClosing})
 				return nil
 			})
 			testutil.WaitForReceive(t, stopped, "both servers to be closing at the same time")
@@ -275,13 +275,12 @@ func sessionsUsing(upstream *upstreamServer, conns ...transport.Connection) *ses
 	return st
 }
 
-// exitsWithTheOthers is a server whose Close returns only once every server sharing closing is being closed.
-type exitsWithTheOthers struct {
+type closesOnceAllAreClosing struct {
 	transport.FakeConnection
 	closing *sync.WaitGroup
 }
 
-func (c *exitsWithTheOthers) Close() error {
+func (c *closesOnceAllAreClosing) Close() error {
 	c.closing.Done()
 	c.closing.Wait()
 	return c.FakeConnection.Close()
