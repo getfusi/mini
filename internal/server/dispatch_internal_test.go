@@ -39,7 +39,7 @@ func newPerSessionDispatch(t *testing.T, conn *transport.FakeConnection) (*Serve
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
 	t.Cleanup(srv.Close)
-	return srv, dispatchParams{Upstream: upstream, Tool: "test", Session: session}
+	return srv, dispatchParams{Upstream: upstream, Tool: "test", owner: session}
 }
 
 func TestCallPerSession_UnsupportedArgumentsFailBeforeUpstreamCall(t *testing.T) {
@@ -52,10 +52,10 @@ func TestCallPerSession_UnsupportedArgumentsFailBeforeUpstreamCall(t *testing.T)
 	srv, call := newPerSessionDispatch(t, conn)
 	call.Args = map[string]any{"unsupported": make(chan int)}
 
-	_, err := srv.callPerSession(t.Context(), call)
+	_, err := srv.callOwned(t.Context(), call)
 	var unsupported *json.UnsupportedTypeError
 	if !errors.As(err, &unsupported) {
-		t.Fatalf("callPerSession error = %v, want json.UnsupportedTypeError", err)
+		t.Fatalf("callOwned error = %v, want json.UnsupportedTypeError", err)
 	}
 	if string(conn.LastParams) != `{"sentinel":true}` {
 		t.Fatalf("upstream Call params = %s, want unchanged sentinel because Call was not invoked", conn.LastParams)
@@ -67,12 +67,12 @@ func TestCallPerSession_toolErrorResultReturnsRawWithToolError(t *testing.T) {
 	conn := &transport.FakeConnection{Responses: map[string]json.RawMessage{"tools/call": result}}
 	srv, call := newPerSessionDispatch(t, conn)
 
-	raw, err := srv.callPerSession(t.Context(), call)
+	raw, err := srv.callOwned(t.Context(), call)
 	if !errors.Is(err, invoke.ErrToolReturnedError) {
-		t.Fatalf("callPerSession error = %v, want ErrToolReturnedError", err)
+		t.Fatalf("callOwned error = %v, want ErrToolReturnedError", err)
 	}
 	if string(raw) != string(result) {
-		t.Fatalf("callPerSession raw = %s, want the upstream result unchanged", raw)
+		t.Fatalf("callOwned raw = %s, want the upstream result unchanged", raw)
 	}
 }
 
@@ -85,9 +85,9 @@ func TestCallPerSession_forwardsRetryFieldsAndReturnsTheInputRequest(t *testing.
 		RequestState:   json.RawMessage(`"s0"`),
 	}
 
-	raw, err := srv.callPerSession(t.Context(), call)
+	raw, err := srv.callOwned(t.Context(), call)
 	if !errors.Is(err, invoke.ErrInputRequired) || string(raw) != string(result) {
-		t.Fatalf("callPerSession = %s, %v; want the upstream input request and ErrInputRequired", raw, err)
+		t.Fatalf("callOwned = %s, %v; want the upstream input request and ErrInputRequired", raw, err)
 	}
 	want := `{"name":"test","arguments":null,"inputResponses":{"r1":{}},"requestState":"s0"}`
 	if string(conn.LastParams) != want {
@@ -110,7 +110,7 @@ func TestDispatchPerSession_CapabilityErrorPreservesConnectionForNextCall(t *tes
 	if raw, err := srv.callBySessionMode(t.Context(), call); !errors.Is(err, upstreamErr) || len(raw) != 0 {
 		t.Fatalf("first call = %s, %#v; want the original capability error and no result", raw, err)
 	}
-	if call.Session.Conn(call.Upstream) != conn || conn.Closed {
+	if call.owner.Conn(call.Upstream) != conn || conn.Closed {
 		t.Fatal("capability error evicted or closed the per-session connection")
 	}
 
@@ -119,7 +119,7 @@ func TestDispatchPerSession_CapabilityErrorPreservesConnectionForNextCall(t *tes
 	if err != nil || string(raw) != string(result) {
 		t.Fatalf("follow-up call = %s, %v; want successful result on the retained connection", raw, err)
 	}
-	if call.Session.Conn(call.Upstream) != conn || conn.Closed {
+	if call.owner.Conn(call.Upstream) != conn || conn.Closed {
 		t.Fatal("follow-up call did not retain the same usable connection")
 	}
 }
@@ -137,10 +137,10 @@ func TestCallPerSession_aCallWaitingForAnotherCallsDial_returnsWhenCancelled(t *
 			return nil, transport.ToolList{}, errors.New("dial failed")
 		}
 		srv := &Server{logger: discardLogger()}
-		call := dispatchParams{Upstream: upstream, Tool: "test", Session: session}
+		call := dispatchParams{Upstream: upstream, Tool: "test", owner: session}
 		callWith := func(ctx context.Context) func() error {
 			return func() error {
-				_, err := srv.callPerSession(ctx, call)
+				_, err := srv.callOwned(ctx, call)
 				return err
 			}
 		}
@@ -174,7 +174,7 @@ func TestCallPerSession_aCallToAReplacement_doesNotUseTheReplacedServersConnecti
 	}
 	call.Upstream = replacement
 
-	if _, err := srv.callPerSession(t.Context(), call); err != nil {
+	if _, err := srv.callOwned(t.Context(), call); err != nil {
 		t.Fatalf("call to the replacement: %v", err)
 	}
 	if oldConn.LastParams != nil {
@@ -200,9 +200,9 @@ func TestCallPerSession_concurrentFirstCalls_dialOnce(t *testing.T) {
 			return conn, transport.ToolList{}, nil
 		}
 		srv := &Server{logger: discardLogger()}
-		call := dispatchParams{Upstream: upstream, Tool: "test", Session: session}
+		call := dispatchParams{Upstream: upstream, Tool: "test", owner: session}
 		callOnce := func() error {
-			_, err := srv.callPerSession(context.Background(), call)
+			_, err := srv.callOwned(context.Background(), call)
 			return err
 		}
 
@@ -223,13 +223,13 @@ func TestCallPerSession_aConnectionError_closesAndForgetsTheSessionsConnection(t
 	conn := &transport.FakeConnection{Err: &transport.ConnectionError{Err: errors.New("connection reset")}}
 	srv, call := newPerSessionDispatch(t, conn)
 
-	if _, err := srv.callPerSession(t.Context(), call); !transport.IsConnectionError(err) {
+	if _, err := srv.callOwned(t.Context(), call); !transport.IsConnectionError(err) {
 		t.Fatalf("call error = %v, want the upstream's connection error", err)
 	}
 	if !conn.Closed {
 		t.Error("the failed connection was left open")
 	}
-	if call.Session.Conn(call.Upstream) != nil {
+	if call.owner.Conn(call.Upstream) != nil {
 		t.Error("the session kept the failed connection, want the next call to dial a new one")
 	}
 }
@@ -248,7 +248,7 @@ func TestCallPerSession_whileTheSharedConnectionIsDown_stillDialsItsOwn(t *testi
 		t.Fatal("setup: want a running server with no shared connection")
 	}
 
-	_, err := srv.callPerSession(t.Context(), dispatchParams{Upstream: upstream, Tool: "test", Session: session})
+	_, err := srv.callOwned(t.Context(), dispatchParams{Upstream: upstream, Tool: "test", owner: session})
 	if err != nil {
 		t.Fatalf("call = %v, want the session to dial its own connection", err)
 	}

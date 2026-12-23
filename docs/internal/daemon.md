@@ -7,8 +7,8 @@ upstream MCP servers directly. The daemon is an optimization that two problems m
 once you have more than one chat open:
 
 - **Shared connections and warm state.** Without it, every chat re-dials every upstream and
-  re-runs the MCP handshake on its own. The daemon dials each upstream once and lets all chats
-  share it.
+  re-runs the MCP handshake on its own. The daemon dials each URL server once and lets all chats
+  share it, and runs each command server once per folder that chats start in.
 - **One process holds credentials.** The daemon injects each upstream's OAuth tokens / API keys
   at startup and spends them on behalf of connected chats, so no individual chat process ever
   touches a credential.
@@ -49,8 +49,12 @@ flowchart LR
   routed through the daemon later to share its warm connections, but aren't yet.
 
 - **Folders.** The daemon runs in the folder of whatever started it, which may be another project or `/`.
-  So `mini connect` sends its own folder with every request, and a `per_session` command server starts
-  there. A server shared by all chats still runs in the daemon's folder.
+  So `mini connect` sends its own folder with every request, and a command server runs once per folder:
+  chats in the same folder share a process. `internal/server/folder.go` decides which one serves a call.
+  Each server also has a main process in the daemon's folder. It supplies the tool list and serves chats
+  in that folder, chats whose folder isn't known, and servers with `session_mode: shared`. A folder's
+  processes close 5 minutes after its last chat leaves, which mini sees when the chat's notification
+  stream ends.
 
 ## How a chat connects
 

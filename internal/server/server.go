@@ -28,6 +28,7 @@ type Server struct {
 	readFilters      *filterRunner
 	projDefaults     *projection.Defaults
 	sessions         *sessionStore
+	folders          *sessionStore // connections that the chats of one folder share, keyed by its path
 	logger           *slog.Logger
 	clock            clock.Clock
 	daemonAuthToken  string
@@ -68,6 +69,7 @@ func (s *Server) Close() {
 func (s *Server) closeConnections(upstreams []*upstreamServer) {
 	var closing sync.WaitGroup
 	closing.Go(s.sessions.closeAll)
+	closing.Go(s.folders.closeAll)
 	inParallel(slices.Values(upstreams), func(u *upstreamServer) {
 		u.closeConn()
 		u.awaitStopped()

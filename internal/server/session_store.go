@@ -170,12 +170,13 @@ func (s *Server) RunSessionEviction(ctx context.Context, maxIdle time.Duration) 
 }
 
 func (s *Server) runSessionEviction(ctx context.Context, maxIdle time.Duration, afterEvict func()) {
-	ticker := s.clock.NewTicker(maxIdle / 2)
+	ticker := s.clock.NewTicker(min(maxIdle/2, unusedServerCheckInterval))
 	defer ticker.Stop()
 	for {
 		select {
 		case <-ticker.Chan():
 			s.sessions.evictIdle(s.clock.Now().Add(-maxIdle))
+			s.closeUnusedServers()
 			if afterEvict != nil {
 				afterEvict()
 			}

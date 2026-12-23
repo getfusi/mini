@@ -168,7 +168,8 @@ At startup mini connects each enabled upstream
 a Layer-2 handshake per upstream — and exposes their tools through Layer 1. In daemon mode those
 connections live in the
 [daemon](../../cmd/mini/daemon.go),
-so a single set of upstream connections is shared across every agent that attaches.
+so a single set of upstream connections is shared across every agent that attaches. A command server also
+runs once per folder that agents start in; see [the daemon](daemon.md#how-it-works).
 
 ### Design direction
 
@@ -219,8 +220,8 @@ mini supports both eras on each side:
   same process, since `npx` may still be downloading the server. One that exits during setup is
   restarted once and gets `initialize`.
 - **Slow first starts.** A command server that sets no `handshake_timeout` gets 1 minute when mini
-  connects it in the background, and 30 seconds when an agent is waiting (`add_server`, or a
-  `per_session` server's first call).
+  connects it in the background, and 30 seconds when an agent is waiting (`add_server`, or
+  the first call from a chat or folder that needs its own process).
 - **Stopping a command server.** mini closes the server's stdin, so that it can clean up what it started
   (Playwright closes its browser), and sends SIGTERM if it still runs 2 seconds later. One that has sent an
   MCP message is killed 3 seconds after that. One that never has may be an `npx` that is still installing:

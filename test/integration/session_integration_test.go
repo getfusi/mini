@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/config/configtest"
@@ -58,14 +59,19 @@ func TestIntegrationSession_multipleExecCallsShareProjection(t *testing.T) {
 const callLogName = "calls.jsonl"
 
 // Its server logs each call to a file named relative to the folder the server runs in.
-func perSessionServerConfig(t *testing.T) string {
+func callLoggingServer(t *testing.T) config.ServerConfig {
 	t.Helper()
-	cfg := shortConfigDir(t)
-	server := fakeServerConfig(fakeServerParams{
+	return fakeServerConfig(fakeServerParams{
 		ServerName: "svc",
 		Fixtures:   mockFixtureDir(t, map[string]string{"get_item": `{"id":1}`}),
 		ExtraArgs:  []string{"--call-log", callLogName},
 	})
+}
+
+func perSessionServerConfig(t *testing.T) string {
+	t.Helper()
+	cfg := shortConfigDir(t)
+	server := callLoggingServer(t)
 	server.SessionMode = config.SessionModePerSession
 	configtest.WriteServer(t, cfg, server)
 	return cfg
@@ -120,6 +126,85 @@ func TestIntegrationSession_perSessionServerIsNotStartedElsewhereOnceItsChatsFol
 	}
 
 	result := chat.execResult("svc", "get_item", nil)
+
+	if !result.IsError || !strings.Contains(result.Text, "folder this chat was started in no longer exists") {
+		t.Errorf("call = %+v, want an error saying the chat's folder is gone", result)
+	}
+}
+
+func waitForProcesses(t *testing.T, server config.ServerConfig, want int) {
+	t.Helper()
+	fixtures := server.Args[1] // unique to this test
+	deadline := time.Now().Add(10 * time.Second)
+	for len(pgrep(fixtures)) != want {
+		if time.Now().After(deadline) {
+			t.Fatalf("%d processes of the server run, want %d", len(pgrep(fixtures)), want)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func TestIntegrationSession_aServerRunsOncePerFolder(t *testing.T) {
+	t.Parallel()
+	cfg, server := shortConfigDir(t), callLoggingServer(t)
+	configtest.WriteServer(t, cfg, server)
+	daemonFolder, folderA, folderB := t.TempDir(), t.TempDir(), t.TempDir()
+	chat := connectIn(t, cfg, daemonFolder) // its mini starts the daemon there
+	waitForDaemonServersConnected(t, cfg)
+	firstInA, secondInA, chatInB := connectIn(t, cfg, folderA), connectIn(t, cfg, folderA), connectIn(t, cfg, folderB)
+
+	for _, c := range []*mcpClient{chat, firstInA, secondInA, chatInB} {
+		c.execResult("svc", "get_item", nil)
+	}
+	requireCallsServedIn(t, daemonFolder, 1)
+	requireCallsServedIn(t, folderA, 2)
+	requireCallsServedIn(t, folderB, 1)
+	waitForProcesses(t, server, 3)
+
+	server.ToolTimeout = "20s"
+	configtest.WriteServer(t, cfg, server)
+	waitForProcesses(t, server, 1)
+	firstInA.waitUntilCallSucceeds("svc", "get_item")
+	waitForProcesses(t, server, 2)
+
+	if err := os.Remove(filepath.Join(cfg, "servers", "svc.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	waitForProcesses(t, server, 0)
+}
+
+func TestIntegrationSession_stoppingTheDaemonLeavesNoFoldersServer(t *testing.T) {
+	t.Parallel()
+	cfg, server := shortConfigDir(t), callLoggingServer(t)
+	configtest.WriteServer(t, cfg, server)
+	startDaemon(t, cfg)
+	connectIn(t, cfg, t.TempDir()).execResult("svc", "get_item", nil)
+	waitForProcesses(t, server, 2)
+
+	stopDaemons(cfg)
+
+	waitForProcesses(t, server, 0)
+}
+
+func TestIntegrationSession_deletingTheDaemonsFolderAffectsOnlyItsOwnChats(t *testing.T) {
+	t.Parallel()
+	cfg, server := shortConfigDir(t), callLoggingServer(t)
+	configtest.WriteServer(t, cfg, server)
+	daemonFolder, folderA := filepath.Join(t.TempDir(), "worktree"), t.TempDir()
+	if err := os.Mkdir(daemonFolder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	stranded := connectIn(t, cfg, daemonFolder) // its mini starts the daemon there
+	waitForDaemonServersConnected(t, cfg)
+	chatInA := connectIn(t, cfg, folderA)
+	if err := os.Remove(daemonFolder); err != nil {
+		t.Fatal(err)
+	}
+
+	server.ToolTimeout = "20s"
+	configtest.WriteServer(t, cfg, server)
+	chatInA.waitUntilCallSucceeds("svc", "get_item")
+	result := stranded.execResult("svc", "get_item", nil)
 
 	if !result.IsError || !strings.Contains(result.Text, "folder this chat was started in no longer exists") {
 		t.Errorf("call = %+v, want an error saying the chat's folder is gone", result)

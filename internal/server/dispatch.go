@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/invoke"
 	"github.com/getfusi/mini/internal/transport"
 )
@@ -16,6 +15,7 @@ type dispatchParams struct {
 	Args     map[string]any
 	Session  *Session
 	MRTR     *transport.ToolCallMRTR
+	owner    *Session // whose own connection serves the call; nil for the main one
 }
 
 func (p dispatchParams) toolCall() transport.ToolCallParams {
@@ -34,10 +34,13 @@ func (s *Server) callWithinTimeouts(
 	call invoke.ToolCall,
 	p dispatchParams,
 ) (json.RawMessage, error) {
-	if startsForThisChat(p.Upstream) {
+	owner, release := s.connOwner(p.Upstream.cfg, p.Session)
+	defer release()
+	p.owner = owner
+	if p.startsCommand() {
 		// Not on tool_timeout, or a tool with a limit shorter than its server's start could never run.
 		err := invoke.WithinStartTimeout(ctx, call, func(ctx context.Context) error {
-			_, err := s.getOrDialSessionConn(ctx, p.Upstream, p.Session)
+			_, err := s.getOrDialSessionConn(ctx, p.Upstream, p.owner)
 			return err
 		})
 		if err != nil {
@@ -49,16 +52,16 @@ func (s *Server) callWithinTimeouts(
 	})
 }
 
-func startsForThisChat(u *upstreamServer) bool {
-	return u.cfg.SessionMode == config.SessionModePerSession && !u.cfg.IsHTTPTransport() && !u.group.Stopped()
+func (p dispatchParams) startsCommand() bool {
+	return p.owner != nil && !p.Upstream.cfg.IsHTTPTransport() && !p.Upstream.group.Stopped()
 }
 
 func (s *Server) callBySessionMode(ctx context.Context, p dispatchParams) (json.RawMessage, error) {
 	if p.Upstream.group.Stopped() {
 		return nil, fmt.Errorf("server %q was reconfigured or removed; try again", p.Upstream.cfg.Name)
 	}
-	if p.Upstream.cfg.SessionMode == config.SessionModePerSession {
-		return s.callPerSession(ctx, p)
+	if p.owner != nil {
+		return s.callOwned(ctx, p)
 	}
 	return s.callShared(ctx, p)
 }
@@ -77,21 +80,21 @@ func (s *Server) callShared(ctx context.Context, p dispatchParams) (json.RawMess
 	return raw, err
 }
 
-func (s *Server) callPerSession(ctx context.Context, p dispatchParams) (json.RawMessage, error) {
-	conn, err := s.getOrDialSessionConn(ctx, p.Upstream, p.Session)
+func (s *Server) callOwned(ctx context.Context, p dispatchParams) (json.RawMessage, error) {
+	conn, err := s.getOrDialSessionConn(ctx, p.Upstream, p.owner)
 	if err != nil {
-		return nil, fmt.Errorf("per_session dial: %w", err)
+		return nil, fmt.Errorf("connect: %w", err)
 	}
 	raw, err := p.Upstream.callTool(ctx, conn, p.toolCall())
 	if needsReconnect(err) {
-		s.evictAndCloseSessionConn(p, conn, err)
+		s.evictAndCloseOwnedConn(p, conn, err)
 	}
 	return raw, err
 }
 
-func (s *Server) evictAndCloseSessionConn(p dispatchParams, conn transport.Connection, err error) {
-	s.logger.Warn("evicting per-session connection", "server", p.Upstream.cfg.Name, "err", err)
-	p.Session.ForgetAndCloseConn(p.Upstream, conn)
+func (s *Server) evictAndCloseOwnedConn(p dispatchParams, conn transport.Connection, err error) {
+	s.logger.Warn("closing a failed connection", "server", p.Upstream.cfg.Name, "err", err)
+	p.owner.ForgetAndCloseConn(p.Upstream, conn)
 }
 
 func (s *Server) getOrDialSessionConn(
@@ -110,6 +113,9 @@ func (s *Server) getOrDialSessionConn(
 	conn, _, err := upstream.open(ctx, upstream.cfg, session.startFolder())
 	if err != nil {
 		return nil, err
+	}
+	if !upstream.cfg.IsHTTPTransport() {
+		s.logAddedTools(upstream.cfg.Name, conn)
 	}
 	// Store before the Stopped check: retire stops the server before closing session connections, so one side
 	// always catches this one.
