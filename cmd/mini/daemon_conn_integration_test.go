@@ -27,7 +27,7 @@ func (m *terminalMock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.Write([]byte(`[]`))
-		return //nolint:errcheck // The client asserts the response.
+		return
 	}
 	m.calls.Add(1)
 	body, err := io.ReadAll(r.Body)
@@ -40,7 +40,7 @@ func (m *terminalMock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "lost":
 		dropTerminalAnswer(w)
 	default:
-		w.Write([]byte(`{"content":[],"isError":true}`)) //nolint:errcheck // The client asserts the response.
+		w.Write([]byte(`{"content":[],"isError":true}`))
 	}
 }
 
@@ -52,7 +52,7 @@ func dropTerminalAnswer(w http.ResponseWriter) {
 	c, _, err := h.Hijack()
 	if err == nil {
 		c.Close()
-	} //nolint:errcheck // Closing the socket simulates a lost answer.
+	}
 }
 
 func TestIntegrationDaemonConnection_commitsOnceAndClassifiesLostAnswers(t *testing.T) {

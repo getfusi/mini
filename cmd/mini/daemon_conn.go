@@ -40,7 +40,7 @@ func connectThroughDaemon(ctx context.Context, p daemonConnectParams) (transport
 	token, tokenErr := daemon.ReadToken(p.configDir)
 	settings, hashErr := p.sc.ConnectionHash(p.sc.AgentAdded && !p.cfg.DangerousAllowPrivateURLs)
 	if tokenErr != nil || hashErr != nil {
-		return nil, nil //nolint:nilerr // Preparation has not committed; unavailable sharing uses a direct connection.
+		return nil, nil //nolint:nilerr // nothing was sent, so the caller connects directly
 	}
 	c := &daemonConn{
 		socket: daemon.SocketPath(p.configDir), token: token, folder: folder,
@@ -56,7 +56,7 @@ func daemonCandidate(ctx context.Context, p daemonConnectParams) (string, bool, 
 	}
 	if p.direct || sc.UnsetEnv != nil || !sc.IsEnabled() || sc.SessionMode == config.SessionModePerSession ||
 		daemon.CheckSocketPath(p.configDir) != nil {
-		return "", false, nil //nolint:nilerr // An ineligible daemon leaves direct dialing responsible for errors.
+		return "", false, nil //nolint:nilerr // connecting directly reports the error
 	}
 	if !sc.IsHTTPTransport() {
 		if err := invoke.CheckCommandPermission(p.cfg, sc); err != nil {
@@ -79,7 +79,7 @@ func (c *daemonConn) prepare(ctx context.Context) (transport.Connection, error) 
 		return nil, decodeCallError(body)
 	}
 	if err != nil || status != http.StatusOK || json.Unmarshal(body, &c.tools) != nil {
-		return nil, nil //nolint:nilerr // Preparation has not committed; unavailable sharing uses a direct connection.
+		return nil, nil //nolint:nilerr // nothing was sent, so the caller connects directly
 	}
 	return c, nil
 }

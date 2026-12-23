@@ -38,7 +38,11 @@ func (s *Server) serveServerTools(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) prepareTerminal(ctx context.Context, p terminalCall) error {
-	if !p.prepare || p.owner == nil {
+	if !p.prepare {
+		s.awaitFreshListing(ctx, p.upstream)
+		return nil
+	}
+	if p.owner == nil {
 		return nil
 	}
 	call := invoke.ToolCall{Server: p.upstream.cfg, ConfigDir: s.configDir}
@@ -46,6 +50,12 @@ func (s *Server) prepareTerminal(ctx context.Context, p terminalCall) error {
 		_, err := s.getOrDialSessionConn(ctx, p.upstream, p.owner)
 		return err
 	})
+}
+
+func (s *Server) awaitFreshListing(ctx context.Context, u *upstreamServer) {
+	wait, cancel := context.WithTimeout(ctx, discoveryWait)
+	defer cancel()
+	s.awaitFreshToolLists(wait, []*upstreamServer{u})
 }
 
 func (s *Server) serveServerCall(w http.ResponseWriter, r *http.Request) {
@@ -168,10 +178,9 @@ func (s *Server) servesAs(u *upstreamServer, settings string) bool {
 		u.startupState(s.clock.Now()).phase() == phaseConnected
 }
 
-// Two connects at once would both renew a login that is due, so the terminal waits for this one, but not for one
-// that has already failed and is being retried.
 func (s *Server) waitForFirstConnect(ctx context.Context, u *upstreamServer) {
 	for u != nil {
+		// Two connects at once would both renew a login that is due. One that already failed isn't worth waiting for.
 		changed, now := s.startupChanged.wait(), s.clock.Now()
 		u.mu.RLock()
 		waiting := u.lastConnectErr == nil && u.startupStateLocked(now).phase() == phaseConnecting

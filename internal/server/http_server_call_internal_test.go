@@ -19,7 +19,6 @@ import (
 	"time"
 
 	"github.com/getfusi/mini/internal/clock"
-
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/daemon"
 	"github.com/getfusi/mini/internal/testutil"
@@ -44,7 +43,10 @@ func newTerminalFixture(t *testing.T) terminalFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return terminalFixture{s, s.upstreams.get("svc"), daemon.ServerRequest{Server: "svc", Settings: hash}, t.TempDir()}
+	return terminalFixture{
+		srv: s, u: s.upstreams.get("svc"),
+		req: daemon.ServerRequest{Server: "svc", Settings: hash}, folder: t.TempDir(),
+	}
 }
 
 func (f terminalFixture) post(ctx context.Context, path string) *httptest.ResponseRecorder {
@@ -93,7 +95,33 @@ func TestTerminalListing_doesNotStartAndCallDoesNotDial(t *testing.T) {
 		t.Fatalf("changed call = %d, dispatches=%d", w.Code, f.u.calls.Load())
 	}
 }
+
+func TestTerminalListing_afterItsListExpires_asksTheServerAgain(t *testing.T) {
+	s, fc := newToolListTestServer(t)
+	c := newToolListConnection("svc", func(_ context.Context, n int32) (transport.ToolList, error) {
+		return toolListNamed(oldThenNew(n), transport.FreshUntil(fc.Now().Add(time.Second))), nil
+	})
+	addToolListConnection(t, s, c)
+	u := s.upstreams.get("svc")
+	hash, err := u.savedSettings().ConnectionHash(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := terminalFixture{
+		srv: s, u: u,
+		req: daemon.ServerRequest{Server: "svc", Settings: hash}, folder: t.TempDir(),
+	}
+	fc.Advance(time.Second)
+
+	w := f.post(t.Context(), daemon.ServerToolsPath)
+
+	if got := w.Body.String(); w.Code != 200 || !strings.Contains(got, `"new"`) || strings.Contains(got, `"old"`) {
+		t.Fatalf("listing after expiry = %d %s, want only the server's new tool", w.Code, got)
+	}
+}
+
 func TestTerminalCalls_startOnce(t *testing.T) { synctest.Test(t, terminalStartsOnce) }
+
 func terminalStartsOnce(t *testing.T) {
 	f := newTerminalFixture(t)
 	entered, release := make(chan struct{}), make(chan struct{})
