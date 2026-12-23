@@ -64,8 +64,11 @@ func (s *Server) acquireFolder(folder string) (*Session, func()) {
 	return owner, release
 }
 
-// folderKey is the spelling a folder is already stored under, since a symlink or another case can name the same one.
+// folderKey names a folder the same way however a chat reached it: through a symlink, or in another case on macOS.
 func (s *Server) folderKey(folder string) string {
+	if resolved, err := filepath.EvalSymlinks(folder); err == nil {
+		folder = resolved
+	}
 	if s.folders.get(folder) != nil {
 		return folder
 	}

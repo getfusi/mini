@@ -82,7 +82,7 @@ func TestDispatch_startsAProcessInTheChatsFolderOnlyForAServerThatRunsPerFolder(
 		t.Run(name, func(t *testing.T) {
 			srv, server := newInternalTestServer(t), newStartRecorder(tc.sc)
 			server.call(t, srv, chatIn(srv, "chat", tc.folder))
-			if started := len(server.folders) == 1 && server.folders[0] == project; started != tc.starts {
+			if started := len(server.folders) == 1 && sameFolder(server.folders[0], project); started != tc.starts {
 				t.Errorf("started in %q, want its own process in the chat's folder: %v", server.folders, tc.starts)
 			}
 		})
@@ -101,6 +101,9 @@ func TestDispatch_chatsWhoseFoldersAreTheSameShareAProcess(t *testing.T) {
 	}
 	srv, server := newInternalTestServer(t), newStartRecorder(command("svc"))
 
+	if srv.folderKey(link) != srv.folderKey(project) {
+		t.Error("a chat's first call through a link must not depend on another chat having named the folder")
+	}
 	server.call(t, srv, chatIn(srv, "first", project))
 	server.call(t, srv, chatIn(srv, "second", link))
 	server.call(t, srv, chatIn(srv, "elsewhere", t.TempDir()))
