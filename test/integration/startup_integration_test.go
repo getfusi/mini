@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
@@ -306,6 +307,7 @@ func TestIntegrationStandaloneSIGINT_openStdinExitsSuccessfully(t *testing.T) {
 func TestIntegrationStandaloneSIGTERM_delayedConnectIsDrained(t *testing.T) {
 	t.Parallel()
 	cfg := t.TempDir()
+	control := filepath.Join(t.TempDir(), "control")
 	hungDir := mockFixtureDir(t, map[string]string{"never": `{}`})
 	fault := map[string]any{"method": "initialize", "type": "slow_initialize", "delay_ms": 30000}
 	faultJSON, _ := json.Marshal(fault)
@@ -315,11 +317,14 @@ func TestIntegrationStandaloneSIGTERM_delayedConnectIsDrained(t *testing.T) {
 		Fixtures:         hungDir,
 		FaultJSON:        string(faultJSON),
 		HandshakeTimeout: "10s",
+		ControlFile:      control,
 	})
 	proc := startMiniForSignal(t, cfg)
 	doMiniHandshake(t, proc)
+	waitForControlFile(t, control)
 	proc.Cmd.Process.Signal(syscall.SIGTERM) //nolint:errcheck
-	if code := proc.exitCode(t, 2*time.Second); code != 0 {
+	// The hung server ignores its closed stdin for mini's 2s grace, then SIGTERM ends it before the kill at 5s.
+	if code := proc.exitCode(t, 4*time.Second); code != 0 {
 		t.Fatalf("expected exit code 0 after SIGTERM with hung upstream, got %d", code)
 	}
 }
