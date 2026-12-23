@@ -99,7 +99,7 @@ func (s *Server) dispatchTerminalCall(w http.ResponseWriter, r *http.Request, p 
 	}
 	if raw == nil && err != nil {
 		failure := s.terminalFailure(u, err)
-		if transport.IsConnectionError(err) {
+		if terminalCallMayHaveRun(err) {
 			failure.Message += "; the call may have run, so check before you repeat it"
 		}
 		s.writeTerminalFailure(w, failure)
@@ -198,6 +198,9 @@ func (s *Server) waitForFirstConnect(ctx context.Context, u *upstreamServer) {
 }
 
 func (s *Server) terminalFailure(u *upstreamServer, err error) daemon.ServerCallError {
+	if daemon.IsDialError(err) {
+		err = invoke.PlainConnectError(u.cfg.URL, err)
+	}
 	explained := cmp.Or(invoke.LoginRemedy(invoke.LoginRemedyParams{ConfigDir: s.configDir, Server: u.cfg}, err), err)
 	failure := daemon.ServerCallError{Message: transport.RedactedError(explained).Error()}
 	var rpc *transport.RPCError
@@ -205,4 +208,10 @@ func (s *Server) terminalFailure(u *upstreamServer, err error) daemon.ServerCall
 		failure.RPCCode = rpc.Code
 	}
 	return failure
+}
+
+func terminalCallMayHaveRun(err error) bool {
+	var status *transport.HTTPStatusError
+	return transport.IsConnectionError(err) && !daemon.IsDialError(err) &&
+		(!errors.As(err, &status) || status.StatusCode < 400 || status.StatusCode >= 500)
 }

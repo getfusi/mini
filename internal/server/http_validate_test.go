@@ -118,7 +118,7 @@ func TestDaemonAuth_LoginRejectsWhatMCPRejects(t *testing.T) {
 	}
 	for _, path := range []string{"/login", "/server/tools", "/server/call"} {
 		for _, tc := range cases {
-			t.Run(tc.name, func(t *testing.T) {
+			t.Run(path+"/"+tc.name, func(t *testing.T) {
 				req, err := http.NewRequest(http.MethodPost, ts.URL+path, bytes.NewReader([]byte(`{"server":"svc"}`)))
 				if err != nil {
 					t.Fatal(err)

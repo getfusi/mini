@@ -590,3 +590,19 @@ func resultPage(callback *http.Response) string {
 	body, _ := io.ReadAll(callback.Body)
 	return string(body)
 }
+
+func TestIntegrationRedaction_daemonCallDialFailure(t *testing.T) {
+	cfg := shortConfigDir(t)
+	configtest.WriteConfig(t, cfg, &config.Config{DisableLoginBrowserOpen: true})
+	upstream := newFakeHTTPMCP(t, nil)
+	writeHTTPServer(t, cfg, httpServerParams{ServerName: "svc", URL: upstream.srv.URL + "?key=" + credentialSentinel})
+	startDaemon(t, cfg)
+	upstream.srv.Close()
+	out, stderr, code := runCLI(t, cfg, "call", "svc", "get_item")
+	if code == 0 || !strings.Contains(stderr, "Nothing is answering at "+upstream.srv.URL) {
+		t.Fatalf("dial failure: %d %s %s", code, out, stderr)
+	}
+	if strings.Contains(out+stderr, credentialSentinel) {
+		t.Fatal("daemon call error exposed URL credentials")
+	}
+}

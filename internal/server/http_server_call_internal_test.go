@@ -9,11 +9,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -300,4 +302,29 @@ func (f terminalFixture) backgroundCall(ctx context.Context) <-chan error {
 		}
 		return nil
 	})
+}
+
+func TestTerminalCallMayHaveRun(t *testing.T) {
+	cases := []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{"refused dial", &net.OpError{Op: "dial", Err: syscall.ECONNREFUSED}, false},
+		{"unknown host", &net.OpError{Op: "dial", Err: &net.DNSError{IsNotFound: true}}, false},
+		{"modern forbidden", &transport.HTTPStatusError{StatusCode: 403}, false},
+		{"plain server error", &transport.HTTPStatusError{StatusCode: 500}, false},
+		{"broken response", errors.New("unexpected EOF"), true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := tc.err
+			if tc.name != "plain server error" {
+				err = &transport.ConnectionError{Err: err}
+			}
+			if got := terminalCallMayHaveRun(err); got != tc.want {
+				t.Fatalf("may have run = %v, want %v", got, tc.want)
+			}
+		})
+	}
 }

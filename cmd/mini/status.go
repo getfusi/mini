@@ -22,7 +22,8 @@ import (
 const noServersConfigured = "no servers yet; run `mini init` to pick some from the catalog, or `mini add NAME --url URL`"
 
 func newLsCmd(opts *rootOptions) *cobra.Command {
-	return &cobra.Command{
+	var direct bool
+	cmd := &cobra.Command{
 		Use:     "ls [SERVER] [TOOL]",
 		Aliases: []string{"list"},
 		Short:   "List servers, a server's tools, or one tool's details",
@@ -30,9 +31,16 @@ func newLsCmd(opts *rootOptions) *cobra.Command {
 		Example: "  mini ls\n  mini ls notion\n  mini ls notion notion-search",
 		Args:    usageArgs(cobra.MaximumNArgs(2)),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runList(opts.configDir, args, cmd.OutOrStdout())
+			return runList(listParams{
+				ConfigDir: opts.configDir, Out: cmd.OutOrStdout(), Direct: direct,
+			}, args)
 		},
 	}
+	cmd.Flags().BoolVar(
+		&direct, "direct", false,
+		"connect from this terminal, with its environment, instead of through the running mini",
+	)
+	return cmd
 }
 
 func newStatusCmd(opts *rootOptions) *cobra.Command {
@@ -45,17 +53,19 @@ func newStatusCmd(opts *rootOptions) *cobra.Command {
 	}
 }
 
-func runList(configDir string, args []string, out io.Writer) error {
-	switch len(args) {
-	case 0:
-		return listAllServers(configDir, out)
-	case 1:
-		return listServerTools(configDir, args[0], out)
-	case 2:
-		return listToolDetail(toolDetailParams{ConfigDir: configDir, ServerName: args[0], ToolName: args[1], Out: out})
-	default:
-		return usageErrf("usage: mini ls [SERVER [TOOL]]")
+func runList(p listParams, args []string) error {
+	if len(args) == 0 {
+		if p.Direct {
+			return usageErrf("--direct requires a server name")
+		}
+		return listAllServers(p.ConfigDir, p.Out)
 	}
+	p.ServerName = args[0]
+	if len(args) == 1 {
+		return listServerTools(p)
+	}
+	p.ToolName = args[1]
+	return listToolDetail(p)
 }
 
 func noServers(servers config.Servers) bool {

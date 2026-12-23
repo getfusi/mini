@@ -18,12 +18,12 @@ import (
 )
 
 type daemonConnectParams struct {
-	configDir string
-	cfg       *config.Config
-	sc        config.ServerConfig
-	prepare   bool
-	direct    bool
+	invoke.DialParams
+	prepare bool
+	direct  bool
 }
+
+const lostMiniAnswer = "lost mini before it answered; the call may have run, so check before you repeat it"
 
 type daemonConn struct {
 	socket, token string
@@ -37,29 +37,29 @@ func connectThroughDaemon(ctx context.Context, p daemonConnectParams) (transport
 	if !ok || err != nil {
 		return nil, err
 	}
-	token, tokenErr := daemon.ReadToken(p.configDir)
-	settings, hashErr := p.sc.ConnectionHash(p.sc.AgentAdded && !p.cfg.DangerousAllowPrivateURLs)
+	token, tokenErr := daemon.ReadToken(p.ConfigDir)
+	settings, hashErr := p.Server.ConnectionHash(p.Server.AgentAdded && !p.Config.DangerousAllowPrivateURLs)
 	if tokenErr != nil || hashErr != nil {
 		return nil, nil //nolint:nilerr // nothing was sent, so the caller connects directly
 	}
 	c := &daemonConn{
-		socket: daemon.SocketPath(p.configDir), token: token, folder: folder,
-		request: daemon.ServerRequest{Server: p.sc.Name, Settings: settings, Prepare: p.prepare},
+		socket: daemon.SocketPath(p.ConfigDir), token: token, folder: folder,
+		request: daemon.ServerRequest{Server: p.Server.Name, Settings: settings, Prepare: p.prepare},
 	}
 	return c.prepare(ctx)
 }
 
 func daemonCandidate(ctx context.Context, p daemonConnectParams) (string, bool, error) {
-	sc := p.sc
+	sc := p.Server
 	if ctx.Err() != nil {
 		return "", false, ctx.Err()
 	}
 	if p.direct || sc.UnsetEnv != nil || !sc.IsEnabled() || sc.SessionMode == config.SessionModePerSession ||
-		daemon.CheckSocketPath(p.configDir) != nil {
+		daemon.CheckSocketPath(p.ConfigDir) != nil {
 		return "", false, nil //nolint:nilerr // connecting directly reports the error
 	}
 	if !sc.IsHTTPTransport() {
-		if err := invoke.CheckCommandPermission(p.cfg, sc); err != nil {
+		if err := invoke.CheckCommandPermission(p.Config, sc); err != nil {
 			return "", false, err
 		}
 	}
@@ -67,7 +67,7 @@ func daemonCandidate(ctx context.Context, p daemonConnectParams) (string, bool, 
 	if err != nil && !sc.IsHTTPTransport() {
 		return "", false, nil
 	}
-	return folder, daemon.SocketHealthy(daemon.SocketPath(p.configDir)), ctx.Err()
+	return folder, daemon.SocketHealthy(daemon.SocketPath(p.ConfigDir)), ctx.Err()
 }
 
 func (c *daemonConn) prepare(ctx context.Context) (transport.Connection, error) {
@@ -87,7 +87,6 @@ func (c *daemonConn) prepare(ctx context.Context) (transport.Connection, error) 
 func openCommandConnection(
 	ctx context.Context,
 	p daemonConnectParams,
-	dial invoke.DialParams,
 ) (transport.Connection, transport.ToolList, error) {
 	conn, err := connectThroughDaemon(ctx, p)
 	if conn != nil {
@@ -98,9 +97,9 @@ func openCommandConnection(
 		return nil, transport.ToolList{}, err
 	}
 	if !p.prepare {
-		return invoke.Open(ctx, invoke.OpenParams{DialParams: dial})
+		return invoke.Open(ctx, invoke.OpenParams{DialParams: p.DialParams})
 	}
-	conn, err = invoke.DialWithinHandshake(ctx, dial)
+	conn, err = invoke.DialWithinHandshake(ctx, p.DialParams)
 	return conn, transport.ToolList{}, err
 }
 
@@ -124,7 +123,7 @@ func (c *daemonConn) Call(ctx context.Context, _ string, params json.RawMessage)
 	case daemon.IsDialError(err):
 		return nil, errors.New(daemon.CallNotSent)
 	case err != nil:
-		return nil, errors.New("lost mini before it answered; the call may have run, so check before you repeat it")
+		return nil, errors.New(lostMiniAnswer)
 	case status == http.StatusOK:
 		return body, nil
 	case status == http.StatusUnprocessableEntity:
@@ -132,7 +131,7 @@ func (c *daemonConn) Call(ctx context.Context, _ string, params json.RawMessage)
 	case status == http.StatusConflict:
 		return nil, errors.New(daemon.CallNotSent)
 	}
-	return nil, errors.New("lost mini before it answered; the call may have run, so check before you repeat it")
+	return nil, errors.New(lostMiniAnswer)
 }
 
 func decodeCallError(body []byte) error {

@@ -48,7 +48,7 @@ func TestPrintToolDetailReturnsDirectWriteError(t *testing.T) {
 }
 
 func TestRunListReturnsNoServersWriteError(t *testing.T) {
-	err := runList(t.TempDir(), nil, &resultOutputWriter{err: errResultOutput})
+	err := runList(listParams{ConfigDir: t.TempDir(), Out: &resultOutputWriter{err: errResultOutput}}, nil)
 	if !errors.Is(err, errResultOutput) {
 		t.Fatalf("runList error = %v, want writer error", err)
 	}
@@ -57,7 +57,7 @@ func TestRunListReturnsNoServersWriteError(t *testing.T) {
 func TestRunListReturnsServerTableFlushError(t *testing.T) {
 	dir := t.TempDir()
 	configtest.WriteServer(t, dir, config.ServerConfig{Name: "server", Command: "cmd", Enabled: new(false)})
-	err := runList(dir, nil, &resultOutputWriter{err: errResultOutput})
+	err := runList(listParams{ConfigDir: dir, Out: &resultOutputWriter{err: errResultOutput}}, nil)
 	if !errors.Is(err, errResultOutput) {
 		t.Fatalf("runList error = %v, want server table writer error", err)
 	}

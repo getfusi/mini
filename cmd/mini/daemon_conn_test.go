@@ -4,6 +4,7 @@ package main
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/getfusi/mini/internal/config"
@@ -14,23 +15,32 @@ import (
 func TestDaemonCandidate_preservesIndependentExecutionAndTrust(t *testing.T) {
 	for _, p := range []daemonConnectParams{
 		{direct: true},
-		{sc: config.ServerConfig{SessionMode: config.SessionModePerSession}},
-		{sc: config.ServerConfig{Enabled: new(false)}},
-		{sc: config.ServerConfig{UnsetEnv: errors.New("missing"), AgentAdded: true}},
+		{DialParams: invoke.DialParams{Server: config.ServerConfig{SessionMode: config.SessionModePerSession}}},
+		{DialParams: invoke.DialParams{Server: config.ServerConfig{Enabled: new(false)}}},
+		{DialParams: invoke.DialParams{Server: config.ServerConfig{UnsetEnv: errors.New("missing"), AgentAdded: true}}},
 		{},
 	} {
-		p.cfg = config.DefaultConfig()
-		p.configDir = testutil.ShortTempDir(t)
+		p.Config = config.DefaultConfig()
+		p.ConfigDir = testutil.ShortTempDir(t)
 		if conn, err := connectThroughDaemon(t.Context(), p); conn != nil || err != nil {
 			t.Fatalf("independent connection = %v, %v", conn, err)
 		}
 	}
 	p := daemonConnectParams{
-		cfg:       config.DefaultConfig(),
-		sc:        config.ServerConfig{AgentAdded: true},
-		configDir: testutil.ShortTempDir(t),
+		DialParams: invoke.DialParams{
+			Config:    config.DefaultConfig(),
+			Server:    config.ServerConfig{AgentAdded: true},
+			ConfigDir: testutil.ShortTempDir(t),
+		},
 	}
 	if _, err := connectThroughDaemon(t.Context(), p); !errors.Is(err, invoke.ErrAgentCommandNotAllowed) {
 		t.Fatal("revoked command permission", err)
+	}
+}
+
+func TestListDirectRequiresServer(t *testing.T) {
+	err := runList(listParams{Direct: true}, nil)
+	if err == nil || !strings.Contains(err.Error(), "--direct requires a server name") {
+		t.Fatalf("missing server error = %v", err)
 	}
 }
