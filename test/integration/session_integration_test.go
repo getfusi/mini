@@ -119,7 +119,7 @@ func TestIntegrationSession_perSessionServerIsNotStartedElsewhereOnceItsChatsFol
 	if err := os.Mkdir(folder, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	chat := connectIn(t, cfg, folder) // also starts the daemon there
+	chat := connectIn(t, cfg, folder)
 	waitForDaemonServersConnected(t, cfg)
 	if err := os.Remove(folder); err != nil {
 		t.Fatal(err)
@@ -134,11 +134,11 @@ func TestIntegrationSession_perSessionServerIsNotStartedElsewhereOnceItsChatsFol
 
 func waitForProcesses(t *testing.T, server config.ServerConfig, want int) {
 	t.Helper()
-	fixtures := server.Args[1] // unique to this test
+	uniqueArgument := server.Args[1]
 	deadline := time.Now().Add(10 * time.Second)
-	for len(pgrep(fixtures)) != want {
+	for len(pgrep(uniqueArgument)) != want {
 		if time.Now().After(deadline) {
-			t.Fatalf("%d processes of the server run, want %d", len(pgrep(fixtures)), want)
+			t.Fatalf("%d processes of the server run, want %d", len(pgrep(uniqueArgument)), want)
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
@@ -149,7 +149,7 @@ func TestIntegrationSession_aServerRunsOncePerFolder(t *testing.T) {
 	cfg, server := shortConfigDir(t), callLoggingServer(t)
 	configtest.WriteServer(t, cfg, server)
 	daemonFolder, folderA, folderB := t.TempDir(), t.TempDir(), t.TempDir()
-	chat := connectIn(t, cfg, daemonFolder) // its mini starts the daemon there
+	chat := connectIn(t, cfg, daemonFolder)
 	waitForDaemonServersConnected(t, cfg)
 	firstInA, secondInA, chatInB := connectIn(t, cfg, folderA), connectIn(t, cfg, folderA), connectIn(t, cfg, folderB)
 
@@ -194,7 +194,7 @@ func TestIntegrationSession_deletingTheDaemonsFolderAffectsOnlyItsOwnChats(t *te
 	if err := os.Mkdir(daemonFolder, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	stranded := connectIn(t, cfg, daemonFolder) // its mini starts the daemon there
+	stranded := connectIn(t, cfg, daemonFolder)
 	waitForDaemonServersConnected(t, cfg)
 	chatInA := connectIn(t, cfg, folderA)
 	if err := os.Remove(daemonFolder); err != nil {

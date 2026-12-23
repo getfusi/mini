@@ -288,7 +288,7 @@ func TestHandshakeTimeout_onlyACommandServerNoAgentWaitsForGetsTimeToDownload(t 
 		u.open = open
 		session := newSession(srv.clock)
 		defer session.Close()
-		srv.callOwned(t.Context(), dispatchParams{Upstream: u, Tool: "ping", owner: session})
+		srv.callOwned(t.Context(), dispatchParams{Upstream: u, Tool: "ping", connOwner: session})
 	}
 	command := config.ServerConfig{Name: "svc", Command: "npx"}
 	for name, tc := range map[string]struct {

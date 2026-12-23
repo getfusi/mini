@@ -73,13 +73,12 @@ func (st *sessionStore) delete(id string) {
 	}
 }
 
-// setAside frees id for a new session. The old one stays in the store, so that its calls can finish and it still closes
-// once idle.
 func (st *sessionStore) setAside(id string, s *Session) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if st.sessions[id] == s {
 		delete(st.sessions, id)
+		// Still stored, so that its calls can finish and it closes once idle.
 		st.sessions[fmt.Sprintf("%s\x00%p", id, s)] = s
 	}
 }

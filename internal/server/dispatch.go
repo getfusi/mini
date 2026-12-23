@@ -10,12 +10,12 @@ import (
 )
 
 type dispatchParams struct {
-	Upstream *upstreamServer
-	Tool     string
-	Args     map[string]any
-	Session  *Session
-	MRTR     *transport.ToolCallMRTR
-	owner    *Session // whose own connection serves the call; nil for the main one
+	Upstream  *upstreamServer
+	Tool      string
+	Args      map[string]any
+	Session   *Session
+	MRTR      *transport.ToolCallMRTR
+	connOwner *Session // nil means the server's main connection
 }
 
 func (p dispatchParams) toolCall() transport.ToolCallParams {
@@ -34,13 +34,13 @@ func (s *Server) callWithinTimeouts(
 	call invoke.ToolCall,
 	p dispatchParams,
 ) (json.RawMessage, error) {
-	owner, release := s.connOwner(p.Upstream.cfg, p.Session)
+	owner, release := s.separateConnOwner(p.Upstream.cfg, p.Session)
 	defer release()
-	p.owner = owner
+	p.connOwner = owner
 	if p.startsCommand() {
 		// Not on tool_timeout, or a tool with a limit shorter than its server's start could never run.
 		err := invoke.WithinStartTimeout(ctx, call, func(ctx context.Context) error {
-			_, err := s.getOrDialSessionConn(ctx, p.Upstream, p.owner)
+			_, err := s.getOrDialSessionConn(ctx, p.Upstream, p.connOwner)
 			return err
 		})
 		if err != nil {
@@ -53,14 +53,14 @@ func (s *Server) callWithinTimeouts(
 }
 
 func (p dispatchParams) startsCommand() bool {
-	return p.owner != nil && !p.Upstream.cfg.IsHTTPTransport() && !p.Upstream.group.Stopped()
+	return p.connOwner != nil && !p.Upstream.cfg.IsHTTPTransport() && !p.Upstream.group.Stopped()
 }
 
 func (s *Server) callBySessionMode(ctx context.Context, p dispatchParams) (json.RawMessage, error) {
 	if p.Upstream.group.Stopped() {
 		return nil, fmt.Errorf("server %q was reconfigured or removed; try again", p.Upstream.cfg.Name)
 	}
-	if p.owner != nil {
+	if p.connOwner != nil {
 		return s.callOwned(ctx, p)
 	}
 	return s.callShared(ctx, p)
@@ -81,7 +81,7 @@ func (s *Server) callShared(ctx context.Context, p dispatchParams) (json.RawMess
 }
 
 func (s *Server) callOwned(ctx context.Context, p dispatchParams) (json.RawMessage, error) {
-	conn, err := s.getOrDialSessionConn(ctx, p.Upstream, p.owner)
+	conn, err := s.getOrDialSessionConn(ctx, p.Upstream, p.connOwner)
 	if err != nil {
 		return nil, fmt.Errorf("connect: %w", err)
 	}
@@ -94,7 +94,7 @@ func (s *Server) callOwned(ctx context.Context, p dispatchParams) (json.RawMessa
 
 func (s *Server) evictAndCloseOwnedConn(p dispatchParams, conn transport.Connection, err error) {
 	s.logger.Warn("closing a failed connection", "server", p.Upstream.cfg.Name, "err", err)
-	p.owner.ForgetAndCloseConn(p.Upstream, conn)
+	p.connOwner.ForgetAndCloseConn(p.Upstream, conn)
 }
 
 func (s *Server) getOrDialSessionConn(
@@ -110,7 +110,7 @@ func (s *Server) getOrDialSessionConn(
 	if conn := session.Conn(upstream); conn != nil {
 		return conn, nil
 	}
-	conn, _, err := upstream.open(ctx, upstream.cfg, session.startFolder())
+	conn, _, err := upstream.open(ctx, upstream.cfg, session.allowedServerFolder())
 	if err != nil {
 		return nil, err
 	}

@@ -41,7 +41,7 @@ func (s *Server) replaceConnected(u *upstreamServer, c connected) error {
 }
 
 func (s *Server) openAndReplace(ctx context.Context, u *upstreamServer) error {
-	conn, tools, err := u.open(ctx, u.cfg, mainFolder())
+	conn, tools, err := u.open(ctx, u.cfg, folderForMainProcess())
 	if err != nil {
 		u.cancel()
 		return err
@@ -117,7 +117,7 @@ func (s *Server) retire(name string, u *upstreamServer, reason retireReason) {
 	s.reg.RemoveServer(name)
 	if u != nil {
 		s.sessions.closeServerConnections(u)
-		s.folders.closeServerConnections(u)
+		s.sessionsByFolder.closeServerConnections(u)
 	}
 	if reason == retireRemoved {
 		s.projections.forget(name)

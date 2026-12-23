@@ -20,7 +20,6 @@ import (
 	"github.com/getfusi/mini/internal/transport"
 )
 
-// startRecorder stands in for a server's processes: main serves shared calls, and each later start is recorded.
 type startRecorder struct {
 	upstream *upstreamServer
 	folders  []string
@@ -45,7 +44,7 @@ func answeringConn() *transport.FakeConnection {
 
 func chatIn(srv *Server, id, folder string) *Session {
 	chat := srv.sessions.getOrCreate(id)
-	chat.setFolder(url.PathEscape(folder))
+	chat.setServerFolder(url.PathEscape(folder))
 	return chat
 }
 
@@ -82,8 +81,13 @@ func TestDispatch_startsAProcessInTheChatsFolderOnlyForAServerThatRunsPerFolder(
 		t.Run(name, func(t *testing.T) {
 			srv, server := newInternalTestServer(t), newStartRecorder(tc.sc)
 			server.call(t, srv, chatIn(srv, "chat", tc.folder))
-			if started := len(server.folders) == 1 && sameFolder(server.folders[0], project); started != tc.starts {
-				t.Errorf("started in %q, want its own process in the chat's folder: %v", server.folders, tc.starts)
+			if started := len(server.folders) == 1 &&
+				sameFolder(server.folders[0], project); started != tc.starts {
+				t.Errorf(
+					"started in %q, want its own process in the chat's folder: %v",
+					server.folders,
+					tc.starts,
+				)
 			}
 		})
 	}
@@ -101,7 +105,7 @@ func TestDispatch_chatsWhoseFoldersAreTheSameShareAProcess(t *testing.T) {
 	}
 	srv, server := newInternalTestServer(t), newStartRecorder(command("svc"))
 
-	if srv.folderKey(link) != srv.folderKey(project) {
+	if srv.canonicalFolder(link) != srv.canonicalFolder(project) {
 		t.Error("a chat's first call through a link must not depend on another chat having named the folder")
 	}
 	server.call(t, srv, chatIn(srv, "first", project))
@@ -109,7 +113,10 @@ func TestDispatch_chatsWhoseFoldersAreTheSameShareAProcess(t *testing.T) {
 	server.call(t, srv, chatIn(srv, "elsewhere", t.TempDir()))
 
 	if len(server.started) != 2 {
-		t.Errorf("started in %q, want one process for the project and one for the other folder", server.folders)
+		t.Errorf(
+			"started in %q, want one process for the project and one for the other folder",
+			server.folders,
+		)
 	}
 }
 
@@ -146,7 +153,6 @@ func TestDispatch_aFolderMadeAgainGetsANewProcessAndTheOldOneCloses(t *testing.T
 	}
 }
 
-// startEvictionLoop returns a function that lets time pass, one server check at a time.
 func startEvictionLoop(t *testing.T, srv *Server, fc *clock.Fake) (pass func(time.Duration)) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
@@ -273,7 +279,7 @@ func checkDeniedFolder(t *testing.T, folder string, mode config.SessionMode) {
 	server := newStartRecorder(config.ServerConfig{Command: "svc", SessionMode: mode})
 	chat := chatIn(srv, "chat", folder)
 	server.call(t, srv, chat)
-	chat.setFolder(url.PathEscape(folder))
+	chat.setServerFolder(url.PathEscape(folder))
 	server.call(t, srv, chat)
 	want := 0
 	if mode == config.SessionModePerSession {

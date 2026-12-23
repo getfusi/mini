@@ -23,23 +23,21 @@ func sameFolder(a, b string) bool {
 	return errA == nil && errB == nil && os.SameFile(infoA, infoB)
 }
 
-// mainFolder is where a server's main process starts: mini's own folder, or home once that one is deleted, because many
-// servers can't start in a deleted folder and without a main process no chat gets their tools.
-func mainFolder() string {
+func folderForMainProcess() string {
 	if own, err := os.Getwd(); err == nil && sameFolder(own, ".") {
 		return own
 	}
+	// Many servers can't start in a deleted folder, and without a main process no chat gets their tools.
 	home, _ := os.UserHomeDir() //nolint:errcheck // Without a home, the server starts in mini's own folder.
 	return home
 }
 
-// connOwner is the chat or folder whose own connection serves the call, or nil for the server's main connection.
-func (s *Server) connOwner(sc config.ServerConfig, chat *Session) (owner *Session, release func()) {
-	folder := chat.startFolder()
+func (s *Server) separateConnOwner(sc config.ServerConfig, chat *Session) (owner *Session, release func()) {
+	folder := chat.allowedServerFolder()
 	switch {
 	case sc.SessionMode == config.SessionModePerSession:
 		return chat, func() {}
-	case sc.SessionMode == config.SessionModeShared, sc.IsHTTPTransport(), isChromeDevTools(sc),
+	case sc.SessionMode == config.SessionModeShared, sc.IsHTTPTransport(), allowsOneCopyPerComputer(sc),
 		folder == "", sameFolder(folder, "."):
 		return nil, func() {}
 	}
@@ -47,7 +45,7 @@ func (s *Server) connOwner(sc config.ServerConfig, chat *Session) (owner *Sessio
 }
 
 // Chrome DevTools uses one browser profile per computer, so a second copy fails to open its browser.
-func isChromeDevTools(sc config.ServerConfig) bool {
+func allowsOneCopyPerComputer(sc config.ServerConfig) bool {
 	const pkg = "chrome-devtools-mcp"
 	return filepath.Base(sc.Command) == pkg || slices.ContainsFunc(sc.Args, func(arg string) bool {
 		name, _, _ := strings.Cut(arg, "@")
@@ -56,58 +54,58 @@ func isChromeDevTools(sc config.ServerConfig) bool {
 }
 
 func (s *Server) acquireFolder(folder string) (*Session, func()) {
-	key := s.folderKey(folder)
+	key := s.canonicalFolder(folder)
 	info, _ := os.Stat(key) //nolint:errcheck // a deleted folder keeps its servers until another takes its place
-	if known := s.folders.get(key); known != nil && known.isInDeletedFolder(info) {
-		s.folders.setAside(key, known)
+	// Git worktrees are often deleted and made again at the same path.
+	if known := s.sessionsByFolder.get(key); known != nil && known.startedInDeletedFolder(info) {
+		s.sessionsByFolder.setAside(key, known)
 	}
-	owner, release := s.folders.acquire(key)
+	owner, release := s.sessionsByFolder.acquire(key)
 	owner.mu.Lock()
-	owner.folder = key
-	if owner.folderInfo == nil {
-		owner.folderInfo = info
+	owner.serverFolder = key
+	if owner.serverFolderInfo == nil {
+		owner.serverFolderInfo = info
 	}
 	owner.mu.Unlock()
 	return owner, release
 }
 
-// A server started in a folder that was deleted and made again, as git worktrees are, still runs in the deleted one.
-func (s *Session) isInDeletedFolder(current os.FileInfo) bool {
+func (s *Session) startedInDeletedFolder(current os.FileInfo) bool {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.folderInfo != nil && current != nil && !os.SameFile(s.folderInfo, current)
+	return s.serverFolderInfo != nil && current != nil && !os.SameFile(s.serverFolderInfo, current)
 }
 
-// folderKey names a folder the same way however a chat reached it: through a symlink, or in another case on macOS.
-func (s *Server) folderKey(folder string) string {
+func (s *Server) canonicalFolder(folder string) string {
 	if resolved, err := filepath.EvalSymlinks(folder); err == nil {
 		folder = resolved
 	}
-	if s.folders.get(folder) != nil {
+	if s.sessionsByFolder.get(folder) != nil {
 		return folder
 	}
-	for _, owner := range s.folders.snapshotSessions() {
-		if known := owner.startFolder(); sameFolder(known, folder) {
+	// macOS ignores case, so another spelling can name the same folder.
+	for _, owner := range s.sessionsByFolder.snapshotSessions() {
+		if known := owner.allowedServerFolder(); sameFolder(known, folder) {
 			return known
 		}
 	}
 	return folder
 }
 
-// An open chat keeps its servers running however long it is quiet, so that a browser it opened stays open.
 func (s *Server) closeUnusedServers() {
 	chats := s.sessions.snapshotSessions()
 	for _, chat := range chats {
 		if !chat.toolsChanged.hasOpenStream() {
 			continue
 		}
+		// A quiet chat may still need the browser it opened.
 		chat.touch()
-		if owner := s.folders.get(s.folderKey(chat.startFolder())); owner != nil {
+		if owner := s.sessionsByFolder.get(s.canonicalFolder(chat.allowedServerFolder())); owner != nil {
 			owner.touch()
 		}
 	}
 	deadline := s.clock.Now().Add(-unusedServerLimit)
-	inParallel(slices.Values(s.folders.collectIdleSessions(deadline)), func(unused evictedSession) {
+	inParallel(slices.Values(s.sessionsByFolder.collectIdleSessions(deadline)), func(unused evictedSession) {
 		s.logger.Info("closing the servers of a folder with no open chat")
 		unused.session.Close()
 	})
@@ -139,7 +137,6 @@ func (s *Session) takeUnusedServers(deadline time.Time) []transport.Connection {
 	return unused
 }
 
-// Tools come from the main process, so mini never offers one that another process of the server adds.
 func (s *Server) logAddedTools(server string, conn transport.Connection) {
 	notifier, ok := conn.(transport.NotificationSource)
 	if !ok {

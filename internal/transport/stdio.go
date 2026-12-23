@@ -47,7 +47,7 @@ type StdioCommand struct {
 	Command string
 	Args    []string
 	Env     []string
-	Dir     string // empty means mini's own folder
+	Dir     string
 	Logger  *slog.Logger
 	Clock   clock.Clock
 	// LongLived means mini keeps running after Close, so Close needn't wait for a silent server to stop.

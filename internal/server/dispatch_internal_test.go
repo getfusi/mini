@@ -39,7 +39,7 @@ func newPerSessionDispatch(t *testing.T, conn *transport.FakeConnection) (*Serve
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
 	t.Cleanup(srv.Close)
-	return srv, dispatchParams{Upstream: upstream, Tool: "test", owner: session}
+	return srv, dispatchParams{Upstream: upstream, Tool: "test", connOwner: session}
 }
 
 func TestCallPerSession_UnsupportedArgumentsFailBeforeUpstreamCall(t *testing.T) {
@@ -110,7 +110,7 @@ func TestDispatchPerSession_CapabilityErrorPreservesConnectionForNextCall(t *tes
 	if raw, err := srv.callBySessionMode(t.Context(), call); !errors.Is(err, upstreamErr) || len(raw) != 0 {
 		t.Fatalf("first call = %s, %#v; want the original capability error and no result", raw, err)
 	}
-	if call.owner.Conn(call.Upstream) != conn || conn.Closed {
+	if call.connOwner.Conn(call.Upstream) != conn || conn.Closed {
 		t.Fatal("capability error evicted or closed the per-session connection")
 	}
 
@@ -119,7 +119,7 @@ func TestDispatchPerSession_CapabilityErrorPreservesConnectionForNextCall(t *tes
 	if err != nil || string(raw) != string(result) {
 		t.Fatalf("follow-up call = %s, %v; want successful result on the retained connection", raw, err)
 	}
-	if call.owner.Conn(call.Upstream) != conn || conn.Closed {
+	if call.connOwner.Conn(call.Upstream) != conn || conn.Closed {
 		t.Fatal("follow-up call did not retain the same usable connection")
 	}
 }
@@ -137,7 +137,7 @@ func TestCallPerSession_aCallWaitingForAnotherCallsDial_returnsWhenCancelled(t *
 			return nil, transport.ToolList{}, errors.New("dial failed")
 		}
 		srv := &Server{logger: discardLogger()}
-		call := dispatchParams{Upstream: upstream, Tool: "test", owner: session}
+		call := dispatchParams{Upstream: upstream, Tool: "test", connOwner: session}
 		callWith := func(ctx context.Context) func() error {
 			return func() error {
 				_, err := srv.callOwned(ctx, call)
@@ -200,7 +200,7 @@ func TestCallPerSession_concurrentFirstCalls_dialOnce(t *testing.T) {
 			return conn, transport.ToolList{}, nil
 		}
 		srv := &Server{logger: discardLogger()}
-		call := dispatchParams{Upstream: upstream, Tool: "test", owner: session}
+		call := dispatchParams{Upstream: upstream, Tool: "test", connOwner: session}
 		callOnce := func() error {
 			_, err := srv.callOwned(context.Background(), call)
 			return err
@@ -229,7 +229,7 @@ func TestCallPerSession_aConnectionError_closesAndForgetsTheSessionsConnection(t
 	if !conn.Closed {
 		t.Error("the failed connection was left open")
 	}
-	if call.owner.Conn(call.Upstream) != nil {
+	if call.connOwner.Conn(call.Upstream) != nil {
 		t.Error("the session kept the failed connection, want the next call to dial a new one")
 	}
 }
@@ -248,7 +248,7 @@ func TestCallPerSession_whileTheSharedConnectionIsDown_stillDialsItsOwn(t *testi
 		t.Fatal("setup: want a running server with no shared connection")
 	}
 
-	_, err := srv.callOwned(t.Context(), dispatchParams{Upstream: upstream, Tool: "test", owner: session})
+	_, err := srv.callOwned(t.Context(), dispatchParams{Upstream: upstream, Tool: "test", connOwner: session})
 	if err != nil {
 		t.Fatalf("call = %v, want the session to dial its own connection", err)
 	}

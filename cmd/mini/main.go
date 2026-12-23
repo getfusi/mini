@@ -172,7 +172,7 @@ func connectViaDaemon(configDir string, logger *slog.Logger) error {
 	logger.Info("connected to mini daemon", "socket", socket, "session", sessionID)
 	folder, _ := os.Getwd() //nolint:errcheck // Without a folder, command servers start in the daemon's.
 	return proxy.Run(proxy.RunParams{
-		Client: daemon.SocketClient(socket, 0), SessionID: sessionID, Token: token, Folder: folder,
+		Client: daemon.SocketClient(socket, 0), SessionID: sessionID, Token: token, AgentFolder: folder,
 		In: os.Stdin, Out: os.Stdout, Resolver: proxy.NewDaemonResolver(reresolve),
 		Clock: clock.System(),
 	})

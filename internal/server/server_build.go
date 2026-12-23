@@ -42,7 +42,7 @@ func New(p Params) *Server {
 	store := mustStore(storeInitParams{Config: p.Config, ConfigDir: p.ConfigDir, Logger: p.Logger, Clock: s.clock})
 	s.store = store
 	s.sessions = newSessionStore(s.clock)
-	s.folders = newSessionStore(s.clock)
+	s.sessionsByFolder = newSessionStore(s.clock)
 	return s
 }
 

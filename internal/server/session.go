@@ -20,20 +20,20 @@ import (
 )
 
 type Session struct {
-	mu            sync.RWMutex
-	projections   map[string]*config.ProjectionConfig
-	conns         map[*upstreamServer]transport.Connection
-	lastUsed      time.Time
-	activeCalls   int
-	folder        string // where the agent started mini; empty when unknown
-	folderInfo    os.FileInfo
-	folderWarning sync.Once
-	clock         clock.Clock
-	toolsChanged  toolsChangedOutbox
-	dialLocksMu   sync.Mutex
-	dialLocks     map[*upstreamServer]chan struct{}
-	inFlightMu    sync.Mutex
-	inFlight      map[string]context.CancelFunc
+	mu               sync.RWMutex
+	projections      map[string]*config.ProjectionConfig
+	conns            map[*upstreamServer]transport.Connection
+	lastUsed         time.Time
+	activeCalls      int
+	serverFolder     string
+	serverFolderInfo os.FileInfo
+	folderWarning    sync.Once
+	clock            clock.Clock
+	toolsChanged     toolsChangedOutbox
+	dialLocksMu      sync.Mutex
+	dialLocks        map[*upstreamServer]chan struct{}
+	inFlightMu       sync.Mutex
+	inFlight         map[string]context.CancelFunc
 
 	initDone      chan struct{}
 	initAbort     chan struct{}
@@ -70,20 +70,21 @@ func newSession(clock clock.Clock) *Session {
 	}
 }
 
-func (s *Session) setFolder(header string) {
+func (s *Session) setServerFolder(header string) {
 	folder, err := url.PathUnescape(header)
 	if err != nil || !filepath.IsAbs(folder) {
 		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.folder = folder
+	s.serverFolder = folder
 }
 
-func (s *Session) startFolder() string {
+func (s *Session) allowedServerFolder() string {
 	s.mu.RLock()
-	folder := s.folder
+	folder := s.serverFolder
 	s.mu.RUnlock()
+	// macOS keeps apps out of Documents and Desktop until the user allows them, and Node exits when started there.
 	if folder == "" || !isForbidden(folder) {
 		return folder
 	}
@@ -93,7 +94,6 @@ func (s *Session) startFolder() string {
 	return ""
 }
 
-// macOS keeps apps out of Documents and Desktop until the user allows them, and Node exits when started in such a folder.
 func isForbidden(folder string) bool {
 	dir, err := os.Open(folder)
 	if err == nil {

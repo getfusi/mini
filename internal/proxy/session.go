@@ -19,7 +19,7 @@ type proxySession struct {
 }
 
 func newProxySession(p RunParams, writer *lineWriter) *proxySession {
-	session := DaemonSession{client: p.Client, sessionID: p.SessionID, folder: p.Folder}
+	session := DaemonSession{client: p.Client, sessionID: p.SessionID, agentFolder: p.AgentFolder}
 	subs := newSubscriptions()
 	notifications := newNotificationStream(notificationStreamParams{
 		Daemon: session, Writer: writer, Clock: p.Clock, Subscriptions: subs,
