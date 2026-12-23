@@ -106,11 +106,11 @@ func (s *Server) folderOwnerForCLI(w http.ResponseWriter, r *http.Request, u *up
 	}
 	chat := newSession(s.clock)
 	chat.setServerFolder(r.Header.Get(daemon.FolderHeader))
-	if isForbidden(chat.serverFolder) {
+	if isForbidden(chat.lastServerFolder().path) {
 		http.Error(w, "folder unavailable; connect directly", http.StatusConflict)
 		return nil, nil, false
 	}
-	owner, release := s.separateConnOwner(u.cfg, chat)
+	owner, release := s.separateConnOwner(u, chat)
 	return owner, release, true
 }
 

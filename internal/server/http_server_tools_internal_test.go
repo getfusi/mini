@@ -44,7 +44,7 @@ func TestCLIListing_withNoRunningFolderProcess_asksTheMainOneAndStartsNothing(t 
 			f.failOnStart(t)
 			f.u.conn = connWithTool("main_tool")
 			if folderConn != nil {
-				owner, end := f.srv.acquireFolder(f.folder)
+				owner, end := f.srv.sessionsByFolder.acquireForFolder(serverFolderAt(f.folder))
 				defer end()
 				owner.SetConn(f.u, folderConn)
 			}
@@ -59,7 +59,7 @@ func TestCLIListing_asksTheRunningFolderProcess(t *testing.T) {
 	f := newCLIFixture(t)
 	f.failOnStart(t)
 	f.u.conn = connWithTool("main_tool")
-	owner, end := f.srv.acquireFolder(f.folder)
+	owner, end := f.srv.sessionsByFolder.acquireForFolder(serverFolderAt(f.folder))
 	defer end()
 	owner.SetConn(f.u, connWithTool("folder_tool"))
 	if got := f.listedTools(t); got != "folder_tool" {
@@ -153,7 +153,7 @@ func heldCLIStart(entered, release chan struct{}, starts *atomic.Int32) openFunc
 
 func TestCLIPreparation_replacesAndClosesDeadFolderConnection(t *testing.T) {
 	f := newCLIFixture(t)
-	owner, end := f.srv.acquireFolder(f.folder)
+	owner, end := f.srv.sessionsByFolder.acquireForFolder(serverFolderAt(f.folder))
 	defer end()
 	dead := &closedCLIConn{}
 	owner.SetConn(f.u, dead)

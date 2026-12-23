@@ -118,7 +118,7 @@ func TestCLICall_keepsFolderAliveUntilFiveMinutesAfterCancellation(t *testing.T)
 	f.srv.clock = fc
 	f.srv.sessionsByFolder = newSessionStore(fc)
 	c := &callUntilCancelled{FakeConnection: answeringConn(), entered: make(chan struct{})}
-	owner, end := f.srv.acquireFolder(f.folder)
+	owner, end := f.srv.sessionsByFolder.acquireForFolder(serverFolderAt(f.folder))
 	owner.SetConn(f.u, c)
 	end()
 	ctx, cancel := context.WithCancel(t.Context())
@@ -236,7 +236,7 @@ func TestCLICall_aLostMainConnectionIsReconnected(t *testing.T) {
 
 func TestCLICall_aLostFolderConnectionIsClosedAndForgotten(t *testing.T) {
 	f := newCLIFixture(t)
-	owner, end := f.srv.acquireFolder(f.folder)
+	owner, end := f.srv.sessionsByFolder.acquireForFolder(serverFolderAt(f.folder))
 	defer end()
 	lost := &transport.FakeConnection{Err: &transport.ConnectionError{Err: io.ErrUnexpectedEOF}}
 	owner.SetConn(f.u, lost)
