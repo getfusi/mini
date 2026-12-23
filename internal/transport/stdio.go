@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -46,6 +47,7 @@ type StdioCommand struct {
 	Command string
 	Args    []string
 	Env     []string
+	Dir     string // empty means mini's own folder
 	Logger  *slog.Logger
 	Clock   clock.Clock
 	// LongLived means mini keeps running after Close, so Close needn't wait for a silent server to stop.
@@ -62,6 +64,7 @@ func NewStdioConnection(ctx context.Context, p StdioCommand) (*StdioConnection, 
 
 func startSubprocess(ctx context.Context, p StdioCommand) (*StdioConnection, error) {
 	cmd := exec.CommandContext(ctx, p.Command, p.Args...)
+	cmd.Dir = p.Dir
 	if len(p.Env) > 0 {
 		cmd.Env = append(cmd.Environ(), p.Env...)
 	}
@@ -70,6 +73,9 @@ func startSubprocess(ctx context.Context, p StdioCommand) (*StdioConnection, err
 		return nil, err
 	}
 	stderr, err := startCopyingStderr(cmd, &prefixWriter{logger: p.Logger, prefix: "[" + p.Command + "] "})
+	if isMissingFolder(err) {
+		return nil, errFolderGone
+	}
 	if err != nil {
 		return nil, fmt.Errorf("start %s: %w", p.Command, err)
 	}
@@ -81,6 +87,15 @@ func startSubprocess(ctx context.Context, p StdioCommand) (*StdioConnection, err
 	}
 	go c.readLoop(ctx)
 	return c, nil
+}
+
+var errFolderGone = errors.New(
+	"the folder this chat was started in no longer exists; start a new chat in a folder that does",
+)
+
+func isMissingFolder(err error) bool {
+	var pathErr *fs.PathError
+	return errors.As(err, &pathErr) && pathErr.Op == "chdir" && errors.Is(err, fs.ErrNotExist)
 }
 
 type stderrCopy struct {

@@ -4,6 +4,8 @@ import (
 	"context"
 	"log/slog"
 	"maps"
+	"net/url"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -20,6 +22,7 @@ type Session struct {
 	conns        map[*upstreamServer]transport.Connection
 	lastUsed     time.Time
 	activeCalls  int
+	folder       string // where the agent started mini; empty when unknown
 	clock        clock.Clock
 	toolsChanged toolsChangedOutbox
 	dialLocksMu  sync.Mutex
@@ -60,6 +63,22 @@ func newSession(clock clock.Clock) *Session {
 		initAbort:    make(chan struct{}),
 		toolsChanged: newToolsChangedOutbox(),
 	}
+}
+
+func (s *Session) setFolder(header string) {
+	folder, err := url.PathUnescape(header)
+	if err != nil || !filepath.IsAbs(folder) {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.folder = folder
+}
+
+func (s *Session) startFolder() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.folder
 }
 
 func (s *Session) markInitialized() {

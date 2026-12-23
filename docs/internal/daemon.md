@@ -48,6 +48,10 @@ flowchart LR
   call tools, like `mini call` and `mini ls`, still connect to upstreams themselves — they could be
   routed through the daemon later to share its warm connections, but aren't yet.
 
+- **Folders.** The daemon runs in the folder of whatever started it, which may be another project or `/`.
+  So `mini connect` sends its own folder with every request, and a `per_session` command server starts
+  there. A server shared by all chats still runs in the daemon's folder.
+
 ## How a chat connects
 
 When `mini connect` starts, it finds or starts the daemon, then forwards requests to it:

@@ -25,10 +25,32 @@ func (p dispatchParams) toolCall() transport.ToolCallParams {
 func (s *Server) dispatchRaw(ctx context.Context, p dispatchParams) (json.RawMessage, int64, error) {
 	start := s.clock.Now()
 	call := invoke.ToolCall{Server: p.Upstream.cfg, ConfigDir: s.configDir, Tool: p.Tool}
-	raw, err := invoke.WithinToolTimeout(ctx, call, func(ctx context.Context) (json.RawMessage, error) {
+	raw, err := s.callWithinTimeouts(ctx, call, p)
+	return raw, s.clock.Since(start).Milliseconds(), invoke.ExplainInputRequired(p.Upstream.cfg.Name, err)
+}
+
+func (s *Server) callWithinTimeouts(
+	ctx context.Context,
+	call invoke.ToolCall,
+	p dispatchParams,
+) (json.RawMessage, error) {
+	if startsForThisChat(p.Upstream) {
+		// Not on tool_timeout, or a tool with a limit shorter than its server's start could never run.
+		err := invoke.WithinStartTimeout(ctx, call, func(ctx context.Context) error {
+			_, err := s.getOrDialSessionConn(ctx, p.Upstream, p.Session)
+			return err
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	return invoke.WithinToolTimeout(ctx, call, func(ctx context.Context) (json.RawMessage, error) {
 		return s.callBySessionMode(ctx, p)
 	})
-	return raw, s.clock.Since(start).Milliseconds(), invoke.ExplainInputRequired(p.Upstream.cfg.Name, err)
+}
+
+func startsForThisChat(u *upstreamServer) bool {
+	return u.cfg.SessionMode == config.SessionModePerSession && !u.cfg.IsHTTPTransport() && !u.group.Stopped()
 }
 
 func (s *Server) callBySessionMode(ctx context.Context, p dispatchParams) (json.RawMessage, error) {
@@ -85,7 +107,7 @@ func (s *Server) getOrDialSessionConn(
 	if conn := session.Conn(upstream); conn != nil {
 		return conn, nil
 	}
-	conn, _, err := upstream.open(ctx, upstream.cfg)
+	conn, _, err := upstream.open(ctx, upstream.cfg, session.startFolder())
 	if err != nil {
 		return nil, err
 	}

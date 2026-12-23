@@ -70,7 +70,7 @@ func TestProxyCall_whenTheServerIsReplacedMidCall_reachesNeitherServer(t *testin
 				}
 				srv.startWith(
 					config.ServerConfig{Name: "svc", SessionMode: tc.mode},
-					func(context.Context, config.ServerConfig) (transport.Connection, transport.ToolList, error) {
+					func(context.Context, config.ServerConfig, string) (transport.Connection, transport.ToolList, error) {
 						return conn, transport.ToolList{Tools: conn.Tools}, nil
 					},
 				)

@@ -188,6 +188,7 @@ func (s *Server) parsePostRequest(w http.ResponseWriter, r *http.Request) (parse
 	}
 	session, release := s.sessions.acquire(sessionID)
 	session.httpSession.Store(true)
+	session.setFolder(r.Header.Get(daemon.FolderHeader))
 	return parsedPostRequest{body: body, sessionID: sessionID, session: session, release: release}, true
 }
 

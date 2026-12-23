@@ -308,7 +308,7 @@ func TestHandshakeTimeout_onlyACommandServerNoAgentWaitsForGetsTimeToDownload(t 
 		t.Run(name, func(t *testing.T) {
 			var got string
 			tc.sc.HandshakeTimeout = tc.handshake
-			open := func(_ context.Context, sc config.ServerConfig) (transport.Connection, transport.ToolList, error) {
+			open := func(_ context.Context, sc config.ServerConfig, _ string) (transport.Connection, transport.ToolList, error) {
 				got = sc.HandshakeTimeout
 				return &transport.FakeConnection{}, transport.ToolList{}, nil
 			}
@@ -353,7 +353,7 @@ func openServerThatIgnoresTermination(ctx context.Context, t *testing.T, srv *Se
 		_, _, err := srv.openUpstream(ctx, config.ServerConfig{
 			Name: "svc", Command: "sh", Args: []string{"-c", "trap '' TERM; echo ready >&2; exec sleep 30"},
 			HandshakeTimeout: "0",
-		})
+		}, "")
 		return err
 	})
 	if _, err := bufio.NewReader(logs).ReadString('\n'); err != nil {

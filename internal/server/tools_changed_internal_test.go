@@ -269,7 +269,7 @@ func TestNotification_reconnectTellsAgentsOnlyWhenItChangesTheTools(t *testing.T
 			opens := [][]transport.ToolDefinition{{ping}, tc.reconnectTools}
 			u := srv.startWith(
 				config.ServerConfig{Name: "svc"},
-				func(context.Context, config.ServerConfig) (transport.Connection, transport.ToolList, error) {
+				func(context.Context, config.ServerConfig, string) (transport.Connection, transport.ToolList, error) {
 					tools := opens[0]
 					opens = opens[1:]
 					return &transport.FakeConnection{}, transport.ToolList{Tools: tools}, nil
@@ -297,8 +297,11 @@ func readyAgentStream(srv *Server) <-chan json.RawMessage {
 
 func startListing(srv *Server, sc config.ServerConfig, tool string) {
 	listed := transport.ToolList{Tools: []transport.ToolDefinition{{Name: tool, InputSchema: json.RawMessage(`{}`)}}}
-	srv.startWith(sc, func(context.Context, config.ServerConfig) (transport.Connection, transport.ToolList, error) {
-		return &transport.FakeConnection{}, listed, nil
-	})
+	srv.startWith(
+		sc,
+		func(context.Context, config.ServerConfig, string) (transport.Connection, transport.ToolList, error) {
+			return &transport.FakeConnection{}, listed, nil
+		},
+	)
 	srv.WaitForOpenLoops()
 }
