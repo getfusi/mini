@@ -115,6 +115,12 @@ func (u *upstreamServer) mainProcessFolder() serverFolder {
 	return u.mainFolder
 }
 
+func (u *upstreamServer) isMainProcessConnected() bool {
+	u.mu.RLock()
+	defer u.mu.RUnlock()
+	return u.conn != nil && u.ready && !u.openLoopRunning
+}
+
 func (u *upstreamServer) currentConn() transport.Connection {
 	u.mu.RLock()
 	defer u.mu.RUnlock()

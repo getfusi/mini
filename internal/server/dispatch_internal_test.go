@@ -6,8 +6,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
+	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -254,6 +257,84 @@ func TestCallPerSession_whileTheSharedConnectionIsDown_stillDialsItsOwn(t *testi
 	}
 	if sessionConn.LastParams == nil {
 		t.Error("the session's own connection did not get the call")
+	}
+}
+
+func TestDispatch_aFoldersCopyThatExitsWhileTheMainProcessRuns_suggestsSharedMode(t *testing.T) {
+	exited := fmt.Errorf("upstream exited: %w", &transport.ConnectionError{Err: errors.New("connection closed")})
+	exits := func(context.Context) error { return exited }
+	perSession := config.ServerConfig{Name: "svc", Command: "svc", SessionMode: config.SessionModePerSession}
+	const hint = "if svc can only run one copy at a time, set session_mode: shared in "
+	for name, tc := range map[string]struct {
+		sc       config.ServerConfig
+		upstream func(*upstreamServer)
+		fail     func(context.Context) error
+		want     bool
+	}{
+		"the copy exits":              {fail: exits, want: true},
+		"no main process":             {fail: exits, upstream: func(u *upstreamServer) { u.conn = nil }},
+		"main process reconnecting":   {fail: exits, upstream: func(u *upstreamServer) { u.openLoopRunning = true }},
+		"main process can't be used":  {fail: exits, upstream: func(u *upstreamServer) { u.ready = false }},
+		"per_session server":          {fail: exits, sc: perSession},
+		"the copy never answers":      {fail: untilCancelled, sc: config.ServerConfig{HandshakeTimeout: "10ms"}},
+		"the copy answers with error": {fail: func(context.Context) error { return errors.New("unsupported version") }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tc.sc.Name, tc.sc.Command = "svc", "svc"
+			srv, server := newInternalTestServer(t), newStartRecorder(tc.sc)
+			if tc.upstream != nil {
+				tc.upstream(server.upstream)
+			}
+			server.upstream.open = func(ctx context.Context, _ config.ServerConfig, _ string) (
+				transport.Connection, transport.ToolList, error,
+			) {
+				return nil, transport.ToolList{}, tc.fail(ctx)
+			}
+
+			_, _, err := srv.dispatchRaw(t.Context(), dispatchParams{
+				Upstream: server.upstream, Tool: "ping", Session: chatIn(srv, "chat", t.TempDir()),
+			})
+
+			if err == nil || strings.Contains(err.Error(), hint+srv.serverFilePath("svc")) != tc.want {
+				t.Errorf("error = %v, want the suggestion: %v", err, tc.want)
+			}
+			if tc.want && !errors.Is(err, exited) {
+				t.Errorf("error = %v, want the original error kept", err)
+			}
+		})
+	}
+}
+
+// A process stopped at the deadline also loses its connection.
+func untilCancelled(ctx context.Context) error {
+	<-ctx.Done()
+	return &transport.ConnectionError{Err: ctx.Err()}
+}
+
+func TestDispatch_aCopyThatNeverRan_doesNotSuggestSharedMode(t *testing.T) {
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+	missingFolder := filepath.Join(t.TempDir(), "missing")
+	for name, tc := range map[string]struct {
+		ctx             context.Context
+		command, folder string
+	}{
+		"missing command": {ctx: t.Context(), command: "mini-test-no-such-command", folder: t.TempDir()},
+		"deleted folder":  {ctx: t.Context(), command: "/bin/sh", folder: missingFolder},
+		"cancelled call":  {ctx: cancelled, command: "/bin/sh", folder: t.TempDir()},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv, server := newInternalTestServer(t), newStartRecorder(command(tc.command))
+			server.upstream.open = srv.openUpstream
+
+			_, _, err := srv.dispatchRaw(tc.ctx, dispatchParams{
+				Upstream: server.upstream, Tool: "ping", Session: chatIn(srv, "chat", tc.folder),
+			})
+
+			if err == nil || strings.Contains(err.Error(), "session_mode") {
+				t.Errorf("error = %v, want the start's own error only", err)
+			}
+		})
 	}
 }
 

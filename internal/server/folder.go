@@ -52,15 +52,22 @@ func folderForMainProcess() serverFolder {
 }
 
 func (s *Server) separateConnOwner(u *upstreamServer, chat *Session) (owner *Session, release func()) {
-	folder := chat.allowedServerFolder()
-	switch {
-	case u.cfg.SessionMode == config.SessionModePerSession:
+	if u.cfg.SessionMode == config.SessionModePerSession {
 		return chat, func() {}
-	case u.cfg.SessionMode == config.SessionModeShared, u.cfg.IsHTTPTransport(), allowsOneCopyPerComputer(u.cfg),
-		folder.path == "", folder.same(u.mainProcessFolder()):
+	}
+	if !runsPerFolder(u.cfg) {
+		return nil, func() {}
+	}
+	folder := chat.allowedServerFolder()
+	if folder.path == "" || folder.same(u.mainProcessFolder()) {
 		return nil, func() {}
 	}
 	return s.sessionsByFolder.acquireForFolder(folder)
+}
+
+func runsPerFolder(sc config.ServerConfig) bool {
+	return sc.SessionMode != config.SessionModePerSession && sc.SessionMode != config.SessionModeShared &&
+		!sc.IsHTTPTransport() && !allowsOneCopyPerComputer(sc)
 }
 
 // Chrome DevTools uses one browser profile per computer, so a second copy fails to open its browser.

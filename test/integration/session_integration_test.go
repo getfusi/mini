@@ -59,8 +59,7 @@ func TestIntegrationSession_multipleExecCallsShareProjection(t *testing.T) {
 
 const callLogName = "calls.jsonl"
 
-// Its server logs each call to a file named relative to the folder the server runs in.
-func callLoggingServer(t *testing.T) config.ServerConfig {
+func serverLoggingCallsInItsFolder(t *testing.T) config.ServerConfig {
 	t.Helper()
 	return fakeServerConfig(fakeServerParams{
 		ServerName: "svc",
@@ -72,7 +71,7 @@ func callLoggingServer(t *testing.T) config.ServerConfig {
 func perSessionServerConfig(t *testing.T) string {
 	t.Helper()
 	cfg := shortConfigDir(t)
-	server := callLoggingServer(t)
+	server := serverLoggingCallsInItsFolder(t)
 	server.SessionMode = config.SessionModePerSession
 	configtest.WriteServer(t, cfg, server)
 	return cfg
@@ -147,7 +146,7 @@ func waitForProcesses(t *testing.T, server config.ServerConfig, want int) {
 
 func TestIntegrationSession_aServerRunsOncePerFolder(t *testing.T) {
 	t.Parallel()
-	cfg, server := shortConfigDir(t), callLoggingServer(t)
+	cfg, server := shortConfigDir(t), serverLoggingCallsInItsFolder(t)
 	configtest.WriteServer(t, cfg, server)
 	daemonFolder, folderA, folderB := t.TempDir(), t.TempDir(), t.TempDir()
 	chat := connectIn(t, cfg, daemonFolder)
@@ -172,6 +171,30 @@ func TestIntegrationSession_aServerRunsOncePerFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitForProcesses(t, server, 0)
+}
+
+func TestIntegrationSession_aServerThatRunsOnlyOnceSuggestsSharedModeWhichWorks(t *testing.T) {
+	t.Parallel()
+	cfg := shortConfigDir(t)
+	server := fakeServerConfig(fakeServerParams{
+		ServerName: "svc",
+		Fixtures:   mockFixtureDir(t, map[string]string{"get_item": `{"id":1}`}),
+		ExtraArgs:  []string{"--lock-file", filepath.Join(t.TempDir(), "db.lock")},
+	})
+	configtest.WriteServer(t, cfg, server)
+	connectIn(t, cfg, t.TempDir())
+	waitForDaemonServersConnected(t, cfg)
+	chatElsewhere := connectIn(t, cfg, t.TempDir())
+
+	result := chatElsewhere.execResult("svc", "get_item", nil)
+	hint := "if svc can only run one copy at a time, set session_mode: shared in " + config.ServerPath(cfg, "svc")
+	if !result.IsError || !strings.Contains(result.Text, "during setup") || !strings.Contains(result.Text, hint) {
+		t.Fatalf("call = %+v, want the server's exit and %q", result, hint)
+	}
+
+	server.SessionMode = config.SessionModeShared
+	configtest.WriteServer(t, cfg, server)
+	chatElsewhere.waitUntilCallSucceeds("svc", "get_item")
 }
 
 func serverThatRefusesADeletedFolder(t *testing.T, fixtures string) config.ServerConfig {

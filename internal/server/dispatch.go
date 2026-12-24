@@ -110,17 +110,41 @@ func (s *Server) getOrDialSessionConn(
 	if conn := session.Conn(upstream); conn != nil {
 		return conn, nil
 	}
-	conn, _, err := upstream.open(ctx, upstream.cfg, session.allowedServerFolder().path)
+	conn, err := s.openSessionConn(ctx, upstream, session)
 	if err != nil {
 		return nil, err
-	}
-	if !upstream.cfg.IsHTTPTransport() {
-		s.logAddedTools(upstream.cfg.Name, conn)
 	}
 	// Store before the Stopped check: retire stops the server before closing session connections, so one side
 	// always catches this one.
 	session.SetConn(upstream, conn)
 	return refuseIfRetiredWhileDialing(upstream, conn, session)
+}
+
+func (s *Server) openSessionConn(
+	ctx context.Context,
+	upstream *upstreamServer,
+	session *Session,
+) (transport.Connection, error) {
+	if upstream.cfg.IsHTTPTransport() {
+		conn, _, err := upstream.open(ctx, upstream.cfg, "")
+		return conn, err
+	}
+	conn, _, err := upstream.open(ctx, upstream.cfg, session.allowedServerFolder().path)
+	if err != nil {
+		return nil, s.suggestSharedMode(upstream, err)
+	}
+	s.logAddedTools(upstream.cfg.Name, conn)
+	return conn, nil
+}
+
+func (s *Server) suggestSharedMode(upstream *upstreamServer, err error) error {
+	exited := transport.IsConnectionError(err)
+	if !exited || !runsPerFolder(upstream.cfg) || !upstream.isMainProcessConnected() {
+		return err
+	}
+	name := upstream.cfg.Name
+	return fmt.Errorf("%w; if %s can only run one copy at a time, set session_mode: shared in %s",
+		err, name, s.serverFilePath(name))
 }
 
 func refuseIfRetiredWhileDialing(

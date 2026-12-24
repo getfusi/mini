@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -30,7 +31,7 @@ type startRecorder struct {
 
 func newStartRecorder(sc config.ServerConfig) *startRecorder {
 	r := &startRecorder{upstream: &upstreamServer{
-		cfg: sc, clock: clock.NewFake(), conn: answeringConn(), mainFolder: folderForMainProcess(),
+		cfg: sc, clock: clock.NewFake(), conn: answeringConn(), ready: true, mainFolder: folderForMainProcess(),
 	}}
 	r.upstream.open = func(_ context.Context, _ config.ServerConfig, dir string) (
 		transport.Connection, transport.ToolList, error,
@@ -89,16 +90,58 @@ func TestDispatch_startsAProcessInTheChatsFolderOnlyForAServerThatRunsPerFolder(
 		t.Run(name, func(t *testing.T) {
 			srv, server := newInternalTestServer(t), newStartRecorder(tc.sc)
 			server.call(t, srv, chatIn(srv, "chat", tc.folder))
-			if started := len(server.folders) == 1 &&
-				serverFolderAt(server.folders[0]).same(serverFolderAt(project)); started != tc.starts {
-				t.Errorf(
-					"started in %q, want its own process in the chat's folder: %v",
-					server.folders,
-					tc.starts,
-				)
+			if !tc.starts {
+				if len(server.folders) != 0 {
+					t.Errorf("started in %q, want no process besides the main one", server.folders)
+				}
+				return
+			}
+			if len(server.folders) != 1 || !serverFolderAt(server.folders[0]).same(serverFolderAt(project)) {
+				t.Errorf("started in %q, want one process in the chat's folder", server.folders)
 			}
 		})
 	}
+}
+
+func TestDispatch_aServerThatNeedsNoFolderIsCalledWithoutOpeningTheChatsFolder(t *testing.T) {
+	for name, sc := range map[string]config.ServerConfig{
+		"URL server":             {Transport: config.TransportHTTP},
+		"URL server per session": {Transport: config.TransportHTTP, SessionMode: config.SessionModePerSession},
+		"session_mode: shared":   {Command: "svc", SessionMode: config.SessionModeShared},
+		"Chrome DevTools":        command("npx", "chrome-devtools-mcp"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv, server := newInternalTestServer(t), newStartRecorder(sc)
+			chat := chatIn(srv, "chat", folderThatBlocksWhenOpened(t))
+
+			done := testutil.RunInBackground(func() error {
+				_, _, err := srv.dispatchRaw(
+					context.Background(),
+					dispatchParams{Upstream: server.upstream, Tool: "ping", Session: chat},
+				)
+				return err
+			})
+
+			if err := testutil.WaitForReceive(t, done, "the call, which must not open the chat's folder"); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+// Opening a FIFO waits for a writer, as opening Documents on macOS waits for the user to allow it.
+func folderThatBlocksWhenOpened(t *testing.T) string {
+	t.Helper()
+	fifo := filepath.Join(t.TempDir(), "folder")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if writer, err := os.OpenFile(fifo, os.O_WRONLY|syscall.O_NONBLOCK, 0); err == nil {
+			writer.Close()
+		}
+	})
+	return fifo
 }
 
 func command(name string, args ...string) config.ServerConfig {
@@ -298,6 +341,26 @@ func TestRunSessionEviction_closesAServerFiveMinutesAfterItsLastChatLeft(t *test
 				t.Errorf("the log shows the folder: %s", logs.String())
 			}
 		})
+	}
+}
+
+func TestRunSessionEviction_leavesAFoldersServerOpenDuringALongCall(t *testing.T) {
+	srv, fc := newEvictionTestServer(t, &bytes.Buffer{})
+	pass := startEvictionLoop(t, srv, fc)
+	server := newStartRecorder(command("svc"))
+	chat := chatIn(srv, "chat", t.TempDir())
+	server.call(t, srv, chat)
+	_, endCall := srv.separateConnOwner(server.upstream, chat)
+
+	pass(unusedServerLimit + 2*time.Minute)
+	if server.started[0].Closed {
+		t.Fatal("the folder's server was closed during a call")
+	}
+	endCall()
+	pass(unusedServerLimit + 2*time.Minute)
+
+	if !server.started[0].Closed {
+		t.Error("the folder's server still runs long after its last call")
 	}
 }
 
