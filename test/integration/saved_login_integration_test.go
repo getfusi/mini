@@ -153,6 +153,10 @@ func TestIntegrationSavedLogin_aRenewedLoginMiniCantSave_saysTheNextCommandMayNe
 	t.Parallel()
 	setup := newOAuthSetup(t, authtest.OAuthMCPServerParams{})
 	setup.saveLogin(t, &oauth2.Token{AccessToken: "old", RefreshToken: "r1", Expiry: time.Now().Add(-time.Hour)})
+	received, release := setup.tokens.HoldNextRequest()
+	t.Cleanup(release)
+	_, exited, output := startCLICommand(t, setup.cfg, []string{"call", "svc", "getData", "{}"})
+	testutil.WaitForReceive(t, received, "token refresh before making the directory read-only")
 	internal := filepath.Join(setup.cfg, "internal")
 	if err := os.Chmod(internal, 0o500); err != nil {
 		t.Fatal(err)
@@ -161,14 +165,15 @@ func TestIntegrationSavedLogin_aRenewedLoginMiniCantSave_saysTheNextCommandMayNe
 		os.Chmod(internal, 0o700) //nolint:errcheck // lets the temp dir's removal see an error instead
 	})
 
-	_, stderr, code := runCLI(t, setup.cfg, "call", "svc", "getData", "{}")
-
-	if code != 0 || strings.Count(stderr, "\n") != 1 ||
+	release()
+	err := testutil.WaitForReceive(t, exited, "call to finish")
+	stderr := output.String()
+	if err != nil || strings.Count(stderr, "\n") != 1 ||
 		!strings.HasPrefix(stderr, "mini: renewed the login for svc but couldn't save it: ") ||
 		!strings.HasSuffix(stderr, ": permission denied. The next command may ask you to log in again.\n") {
 		t.Errorf(
-			"mini call exited %d with stderr:\n%s\nwant exit 0 and one line saying the login wasn't saved",
-			code,
+			"mini call returned %v with stderr:\n%s\nwant exit 0 and one line saying the login wasn't saved",
+			err,
 			stderr,
 		)
 	}
