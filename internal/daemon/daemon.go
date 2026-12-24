@@ -16,6 +16,9 @@ import (
 	"github.com/getfusi/mini/internal/clock"
 )
 
+// FolderHeader carries the folder an agent started mini in, percent-encoded because a header can't hold every name.
+const FolderHeader = "Mini-Folder"
+
 func SocketPath(configDir string) string {
 	return filepath.Join(configDir, "internal", "daemon", "daemon.sock")
 }

@@ -63,3 +63,14 @@ func TestSession_ForgetAndCloseConn_keepsAConnectionStoredAfterTheFailedOne(t *t
 		t.Error("the failed older connection was left open, want it closed")
 	}
 }
+
+func TestSessionSetFolder_ignoresAFolderItCannotStartAServerIn(t *testing.T) {
+	session := newSession(clock.NewFake())
+	session.setServerFolder("%2Fwork%2Fprojeto%20%C3%A9")
+	for _, header := range []string{"", "relative%2Ffolder", "%2Fbad%zz"} {
+		session.setServerFolder(header)
+	}
+	if got, want := session.allowedServerFolder().path, "/work/projeto é"; got != want {
+		t.Errorf("folder = %q, want %q kept", got, want)
+	}
+}

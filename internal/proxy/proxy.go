@@ -17,20 +17,22 @@ import (
 const maxConcurrentForwards = 32
 
 type RunParams struct {
-	Client    *http.Client
-	SessionID string
-	Token     string
-	In        io.Reader
-	Out       io.Writer
-	Resolver  *DaemonResolver // nil = standalone, no recovery
-	Clock     clock.Clock
+	Client      *http.Client
+	SessionID   string
+	Token       string
+	AgentFolder string
+	In          io.Reader
+	Out         io.Writer
+	Resolver    *DaemonResolver // nil = standalone, no recovery
+	Clock       clock.Clock
 }
 
 // DaemonSession is an initialized, authenticated conversation with the daemon.
 type DaemonSession struct {
-	client    *http.Client
-	sessionID string
-	token     string
+	client      *http.Client
+	sessionID   string
+	agentFolder string
+	token       string
 }
 
 func (s DaemonSession) Send(body []byte) []byte {

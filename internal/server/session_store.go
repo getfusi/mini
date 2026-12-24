@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/getfusi/mini/internal/clock"
+	"github.com/getfusi/mini/internal/transport"
 )
 
 type sessionStore struct {
@@ -70,6 +71,33 @@ func (st *sessionStore) delete(id string) {
 	if s != nil {
 		s.Close()
 	}
+}
+
+func (st *sessionStore) acquireForFolder(folder serverFolder) (*Session, func()) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	owner := st.getForFolderLocked(folder)
+	if owner == nil {
+		owner, _ = st.getOrCreateLocked(transport.NewSessionID())
+	}
+	owner.rememberServerFolder(folder)
+	owner.beginCall()
+	return owner, owner.endCall
+}
+
+func (st *sessionStore) getForFolder(folder serverFolder) *Session {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return st.getForFolderLocked(folder)
+}
+
+func (st *sessionStore) getForFolderLocked(folder serverFolder) *Session {
+	for _, owner := range st.sessions {
+		if owner.lastServerFolder().same(folder) {
+			return owner
+		}
+	}
+	return nil
 }
 
 func (st *sessionStore) closeAll() {
@@ -170,12 +198,13 @@ func (s *Server) RunSessionEviction(ctx context.Context, maxIdle time.Duration) 
 }
 
 func (s *Server) runSessionEviction(ctx context.Context, maxIdle time.Duration, afterEvict func()) {
-	ticker := s.clock.NewTicker(maxIdle / 2)
+	ticker := s.clock.NewTicker(min(maxIdle/2, unusedServerCheckInterval))
 	defer ticker.Stop()
 	for {
 		select {
 		case <-ticker.Chan():
 			s.sessions.evictIdle(s.clock.Now().Add(-maxIdle))
+			s.closeUnusedServers()
 			if afterEvict != nil {
 				afterEvict()
 			}

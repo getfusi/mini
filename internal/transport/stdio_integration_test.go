@@ -41,9 +41,11 @@ func TestIntegrationStdioEnvironment_overlaysParent(t *testing.T) {
 		{name: "lastOverrideWins", env: []string{"MINI_ENV_BASE=first", "MINI_ENV_BASE=last"}, base: "last"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := subprocessEnvironment(t, tc.env)
+			dir := t.TempDir()
+			got := subprocessEnvironment(t, StdioCommand{Env: tc.env, Dir: dir})
 			want := map[string]string{
 				"PATH":           "/path/to/parent/bin",
+				"PWD":            dir,
 				"MINI_ENV_BASE":  tc.base,
 				"MINI_ENV_ADDED": tc.added,
 			}
@@ -54,7 +56,7 @@ func TestIntegrationStdioEnvironment_overlaysParent(t *testing.T) {
 	}
 }
 
-func subprocessEnvironment(t *testing.T, env []string) map[string]string {
+func subprocessEnvironment(t *testing.T, command StdioCommand) map[string]string {
 	t.Helper()
 	bin, err := os.Executable()
 	if err != nil {
@@ -62,7 +64,7 @@ func subprocessEnvironment(t *testing.T, env []string) map[string]string {
 	}
 	conn, err := startSubprocess(context.Background(), StdioCommand{
 		Command: bin, Args: []string{"-test.run=^TestIntegrationStdioEnvironment_helper$", "--", "mini-env-helper"},
-		Env: env, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Env: command.Env, Dir: command.Dir, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -101,6 +103,7 @@ func TestIntegrationStdioEnvironment_helper(t *testing.T) {
 			"PATH": os.Getenv(
 				"PATH",
 			),
+			"PWD":            os.Getenv("PWD"),
 			"MINI_ENV_BASE":  os.Getenv("MINI_ENV_BASE"),
 			"MINI_ENV_ADDED": os.Getenv("MINI_ENV_ADDED"),
 		})
