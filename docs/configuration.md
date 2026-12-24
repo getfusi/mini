@@ -190,7 +190,7 @@ Some servers run as a command on your computer, such as Playwright, which contro
 
 - **Starting:** the first call in a project waits for the server to start.
 - **Stopping:** a project's copy stops about 5 minutes after its last chat closes, and closes any browser it opened. In the project whose chat first started mini, it keeps running until mini stops.
-- **Sharing:** to run one copy for all your projects, add `session_mode: shared` to the server's file. Chrome DevTools always works this way, because only one copy can run at a time.
+- **Sharing:** to run one copy for all your projects, add `session_mode: shared` to the server's file. Do this for a server that can only run one copy at a time, such as one that locks a database file; otherwise it fails to start in your other projects. Chrome DevTools always works this way.
 
 This works in Claude Code and Codex. Cursor uses one mini for all its windows, so mini can't tell which project you're in, and all your projects share one copy.
 
