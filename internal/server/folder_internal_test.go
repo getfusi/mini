@@ -401,7 +401,8 @@ func TestDispatch_aFolderProcessThatChangesItsToolsLogsTheSettingOnce(t *testing
 	}
 }
 
-func TestDispatch_permissionDeniedFolderUsesNoFolder(t *testing.T) {
+func forbiddenFolder(t *testing.T) string {
+	t.Helper()
 	if os.Geteuid() == 0 {
 		t.Skip("root can open chmod 000 folders")
 	}
@@ -410,6 +411,11 @@ func TestDispatch_permissionDeniedFolderUsesNoFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.Chmod(folder, 0o700) })
+	return folder
+}
+
+func TestDispatch_permissionDeniedFolderUsesNoFolder(t *testing.T) {
+	folder := forbiddenFolder(t)
 	for _, mode := range []config.SessionMode{"", config.SessionModePerSession} {
 		t.Run(string(mode), func(t *testing.T) { checkDeniedFolder(t, folder, mode) })
 	}

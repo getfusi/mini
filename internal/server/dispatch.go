@@ -39,16 +39,20 @@ func (s *Server) callWithinTimeouts(
 	p.connOwner = owner
 	if p.startsCommand() {
 		// Not on tool_timeout, or a tool with a limit shorter than its server's start could never run.
-		err := invoke.WithinStartTimeout(ctx, call, func(ctx context.Context) error {
-			_, err := s.getOrDialSessionConn(ctx, p.Upstream, p.connOwner)
-			return err
-		})
-		if err != nil {
+		if err := s.startServerFor(ctx, p.Upstream, p.connOwner); err != nil {
 			return nil, err
 		}
 	}
 	return invoke.WithinToolTimeout(ctx, call, func(ctx context.Context) (json.RawMessage, error) {
 		return s.callBySessionMode(ctx, p)
+	})
+}
+
+func (s *Server) startServerFor(ctx context.Context, u *upstreamServer, owner *Session) error {
+	call := invoke.ToolCall{Server: u.cfg, ConfigDir: s.configDir}
+	return invoke.WithinStartTimeout(ctx, call, func(ctx context.Context) error {
+		_, err := s.getOrDialSessionConn(ctx, u, owner)
+		return err
 	})
 }
 
@@ -73,11 +77,7 @@ func (s *Server) callShared(ctx context.Context, p dispatchParams) (json.RawMess
 	if conn == nil {
 		return nil, fmt.Errorf("server %q is still connecting; try again in a few seconds", p.Upstream.cfg.Name)
 	}
-	raw, err := p.Upstream.callTool(ctx, conn, p.toolCall())
-	if needsReconnect(err) {
-		s.reconnect(p.Upstream)
-	}
-	return raw, err
+	return s.callThenRecover(ctx, connCall{upstream: p.Upstream, conn: conn, call: p.toolCall()})
 }
 
 func (s *Server) callOwned(ctx context.Context, p dispatchParams) (json.RawMessage, error) {
@@ -85,16 +85,34 @@ func (s *Server) callOwned(ctx context.Context, p dispatchParams) (json.RawMessa
 	if err != nil {
 		return nil, fmt.Errorf("connect: %w", err)
 	}
-	raw, err := p.Upstream.callTool(ctx, conn, p.toolCall())
-	if needsReconnect(err) {
-		s.evictAndCloseOwnedConn(p, conn, err)
-	}
+	return s.callThenRecover(
+		ctx, connCall{upstream: p.Upstream, connOwner: p.connOwner, conn: conn, call: p.toolCall()},
+	)
+}
+
+type connCall struct {
+	upstream  *upstreamServer
+	connOwner *Session
+	conn      transport.Connection
+	call      transport.ToolCallParams
+}
+
+func (s *Server) callThenRecover(ctx context.Context, c connCall) (json.RawMessage, error) {
+	raw, err := c.upstream.callTool(ctx, c.conn, c.call)
+	s.recoverConn(c, err)
 	return raw, err
 }
 
-func (s *Server) evictAndCloseOwnedConn(p dispatchParams, conn transport.Connection, err error) {
-	s.logger.Warn("closing a failed connection", "server", p.Upstream.cfg.Name, "err", err)
-	p.connOwner.ForgetAndCloseConn(p.Upstream, conn)
+func (s *Server) recoverConn(c connCall, err error) {
+	if !needsReconnect(err) {
+		return
+	}
+	if c.connOwner == nil {
+		s.reconnect(c.upstream)
+		return
+	}
+	s.logger.Warn("closing a failed connection", "server", c.upstream.cfg.Name, "err", err)
+	c.connOwner.ForgetAndCloseConn(c.upstream, c.conn)
 }
 
 func (s *Server) getOrDialSessionConn(
@@ -107,7 +125,7 @@ func (s *Server) getOrDialSessionConn(
 		return nil, err
 	}
 	defer unlock()
-	if conn := session.Conn(upstream); conn != nil {
+	if conn := reusableSessionConn(upstream, session); conn != nil {
 		return conn, nil
 	}
 	conn, err := s.openSessionConn(ctx, upstream, session)
@@ -158,4 +176,18 @@ func refuseIfRetiredWhileDialing(
 	session.ForgetAndCloseConn(upstream, conn)
 	session.deleteDialLock(upstream)
 	return nil, fmt.Errorf("server %q was reconfigured or removed while connecting; try again", upstream.cfg.Name)
+}
+
+func closedConnection(conn transport.Connection) bool {
+	c, ok := conn.(interface{ IsClosed() bool })
+	return ok && c.IsClosed()
+}
+
+func reusableSessionConn(upstream *upstreamServer, session *Session) transport.Connection {
+	conn := session.Conn(upstream)
+	if conn != nil && closedConnection(conn) {
+		session.ForgetAndCloseConn(upstream, conn)
+		return nil
+	}
+	return conn
 }

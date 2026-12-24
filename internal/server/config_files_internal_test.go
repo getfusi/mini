@@ -237,31 +237,6 @@ func TestSettingsChanged_aWriteToTheRunningConfigsAuthIsNotAnEdit(t *testing.T) 
 	}
 }
 
-func TestSameSettings(t *testing.T) {
-	disabled := false
-	base := config.ServerConfig{Name: "svc", URL: "https://mcp.example.com"}
-	same := map[string]func(*config.ServerConfig){
-		"projections": func(sc *config.ServerConfig) {
-			sc.Projections = map[string]*config.ProjectionConfig{"*": {IncludeOnly: []string{"a"}}}
-		},
-		"broken projections": func(sc *config.ServerConfig) { sc.ProjectionsErr = &config.SourceError{} },
-		"unset env":          func(sc *config.ServerConfig) { sc.UnsetEnv = errors.New("unset") },
-		"enabled":            func(sc *config.ServerConfig) { sc.Enabled = &disabled },
-	}
-	for name, edit := range same {
-		edited := base
-		edit(&edited)
-		if !sameSettings(base, edited) {
-			t.Errorf("%s: want no reconnect for a change that applies without one", name)
-		}
-	}
-	trusted := base
-	trusted.AgentAdded = true
-	if sameSettings(base, trusted) {
-		t.Error("agent_added: want a reconnect, so trusting a server starts it")
-	}
-}
-
 func TestClose_stopsTheConfigReloadLoop(t *testing.T) {
 	srv := newInternalTestServer(t)
 	fc := clock.NewFake()

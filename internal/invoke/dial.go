@@ -33,12 +33,8 @@ func Dial(ctx context.Context, p DialParams) (transport.Connection, error) {
 	if p.Server.IsHTTPTransport() {
 		return dialHTTP(p)
 	}
-	if p.Server.AgentAdded && !p.Config.DangerousAllowRuntimeStdio {
-		return nil, fmt.Errorf(
-			"%s: %w: set dangerous_allow_runtime_stdio to allow it, or delete agent_added from its file to trust it",
-			p.Server.Name,
-			ErrAgentCommandNotAllowed,
-		)
+	if err := CheckCommandPermission(p.Config, p.Server); err != nil {
+		return nil, err
 	}
 	return transport.NewStdioConnection(
 		ctx,
@@ -98,4 +94,15 @@ func parseClientTimeout(spec string) time.Duration {
 		return 0
 	}
 	return ts.Duration
+}
+
+func CheckCommandPermission(cfg *config.Config, sc config.ServerConfig) error {
+	if sc.AgentAdded && !cfg.DangerousAllowRuntimeStdio {
+		return fmt.Errorf(
+			"%s: %w: set dangerous_allow_runtime_stdio to allow it, or delete agent_added from its file to trust it",
+			sc.Name,
+			ErrAgentCommandNotAllowed,
+		)
+	}
+	return nil
 }

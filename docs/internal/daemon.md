@@ -45,8 +45,28 @@ flowchart LR
   `internal/daemon` (rendezvous and spawn lock), and `cmd/mini/daemon.go` (lifecycle).
 - **Some CLI commands use the daemon too.** `mini config` and `mini login` start it if needed and ask
   it over `/config-page` and `/login`; `mini status` asks a running one over `/status`. Commands that
-  call tools, like `mini call` and `mini ls`, still connect to upstreams themselves — they could be
-  routed through the daemon later to share its warm connections, but aren't yet.
+  call tools use a healthy running mini without starting or upgrading it: `mini call` prepares over
+  `/server/prepare`, then dispatches once over `/server/call`; named `mini ls` lists over `/server/tools`,
+  and so does `mini call` after a failure, to tell whether the tool exists. All three use the same
+  admission checks as `/mcp`. Expanded connection settings and effective private-address policy must
+  match. Projections, permissions and output remain local to the CLI.
+  `mini call --no-daemon` and named `mini ls --no-daemon` use the terminal's environment; shared commands inherit mini's environment.
+  Plain `mini ls`, `mini test` and `mini status` keep their existing paths.
+
+A call prepares its folder connection before starting `tool_timeout`, using `handshake_timeout`
+(and falling back to `tool_timeout` when zero). The call rechecks settings and connection
+availability without dialing. Folder acquisition keeps active calls alive and starts the
+five-minute idle clock at completion, even with no chat open.
+Before preparation succeeds, unavailable or incompatible mini means direct execution. Afterwards,
+there is no fallback or replay: 409 and socket dial failures mean nothing was sent; a lost answer
+means the call may have run. Tool and RPC rejections retain their ordinary CLI handling. Timeout
+and interruption cancel the socket request, but cannot guarantee that the upstream tool stopped.
+
+A listing always asks the server, within `handshake_timeout`, and never answers from the list mini saved
+for agents: that list misses tools a server added without a notification, or that only one folder's
+process has. It asks the folder's process if one is running, otherwise the main one, and never starts
+one. `mini ls` reports a failed listing as `--no-daemon` would. After a failed call, a failed listing only
+leaves out the "no such tool" hint.
 
 - **Folders.** The daemon runs in the folder of whatever started it, which may be another project or `/`.
   So `mini connect` sends its own folder with every request, and a command server runs once per folder:

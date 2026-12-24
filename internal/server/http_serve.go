@@ -21,6 +21,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.serveLogin(w, r)
 	case daemon.ConfigPagePath:
 		s.serveConfigPage(w, r)
+	case daemon.ServerPreparePath:
+		s.serveCLIPrepare(w, r)
+	case daemon.ServerCallPath:
+		s.serveCLICall(w, r)
+	case daemon.ServerToolsPath:
+		s.serveCLITools(w, r)
 	case daemon.StatusPath:
 		s.serveStatus(w, r)
 	default:
