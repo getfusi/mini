@@ -6,7 +6,9 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"os"
@@ -232,16 +234,18 @@ func TestIntegrationDaemon_sessionIsolation(t *testing.T) {
 	}
 }
 
-func TestIntegrationDaemon_standaloneFlag(t *testing.T) {
+func TestIntegrationDaemon_noDaemonFlagStartsNoDaemon(t *testing.T) {
 	t.Parallel()
 	dir := mockFixtureDir(t, map[string]string{"ping": `{"ok":true}`})
 	cfg := shortConfigDir(t)
 	writeFakeServer(t, cfg, fakeServerParams{ServerName: "svc", Fixtures: dir})
 
-	// No daemon running — --standalone should work without trying to start one.
 	client := startServer(t, cfg)
 	if e := client.execResult("svc", "ping", nil); e.IsError {
-		t.Errorf("standalone mode: expected ok=true, got: %+v", e)
+		t.Errorf("ping = %+v, want the server's answer", e)
+	}
+	if _, err := os.Stat(daemon.SocketPath(cfg)); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("stat the daemon's socket = %v, want no daemon started", err)
 	}
 }
 

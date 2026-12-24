@@ -152,7 +152,7 @@ so transparent forwarding preserves the upstream result envelope.
 
 ### Connection modes
 
-- **Standalone** (`mini connect --standalone`): the agent spawns mini directly; mini
+- **Without the daemon** (`mini connect --no-daemon`): the agent spawns mini directly; mini
   serves Layer 1 over stdio.
 - **Daemon** (default): the agent spawns a thin `mini` **proxy**, which connects to a shared,
   long-lived **daemon** over HTTP. The proxy bridges agent stdio ↔ daemon HTTP and *forwards*
@@ -208,7 +208,7 @@ mini supports both eras on each side:
 
 - **To the agent (Layer 1).** `mini connect` answers `server/discover`, serves modern
   requests without a handshake, and acknowledges `subscriptions/listen` for tool changes, in
-  standalone mode and through the daemon. An agent that sends `initialize` gets the legacy
+  `--no-daemon` mode and through the daemon. An agent that sends `initialize` gets the legacy
   lifecycle above, with mini echoing any legacy version it knows and otherwise answering
   2025-11-25. An unsupported modern version gets `-32022` with the supported list.
 - **To upstreams (Layer 2).** mini probes each HTTP upstream with `server/discover` once per

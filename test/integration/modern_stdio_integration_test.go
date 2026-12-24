@@ -100,7 +100,7 @@ func startModernStdioProxy(t *testing.T, configDir string) *mcpClient {
 
 func startMiniConnectStandalone(t *testing.T, configDir string) (io.WriteCloser, io.ReadCloser) {
 	t.Helper()
-	cmd := exec.Command(miniBin, "--config", configDir, "connect", "--standalone", "--log-level", "error")
+	cmd := exec.Command(miniBin, "--config", configDir, "connect", "--no-daemon", "--log-level", "error")
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		t.Fatal(err)
