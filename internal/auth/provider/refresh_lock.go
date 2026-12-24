@@ -14,9 +14,8 @@ type refreshLock struct {
 	waited bool
 }
 
-// SaveLogin replaces the token file. Lock a stable sibling and leave it in place
-// so every process, including one already waiting, locks the same file.
 func (p *tokenProvider) lockRefresh(ctx context.Context) (*refreshLock, error) {
+	// Never replace or remove this file, because processes would then lock different files.
 	path := auth.TokenPath(p.configDir, p.server.Name) + ".lock"
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {

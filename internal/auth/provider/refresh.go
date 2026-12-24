@@ -62,12 +62,15 @@ func (p *tokenProvider) refreshLocked(stillNeeded func() bool) error {
 	defer cancel()
 	lock, lockErr := p.lockRefresh(refreshCtx)
 	if lockErr == nil {
-		defer lock.file.Close() //nolint:errcheck // No data was written; closing releases the OS lock.
+		defer lock.file.Close() //nolint:errcheck // Closing releases the OS lock.
 	}
+	loginBeforeWait := p.persistedLogin
 	if err := p.syncWithSavedLoginLocked(); err != nil {
 		return err
 	}
-	if !stillNeeded() {
+	// A provider can renew a login and keep its access token, which stillNeeded can't tell from no renewal.
+	renewedWhileWaiting := lockErr == nil && lock.waited && !sameLogin(loginBeforeWait, p.persistedLogin)
+	if renewedWhileWaiting || !stillNeeded() {
 		return nil
 	}
 	if err := p.checkRefreshTokenLocked(); err != nil {

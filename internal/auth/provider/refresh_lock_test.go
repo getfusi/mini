@@ -65,6 +65,25 @@ func TestRefreshAuthorization_independentRegistriesRotateOnce(t *testing.T) {
 	}
 }
 
+func TestRefreshAuthorization_waiterAdoptsRenewalThatKeptTheAccessToken(t *testing.T) {
+	f := newProviderFixture(t, providerSetup{Token: storedToken(time.Time{})})
+	f.endpoint.AccessToken = "stored-access"
+	calls := startCompetingRefreshes(t, f)
+	calls.release()
+	first := testutil.WaitForReceive(t, calls.first, "first renewal")
+	if first.err != nil {
+		t.Fatal(first.err)
+	}
+	f.clock.Advance(time.Second)
+	second := testutil.WaitForReceive(t, calls.second, "waiting caller to take up the saved renewal")
+	if second.err != nil || second.header != "Bearer stored-access" {
+		t.Errorf("waiting refresh = %+v, want the saved renewal", second)
+	}
+	if hits := f.endpoint.Hits.Load(); hits != 1 {
+		t.Errorf("token endpoint received %d requests, want one", hits)
+	}
+}
+
 func waitForRefreshLock(t *testing.T, f *providerFixture) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
