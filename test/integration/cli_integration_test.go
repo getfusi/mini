@@ -164,6 +164,8 @@ func TestIntegrationCLI_test_reportsEachServerOnceWhateverFailedToLoad(t *testin
 	writeFakeServer(t, cfg, fakeServerParams{ServerName: "svc", Fixtures: fixtures})
 	writeFakeServer(t, cfg, fakeServerParams{ServerName: "unprojected", Fixtures: fixtures})
 	writeInvalidProjection(t, cfg, "unprojected")
+	configtest.WriteServer(t, cfg, config.ServerConfig{Name: "unreachable", Command: "/no/such/server"})
+	writeInvalidProjection(t, cfg, "unreachable")
 	testutil.WriteFile(
 		t,
 		config.ServerPath(cfg, "web"),
@@ -173,8 +175,8 @@ func TestIntegrationCLI_test_reportsEachServerOnceWhateverFailedToLoad(t *testin
 
 	stdout, _, code := runCLI(t, cfg, "test")
 
-	if code == 0 || !strings.Contains(stdout, "1 passed, 3 failed") {
-		t.Errorf("test = exit %d, stdout %q; want 1 passed, 3 failed", code, stdout)
+	if code == 0 || !strings.Contains(stdout, "1 passed, 4 failed") {
+		t.Errorf("test = exit %d, stdout %q; want 1 passed, 4 failed", code, stdout)
 	}
 	for line := range strings.Lines(strings.TrimSpace(stdout)) {
 		if !strings.HasPrefix(line, "PASS") && !strings.HasPrefix(line, "FAIL") && strings.TrimSpace(line) != "" &&
@@ -184,6 +186,9 @@ func TestIntegrationCLI_test_reportsEachServerOnceWhateverFailedToLoad(t *testin
 	}
 	if rows := testRowsFor(stdout, "unprojected"); len(rows) != 1 || rows[0][0] != "FAIL" {
 		t.Errorf("unprojected rows = %q; want one FAIL row, for its projections", rows)
+	}
+	if want := "/no/such/server: no such file or directory; projections: "; !strings.Contains(stdout, want) {
+		t.Errorf("stdout %q; want unreachable's connect error, then its projections mistake: %q", stdout, want)
 	}
 	if rows := testRowsFor(stdout, "web"); len(rows) != 1 || rows[0][2] == "stdio" {
 		t.Errorf("web rows = %q; its file didn't load, so its transport isn't known", rows)
@@ -209,8 +214,8 @@ func TestIntegrationCLI_test_failsForBrokenProjectionsEvenWithNoServerToCheck(t 
 
 	stdout, _, code := runCLI(t, cfg, "test")
 
-	if code == 0 || !strings.Contains(stdout, "off") {
-		t.Errorf("test = exit %d, stdout %q; want non-zero with a row for off's projections", code, stdout)
+	if code == 0 || !strings.Contains(stdout, "off") || !strings.Contains(stdout, "projection get_item: ") {
+		t.Errorf("test = exit %d, stdout %q; want non-zero with a row for off's projections mistake", code, stdout)
 	}
 }
 
@@ -471,17 +476,27 @@ func TestIntegrationCLI_status_aVariableThisTerminalLacks_saysHowToSupplyIt(t *t
 
 func TestIntegrationCLI_status_failsWhenAServersProjectionsFailToLoad(t *testing.T) {
 	t.Parallel()
+	const warning = "warning: trimming rules have a mistake; fix the get_item rule on line "
 	disabled := false
 	cases := map[string]struct {
 		enabled *bool
+		command string
+		daemon  bool
+		merged  bool
 		wantRow string
 	}{
-		"running server":  {wantRow: "ok, projections:"},
-		"disabled server": {enabled: &disabled, wantRow: "disabled, projections:"},
+		"running server":     {wantRow: "stdio      " + warning},
+		"running mini":       {daemon: true, wantRow: "stdio      " + warning},
+		"disabled server":    {enabled: &disabled, wantRow: "disabled; " + warning},
+		"unreachable server": {command: "/no/such/server", wantRow: "no such file or directory; " + warning},
+		"rule whose line isn't known": {
+			merged:  true,
+			wantRow: "fix the get_item rule in svc.yaml (to see why, run `mini test`)",
+		},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			cfg := t.TempDir()
+			cfg := shortConfigDir(t)
 			writeFakeServer(
 				t,
 				cfg,
@@ -491,11 +506,24 @@ func TestIntegrationCLI_status_failsWhenAServersProjectionsFailToLoad(t *testing
 					Enabled:    tc.enabled,
 				},
 			)
+			if tc.command != "" {
+				configtest.WriteServer(t, cfg, config.ServerConfig{Name: "svc", Command: tc.command})
+			}
 			writeInvalidProjection(t, cfg, "svc")
+			if tc.merged {
+				configtest.WriteRawProjections(configtest.WriteRawProjectionsParams{
+					T: t, Dir: cfg, ServerName: "svc", Projections: "<<: {get_item: {include_only: 5}}\n",
+				})
+			}
+			if tc.daemon {
+				startDaemon(t, cfg)
+				waitForDaemonServersConnected(t, cfg)
+			}
 
 			stdout, _, code := runCLI(t, cfg, "status")
 
-			if code == 0 || !strings.Contains(stdout, tc.wantRow) {
+			fromDaemon := strings.Contains(stdout, "from the running mini")
+			if code == 0 || !strings.Contains(stdout, tc.wantRow) || fromDaemon != tc.daemon {
 				t.Errorf("status = exit %d, stdout %q; want non-zero and a row with %q", code, stdout, tc.wantRow)
 			}
 		})

@@ -76,31 +76,28 @@ func brokenServerResults(broken []config.SourceError) []upstreamResult {
 }
 
 func checkServers(params checkServersParams) []upstreamResult {
-	var results []upstreamResult
-	for _, sc := range params.Servers {
-		if sc.IsEnabled() {
-			results = append(
-				results,
-				checkServer(
-					probeUpstreamParams{
-						Context: params.Context,
-						Probe:   params.Probe,
-						Config:  sc,
-						Timeout: params.Timeout,
-					},
-				),
-			)
-		} else if sc.ProjectionsErr != nil {
-			results = append(results, upstreamResult{name: sc.Name, transport: sc.Transport, err: projectionsError(sc)})
+	servers := slices.DeleteFunc(slices.Clone(params.Servers), func(sc config.ServerConfig) bool {
+		return !sc.IsEnabled() && sc.ProjectionsErr == nil
+	})
+	results := probeConcurrently(servers, func(sc config.ServerConfig) upstreamResult {
+		if !sc.IsEnabled() {
+			return upstreamResult{name: sc.Name, transport: sc.Transport, err: projectionsError(sc)}
 		}
-	}
+		return checkServer(probeUpstreamParams{
+			Context: params.Context, Probe: params.Probe, Config: sc, Timeout: params.Timeout,
+		})
+	})
 	return results
 }
 
 func checkServer(params probeUpstreamParams) upstreamResult {
 	r := probeUpstream(params)
-	if r.err == nil && params.Config.ProjectionsErr != nil {
+	switch {
+	case params.Config.ProjectionsErr == nil:
+	case r.err == nil:
 		r.err = projectionsError(params.Config)
+	default:
+		r.err = fmt.Errorf("%w; %w", r.err, projectionsError(params.Config))
 	}
 	return r
 }

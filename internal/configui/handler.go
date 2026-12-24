@@ -169,9 +169,8 @@ func writeServerView(w http.ResponseWriter, r serverReply) {
 	switch {
 	case errors.Is(err, ErrUnknownServer):
 		writeJSON(w, http.StatusNotFound, response.BuildError(response.BuildErrorParams{
-			Code:    "not_found",
+			Code: "not_found", Command: "mini ls",
 			Message: name + " is no longer in mini. To see your servers, run:",
-			Command: "mini ls",
 		}))
 	case errors.Is(err, ErrChangedSinceLoad):
 		writeError(w, apiError{http.StatusConflict, "changed_since_load", name +
@@ -179,6 +178,9 @@ func writeServerView(w http.ResponseWriter, r serverReply) {
 	case errors.Is(err, ErrNotConnected):
 		writeError(w, apiError{http.StatusConflict, "not_connected", name +
 			" isn't connected, so mini can't check its tools and nothing was saved. Apply again once it connects."})
+	case errors.Is(err, ErrFileHasMistake):
+		writeError(w, apiError{http.StatusUnprocessableEntity, "file_has_mistake", "Fix " +
+			name + ".yaml first; nothing was saved."})
 	case errors.Is(err, ErrCannotSave):
 		writeError(w, apiError{http.StatusUnprocessableEntity, "cannot_save", err.Error()})
 	case err != nil:

@@ -317,12 +317,12 @@ func TestConfigSettings_neverReturnTheFilesSecrets(t *testing.T) {
 		}
 	})
 	mistakes := map[string]struct{ line, want string }{
-		"headers":     {`headers: "\ns3cr3t"`, "cannot unmarshal"},
-		"projections": {`projections: {list_issues: s3cr3t}`, "cannot unmarshal"},
-		"a type tag":  {`args: [!!int s3cr3t]`, "cannot decode"},
-		"a tag":       {`headers: !s3cr3t`, "cannot unmarshal into map[string]string"},
-		"a !! tag":    {`headers: !!s3cr3t x`, "cannot unmarshal into map[string]string"},
-		"a string":    {`headers: s3cr3t`, "cannot unmarshal !!str into map[string]string"},
+		"headers":     {`headers: "\ns3cr3t"`, "write each setting on"},
+		"projections": {`projections: {list_issues: s3cr3t}`, "write each setting on"},
+		"a type tag":  {`args: [!!int s3cr3t]`, "put quotes around"},
+		"a tag":       {`headers: !s3cr3t`, "write each setting on"},
+		"a !! tag":    {`headers: !!s3cr3t x`, "write each setting on"},
+		"a string":    {`headers: s3cr3t`, "write each setting on"},
 	}
 	for field, mistake := range mistakes {
 		t.Run("in a file whose mistake is the secret in "+field, func(t *testing.T) {

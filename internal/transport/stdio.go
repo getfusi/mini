@@ -3,12 +3,16 @@ package transport
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
+	"os"
 	"os/exec"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/getfusi/mini/internal/clock"
@@ -17,6 +21,7 @@ import (
 type StdioConnection struct {
 	cmd           *exec.Cmd
 	stdin         io.WriteCloser
+	stderr        *stderrCopy
 	scanner       *bufio.Scanner
 	pending       pendingMap
 	nextID        atomic.Int64
@@ -42,8 +47,11 @@ type StdioCommand struct {
 	Command string
 	Args    []string
 	Env     []string
+	Dir     string
 	Logger  *slog.Logger
 	Clock   clock.Clock
+	// LongLived means mini keeps running after Close, so Close needn't wait for a silent server to stop.
+	LongLived bool
 }
 
 func NewStdioConnection(ctx context.Context, p StdioCommand) (*StdioConnection, error) {
@@ -54,11 +62,9 @@ func NewStdioConnection(ctx context.Context, p StdioCommand) (*StdioConnection, 
 	return c.negotiate(ctx)
 }
 
-// Only a child that outlives the server holds stderr open past the kill, and its output no longer matters.
-const stdioWaitDelay = 500 * time.Millisecond
-
 func startSubprocess(ctx context.Context, p StdioCommand) (*StdioConnection, error) {
 	cmd := exec.CommandContext(ctx, p.Command, p.Args...)
+	cmd.Dir = p.Dir
 	if len(p.Env) > 0 {
 		cmd.Env = append(cmd.Environ(), p.Env...)
 	}
@@ -66,20 +72,55 @@ func startSubprocess(ctx context.Context, p StdioCommand) (*StdioConnection, err
 	if err != nil {
 		return nil, err
 	}
-	cmd.Stderr = &prefixWriter{logger: p.Logger, prefix: "[" + p.Command + "] "}
-	// Kill reaches only the server's own process. A child it started (sh -c, npx) can hold stderr
-	// open, and Wait would block until that child exits too.
-	cmd.WaitDelay = stdioWaitDelay
-	if err := cmd.Start(); err != nil {
+	stderr, err := startCopyingStderr(cmd, &prefixWriter{logger: p.Logger, prefix: "[" + p.Command + "] "})
+	if isMissingFolder(err) {
+		return nil, errFolderGone
+	}
+	if err != nil {
 		return nil, fmt.Errorf("start %s: %w", p.Command, err)
 	}
 	c := newConn(newStdioConnParams{cmd: cmd, stdin: stdin, stdout: stdout, logger: p.Logger})
+	c.stderr = stderr
 	c.command = p
 	if p.Clock != nil {
 		c.clock = p.Clock
 	}
 	go c.readLoop(ctx)
 	return c, nil
+}
+
+var errFolderGone = errors.New(
+	"the folder this chat was started in no longer exists; start a new chat in a folder that does",
+)
+
+func isMissingFolder(err error) bool {
+	var pathErr *fs.PathError
+	return errors.As(err, &pathErr) && pathErr.Op == "chdir" && errors.Is(err, fs.ErrNotExist)
+}
+
+type stderrCopy struct {
+	pipe *os.File
+	done chan struct{}
+}
+
+func startCopyingStderr(cmd *exec.Cmd, log io.Writer) (*stderrCopy, error) {
+	pipe, processEnd, err := os.Pipe()
+	if err != nil {
+		return nil, fmt.Errorf("stderr pipe: %w", err)
+	}
+	cmd.Stderr = processEnd
+	err = startWithReadableStderr(cmd, pipe)
+	processEnd.Close() //nolint:errcheck // only the process writes to it
+	if err != nil {
+		pipe.Close() //nolint:errcheck // nothing was written to it
+		return nil, err
+	}
+	stderr := &stderrCopy{pipe: pipe, done: make(chan struct{})}
+	go func() {
+		defer close(stderr.done)
+		io.Copy(log, pipe) //nolint:errcheck // the process's logs are best effort
+	}()
+	return stderr, nil
 }
 
 func cmdPipes(cmd *exec.Cmd) (io.WriteCloser, io.ReadCloser, error) {
@@ -138,15 +179,66 @@ func (c *StdioConnection) Close() error {
 }
 
 func (c *StdioConnection) shutdownProcess() error {
-	c.shutdownOnce.Do(func() {
-		c.stdin.Close() //nolint:errcheck // child termination and Wait below own subprocess cleanup
-		if c.cmd.Process != nil {
-			//nolint:errcheck // an exited child may reject Kill; Wait observes its exit status.
-			c.cmd.Process.Kill()
-		}
-		c.waitErr = c.cmd.Wait()
-	})
+	c.shutdownOnce.Do(func() { c.waitErr = c.endProcess() })
 	return c.waitErr
+}
+
+const (
+	closedStdinGrace   = 2 * time.Second
+	sigtermGrace       = 3 * time.Second
+	installFinishLimit = 5 * time.Minute
+	oneShotFinishLimit = 5 * time.Second
+	stderrDrainLimit   = 500 * time.Millisecond
+)
+
+var errStillRunning = errors.New("it didn't exit when mini closed its stdin")
+
+func (c *StdioConnection) endProcess() error {
+	c.stdin.Close() //nolint:errcheck // waiting for the process below decides how it ended
+	if c.cmd.Process == nil {
+		return nil
+	}
+	exited := make(chan error, 1)
+	go func() { exited <- c.awaitExit() }()
+	select {
+	case err := <-exited:
+		return err
+	case <-c.clock.After(closedStdinGrace):
+	}
+	c.cmd.Process.Signal(syscall.SIGTERM) //nolint:errcheck // Windows has no SIGTERM; killAfter ends it there
+	if c.sawMCPMessage.Load() {
+		return c.killAfter(sigtermGrace, exited)
+	}
+	// A silent npx may still be installing the server. A kill would leave a broken install that fails every later
+	// start; SIGTERM makes npx undo it.
+	if c.command.LongLived {
+		go c.killAfter(installFinishLimit, exited) //nolint:errcheck // Close has returned, so nobody reads how it ended
+	} else {
+		c.killAfter(oneShotFinishLimit, exited) //nolint:errcheck // errStillRunning says more than how it was killed
+	}
+	return errStillRunning
+}
+
+func (c *StdioConnection) killAfter(limit time.Duration, exited <-chan error) error {
+	select {
+	case err := <-exited:
+		return err
+	case <-c.clock.After(limit):
+		c.cmd.Process.Kill() //nolint:errcheck // an exited child may reject Kill; Wait observes its exit status.
+		return <-exited
+	}
+}
+
+func (c *StdioConnection) awaitExit() error {
+	err := c.cmd.Wait()
+	// A child the server started (sh -c, npx) outlives a kill and holds stderr open for as long as it runs.
+	select {
+	case <-c.stderr.done:
+	case <-c.clock.After(stderrDrainLimit):
+	}
+	c.stderr.pipe.Close() //nolint:errcheck // it was only read
+	<-c.stderr.done
+	return err
 }
 
 func (c *StdioConnection) closeDone() {
@@ -155,12 +247,15 @@ func (c *StdioConnection) closeDone() {
 
 func (c *StdioConnection) abandon() {
 	c.closeDone()
-	_ = c.shutdownProcess() //nolint:errcheck // the caller reports why the connection ended
+	go c.shutdownProcess() //nolint:errcheck // the failed call must not wait for the server to exit; Close does
 }
 
-func exitStatus(waitErr error) string {
-	if waitErr == nil {
-		return "exit status 0"
+func describeEnd(waitErr error) string {
+	switch {
+	case errors.Is(waitErr, errStillRunning):
+		return "closed its output but kept running"
+	case waitErr == nil:
+		return "exited (exit status 0)"
 	}
-	return waitErr.Error()
+	return fmt.Sprintf("exited (%s)", waitErr)
 }

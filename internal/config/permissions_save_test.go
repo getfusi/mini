@@ -77,7 +77,7 @@ func TestEditServerFile_refusesPermissionsItCannotEditSafely(t *testing.T) {
 		update PermissionsUpdate
 	}{
 		"removing a line would uncover one inherited through a merge key": {
-			"base: &base\n  permissions: {tools: {a: disabled}}\n<<: *base\ncommand: mini\n" +
+			"<<: {permissions: {tools: {a: disabled}}}\ncommand: mini\n" +
 				"permissions: {tools: {b: disabled}}\n",
 			PermissionsUpdate{Remove: []string{"b"}},
 		},

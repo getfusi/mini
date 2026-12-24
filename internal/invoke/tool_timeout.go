@@ -37,6 +37,26 @@ func WithinToolTimeout(
 	return raw, err
 }
 
+// WithinStartTimeout bounds startup and waiting for another start by handshake_timeout,
+// falling back to tool_timeout when handshake_timeout is "0". Both "0" means no limit.
+func WithinStartTimeout(ctx context.Context, c ToolCall, start func(context.Context) error) error {
+	limit, bounded := handshakeTimeout(c.Server.HandshakeTimeout)
+	if !bounded {
+		_, err := WithinToolTimeout(ctx, c, func(ctx context.Context) (json.RawMessage, error) {
+			return nil, start(ctx)
+		})
+		return err
+	}
+	startCtx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	err := start(startCtx)
+	if err != nil && ctx.Err() == nil && startCtx.Err() != nil {
+		p := DialParams{Server: c.Server, ConfigDir: c.ConfigDir}
+		return fmt.Errorf("connect to %s: %w", c.Server.Name, handshakeTimeoutError(limit, p, err))
+	}
+	return err
+}
+
 type toolTimeoutError struct {
 	call  ToolCall
 	limit time.Duration

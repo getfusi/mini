@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -289,7 +290,7 @@ func TestModernToolHeaderValidationDropsOnlyInvalidDefinitions(t *testing.T) {
 			"examples":[{"properties":{"tenant":{"type":"string","x-mcp-header":"Tenant"}}}]}}}`),
 	}
 	conn := &HTTPConnection{serverName: "test"}
-	got := conn.rebuildToolHeaders(tools)
+	got := conn.recordToolHeaders(tools)
 	want := []string{"valid after number", "valid with header", "header key in example data"}
 	if len(got) != len(want) {
 		t.Fatalf("valid tool count = %d, want %d", len(got), len(want))
@@ -359,22 +360,62 @@ func TestModernLegacyAnnotatedToolsKeepLegacyWireShape(t *testing.T) {
 
 const ownerHeaderSchema = `{"type":"object","properties":{"owner":{"type":"string","x-mcp-header":"Owner"}}}`
 
-func TestModernPartialListingStillSendsToolHeaders(t *testing.T) {
-	callHeaders := make(chan http.Header, 1)
-	server := newModernServer(t, modernUpstream{Handle: failSecondToolsPage(t, callHeaders)})
-	conn := mustHTTPConn(t, HTTPConnectionConfig{URL: server.URL})
-	if toolList, err := conn.ListTools(t.Context()); err != nil || len(toolList.Tools) != 1 {
-		t.Fatalf("ListTools = %v, %v; want the first page's tool", toolList.Tools, err)
+func TestModernCallGoesThroughWhenALaterToolsPageFails(t *testing.T) {
+	for tool, wantOwner := range map[string]string{"x": "octo", "on-the-failed-page": ""} {
+		t.Run(tool, func(t *testing.T) {
+			callHeaders := make(chan http.Header, 1)
+			server := newModernServer(t, modernUpstream{Handle: failSecondToolsPage(t, callHeaders)})
+			conn := mustHTTPConn(t, HTTPConnectionConfig{URL: server.URL})
+			params := json.RawMessage(`{"name":"` + tool + `","arguments":{"owner":"octo"}}`)
+			if _, err := conn.Call(t.Context(), "tools/call", params); err != nil {
+				t.Fatal(err)
+			}
+			if got := (<-callHeaders).Get("Mcp-Param-Owner"); got != wantOwner {
+				t.Fatalf("Mcp-Param-Owner = %q, want %q", got, wantOwner)
+			}
+		})
 	}
-	if _, err := conn.Call(
-		t.Context(),
-		"tools/call",
-		json.RawMessage(`{"name":"x","arguments":{"owner":"octo"}}`),
-	); err != nil {
+}
+
+func TestModernCallSendsHeadersOfAToolOnAnEarlierPage(t *testing.T) {
+	callHeaders := make(chan http.Header, 1)
+	firstPageAndCalls := failSecondToolsPage(t, callHeaders)
+	server := newModernServer(t, modernUpstream{Handle: func(w http.ResponseWriter, r *http.Request, req Request) {
+		if bytes.Contains(req.Params, []byte(`"cursor"`)) {
+			page := ToolsListResult{Tools: []ToolDefinition{modernTool("y", `{"type":"object"}`)}}
+			writeRPCResult(t, rpcResultParams{Writer: w, ID: req.ID, Result: page})
+			return
+		}
+		firstPageAndCalls(w, r, req)
+	}})
+	conn := mustHTTPConn(t, HTTPConnectionConfig{URL: server.URL})
+	if toolList, err := conn.ListTools(t.Context()); err != nil || len(toolList.Tools) != 2 {
+		t.Fatalf("ListTools = %v, %v; want both pages", toolList.Tools, err)
+	}
+	if _, err := conn.Call(t.Context(), "tools/call", ownerCall); err != nil {
 		t.Fatal(err)
 	}
 	if got := (<-callHeaders).Get("Mcp-Param-Owner"); got != "octo" {
-		t.Fatalf("Mcp-Param-Owner = %q after a partial listing, want octo", got)
+		t.Fatalf("Mcp-Param-Owner = %q, want octo for a tool on the first page", got)
+	}
+}
+
+var ownerCall = json.RawMessage(`{"name":"x","arguments":{"owner":"octo"}}`)
+
+// Calls the two steps of ListTools and tools/call that share the headers directly, because the JSON and socket work
+// around them synchronizes the goroutines by accident and hides a missing lock from the race detector.
+func TestRecordingToolHeadersWhileACallReadsThemDoesNotRace(t *testing.T) {
+	conn := mustHTTPConn(t, HTTPConnectionConfig{URL: "http://upstream.test"})
+	conn.recordToolHeaders([]ToolDefinition{modernTool("x", ownerHeaderSchema)})
+	call := httptest.NewRequest(http.MethodPost, "/", nil)
+
+	var wg sync.WaitGroup
+	wg.Go(func() { conn.recordToolHeaders([]ToolDefinition{{Name: "y"}}) })
+	wg.Go(func() { conn.addToolCallHeaders(call, ownerCall) })
+	wg.Wait()
+
+	if got := call.Header.Get("Mcp-Param-Owner"); got != "octo" {
+		t.Errorf("Mcp-Param-Owner = %q while another tool was recorded, want octo", got)
 	}
 }
 

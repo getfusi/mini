@@ -27,7 +27,7 @@ func TestShape_docTextLimit(t *testing.T) {
 			name:     "a 30000 character plain text block is cut at 25000 with a note",
 			upstream: map[string]any{"content": []any{textBlock(bigText)}},
 			want: map[string]any{"content": []any{
-				textBlock(strings.Repeat("x", 25000)),
+				textBlock(cutText(strings.Repeat("x", 25000), 5000)),
 				trailingNotice(t, miniNotice(truncatedChars(".content[0].text | .", 5000))),
 			}},
 			recovered: map[string]any{".content[0].text | .": bigText},
@@ -64,13 +64,13 @@ func TestShape_docTextLimit(t *testing.T) {
 			upstream: map[string]any{"content": []any{textBlock(jsonText(t, object)), textBlock(longString)}},
 			want: map[string]any{"content": []any{
 				textBlock(jsonText(t, withMini(
-					map[string]any{"id": 1, "body": strings.Repeat("s", 2000)},
+					map[string]any{"id": 1, "body": cutText(strings.Repeat("s", 2000), 3000)},
 					miniNotice(
 						truncatedChars(".content[0].text | fromjson | .body", 3000),
 						truncatedChars(".content[1].text | .", 3000),
 					),
 				))),
-				textBlock(strings.Repeat("s", 2000)),
+				textBlock(cutText(strings.Repeat("s", 2000), 3000)),
 			}},
 			recovered: map[string]any{
 				".content[0].text | fromjson | .body": longString,
@@ -94,7 +94,7 @@ func TestShape_docTextLimit(t *testing.T) {
 			projection: &config.ProjectionConfig{TextLimits: map[string]int{"result": 100}},
 			want: map[string]any{
 				"structuredContent": withMini(
-					map[string]any{"result": strings.Repeat("x", 100)},
+					map[string]any{"result": cutText(strings.Repeat("x", 100), 29900)},
 					miniNotice(truncatedChars(".structuredContent | .result", 29900)),
 				),
 				"content": []any{
@@ -141,8 +141,8 @@ func TestShape_severalTextBlocksKeepTheTextLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i, b := range got.Content[:4] {
-		if n := len(b.Text); n != 2000 {
-			t.Errorf("block %d has %d characters, want 2000", i, n)
+		if want := cutText(strings.Repeat("x", 2000), 28000); b.Text != want {
+			t.Errorf("block %d has %d characters, want 2000 and the mark", i, len(b.Text))
 		}
 	}
 }

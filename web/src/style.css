@@ -48,6 +48,7 @@ main {
   margin-top: 18px;
 }
 .sign-in-rule + .server,
+.sign-in-rule + .notice,
 .sign-in-rule ~ .configure-loading {
   margin-top: 28px;
 }
@@ -191,8 +192,12 @@ a.kind-count {
 }
 .state-failed,
 .state-needs_login,
+.state-needs_token,
 .state-cant_start {
   color: var(--danger);
+}
+.state-invalid_config {
+  color: var(--warning);
 }
 @media (prefers-reduced-motion: no-preference) {
   .state-connecting::before,
@@ -215,9 +220,14 @@ a.kind-count {
 }
 .notice-failed,
 .notice-needs_login,
+.notice-needs_token,
 .notice-cant_start {
   border-color: var(--danger);
   background: var(--danger-soft);
+}
+.notice-warning {
+  border-color: var(--warning);
+  background: var(--warning-soft);
 }
 .server > .notice:not(:last-child),
 .refresh-notice {
@@ -935,6 +945,7 @@ pre {
   font-weight: 700;
   letter-spacing: normal;
 }
+.notice pre,
 .call-result pre,
 .confirm pre {
   max-height: 50vh;

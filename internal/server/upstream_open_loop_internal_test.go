@@ -3,6 +3,7 @@
 package server
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -12,6 +13,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"os/exec"
 	"slices"
 	"strings"
 	"testing"
@@ -266,4 +268,97 @@ func TestRetryOpenAfter_aURLWithCredentials_logsItWithoutThem(t *testing.T) {
 		!strings.Contains(got, "http://127.0.0.1:1/mcp") {
 		t.Fatalf("log = %q, want the URL's scheme, host and path with no query or userinfo", got)
 	}
+}
+
+func TestHandshakeTimeout_onlyACommandServerNoAgentWaitsForGetsTimeToDownload(t *testing.T) {
+	throughOpenLoop := func(srv *Server, sc config.ServerConfig, open openFunc) {
+		srv.startWith(sc, open)
+		srv.WaitForOpenLoops()
+	}
+	insideAddServer := func(srv *Server, sc config.ServerConfig, open openFunc) {
+		u := srv.newUpstreamServer(sc)
+		u.open = open
+		if err := srv.openAndReplace(t.Context(), u); err != nil {
+			t.Error(err)
+		}
+	}
+	insideAnAgentsCall := func(srv *Server, sc config.ServerConfig, open openFunc) {
+		sc.SessionMode = config.SessionModePerSession
+		u := srv.newUpstreamServer(sc)
+		u.open = open
+		session := newSession(srv.clock)
+		defer session.Close()
+		srv.callOwned(t.Context(), dispatchParams{Upstream: u, Tool: "ping", connOwner: session})
+	}
+	command := config.ServerConfig{Name: "svc", Command: "npx"}
+	for name, tc := range map[string]struct {
+		connect   func(*Server, config.ServerConfig, openFunc)
+		sc        config.ServerConfig
+		handshake string
+		want      string
+	}{
+		"command server":                 {connect: throughOpenLoop, sc: command, want: "1m"},
+		"its own handshake_timeout wins": {connect: throughOpenLoop, sc: command, handshake: "7s", want: "7s"},
+		"URL server keeps the default": {
+			connect: throughOpenLoop, sc: config.ServerConfig{Name: "svc", Transport: config.TransportHTTP},
+		},
+		"per_session dial keeps the default": {connect: insideAnAgentsCall, sc: command},
+		"add_server keeps the default":       {connect: insideAddServer, sc: command},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var got string
+			tc.sc.HandshakeTimeout = tc.handshake
+			open := func(_ context.Context, sc config.ServerConfig, _ string) (transport.Connection, transport.ToolList, error) {
+				got = sc.HandshakeTimeout
+				return &transport.FakeConnection{}, transport.ToolList{}, nil
+			}
+			tc.connect(newInternalTestServer(t), tc.sc, open)
+			if got != tc.want {
+				t.Errorf("opened with handshake_timeout %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestOpenUpstream_returnsWhileASilentServerStillFinishesItsInstall(t *testing.T) {
+	const probeTimeout, stdinCloseGrace, pastTheKillLimit = 5 * time.Second, 2 * time.Second, time.Hour
+	srv, fc := newRetryTestServer(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	opened := openServerThatIgnoresTermination(ctx, t, srv)
+	advanceOnceAwaited := func(d time.Duration) {
+		if err := fc.BlockUntilContext(t.Context(), 1); err != nil {
+			t.Fatal(err)
+		}
+		fc.Advance(d)
+	}
+
+	advanceOnceAwaited(probeTimeout)
+	cancel()
+	advanceOnceAwaited(stdinCloseGrace)
+	testutil.WaitForReceive(t, opened, "the connect to fail without waiting for the server to stop")
+
+	advanceOnceAwaited(pastTheKillLimit)
+}
+
+func openServerThatIgnoresTermination(ctx context.Context, t *testing.T, srv *Server) <-chan error {
+	t.Helper()
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("needs sh")
+	}
+	logs, logWriter := io.Pipe()
+	srv.logger = slog.New(slog.NewTextHandler(logWriter, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	opened := testutil.RunInBackground(func() error {
+		defer logWriter.Close()
+		_, _, err := srv.openUpstream(ctx, config.ServerConfig{
+			Name: "svc", Command: "sh", Args: []string{"-c", "trap '' TERM; echo ready >&2; exec sleep 30"},
+			HandshakeTimeout: "0",
+		}, "")
+		return err
+	})
+	if _, err := bufio.NewReader(logs).ReadString('\n'); err != nil {
+		t.Fatal("the server never ignored SIGTERM:", err)
+	}
+	logs.Close()
+	return opened
 }

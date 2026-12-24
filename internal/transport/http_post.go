@@ -207,7 +207,7 @@ func (c *HTTPConnection) httpErrorResult(
 ) (postResult, error) {
 	//nolint:errcheck // bounded body text is diagnostic; HTTP status remains the failure result.
 	errBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
-	if isRetryableStatus(resp.StatusCode) {
+	if isRetryableStatus(request.Method, resp.StatusCode) {
 		return postResult{
 			retryable: true,
 			delay:     parseRetryAfter(resp.Header.Get("Retry-After"), c.clock.Now()),
@@ -227,8 +227,10 @@ func (c *HTTPConnection) httpErrorResult(
 	return postResult{}, nonRetryableHTTPError(resp, request.Method, errBody)
 }
 
-func isRetryableStatus(statusCode int) bool {
-	return statusCode == http.StatusTooManyRequests || statusCode == http.StatusServiceUnavailable
+func isRetryableStatus(method string, statusCode int) bool {
+	// A 503 can arrive after the tool has already run, even with Retry-After.
+	return statusCode == http.StatusTooManyRequests ||
+		(statusCode == http.StatusServiceUnavailable && method != "tools/call")
 }
 
 func parseRetryAfter(h string, now time.Time) time.Duration {

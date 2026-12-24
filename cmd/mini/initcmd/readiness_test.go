@@ -29,6 +29,10 @@ func TestServerStatuses(t *testing.T) {
 		oauth("appplaceholder", clientIDPlaceholder),
 		{Name: "plain", Transport: "http", URL: "https://plain.example.com/mcp"},
 		{Name: "refused", Transport: "http", URL: "https://refused.example.com/mcp"},
+		{
+			Name: "github", Transport: "http", URL: "https://api.githubcopilot.com/mcp/",
+			Auth: &config.AuthConfig{Type: config.AuthTypeOAuth2},
+		},
 		{Name: "wrongkey", Transport: "http", URL: "https://wrongkey.example.com/mcp", Headers: map[string]string{"Authorization": "Bearer wrong"}},
 		{Name: "keyed", Transport: "http", URL: "https://keyed.example.com/mcp", Headers: map[string]string{"Authorization": "Bearer ${KEY}"}},
 		{
@@ -58,6 +62,7 @@ func TestServerStatuses(t *testing.T) {
 
 	want := []ServerStatus{
 		{Name: "appplaceholder", URL: "https://appplaceholder.example.com/mcp", Readiness: NeedsOwnAppState{}},
+		{Name: "github", URL: "https://api.githubcopilot.com/mcp/", Readiness: NeedsTokenState{}},
 		{Name: "keyed", URL: "https://keyed.example.com/mcp", Readiness: ReadyState{}},
 		{Name: "local", Readiness: ReadyState{}},
 		{Name: "loggedin", URL: "https://loggedin.example.com/mcp", Readiness: ReadyState{}},

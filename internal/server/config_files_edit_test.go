@@ -13,6 +13,7 @@ import (
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/mcptest"
 	"github.com/getfusi/mini/internal/testutil"
+	"github.com/getfusi/mini/internal/transport"
 )
 
 const reconnectedLog = "reconnecting server with its changed settings"
@@ -49,6 +50,31 @@ func TestServerReload_editedURL_servesTheNewServersTools(t *testing.T) {
 	if !containsName(tools, "svc__pong") || containsName(tools, "svc__ping") {
 		t.Errorf("tools = %v, want the moved server's svc__pong only", toolNames(tools))
 	}
+}
+
+func TestServerReload_caseOnlyRename_retiresOldToolNames(t *testing.T) {
+	e := newServerReloadEnv(t)
+	e.startWithServers("Svc")
+	e.removeServerFile("Svc")
+	sc := config.ServerConfig{Name: "svc", Transport: "http", URL: e.upstream.URL}
+	e.writeServer(sc)
+	e.advanceTick()
+	e.srv.WaitForOpenLoops()
+	assertSvcServes(t, e.srv, "svc__ping")
+
+	sc.Permissions = &config.PermissionsConfig{Tools: map[string]config.Permission{"ping": "disabled"}}
+	e.writeServer(sc)
+	e.advanceTick()
+	if tools := toolsList(t, e.srv); containsName(tools, "Svc__ping") || containsName(tools, "svc__ping") {
+		t.Errorf("tools after disabling ping = %v, want neither spelling of ping", toolNames(tools))
+	}
+	resp := serve(t, e.srv, callTool("Svc__ping", map[string]any{}))
+	if got := e.upstream.Count("tools/call"); got != 0 {
+		t.Errorf("upstream calls through the old name = %d, want 0", got)
+	}
+	requireRPCError(
+		requireRPCErrorParams{T: t, Resp: resp, WantCode: transport.CodeInvalidParams, WantSubstr: "not found"},
+	)
 }
 
 func TestServerReload_repeatedEdits_endOnTheLatestURLWithOneConnectPerAppliedEdit(t *testing.T) {
@@ -134,6 +160,26 @@ func TestServerReload_aMistypedProjection_keepsTheAliasAndAppliesTheEditedPermis
 	}
 	if got := strings.Count(e.logs.String(), "projections fail to load"); got != 1 {
 		t.Errorf("logged %d projection warnings, want 1; logs:\n%s", got, e.logs.String())
+	}
+}
+
+func TestServerReload_permissionsMiniWouldIgnore_keepTheToolDisabled(t *testing.T) {
+	e := newServerReloadEnv(t)
+	e.upstream = mcptest.NewHTTP(t, mcptest.Upstream{Tools: append(slices.Clone(pingTools), otherTools...)})
+	settings := "url: " + e.upstream.URL + "\npermissions: {new_tools: disabled, tools: {pong: enabled}}\n"
+	testutil.WriteFile(t, e.serverPath("svc"), settings)
+	e.connectConfigured()
+	e.startPoller()
+
+	testutil.WriteFile(t, e.serverPath("svc"), "  "+settings)
+	e.advanceTick()
+
+	tools := toolsList(t, e.srv)
+	if containsName(tools, "svc__ping") || !containsName(tools, "svc__pong") {
+		t.Errorf("tools = %v, want svc__ping still disabled and svc__pong still listed", toolNames(tools))
+	}
+	if !strings.Contains(e.logs.String(), "mini reads only the first part of this file") {
+		t.Errorf("logs don't say why the edit was refused:\n%s", e.logs.String())
 	}
 }
 

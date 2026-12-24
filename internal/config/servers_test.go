@@ -89,7 +89,7 @@ func TestLoadServers(t *testing.T) {
 		{
 			name: "inline projections reached through a merge key apply",
 			files: map[string]string{
-				"servers/merged.yaml": "base: &base\n  projections:\n    t:\n      include_only: [merged]\n<<: *base\ncommand: echo\n",
+				"servers/merged.yaml": "<<:\n  projections:\n    t:\n      include_only: [merged]\ncommand: echo\n",
 			},
 			wantLoaded: []string{"merged"},
 			check: func(t *testing.T, servers config.Servers) {
@@ -101,7 +101,7 @@ func TestLoadServers(t *testing.T) {
 		{
 			name: "projection options merge with explicit fields taking precedence",
 			files: map[string]string{
-				"servers/svc.yaml": "command: echo\nbase: &base\n  include_only: [inherited]\n  exclude: [removed]\nprojections:\n  t:\n    <<: *base\n    include_only: [explicit]\n",
+				"servers/svc.yaml": "command: echo\nprojections:\n  base: &base\n    include_only: [inherited]\n    exclude: [removed]\n  t:\n    <<: *base\n    include_only: [explicit]\n",
 			},
 			wantLoaded: []string{"svc"},
 			check: func(t *testing.T, servers config.Servers) {
@@ -119,7 +119,7 @@ func TestLoadServers(t *testing.T) {
 		{
 			name: "malformed inherited projection block remains a projection error",
 			files: map[string]string{
-				"servers/svc.yaml": "base: &base\n  projections: {t: {include_only: 5}}\n<<: *base\ncommand: echo\n",
+				"servers/svc.yaml": "<<:\n  projections: {t: {include_only: 5}}\ncommand: echo\n",
 			},
 			wantLoaded: []string{"svc"},
 			check:      wantUnprojected("svc", "svc.yaml"),
@@ -140,7 +140,7 @@ func TestLoadServers(t *testing.T) {
 		{
 			name: "direct projections replace inherited projections during load",
 			files: map[string]string{
-				"servers/svc.yaml": "base: &base\n  projections: {t: {include_only: [merged]}, u: {include_only: [merged]}}\nprojections: {t: {include_only: [own]}}\n<<: *base\ncommand: echo\n",
+				"servers/svc.yaml": "<<:\n  projections: {t: {include_only: [merged]}, u: {include_only: [merged]}}\nprojections: {t: {include_only: [own]}}\ncommand: echo\n",
 			},
 			wantLoaded: []string{"svc"},
 			check: func(t *testing.T, servers config.Servers) {
@@ -192,7 +192,7 @@ func TestLoadServers_projectionOptionErrorNamesToolAndDiscardsSiblingRules(t *te
 	testutil.WriteFile(
 		t,
 		filepath.Join(dir, "servers/svc.yaml"),
-		"command: echo\nbase: &base\n  passthrough: [cursor]\nprojections:\n  good: {include_only: [id]}\n  bad:\n    <<: *base\n",
+		"command: echo\nprojections:\n  good: {include_only: [id]}\n  bad:\n    <<: {passthrough: [cursor]}\n",
 	)
 
 	servers := mustLoadServers(t, dir)
@@ -201,11 +201,51 @@ func TestLoadServers_projectionOptionErrorNamesToolAndDiscardsSiblingRules(t *te
 		t.Fatalf("server = %+v, found %t; want loaded server with failed, discarded projections", sc, ok)
 	}
 	if !strings.Contains(sc.ProjectionsErr.Err.Error(), `projection bad`) ||
-		!strings.Contains(sc.ProjectionsErr.Err.Error(), `"passthrough"`) {
-		t.Errorf("ProjectionsErr = %v, want offending tool and inherited option", sc.ProjectionsErr.Err)
+		!strings.Contains(sc.ProjectionsErr.Err.Error(), "unknown projection option on line 5") {
+		t.Errorf("ProjectionsErr = %v, want offending tool and the inherited option's line", sc.ProjectionsErr.Err)
 	}
 	if !servers.IsEnabled("svc") || len(servers.BrokenProjections()) != 1 {
 		t.Errorf("server state = %+v, want enabled server and one projection failure", servers)
+	}
+}
+
+func TestLoadServer_aProjectionsMistake_isLocatedByItsRuleNameAndLine(t *testing.T) {
+	cases := map[string]struct {
+		file       string
+		rule       string
+		line       int
+		wantReason string
+	}{
+		"a rule over several lines": {
+			file: "command: echo\nprojections:\n  bad:\n    include_only: 5\n", rule: "bad", line: 3,
+		},
+		"rules reached through an alias": {
+			file: "command: echo\n<<:\n  projections: &rules\n    bad: {include_only: 5}\nprojections: *rules\n",
+			rule: "bad", line: 4,
+		},
+		"a merged rule, whose line isn't known": {
+			file: "command: echo\nprojections:\n  <<: {bad: {include_only: 5}}\n", rule: "bad",
+		},
+		"a list instead of rules by name": {
+			file: "command: echo\nprojections:\n  - include_only: [id]\n", line: 2,
+			wantReason: ".yaml: projections must list rules by tool name",
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			testutil.WriteFile(t, config.ServerPath(dir, "svc"), tc.file)
+
+			sc, err := config.LoadServer(dir, "svc")
+
+			if err != nil || sc.ProjectionsErr == nil {
+				t.Fatalf("LoadServer = %+v, %v; want a projections mistake", sc, err)
+			}
+			got := *sc.ProjectionsErr
+			if got.Rule != tc.rule || got.Line != tc.line || !strings.HasSuffix(got.Err.Error(), tc.wantReason) {
+				t.Errorf("mistake = %+v; want rule %q, line %d, reason %q", got, tc.rule, tc.line, tc.wantReason)
+			}
+		})
 	}
 }
 
@@ -409,7 +449,11 @@ func TestLoadServers_twoFilesDifferingOnlyInCase_loadsTheFirstAndReportsTheOther
 	if len(servers.Broken) != 1 || servers.Broken[0].ServerName != "github" {
 		t.Fatalf("Broken = %+v; want github reported as a duplicate", servers.Broken)
 	}
-	testutil.ErrorContains(t, servers.Broken[0].Err, "matches GitHub.yaml in any case")
+	testutil.ErrorContains(
+		t,
+		servers.Broken[0].Err,
+		"github.yaml: not loaded: its name matches GitHub.yaml in any case",
+	)
 }
 
 func TestLoadServers_aYMLServerFile_isReportedAsIgnoredWithoutAffectingYAMLServers(t *testing.T) {

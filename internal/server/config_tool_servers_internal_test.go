@@ -259,3 +259,19 @@ func gatedTokenEndpoint(t *testing.T) (url string, reached <-chan struct{}, fini
 	t.Cleanup(finish)
 	return endpoint.Srv.URL, reached, finish
 }
+
+func TestSaveAndConnect_aServerThatNeedsATokenIsLeftForTheUserToAdd(t *testing.T) {
+	srv := newInternalTestServer(t)
+
+	err := srv.saveAndConnect(t.Context(), config.ServerConfig{
+		Name: "github", Transport: "http", URL: "https://api.githubcopilot.com/mcp/?key=synthetic-secret",
+		// With OAuth and no saved login, connecting fails before mini sends anything, so the test stays offline.
+		Auth: &config.AuthConfig{Type: config.AuthTypeOAuth2},
+	})
+
+	testutil.ErrorContains(t, err, "mini add github --url https://api.githubcopilot.com/mcp/")
+	testutil.ErrorContains(t, err, "Never ask for the token in chat")
+	if strings.Contains(err.Error(), "synthetic-secret") {
+		t.Errorf("add_server error = %q, want it without the URL's query", err)
+	}
+}

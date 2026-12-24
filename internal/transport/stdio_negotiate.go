@@ -12,8 +12,6 @@ import (
 
 const stdioDiscoveryTimeout = 5 * time.Second
 
-var errProbeUnanswered = errors.New("upstream did not answer the modern probe")
-
 var (
 	ErrNotMCPOutput  = errors.New("its command printed text that isn't MCP")
 	ErrPrintedNonMCP = errors.New(
@@ -23,13 +21,13 @@ var (
 )
 
 type notMCPOutputError struct {
-	exit  string
+	end   string
 	cause error
 }
 
 func (e notMCPOutputError) Error() string {
-	return fmt.Sprintf("%s and exited (%s). Run the command in a terminal to see what it prints, "+
-		"and check its arguments; a server must send its logs to stderr, not stdout", ErrNotMCPOutput, e.exit)
+	return fmt.Sprintf("%s and %s. Run the command in a terminal to see what it prints, "+
+		"and check its arguments; a server must send its logs to stderr, not stdout", ErrNotMCPOutput, e.end)
 }
 
 func (e notMCPOutputError) Unwrap() []error { return []error{ErrNotMCPOutput, e.cause} }
@@ -43,7 +41,7 @@ func (first *StdioConnection) explainSetupFailure(ctx context.Context, err error
 	case ctx.Err() != nil:
 		return fmt.Errorf("MCP connection setup: %w; %w", err, ErrPrintedNonMCP)
 	}
-	return notMCPOutputError{exit: exitStatus(last.Close()), cause: err}
+	return notMCPOutputError{end: describeEnd(last.Close()), cause: err}
 }
 
 type explicitModernProbeError struct{ err error }
@@ -65,19 +63,13 @@ func (c *StdioConnection) negotiateEra(ctx context.Context) (*StdioConnection, e
 	switch {
 	case err == nil:
 		return c, nil
-	case errors.Is(err, errProbeUnanswered):
-		_ = c.Close() //nolint:errcheck // the unanswered probe is the failure to report
-		if ctx.Err() != nil {
-			return c, ctx.Err()
-		}
-		return c.restartWithInitialize(ctx, errProbeUnanswered.Error())
 	case c.exitedBeforeSetup(ctx, err):
 		// Some legacy servers exit on an unknown method, before or after answering it.
 		exit := c.Close()
 		if ctx.Err() != nil {
 			return c, ctx.Err()
 		}
-		return c.restartWithInitialize(ctx, fmt.Sprintf("upstream exited during setup (%s)", exitStatus(exit)))
+		return c.restartWithInitialize(ctx, fmt.Sprintf("upstream %s during setup", describeEnd(exit)))
 	}
 	_ = c.Close() //nolint:errcheck // cleanup must not mask the setup error
 	return c, err
@@ -171,7 +163,7 @@ func (c *StdioConnection) classifyDiscoveryError(p discoveryErrorParams) (probeV
 		return verdict, retry
 	}
 	if p.probeCtx.Err() != nil {
-		return probeVerdict{}, errProbeUnanswered
+		return legacyProbeVerdict() // not a restart: npx may still be downloading the server
 	}
 	return probeVerdict{}, p.err
 }

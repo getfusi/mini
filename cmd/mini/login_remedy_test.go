@@ -28,23 +28,26 @@ func TestLoginRemedy_aServerWithNoCredentialGetsTheStepThatWorks(t *testing.T) {
 	const github = "https://api.githubcopilot.com/mcp/"
 	logIn := "svc needs a login; run `mini login svc`"
 	addToken := "svc needs a token; add it to " + config.ServerPath("/cfg", "svc") +
-		" as https://mini.getfusi.com/docs/logins/ shows"
+		" as https://mini.getfusi.com/docs/logins/#tokens-and-api-keys shows"
 	oauth := &config.AuthConfig{Type: config.AuthTypeOAuth2}
 	ownApp := &config.AuthConfig{Type: config.AuthTypeOAuth2, ClientID: "own-app"}
 	for _, tc := range []struct {
-		name string
-		url  string
-		auth *config.AuthConfig
-		err  error
-		want string
+		name       string
+		url        string
+		auth       *config.AuthConfig
+		agentAdded bool
+		err        error
+		want       string
 	}{
 		{name: "oauth", url: "https://mcp.linear.app/mcp", auth: oauth, err: refused, want: logIn},
 		{name: "nothing set yet", url: "https://mcp.linear.app/mcp", auth: nil, err: refused, want: logIn},
 		{name: "GitHub, nothing set yet", url: github, auth: nil, err: refused, want: addToken},
 		{name: "GitHub, found to use OAuth", url: github, auth: oauth, err: transport.NotLoggedInError("svc"), want: addToken},
+		{name: "GitHub, added by an agent", url: github, agentAdded: true, err: refused, want: addToken},
+		{name: "GitHub, at another of its paths", url: github + "readonly", err: refused, want: addToken},
 		{name: "GitHub with the user's own app", url: github, auth: ownApp, err: refused, want: logIn},
 	} {
-		sc := config.ServerConfig{Name: "svc", Transport: "http", URL: tc.url, Auth: tc.auth}
+		sc := config.ServerConfig{Name: "svc", Transport: "http", URL: tc.url, Auth: tc.auth, AgentAdded: tc.agentAdded}
 
 		got := loginRemedy(loginRemedyParams{configDir: "/cfg", server: sc}, tc.err).Error()
 
@@ -60,9 +63,16 @@ func TestLoginRemedy_aServerWithNoCredentialGetsTheStepThatWorks(t *testing.T) {
 
 func TestLoginRemedy_aServerWithItsOwnTokenPointsToTheTokenNotToMiniLogin(t *testing.T) {
 	refused := &transport.UnauthorizedError{WWWAuthenticate: "Bearer"}
+	const url = "https://api.githubcopilot.com/mcp/"
 	for name, sc := range map[string]config.ServerConfig{
-		"bearer auth": {Name: "github", Auth: &config.AuthConfig{Type: config.AuthTypeBearer, Token: "${GITHUB_TOKEN}"}},
-		"header":      {Name: "github", Headers: map[string]string{"Authorization": "Bearer ${GITHUB_TOKEN}"}},
+		"bearer auth": {
+			Name: "github", Transport: "http", URL: url,
+			Auth: &config.AuthConfig{Type: config.AuthTypeBearer, Token: "${GITHUB_TOKEN}"},
+		},
+		"header": {
+			Name: "github", Transport: "http", URL: url,
+			Headers: map[string]string{"Authorization": "Bearer ${GITHUB_TOKEN}"},
+		},
 	} {
 		got := loginRemedy(loginRemedyParams{configDir: "/cfg", server: sc}, refused).Error()
 

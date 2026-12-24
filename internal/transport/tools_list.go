@@ -3,13 +3,22 @@ package transport
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"log/slog"
 	"math"
 	"time"
 )
 
-const maxToolsListPages = 10
+const (
+	maxTools = 1000
+	// A guard against a server whose list never ends.
+	maxToolsListPages = 100
+)
+
+var (
+	ErrTooManyTools     = fmt.Errorf("offers more than %d tools, the most mini supports", maxTools)
+	ErrToolListCutShort = errors.New("couldn't get the full tool list")
+)
 
 type ToolList struct {
 	Tools     []ToolDefinition
@@ -28,11 +37,8 @@ func (f Freshness) Stale(now time.Time) bool {
 	return f.managed && !now.Before(f.until)
 }
 
-// Expire makes a managed list stale; an unmanaged list stays unmanaged.
-func (f Freshness) Expire() Freshness {
-	if !f.managed {
-		return f
-	}
+// Expire makes any list stale, even an unmanaged one, until a new list replaces it.
+func (Freshness) Expire() Freshness {
 	return Freshness{managed: true}
 }
 
@@ -88,21 +94,28 @@ func paginateToolsList(
 	seen := map[string]bool{}
 	for i := range maxToolsListPages {
 		page, err := callPage(ctx, cursor)
+		if err != nil && i > 0 {
+			return ToolList{}, fmt.Errorf("%w: page %d: %w", ErrToolListCutShort, i+1, err)
+		}
 		if err != nil {
-			return partialOrError(ctx, toolList, err)
+			return ToolList{}, err
 		}
 		toolList.addPage(i, page)
-		if page.NextCursor == "" {
+		if len(toolList.Tools) > maxTools {
+			return ToolList{}, ErrTooManyTools
+		}
+		cursor = page.NextCursor
+		if cursor == "" {
 			return toolList, nil
 		}
-		next, ok := advanceCursor(seen, page.NextCursor)
-		if !ok {
-			return expireIncomplete(toolList), nil
+		if seen[cursor] {
+			// Some servers ignore cursors, so keep the list; ask again next time in case paging only broke briefly.
+			toolList.Freshness = toolList.Freshness.Expire()
+			return toolList, nil
 		}
-		cursor = next
+		seen[cursor] = true
 	}
-	slog.Warn("tools/list: page cap reached", "pages", maxToolsListPages)
-	return expireIncomplete(toolList), nil
+	return ToolList{}, fmt.Errorf("%w: it runs past %d pages", ErrToolListCutShort, maxToolsListPages)
 }
 
 func (l *ToolList) addPage(index int, page toolsListPage) {
@@ -112,30 +125,4 @@ func (l *ToolList) addPage(index int, page toolsListPage) {
 		return
 	}
 	l.Freshness = l.Freshness.combine(page.freshness)
-}
-
-func expireIncomplete(toolList ToolList) ToolList {
-	toolList.Freshness = toolList.Freshness.Expire()
-	return toolList
-}
-
-func partialOrError(ctx context.Context, toolList ToolList, err error) (ToolList, error) {
-	// Partial results are more useful than total failure — an agent missing a few tools can still work.
-	if len(toolList.Tools) > 0 && ctx.Err() == nil {
-		slog.Warn("tools/list: error mid-pagination, returning partial results", "err", err)
-		return expireIncomplete(toolList), nil
-	}
-	return ToolList{}, err
-}
-
-func advanceCursor(seen map[string]bool, next string) (string, bool) {
-	if next == "" {
-		return "", false
-	}
-	if seen[next] {
-		slog.Warn("tools/list: duplicate cursor, stopping pagination")
-		return "", false
-	}
-	seen[next] = true
-	return next, true
 }

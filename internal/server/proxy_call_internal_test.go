@@ -3,9 +3,14 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
+
+	"github.com/getfusi/mini/internal/clock"
+	"github.com/getfusi/mini/internal/testutil"
 )
 
 func TestParseProxyToolName(t *testing.T) {
@@ -171,5 +176,96 @@ func TestParseProxyRequest_PreservesLargeIntegers(t *testing.T) {
 	b, _ := json.Marshal(req.Args)
 	if !strings.Contains(string(b), "9007199254740993") {
 		t.Errorf("large integer corrupted: got %s", b)
+	}
+}
+
+func TestRead_whenStuckFiltersHoldEverySlot_isRefusedUntilOneReallyEnds(t *testing.T) {
+	stored := newStoredResponse(t)
+	started, release := make(chan struct{}), make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	stored.srv.readFilters.eval = func(_ context.Context, _ []byte, filter string) (string, error) {
+		if filter == "stuck" {
+			started <- struct{}{}
+			<-release
+		}
+		return "filtered", nil
+	}
+	var stuck []<-chan error
+	for range maxRunningFilters {
+		stuck = append(stuck, stored.readInBackground(t, "stuck"))
+		testutil.WaitForReceive(t, started, "a stuck filter to start")
+	}
+	stored.clock.Advance(readFilterTimeout)
+	for _, read := range stuck {
+		err := testutil.WaitForReceive(t, read, "read to give up on its stuck filter")
+		if err == nil || !strings.Contains(err.Error(), "use a simpler filter") {
+			t.Fatalf("stuck read = %v, want it to ask for a simpler filter", err)
+		}
+	}
+
+	refused := stored.readInBackground(t, ".ok")
+	stored.awaitTimeLimit(t)
+	stored.clock.Advance(readFilterTimeout)
+	if err := testutil.WaitForReceive(t, refused, "the read without a free slot"); !errors.Is(err, errFiltersBusy) {
+		t.Errorf("read with every slot held = %v, want %v", err, errFiltersBusy)
+	}
+	if err := stored.read(t.Context(), ""); err != nil {
+		t.Errorf("read without a filter = %v, want it to need no slot", err)
+	}
+
+	waiting := stored.readInBackground(t, ".ok")
+	stored.awaitTimeLimit(t)
+	release <- struct{}{}
+	if err := testutil.WaitForReceive(t, waiting, "the read that waits for a slot"); err != nil {
+		t.Errorf("read after a stuck filter ended = %v, want success", err)
+	}
+}
+
+func TestRead_aFilterThatPanics_failsOnlyThatReadAndFreesItsSlot(t *testing.T) {
+	stored := newStoredResponse(t)
+	stored.srv.readFilters.eval = func(context.Context, []byte, string) (string, error) { panic("boom") }
+
+	for range maxRunningFilters {
+		if err := stored.read(t.Context(), ".ok"); err == nil || !strings.Contains(err.Error(), "crashed") {
+			t.Fatalf("read = %v, want an error that says the filter crashed", err)
+		}
+	}
+
+	stored.srv.readFilters.eval = func(context.Context, []byte, string) (string, error) { return "filtered", nil }
+	if err := testutil.WaitForReceive(t, stored.readInBackground(t, ".ok"), "a read after the crashes"); err != nil {
+		t.Errorf("read after the crashes = %v, want success", err)
+	}
+}
+
+type storedResponse struct {
+	srv   *Server
+	clock *clock.Fake
+	key   string
+}
+
+func newStoredResponse(t *testing.T) storedResponse {
+	t.Helper()
+	srv, fc := newRetryTestServer(t)
+	key, err := srv.store.WriteRaw([]byte(`{"ok":true}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return storedResponse{srv: srv, clock: fc, key: key}
+}
+
+func (r storedResponse) read(ctx context.Context, filter string) error {
+	args, _ := json.Marshal(map[string]string{"file": r.key, "filter": filter})
+	_, err := r.srv.handleRead(ctx, args)
+	return err
+}
+
+func (r storedResponse) readInBackground(t *testing.T, filter string) <-chan error {
+	return testutil.RunInBackground(func() error { return r.read(t.Context(), filter) })
+}
+
+func (r storedResponse) awaitTimeLimit(t *testing.T) {
+	t.Helper()
+	if err := r.clock.BlockUntilContext(t.Context(), 1); err != nil {
+		t.Fatal("the read never set its time limit:", err)
 	}
 }

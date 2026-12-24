@@ -1,6 +1,14 @@
 // The JSON the Go handlers send and accept, held to internal/configui/testdata/wire by wire.test.ts.
 
-export const STATES = ["logging_in", "connecting", "ready", "needs_login", "failed", "disabled"] as const;
+export const STATES = [
+  "logging_in",
+  "connecting",
+  "ready",
+  "needs_login",
+  "needs_token",
+  "failed",
+  "disabled",
+] as const;
 export type State = (typeof STATES)[number];
 
 export const COMMAND_PROBLEMS = ["missing", "not_on_path", "not_executable"] as const;
@@ -37,6 +45,13 @@ export interface Tool {
   permission: Permission;
 }
 
+export interface ConfigProblem {
+  only_trimming_rules?: boolean;
+  rule?: string;
+  detail: string;
+  uses_previous?: boolean;
+}
+
 export interface ServerView {
   name: string;
   state: State;
@@ -48,6 +63,7 @@ export interface ServerView {
   shell_profile_error?: string;
   untrusted?: boolean;
   unreadable?: boolean;
+  config_problem?: ConfigProblem;
   permissions: Permissions;
   last_error?: string;
   command?: string;

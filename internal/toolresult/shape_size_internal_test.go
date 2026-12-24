@@ -12,12 +12,15 @@ import (
 	"github.com/getfusi/mini/internal/projection"
 )
 
+// Long enough that cutting it to five characters outweighs its mark but not the notice.
+var shortBody = strings.Repeat("abcdefghij", 10)
+
 func TestShape_aCutThatDoesNotPayForItsNotice_isNotMade(t *testing.T) {
-	raw := json.RawMessage(`{"content":[{"type":"text","text":"{\"id\":1,\"body\":\"abcdefghij\"}"}]}`)
+	raw := json.RawMessage(`{"content":[{"type":"text","text":"{\"id\":1,\"body\":\"` + shortBody + `\"}"}]}`)
 	shaped, store := shapeWithDefaults(t, raw, bodyLimit)
 	if string(shaped.Raw) != string(raw) {
 		t.Fatalf(
-			"a 5-char cut costs more than its notice, so the result should be unchanged:\n got %s\nwant %s",
+			"a 95-char cut costs more than its notice, so the result should be unchanged:\n got %s\nwant %s",
 			shaped.Raw,
 			raw,
 		)
@@ -41,10 +44,12 @@ func TestShape_aSmallExclusion_isAppliedWithoutANotice(t *testing.T) {
 }
 
 func TestShape_aSmallExclusionWithASmallCut_keepsTheExclusionAndTheFullText(t *testing.T) {
-	raw := json.RawMessage(`{"content":[{"type":"text","text":"{\"body\":\"abcdefghij\",\"token\":\"t0k3n\"}"}]}`)
+	raw := json.RawMessage(
+		`{"content":[{"type":"text","text":"{\"body\":\"` + shortBody + `\",\"token\":\"t0k3n\"}"}]}`,
+	)
 	cfg := &config.ProjectionConfig{Exclude: []string{"token"}, TextLimits: map[string]int{"body": 5}}
 	shaped, _ := shapeWithDefaults(t, raw, cfg)
-	want := `{"content":[{"type":"text","text":"{\"body\":\"abcdefghij\"}"}]}`
+	want := `{"content":[{"type":"text","text":"{\"body\":\"` + shortBody + `\"}"}]}`
 	if string(shaped.Raw) != want {
 		t.Fatalf("got %s\nwant %s", shaped.Raw, want)
 	}
@@ -75,12 +80,14 @@ func TestShape_aResultIsNeverLargerThanTheUpstreams(t *testing.T) {
 }
 
 func TestShape_markupStrippingDoesNotDependOnWhetherACutPays(t *testing.T) {
-	raw := json.RawMessage(`{"content":[{"type":"text","text":"{\"desc\":\"<b>bold</b>\",\"title\":\"abcdefghij\"}"}]}`)
+	raw := json.RawMessage(
+		`{"content":[{"type":"text","text":"{\"desc\":\"<b>bold</b>\",\"title\":\"` + shortBody + `\"}"}]}`,
+	)
 	cfg := &config.ProjectionConfig{StripMarkup: true, TextLimits: map[string]int{"title": 5}}
 	shaped, _ := shapeWithDefaults(t, raw, cfg)
-	want := `{"content":[{"type":"text","text":"{\"desc\":\"bold\",\"title\":\"abcdefghij\"}"}]}`
+	want := `{"content":[{"type":"text","text":"{\"desc\":\"bold\",\"title\":\"` + shortBody + `\"}"}]}`
 	if string(shaped.Raw) != want {
-		t.Fatalf("a skipped 5-char cut must not switch stripping off:\n got %s\nwant %s", shaped.Raw, want)
+		t.Fatalf("a skipped 95-char cut must not switch stripping off:\n got %s\nwant %s", shaped.Raw, want)
 	}
 }
 

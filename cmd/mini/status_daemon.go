@@ -13,6 +13,7 @@ import (
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/configui"
 	"github.com/getfusi/mini/internal/daemon"
+	"github.com/getfusi/mini/internal/ops"
 )
 
 const (
@@ -88,7 +89,7 @@ func printDaemonStatus(p daemonStatusParams) (bool, error) {
 	}
 	anyFailed := len(p.Servers.Broken) > 0
 	for _, sc := range p.Servers.Loaded {
-		row := daemonStatusRow(sc, p.Report)
+		row := withProjectionsProblem(daemonStatusRow(sc, p.Report))
 		if err := printStatusRow(w, row); err != nil {
 			return anyFailed, err
 		}
@@ -108,9 +109,6 @@ func daemonStatusRow(sc config.ServerConfig, report configui.StatusReport) statu
 	for _, view := range report.Servers {
 		if view.Name == sc.Name {
 			row.status, row.failed = daemonServerStatus(view)
-			if view.State == configui.StateNeedsLogin && cannotLogInWithoutToken(sc) {
-				row.status = tokenStep(sc.Name, view.ConfigFile)
-			}
 			if view.State == configui.StateReady {
 				row.tools = strconv.Itoa(view.ToolCount)
 			}
@@ -131,6 +129,8 @@ func daemonServerStatus(v configui.ServerView) (status string, failed bool) {
 		return "ok", false
 	case configui.StateNeedsLogin:
 		return fmt.Sprintf("needs a login; run `mini login %s`", v.Name), true
+	case configui.StateNeedsToken:
+		return ops.TokenStep(v.Name, file), true
 	case configui.StateLoggingIn:
 		return "logging in", false
 	case configui.StateDisabled:

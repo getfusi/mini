@@ -10,7 +10,6 @@ import (
 	"os"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/spf13/cobra"
 
@@ -232,6 +231,10 @@ func connectAndAuthorizeIfNeeded(configDir, name string, out io.Writer) {
 	if !sc.UsesOAuthLogin() {
 		return
 	}
+	if ops.NeedsToken(sc) {
+		printNotice(out, "%s\n", ops.TokenStep(name, config.ServerPath(configDir, name)))
+		return
+	}
 	authorizeServer(authorizeParams{configDir: configDir, name: name, sc: sc, out: out})
 }
 
@@ -327,7 +330,7 @@ func checkHeaderFlags(pairs []string) error {
 func checkHeaderFlag(pair string) error {
 	name, _, hasValue := strings.Cut(pair, "=")
 	name = strings.TrimSpace(name)
-	if hasValue && validHeaderName(name) {
+	if hasValue && config.ValidHeaderName(name) {
 		return nil
 	}
 	// "Name: value" is how curl and HTTP itself write a header. Any other shape may be a bare token.
@@ -340,21 +343,11 @@ func checkHeaderFlag(pair string) error {
 // looksLikeHeaderName keeps the user half of a 'user:password' credential out of the refusal: only a
 // name headers commonly have is echoed back.
 func looksLikeHeaderName(name string) bool {
-	if !validHeaderName(name) {
+	if !config.ValidHeaderName(name) {
 		return false
 	}
 	return strings.EqualFold(name, "Authorization") || strings.EqualFold(name, "Cookie") ||
 		(len(name) > 2 && strings.EqualFold(name[:2], "X-"))
-}
-
-// validHeaderName is RFC 9110's token, the only header name net/http will send.
-func validHeaderName(name string) bool {
-	return name != "" && !strings.ContainsFunc(name, func(r rune) bool { return !isTokenChar(r) })
-}
-
-func isTokenChar(r rune) bool {
-	return r <= unicode.MaxASCII &&
-		(unicode.IsLetter(r) || unicode.IsDigit(r) || strings.ContainsRune("!#$%&'*+-.^_`|~", r))
 }
 
 // The transport would only fail on the first call, so a mistyped scheme is caught before it is saved.

@@ -7,8 +7,10 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"syscall"
 
+	"github.com/getfusi/mini/internal/daemon"
 	"github.com/getfusi/mini/internal/transport"
 )
 
@@ -108,6 +110,9 @@ func newDaemonRequest(sess DaemonSession, body []byte) (*http.Request, error) {
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Mcp-Session-Id", sess.sessionID)
+	if sess.agentFolder != "" {
+		req.Header.Set(daemon.FolderHeader, url.PathEscape(sess.agentFolder))
+	}
 	if sess.token != "" {
 		req.Header.Set("Authorization", "Bearer "+sess.token)
 	}

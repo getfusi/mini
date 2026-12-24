@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -14,6 +15,9 @@ type TimeoutSpec struct {
 	Enabled  bool
 }
 
+// Leaves out the value, which can be a token typed on the wrong line.
+var errBadTimeout = errors.New("use a number and a unit, like 30s or 5m, or 0 for no limit")
+
 // ParseTimeoutSpec decodes the three-way timeout convention: "" returns def enabled,
 // "0" disables, any other value is parsed as a positive duration.
 // Duration is only meaningful when Enabled is true.
@@ -26,10 +30,10 @@ func ParseTimeoutSpec(spec string, def time.Duration) (TimeoutSpec, error) {
 	}
 	d, err := time.ParseDuration(spec)
 	if err != nil {
-		return TimeoutSpec{}, fmt.Errorf("invalid duration %q: %w", spec, err)
+		return TimeoutSpec{}, errBadTimeout
 	}
 	if d <= 0 {
-		return TimeoutSpec{}, fmt.Errorf("invalid duration %q: must be positive", spec)
+		return TimeoutSpec{}, errBadTimeout
 	}
 	return TimeoutSpec{Duration: d, Enabled: true}, nil
 }
@@ -233,17 +237,19 @@ type ServerConfig struct {
 	// HandshakeTimeout is the deadline for each handshake with this upstream, at startup, on
 	// reconnect and for per-session dials: subprocess spawn (stdio) or initialize (HTTP) through
 	// the first tools/list.
-	// Default "30s", "0" = no deadline.
+	// Default "30s", or "1m" when mini connects a command server in the background. "0" = no deadline.
 	HandshakeTimeout string `yaml:"handshake_timeout,omitempty"`
 
-	// DisableRetryOnRateLimit disables mini's automatic 429/503 retry for this server.
-	// When true, rate-limit errors are returned immediately to the agent.
+	// DisableRetryOnRateLimit disables mini's automatic retry after a 429, and after a 503 to tool
+	// discovery, for this server. A tool call that gets a 503 is never retried.
+	// When true, these errors are returned immediately to the agent.
 	// Default false: mini retries with Retry-After back-off, hiding transient limits.
 	DisableRetryOnRateLimit bool `yaml:"disable_retry_on_rate_limit,omitempty"`
 
 	// SessionMode controls upstream connection sharing:
-	//   "shared" (default) — one connection pooled across all sessions (stateless APIs)
-	//   "per_session"      — one connection per session (Playwright, Puppeteer, Memory)
+	//   unset         — a URL server has one connection; a command server runs once per folder that chats start in
+	//   "shared"      — one connection for every chat, whatever its folder
+	//   "per_session" — one connection per chat
 	SessionMode SessionMode `yaml:"session_mode,omitempty"`
 
 	// Enabled defaults to true.

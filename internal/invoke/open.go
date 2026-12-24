@@ -104,25 +104,38 @@ func (h handshake) dial(ctx context.Context, p DialParams) (transport.Connection
 // gave up.
 func (h handshake) explain(ctx context.Context, p DialParams, err error) error {
 	if h.parent.Err() == nil && ctx.Err() != nil {
-		return handshakeTimeoutError(h.timeout, config.ServerPath(p.ConfigDir, p.Server.Name), err)
+		return handshakeTimeoutError(h.timeout, p, err)
 	}
 	return err
 }
 
-func handshakeTimeoutError(timeout time.Duration, file string, err error) error {
+func handshakeTimeoutError(timeout time.Duration, p DialParams, err error) error {
 	if errors.Is(err, transport.ErrNotMCPOutput) { // it exited before the deadline, so time didn't cause it
 		return err
 	}
-	return &handshakeTimeoutErr{timeout: timeout, file: file, printedNonMCP: errors.Is(err, transport.ErrPrintedNonMCP)}
+	return &handshakeTimeoutErr{
+		timeout:       timeout,
+		file:          config.ServerPath(p.ConfigDir, p.Server.Name),
+		runsCommand:   !p.Server.IsHTTPTransport(),
+		printedNonMCP: errors.Is(err, transport.ErrPrintedNonMCP),
+	}
 }
 
 type handshakeTimeoutErr struct {
 	timeout       time.Duration
 	file          string
+	runsCommand   bool
 	printedNonMCP bool
 }
 
 func (e *handshakeTimeoutErr) Error() string {
+	if e.runsCommand && !e.printedNonMCP {
+		return fmt.Sprintf(
+			"it didn't start within handshake_timeout (%s). Run its command in a terminal to see why, "+
+				"or raise handshake_timeout in %s",
+			e.timeout, e.file,
+		)
+	}
 	msg := fmt.Sprintf(
 		"no reply within handshake_timeout (%s); raise handshake_timeout in %s to wait longer",
 		e.timeout,
@@ -142,6 +155,9 @@ func (e *handshakeTimeoutErr) Unwrap() []error {
 }
 
 func (p DialParams) plain(err error) error {
+	if errors.Is(err, transport.ErrTooManyTools) {
+		return &PlainError{Msg: fmt.Sprintf("%s %s.", p.Server.Name, transport.ErrTooManyTools), Err: err}
+	}
 	explained := PlainConnectError(p.Server.URL, err)
 	var plainErr *PlainError
 	if errors.As(explained, &plainErr) {
@@ -170,7 +186,7 @@ func withHandshakeTimeout(
 		return ctx, func() {}, 0
 	}
 	if c == nil {
-		// Stdio's legacy fallback needs a real deadline to reserve restart time.
+		// Stdio's probe needs a real deadline to leave time for initialize.
 		deadlineCtx, cancel := context.WithTimeout(ctx, d)
 		return deadlineCtx, cancel, d
 	}
@@ -194,6 +210,9 @@ func markOAuthIfRequired(ctx context.Context, p DialParams, connErr error) error
 	)
 	if err != nil {
 		p.Logger.Warn("persist discovered oauth requirement", "server", p.Server.Name, "err", err)
+	}
+	if needsToken := ops.AsNeedsTokenError(p.ConfigDir, p.Server, connErr); needsToken != nil {
+		return needsToken
 	}
 	if !required {
 		return connErr

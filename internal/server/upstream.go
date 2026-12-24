@@ -29,6 +29,7 @@ type upstreamServer struct {
 
 	mu                 sync.RWMutex
 	conn               transport.Connection
+	mainFolder         serverFolder
 	toolDefs           []transport.ToolDefinition
 	appliedPermissions *config.PermissionsConfig
 	ready              bool
@@ -49,7 +50,9 @@ type upstreamServer struct {
 	lastErrMsg     atomic.Pointer[string]
 }
 
-type openFunc func(context.Context) (transport.Connection, transport.ToolList, error)
+type openFunc func(ctx context.Context, sc config.ServerConfig, dir string) (
+	transport.Connection, transport.ToolList, error,
+)
 
 func (s *Server) newUpstreamServer(sc config.ServerConfig) *upstreamServer {
 	ctx, cancel := context.WithCancel(context.Background())
@@ -58,9 +61,7 @@ func (s *Server) newUpstreamServer(sc config.ServerConfig) *upstreamServer {
 	u := &upstreamServer{
 		cfg: sc, saved: withOwnAuth(sc), appliedPermissions: perm,
 		holdStartedAt: s.clock.Now(), ctx: ctx, cancel: cancel, clock: s.clock,
-	}
-	u.open = func(ctx context.Context) (transport.Connection, transport.ToolList, error) {
-		return s.openUpstream(ctx, u.cfg)
+		open: s.openUpstream,
 	}
 	u.refresher.startWorker = func() bool { return u.group.Go(func() { s.runToolRefreshes(u.ctx, u) }) }
 	return u
@@ -95,6 +96,29 @@ func (u *upstreamServer) callTool(
 		u.recordError(toolErr.Error())
 	}
 	return raw, toolErr
+}
+
+func (u *upstreamServer) openMainProcess(
+	ctx context.Context,
+	sc config.ServerConfig,
+) (transport.Connection, transport.ToolList, error) {
+	folder := folderForMainProcess()
+	u.mu.Lock()
+	u.mainFolder = folder
+	u.mu.Unlock()
+	return u.open(ctx, sc, folder.path)
+}
+
+func (u *upstreamServer) mainProcessFolder() serverFolder {
+	u.mu.RLock()
+	defer u.mu.RUnlock()
+	return u.mainFolder
+}
+
+func (u *upstreamServer) isMainProcessConnected() bool {
+	u.mu.RLock()
+	defer u.mu.RUnlock()
+	return u.conn != nil && u.ready && !u.openLoopRunning
 }
 
 func (u *upstreamServer) currentConn() transport.Connection {

@@ -42,9 +42,18 @@ func (c *StdioConnection) handleMessage(ctx context.Context, line []byte) {
 	case message.Method != "":
 		c.answerServerRequest(ctx, resp.ID, message.Method)
 	default:
-		c.noteSubscriptionResponse(resp)
-		c.pending.deliver(resp.ID, resp)
+		c.handleResponse(resp)
 	}
+}
+
+func (c *StdioConnection) handleResponse(resp *Response) {
+	id, ok := callID(resp.ID)
+	if !ok {
+		c.logger.Warn("ignored an upstream response whose id is not a whole number", "command", c.command.Command)
+		return
+	}
+	c.noteSubscriptionResponse(id, resp)
+	c.pending.deliver(id, resp)
 }
 
 const MethodPing = "ping"

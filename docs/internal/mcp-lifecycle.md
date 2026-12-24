@@ -168,7 +168,8 @@ At startup mini connects each enabled upstream
 a Layer-2 handshake per upstream — and exposes their tools through Layer 1. In daemon mode those
 connections live in the
 [daemon](../../cmd/mini/daemon.go),
-so a single set of upstream connections is shared across every agent that attaches.
+so a single set of upstream connections is shared across every agent that attaches. A command server also
+runs once per folder that agents start in; see [the daemon](daemon.md#how-it-works).
 
 ### Design direction
 
@@ -215,8 +216,18 @@ mini supports both eras on each side:
   `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name` headers, and `Mcp-Param-*` headers for
   annotated arguments); anything else gets the `initialize` handshake at the negotiated legacy
   version. Stdio upstreams get the same probe. One that rejects `server/discover` as an unknown
-  method gets `initialize`; one that doesn't answer within 5 seconds, or exits during setup, is
+  method gets `initialize`; one that doesn't answer within 5 seconds gets it on the
+  same process, since `npx` may still be downloading the server. One that exits during setup is
   restarted once and gets `initialize`.
+- **Slow first starts.** A command server that sets no `handshake_timeout` gets 1 minute when mini
+  connects it in the background, and 30 seconds when an agent is waiting (`add_server`, or
+  the first call from a chat or folder that needs its own process).
+- **Stopping a command server.** mini closes the server's stdin, so that it can clean up what it started
+  (Playwright closes its browser), and sends SIGTERM if it still runs 2 seconds later. One that has sent an
+  MCP message is killed 3 seconds after that. One that never has may be an `npx` that is still installing:
+  SIGTERM makes it undo the install, which a kill would leave broken, so mini gives it 5 minutes. A one-shot
+  command such as `mini ls` gives it 5 seconds, because nothing could kill it later. Signals reach only the
+  command's own process; mini closes all its servers in parallel when it stops.
 - **Input requests.** A modern upstream can answer `tools/call` with
   `resultType: "input_required"`. mini passes it unchanged to a modern agent, and
   forwards the agent's retry with its answers. Legacy agents and `mini call` get a

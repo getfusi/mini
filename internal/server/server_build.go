@@ -42,6 +42,7 @@ func New(p Params) *Server {
 	store := mustStore(storeInitParams{Config: p.Config, ConfigDir: p.ConfigDir, Logger: p.Logger, Clock: s.clock})
 	s.store = store
 	s.sessions = newSessionStore(s.clock)
+	s.sessionsByFolder = newSessionStore(s.clock)
 	return s
 }
 
@@ -84,6 +85,7 @@ func newServer(p serverInitParams) *Server {
 		startupChanged:   newBroadcast(),
 		stopWaiting:      make(chan struct{}),
 		projections:      newServerProjections(p.Projections),
+		readFilters:      newFilterRunner(),
 		projDefaults:     projection.DefaultsFrom(p.Config),
 		logins:           newLogins(),
 		logger:           p.Logger,

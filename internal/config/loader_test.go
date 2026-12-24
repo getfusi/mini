@@ -370,3 +370,21 @@ type assertNameValidityParams struct {
 	Match   func(string) bool
 	Label   string
 }
+
+func TestLoadServers_settingsMiniDoesNotKnow_breakOnlyTheirServerAndNameTheirLines(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "servers", "svc.yaml")
+	testutil.WriteFile(t, path, "<<: {inherited: true}\ncommand: echo\ntool_timeot: 5s\n"+
+		strings.Repeat("# note\n", 6)+"auth: {token:SECRET, header:SECRET}\n")
+	testutil.WriteFile(t, filepath.Join(dir, "servers", "good.yaml"), "command: echo\n")
+
+	servers, err := config.LoadServers(dir)
+
+	if err != nil || !servers.IsEnabled("good") || len(servers.Broken) != 1 {
+		t.Fatalf("LoadServers = %+v, %v; want good loaded and only svc broken", servers, err)
+	}
+	want := path + ": unknown setting on lines 1, 3 and 10; fix the spelling or delete it"
+	if got := servers.Broken[0].Err.Error(); got != want {
+		t.Errorf("error = %q, want %q", got, want)
+	}
+}

@@ -29,6 +29,9 @@ type Result struct {
 // of the depth.
 const maxProjectedNesting = 128
 
+// Without a mark, agents take a cut text for the whole one and tell the user that the rest doesn't exist.
+const cutMarkFormat = " [mini cut %d chars]"
+
 type projCtx struct {
 	cfg         *effectiveConfig
 	fieldDepth  int
@@ -179,11 +182,13 @@ func projectString(s string, ctx projCtx, fieldName string) string {
 		return s
 	}
 	kept := truncateAtBoundary(s, limit)
-	*ctx.truncated = append(
-		*ctx.truncated,
-		cut{segments: ctx.path, isIndex: ctx.isIndex, chars: runeCount - utf8.RuneCountInString(kept)},
-	)
-	return kept
+	missing := runeCount - utf8.RuneCountInString(kept)
+	mark := fmt.Sprintf(cutMarkFormat, missing)
+	if missing <= len(mark) { // a longer text could break its schema's maxLength
+		return s
+	}
+	*ctx.truncated = append(*ctx.truncated, cut{segments: ctx.path, isIndex: ctx.isIndex, chars: missing})
+	return kept + mark
 }
 
 func isIncluded(key string, includeOnly []string) bool { return slices.Contains(includeOnly, key) }

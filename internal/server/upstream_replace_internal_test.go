@@ -9,8 +9,10 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/getfusi/mini/internal/auth/authtest"
 	"github.com/getfusi/mini/internal/clock"
@@ -44,6 +46,85 @@ func TestReplace_underAFreeName_leavesALoginStartedForItRunning(t *testing.T) {
 	if srv.logins.cancelledOr(flow, nil) != nil {
 		t.Error("svc starting under its free name ended the login started for it, which could no longer save its token")
 	}
+}
+
+func TestProxyCall_whenTheServerIsReplacedMidCall_reachesNeitherServer(t *testing.T) {
+	for _, tc := range []struct {
+		name               string
+		mode               config.SessionMode
+		replaceOnClockRead int
+	}{
+		{"shared, while the tool is looked up", config.SessionModeShared, 1},
+		{"per_session, while the tool is looked up", config.SessionModePerSession, 1},
+		{"shared, after the tool is looked up", config.SessionModeShared, 2},
+		{"per_session, after the tool is looked up", config.SessionModePerSession, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := newInternalTestServer(t)
+			hooked := &hookedClock{Clock: srv.clock}
+			srv.clock = hooked
+			start := func() *transport.FakeConnection {
+				conn := &transport.FakeConnection{
+					Tools:     []transport.ToolDefinition{{Name: "delete"}},
+					Responses: map[string]json.RawMessage{"tools/call": pingOKResult},
+				}
+				srv.startWith(
+					config.ServerConfig{Name: "svc", SessionMode: tc.mode},
+					func(context.Context, config.ServerConfig, string) (transport.Connection, transport.ToolList, error) {
+						return conn, transport.ToolList{Tools: conn.Tools}, nil
+					},
+				)
+				srv.WaitForOpenLoops()
+				return conn
+			}
+			old := start()
+			session := newSession(srv.clock)
+			defer session.Close()
+			var replacement *transport.FakeConnection
+			hooked.onUse(tc.replaceOnClockRead, func() { replacement = start() })
+
+			result, err := srv.handleProxyCall(t.Context(), toolCallRequest{Name: "svc__delete"}, session)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if replacement == nil {
+				t.Fatal("setup: the server was not replaced during the call")
+			}
+			if old.LastParams != nil || replacement.LastParams != nil {
+				t.Errorf("old server got the call: %v, replacement got it: %v; want neither",
+					old.LastParams != nil, replacement.LastParams != nil)
+			}
+			if text, _ := json.Marshal(result); !strings.Contains(string(text), "try again") {
+				t.Errorf("result = %s, want it to tell the agent to try again", text)
+			}
+		})
+	}
+}
+
+// hookedClock runs a function at a chosen reading of the time, to stop a call at a known point.
+type hookedClock struct {
+	clock.Clock
+	mu   sync.Mutex
+	left int
+	hook func()
+}
+
+func (c *hookedClock) onUse(n int, hook func()) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.left, c.hook = n, hook
+}
+
+func (c *hookedClock) Now() time.Time {
+	c.mu.Lock()
+	c.left--
+	due := c.left == 0
+	c.mu.Unlock()
+	if due {
+		c.hook()
+	}
+	return c.Clock.Now()
 }
 
 func TestReplaceConnected_afterClose_refusesAndClosesTheConn(t *testing.T) {

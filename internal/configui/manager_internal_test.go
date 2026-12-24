@@ -31,8 +31,6 @@ func (b fakeBackend) Server(name string) (ServerView, error) {
 	return view, nil
 }
 
-// ApplyPermissions refuses the servers named "locked", as a file mini can't rewrite would, "stale", as a file that
-// changed since the page loaded would, and "offline", as a server that hasn't connected would.
 func (b fakeBackend) ApplyPermissions(name string, req ApplyRequest) (ServerView, error) {
 	view, ok := b[name]
 	switch {
@@ -42,6 +40,8 @@ func (b fakeBackend) ApplyPermissions(name string, req ApplyRequest) (ServerView
 		return ServerView{}, ErrChangedSinceLoad
 	case name == "offline":
 		return ServerView{}, ErrNotConnected
+	case name == "broken":
+		return ServerView{}, ErrFileHasMistake
 	case name == "locked":
 		return ServerView{}, fmt.Errorf("%w locked.yaml: it uses a YAML anchor", ErrCannotSave)
 	}
@@ -76,6 +76,7 @@ func newPage(t *testing.T) *page {
 			{Name: "getData", Permission: "enabled"}, {Name: "drop", Permission: "disabled"},
 		}},
 		"other":   {Name: "other", State: StateReady},
+		"broken":  {Name: "broken", State: StateReady},
 		"locked":  {Name: "locked", State: StateReady},
 		"stale":   {Name: "stale", State: StateReady},
 		"offline": {Name: "offline", State: StateConnecting},

@@ -7,7 +7,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -65,6 +64,9 @@ func (sc *ServerConfig) check(path string) error {
 	}
 	if err := sc.Permissions.validate(); err != nil {
 		return fmt.Errorf("invalid permissions in %s: %w", path, err)
+	}
+	if sc.Auth != nil && !ValidHeaderName(sc.Auth.HeaderName()) {
+		return fmt.Errorf("%s: auth.header must be only a header's name, like X-API-Key", path)
 	}
 	if err := checkUnexpandedFields(*sc); err != nil {
 		return fmt.Errorf("%s: %w", path, err)
@@ -136,27 +138,31 @@ func (sc *ServerConfig) checkNetworkCap(path string, network time.Duration) erro
 
 type serverFields ServerConfig
 
+type serverFile struct {
+	serverFields `yaml:",inline"`
+	Projections  yaml.Node `yaml:"projections"`
+}
+
 // UnmarshalYAML records a mistake in projections in ProjectionsErr instead of returning it, so it
 // costs the server only its projections.
 func (sc *ServerConfig) UnmarshalYAML(value *yaml.Node) error {
-	var file struct {
-		serverFields `yaml:",inline"`
-		Projections  yaml.Node `yaml:"projections"`
-	}
+	var file serverFile
 	if err := value.Decode(&file); err != nil {
 		return err
 	}
 	if err := refuseUnknownPermissionKeys(value); err != nil {
 		return err
 	}
+	if err := refuseInvalidHeaderNames(value); err != nil {
+		return err
+	}
 	*sc = ServerConfig(file.serverFields)
 	if file.Projections.Kind == 0 {
 		return nil
 	}
-	projections, err := decodeProjections(&file.Projections)
-	sc.Projections = projections
-	if err != nil {
-		sc.ProjectionsErr = &SourceError{Err: err}
+	sc.Projections, sc.ProjectionsErr = decodeProjections(&file.Projections)
+	if se := sc.ProjectionsErr; se != nil && se.Rule == "" {
+		se.Line = keyLine(value, "projections")
 	}
 	return nil
 }
@@ -186,26 +192,76 @@ func refuseUnknownPermissionKeys(server *yaml.Node) error {
 	)
 }
 
-func decodeProjections(node *yaml.Node) (map[string]*ProjectionConfig, error) {
+func refuseInvalidHeaderNames(server *yaml.Node) error {
+	var file struct {
+		Headers map[string]yaml.Node `yaml:"headers"`
+	}
+	if err := server.Decode(&file); err != nil {
+		return err
+	}
+	var lines []string
+	for name, value := range file.Headers {
+		if !ValidHeaderName(name) {
+			lines = append(lines, strconv.Itoa(value.Line))
+		}
+	}
+	if len(lines) == 0 {
+		return nil
+	}
+	return fmt.Errorf(
+		"invalid header name on %s; use a name like X-API-Key, then a colon and a space",
+		listLines(lines),
+	)
+}
+
+var errProjectionsShape = errors.New("projections must list rules by tool name")
+
+func resolvedNode(node *yaml.Node) *yaml.Node {
+	if node.Kind == yaml.AliasNode {
+		return node.Alias
+	}
+	return node
+}
+
+// keyLine is 0 for a key that comes through a merge.
+func keyLine(mapping *yaml.Node, key string) int {
+	content := resolvedNode(mapping).Content
+	for i := 0; i+1 < len(content); i += 2 {
+		if content[i].Value == key {
+			return content[i].Line
+		}
+	}
+	return 0
+}
+
+func decodeProjections(node *yaml.Node) (map[string]*ProjectionConfig, *SourceError) {
 	var rules map[string]yaml.Node
 	if err := node.Decode(&rules); err != nil {
-		return nil, err
+		if resolvedNode(node).Kind != yaml.MappingNode {
+			return nil, &SourceError{Err: errProjectionsShape}
+		}
+		return nil, &SourceError{Err: plainYAMLError(err, nil)}
 	}
 	if rules == nil {
 		return nil, nil
 	}
 	projections := make(map[string]*ProjectionConfig, len(rules))
-	for tool, rule := range rules {
+	// Sorted, so a file with several mistakes reports the same one on every load.
+	for _, tool := range slices.Sorted(maps.Keys(rules)) {
+		rule := rules[tool]
 		var p *ProjectionConfig
-		if err := rule.Decode(&p); err != nil {
-			return nil, fmt.Errorf("projection %s: %w", tool, err)
+		err := rule.Decode(&p)
+		if err != nil {
+			err = plainYAMLError(err, nil)
+		} else {
+			err = ValidateProjection(p)
 		}
-		if p == nil {
-			projections[tool] = nil
-			continue
-		}
-		if err := ValidateProjection(p); err != nil {
-			return nil, fmt.Errorf("projection %s: %w", tool, err)
+		if err != nil {
+			return nil, &SourceError{
+				Err:  fmt.Errorf("projection %s: %w", tool, err),
+				Rule: tool,
+				Line: keyLine(node, tool),
+			}
 		}
 		projections[tool] = p
 	}
@@ -222,30 +278,16 @@ func (sc ServerConfig) MarshalYAML() (any, error) {
 func decodeServerFile(path, name string, data []byte) (*ServerConfig, error) {
 	var s ServerConfig
 	if err := yaml.Unmarshal(data, &s); err != nil {
-		return nil, parseFailure(path, err)
+		return nil, fmt.Errorf("%s: %w", path, plainYAMLError(err, data))
+	}
+	if err := refuseUnusedSettings(data, &serverFile{}); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	s.Name = name
-	if s.ProjectionsErr != nil {
-		s.ProjectionsErr = &SourceError{
-			Path:       path,
-			ServerName: name,
-			Err:        parseFailure(path, s.ProjectionsErr.Err),
-		}
+	if se := s.ProjectionsErr; se != nil {
+		se.Path, se.ServerName, se.Err = path, name, fmt.Errorf("%s: %w", path, se.Err)
 	}
 	return &s, nil
-}
-
-// yaml's errors repeat the offending value or anchor name, which can be a header's token.
-var quotedInYAMLError = regexp.MustCompile("(?s) `.*?`( into | as a )|(anchor) '[^']*'")
-
-// yaml takes a value that starts with ! for a tag, so an unknown tag can be a token too.
-var tagInYAMLError = regexp.MustCompile(
-	`(?s)cannot unmarshal(?:( !!(?:str|int|float|bool|null|seq|map|timestamp|binary|merge))| !.*?) into `,
-)
-
-func parseFailure(path string, err error) error {
-	text := quotedInYAMLError.ReplaceAllString(err.Error(), "$1$2")
-	return fmt.Errorf("parse %s: %s", path, tagInYAMLError.ReplaceAllString(text, "cannot unmarshal$1 into "))
 }
 
 // ReadUnexpandedServer reads a server file as written, before ${VAR} expansion.

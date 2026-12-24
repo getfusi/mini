@@ -4,11 +4,11 @@ import "sync"
 
 type pendingMap struct {
 	mu sync.Mutex
-	m  map[any]chan *Response
+	m  map[int64]chan *Response
 }
 
 func newPendingMap() pendingMap {
-	return pendingMap{m: make(map[any]chan *Response)}
+	return pendingMap{m: make(map[int64]chan *Response)}
 }
 
 func (p *pendingMap) register(id int64) chan *Response {
@@ -27,8 +27,7 @@ func (p *pendingMap) remove(id int64) bool {
 	return ok
 }
 
-func (p *pendingMap) deliver(rawID any, resp *Response) {
-	id := normalizeID(rawID)
+func (p *pendingMap) deliver(id int64, resp *Response) {
 	p.mu.Lock()
 	ch, ok := p.m[id]
 	if ok {

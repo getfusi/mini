@@ -22,6 +22,8 @@ type DialParams struct {
 	Clock            clock.Clock
 	ConfigDir        string
 	ProviderRegistry *provider.Registry
+	LongLived        bool
+	Dir              string
 }
 
 func Dial(ctx context.Context, p DialParams) (transport.Connection, error) {
@@ -41,11 +43,13 @@ func Dial(ctx context.Context, p DialParams) (transport.Connection, error) {
 	return transport.NewStdioConnection(
 		ctx,
 		transport.StdioCommand{
-			Command: p.Server.Command,
-			Args:    p.Server.Args,
-			Env:     p.Server.Env,
-			Logger:  p.Logger,
-			Clock:   p.Clock,
+			Command:   p.Server.Command,
+			Args:      p.Server.Args,
+			Env:       p.Server.Env,
+			Dir:       p.Dir,
+			Logger:    p.Logger,
+			Clock:     p.Clock,
+			LongLived: p.LongLived,
 		},
 	)
 }

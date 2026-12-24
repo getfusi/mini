@@ -61,6 +61,9 @@ func TestMissingTool_aConfiguredServerThatIsNotConnectedSaysWhy(t *testing.T) {
 				return settledStartup(t, httpServer("svc", needsLogin.URL))
 			},
 		},
+		{name: "needs a token", want: "server_needs_token", start: func(t *testing.T) startupRetry {
+			return settledStartup(t, gitHubWithoutToken("svc"))
+		}},
 		{name: "environment variables unset", want: "server_needs_env", start: func(t *testing.T) startupRetry {
 			return settledStartup(t, config.ServerConfig{
 				Name: "svc", Transport: "http", URL: needsLogin.URL,

@@ -7,11 +7,18 @@ import (
 	"fmt"
 	"io/fs"
 	"strings"
+	"time"
 
+	"github.com/getfusi/mini/internal/clock"
 	"github.com/getfusi/mini/internal/jq"
 	"github.com/getfusi/mini/internal/projection"
 	"github.com/getfusi/mini/internal/response"
 	"github.com/getfusi/mini/internal/toolresult"
+)
+
+const (
+	readFilterTimeout = 5 * time.Second
+	maxRunningFilters = 4
 )
 
 func (s *Server) handleRead(ctx context.Context, raw json.RawMessage) (any, error) {
@@ -26,11 +33,72 @@ func (s *Server) handleRead(ctx context.Context, raw json.RawMessage) (any, erro
 	if filter == "" {
 		return s.capStoredResponse(key, b)
 	}
-	out, err := jq.Eval(ctx, b, filter)
-	if err != nil {
+	return s.filterStoredResponse(ctx, b, filter)
+}
+
+func (s *Server) filterStoredResponse(ctx context.Context, stored []byte, filter string) (any, error) {
+	filterCtx, cancel := clock.WithTimeout(ctx, s.clock, readFilterTimeout)
+	defer cancel()
+	out, err := s.readFilters.run(filterCtx, stored, filter)
+	if err == nil {
+		return out, nil
+	}
+	if timedOut := filterCtx.Err() != nil && ctx.Err() == nil; !timedOut {
 		return nil, fmt.Errorf("%w: read filter: %w", errInvalidParams, err)
 	}
-	return out, nil
+	if errors.Is(err, errFiltersBusy) {
+		return nil, fmt.Errorf("%w: read: %w", errInvalidParams, err)
+	}
+	return nil, fmt.Errorf(
+		"%w: read filter took longer than %v; use a simpler filter or a slice, such as .items[0] or .body[0:100000]",
+		errInvalidParams, readFilterTimeout,
+	)
+}
+
+var errFiltersBusy = errors.New("other filters are still running; try again shortly")
+
+type filterRunner struct {
+	slots chan struct{}
+	eval  func(ctx context.Context, data []byte, filter string) (string, error)
+}
+
+func newFilterRunner() *filterRunner {
+	return &filterRunner{slots: make(chan struct{}, maxRunningFilters), eval: jq.Eval}
+}
+
+// run returns when ctx ends even if the filter goes on; the filter keeps its slot until it really stops.
+func (r *filterRunner) run(ctx context.Context, data []byte, filter string) (string, error) {
+	select {
+	case r.slots <- struct{}{}:
+	case <-ctx.Done():
+		return "", errFiltersBusy
+	}
+	done := make(chan filterResult, 1)
+	go func() {
+		defer func() { <-r.slots }()
+		done <- r.evalRecovered(ctx, data, filter)
+	}()
+	select {
+	case <-ctx.Done():
+		return "", ctx.Err()
+	case result := <-done:
+		return result.out, result.err
+	}
+}
+
+type filterResult struct {
+	out string
+	err error
+}
+
+func (r *filterRunner) evalRecovered(ctx context.Context, data []byte, filter string) (result filterResult) {
+	defer func() {
+		if p := recover(); p != nil {
+			result = filterResult{err: fmt.Errorf("the filter crashed: %v", p)}
+		}
+	}()
+	out, err := r.eval(ctx, data, filter)
+	return filterResult{out: out, err: err}
 }
 
 func (s *Server) readStoredResponse(key string) ([]byte, error) {

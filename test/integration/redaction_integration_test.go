@@ -287,17 +287,51 @@ func TestIntegrationRedaction_tokenRefreshFailure_showsNoCredentials(t *testing.
 
 func TestIntegrationRedaction_malformedServerFile_showsNoCredentials(t *testing.T) {
 	t.Parallel()
+	for name, tc := range map[string]struct{ settings, wantError string }{
+		"an unquoted * starts an alias, and yaml's error repeats its whole name": {
+			"headers:\n  Authorization: *" + credentialSentinel + "\n", "put quotes around a value that starts with a symbol",
+		},
+		"a missing space makes the token part of a setting's name": {
+			"auth: {type: bearer, token:" + credentialSentinel + "}\n", "unknown setting on line 2",
+		},
+		"a missing space makes the token part of a header's name": {
+			"headers: {Authorization:Bearer " + credentialSentinel + "}\n", "invalid header name on line 2",
+		},
+		"a whole header typed as auth.header": {
+			"auth: {type: apikey, header: 'Authorization: " + credentialSentinel + "', token: x}\n",
+			"auth.header must be only a header's name",
+		},
+		"a missing space makes the token part of a key that is there twice": {
+			strings.Repeat("? headers:"+credentialSentinel+"\n", 2), "line 3 repeats a setting from line 2",
+		},
+		"a missing space makes the token part of a permission's tool name": {
+			"permissions: {tools: {get_item:" + credentialSentinel + "}}\n", "each line under tools must be",
+		},
+		"a token typed as a timeout": {
+			"tool_timeout: " + credentialSentinel + "\n", "use a number and a unit",
+		},
+		"a missing space makes the token part of a projection option": {
+			"projections: {get_item: {exclude:" + credentialSentinel + "}}\n", "unknown projection option on line 2",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			checkBrokenServerFileShowsNoCredentials(t, tc.settings, tc.wantError)
+		})
+	}
+}
+
+func checkBrokenServerFileShowsNoCredentials(t *testing.T, settings, wantError string) {
+	t.Helper()
 	srv := mcptest.NewHTTP(t, mcptest.Upstream{Tools: []mcptest.Tool{{Name: "get_item"}}})
 	out := redactionDaemon(t, config.ServerConfig{URL: srv.URL + "/mcp"})
 	waitForDaemonServersConnected(t, out.cfg)
 	agent := connect(t, out.cfg)
 	page := openSvcConfigPage(t, out.cfg)
 
-	// An unquoted * starts an alias, and yaml's error repeats its whole name.
-	testutil.WriteFile(t, config.ServerPath(out.cfg, "svc"),
-		"url: "+srv.URL+"/mcp\nheaders:\n  Authorization: *"+credentialSentinel+"\n")
+	testutil.WriteFile(t, config.ServerPath(out.cfg, "svc"), "url: "+srv.URL+"/mcp\n"+settings)
 	waitFor(t, "the daemon to log the broken file", func() bool {
-		return strings.Contains(out.daemonOut.String(), "unknown anchor")
+		return strings.Contains(out.daemonOut.String(), wantError)
 	})
 	for _, action := range []string{"get_config", "update_config", "reload", "status"} {
 		args := map[string]any{"action": action}
@@ -311,17 +345,21 @@ func TestIntegrationRedaction_malformedServerFile_showsNoCredentials(t *testing.
 			"name": "config", "arguments": args,
 		})))
 	}
-	var applied json.RawMessage
+	var applied, shown json.RawMessage
 	page.do(pageRequest{
 		method: http.MethodPost, path: "/api/apply",
 		body: `{"tools":{"get_item":"disabled"},"loaded":{"new_tools":"enabled","tools":{}}}`,
 	}, &applied)
+	page.do(pageRequest{method: http.MethodGet, path: "/api/server"}, &shown)
 	out.add("config page Apply", string(applied))
+	out.add("config page", string(shown))
 	out.cli("status")
 	out.cli("ls", "svc")
+	out.cli("test")
+	out.cli("call", "svc", "get_item", "{}")
 
-	if !strings.Contains(string(applied), "unknown anchor") {
-		t.Fatalf("Apply = %s, want it to say the file doesn't parse", applied)
+	if !strings.Contains(string(shown), wantError) {
+		t.Fatalf("config page = %s, want it to say %q", shown, wantError)
 	}
 	out.assertNoCredentials()
 }

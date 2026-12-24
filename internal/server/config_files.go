@@ -1,6 +1,7 @@
 package server
 
 import (
+	"maps"
 	"os"
 	"reflect"
 	"slices"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/getfusi/mini/internal/auth"
 	"github.com/getfusi/mini/internal/config"
+	"github.com/getfusi/mini/internal/transport"
 )
 
 func (s *Server) loginSavedAt(name string) time.Time {
@@ -24,27 +26,39 @@ func (s *Server) applyServerFiles() {
 	s.applyEachServerFile() //nolint:errcheck // a listing error must never remove servers; the next tick tries again
 }
 
-func (s *Server) applyEachServerFile() error {
+func (s *Server) applyEachServerFile() (busy []string, _ error) {
 	names, err := s.namesToApply()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for _, name := range names {
-		s.applyServerFile(name)
+		if !s.applyServerFile(name) {
+			busy = append(busy, name)
+		}
 	}
-	return nil
+	return busy, nil
 }
 
 func (s *Server) reloadServerFiles() (any, error) {
-	if err := s.applyEachServerFile(); err != nil {
+	busy, err := s.applyEachServerFile()
+	if err != nil {
 		return nil, err
 	}
 	servers, err := config.LoadServers(s.configDir)
 	if err != nil {
 		return nil, err
 	}
-	return buildReloadResult(servers, projectionCounts(loadedProjections(servers.Loaded))), nil
+	loaded := projectionCounts(loadedProjections(servers.Loaded))
+	maps.DeleteFunc(loaded, func(name string, _ int) bool { return slices.Contains(busy, name) })
+	result := buildReloadResult(servers, loaded)
+	if len(busy) > 0 {
+		result["ok"], result["not_reloaded"], result["message"] = false, busy, busyServersMessage
+	}
+	return result, nil
 }
+
+const busyServersMessage = "the servers in not_reloaded are busy, for example starting a login; " +
+	"their files apply on their own within seconds once they're free"
 
 func buildReloadResult(servers config.Servers, fresh map[string]int) map[string]any {
 	result := map[string]any{
@@ -52,18 +66,18 @@ func buildReloadResult(servers config.Servers, fresh map[string]int) map[string]
 		"loaded": fresh,
 	}
 	if servers.HasProblems() {
-		result["source_errors"] = sourceErrorPaths(servers.Problems())
+		result["source_errors"] = sourceErrorTexts(servers.Problems())
 	}
 	return result
 }
 
-func sourceErrorPaths(errors []config.SourceError) []string {
-	paths := make([]string, len(errors))
-	for i, se := range errors {
-		paths[i] = se.Path
+func sourceErrorTexts(problems []config.SourceError) []string {
+	texts := make([]string, len(problems))
+	for i, se := range problems {
+		texts[i] = transport.RedactedError(se.Err).Error()
 	}
-	slices.Sort(paths)
-	return paths
+	slices.Sort(texts)
+	return texts
 }
 
 func loadedProjections(servers []config.ServerConfig) map[string]map[string]*config.ProjectionConfig {
@@ -94,13 +108,14 @@ func (s *Server) namesToApply() ([]string, error) {
 	return slices.Compact(names), nil
 }
 
-func (s *Server) applyServerFile(name string) {
+func (s *Server) applyServerFile(name string) (applied bool) {
 	unlock, ok := s.serverLocks.tryLock(name)
 	if !ok {
-		return
+		return false
 	}
 	defer unlock()
 	s.reconcileLocked(name)
+	return true
 }
 
 func (s *Server) reconcileLocked(name string) {

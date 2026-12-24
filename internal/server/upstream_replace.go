@@ -41,7 +41,7 @@ func (s *Server) replaceConnected(u *upstreamServer, c connected) error {
 }
 
 func (s *Server) openAndReplace(ctx context.Context, u *upstreamServer) error {
-	conn, tools, err := u.open(ctx)
+	conn, tools, err := u.openMainProcess(ctx, u.cfg)
 	if err != nil {
 		u.cancel()
 		return err
@@ -85,8 +85,13 @@ func (s *Server) swapIn(name string, next *upstreamServer, reason retireReason) 
 	}
 	// Retiring with nothing to replace would forget the provider a synchronous Open just attached to
 	// next's connection, which then refuses to authorize.
-	if prev != nil || next == nil {
-		s.retire(name, prev, reason)
+	if prev != nil {
+		s.retire(prev.cfg.Name, prev, reason)
+		if prev.cfg.Name != name {
+			s.projections.forget(prev.cfg.Name)
+		}
+	} else if next == nil {
+		s.retire(name, nil, reason)
 	}
 	s.startupChanged.signal()
 	if next != nil {
@@ -112,6 +117,7 @@ func (s *Server) retire(name string, u *upstreamServer, reason retireReason) {
 	s.reg.RemoveServer(name)
 	if u != nil {
 		s.sessions.closeServerConnections(u)
+		s.sessionsByFolder.closeServerConnections(u)
 	}
 	if reason == retireRemoved {
 		s.projections.forget(name)

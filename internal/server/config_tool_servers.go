@@ -70,9 +70,22 @@ func (s *Server) saveAndConnect(ctx context.Context, sc config.ServerConfig) err
 	}
 	if err := s.connectSaved(ctx, sc.Name); err != nil {
 		s.providerRegistry.Forget(sc.Name)
-		return errors.Join(err, s.rollBackAdd(sc.Name))
+		return errors.Join(explainFailedAdd(sc, err), s.rollBackAdd(sc.Name))
 	}
 	return nil
+}
+
+func explainFailedAdd(sc config.ServerConfig, err error) error {
+	var needsToken *ops.NeedsTokenError
+	if !errors.As(err, &needsToken) {
+		return err
+	}
+	// Keep the URL last, because redaction takes any text touching it as part of it.
+	return fmt.Errorf(
+		"add_server: %s needs a token, which mini never takes from an agent, so it wasn't added. "+
+			"Never ask for the token in chat. Ask the user to run this, which says where the token goes: "+
+			"mini add %s --url %s",
+		sc.Name, sc.Name, transport.DisplayURL(sc.URL))
 }
 
 func (s *Server) refuseConfiguredName(name string) error {

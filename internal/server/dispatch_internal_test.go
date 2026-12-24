@@ -6,11 +6,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
+	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/getfusi/mini/internal/clock"
 	"github.com/getfusi/mini/internal/config"
@@ -38,7 +42,7 @@ func newPerSessionDispatch(t *testing.T, conn *transport.FakeConnection) (*Serve
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
 	t.Cleanup(srv.Close)
-	return srv, dispatchParams{Upstream: upstream, Tool: "test", Session: session}
+	return srv, dispatchParams{Upstream: upstream, Tool: "test", connOwner: session}
 }
 
 func TestCallPerSession_UnsupportedArgumentsFailBeforeUpstreamCall(t *testing.T) {
@@ -51,10 +55,10 @@ func TestCallPerSession_UnsupportedArgumentsFailBeforeUpstreamCall(t *testing.T)
 	srv, call := newPerSessionDispatch(t, conn)
 	call.Args = map[string]any{"unsupported": make(chan int)}
 
-	_, err := srv.callPerSession(t.Context(), call)
+	_, err := srv.callOwned(t.Context(), call)
 	var unsupported *json.UnsupportedTypeError
 	if !errors.As(err, &unsupported) {
-		t.Fatalf("callPerSession error = %v, want json.UnsupportedTypeError", err)
+		t.Fatalf("callOwned error = %v, want json.UnsupportedTypeError", err)
 	}
 	if string(conn.LastParams) != `{"sentinel":true}` {
 		t.Fatalf("upstream Call params = %s, want unchanged sentinel because Call was not invoked", conn.LastParams)
@@ -66,12 +70,12 @@ func TestCallPerSession_toolErrorResultReturnsRawWithToolError(t *testing.T) {
 	conn := &transport.FakeConnection{Responses: map[string]json.RawMessage{"tools/call": result}}
 	srv, call := newPerSessionDispatch(t, conn)
 
-	raw, err := srv.callPerSession(t.Context(), call)
+	raw, err := srv.callOwned(t.Context(), call)
 	if !errors.Is(err, invoke.ErrToolReturnedError) {
-		t.Fatalf("callPerSession error = %v, want ErrToolReturnedError", err)
+		t.Fatalf("callOwned error = %v, want ErrToolReturnedError", err)
 	}
 	if string(raw) != string(result) {
-		t.Fatalf("callPerSession raw = %s, want the upstream result unchanged", raw)
+		t.Fatalf("callOwned raw = %s, want the upstream result unchanged", raw)
 	}
 }
 
@@ -84,9 +88,9 @@ func TestCallPerSession_forwardsRetryFieldsAndReturnsTheInputRequest(t *testing.
 		RequestState:   json.RawMessage(`"s0"`),
 	}
 
-	raw, err := srv.callPerSession(t.Context(), call)
+	raw, err := srv.callOwned(t.Context(), call)
 	if !errors.Is(err, invoke.ErrInputRequired) || string(raw) != string(result) {
-		t.Fatalf("callPerSession = %s, %v; want the upstream input request and ErrInputRequired", raw, err)
+		t.Fatalf("callOwned = %s, %v; want the upstream input request and ErrInputRequired", raw, err)
 	}
 	want := `{"name":"test","arguments":null,"inputResponses":{"r1":{}},"requestState":"s0"}`
 	if string(conn.LastParams) != want {
@@ -109,7 +113,7 @@ func TestDispatchPerSession_CapabilityErrorPreservesConnectionForNextCall(t *tes
 	if raw, err := srv.callBySessionMode(t.Context(), call); !errors.Is(err, upstreamErr) || len(raw) != 0 {
 		t.Fatalf("first call = %s, %#v; want the original capability error and no result", raw, err)
 	}
-	if call.Session.Conn(call.Upstream) != conn || conn.Closed {
+	if call.connOwner.Conn(call.Upstream) != conn || conn.Closed {
 		t.Fatal("capability error evicted or closed the per-session connection")
 	}
 
@@ -118,7 +122,7 @@ func TestDispatchPerSession_CapabilityErrorPreservesConnectionForNextCall(t *tes
 	if err != nil || string(raw) != string(result) {
 		t.Fatalf("follow-up call = %s, %v; want successful result on the retained connection", raw, err)
 	}
-	if call.Session.Conn(call.Upstream) != conn || conn.Closed {
+	if call.connOwner.Conn(call.Upstream) != conn || conn.Closed {
 		t.Fatal("follow-up call did not retain the same usable connection")
 	}
 }
@@ -131,15 +135,15 @@ func TestCallPerSession_aCallWaitingForAnotherCallsDial_returnsWhenCancelled(t *
 		defer close(release)
 		upstream := upstreamNamed("svc")
 		upstream.clock = clock.NewFake()
-		upstream.open = func(context.Context) (transport.Connection, transport.ToolList, error) {
+		upstream.open = func(context.Context, config.ServerConfig, string) (transport.Connection, transport.ToolList, error) {
 			<-release
 			return nil, transport.ToolList{}, errors.New("dial failed")
 		}
 		srv := &Server{logger: discardLogger()}
-		call := dispatchParams{Upstream: upstream, Tool: "test", Session: session}
+		call := dispatchParams{Upstream: upstream, Tool: "test", connOwner: session}
 		callWith := func(ctx context.Context) func() error {
 			return func() error {
-				_, err := srv.callPerSession(ctx, call)
+				_, err := srv.callOwned(ctx, call)
 				return err
 			}
 		}
@@ -168,12 +172,12 @@ func TestCallPerSession_aCallToAReplacement_doesNotUseTheReplacedServersConnecti
 	srv, call := newPerSessionDispatch(t, oldConn)
 	replacementConn := &transport.FakeConnection{Responses: map[string]json.RawMessage{"tools/call": pingOKResult}}
 	replacement := &upstreamServer{cfg: call.Upstream.cfg, clock: call.Upstream.clock}
-	replacement.open = func(context.Context) (transport.Connection, transport.ToolList, error) {
+	replacement.open = func(context.Context, config.ServerConfig, string) (transport.Connection, transport.ToolList, error) {
 		return replacementConn, transport.ToolList{}, nil
 	}
 	call.Upstream = replacement
 
-	if _, err := srv.callPerSession(t.Context(), call); err != nil {
+	if _, err := srv.callOwned(t.Context(), call); err != nil {
 		t.Fatalf("call to the replacement: %v", err)
 	}
 	if oldConn.LastParams != nil {
@@ -193,15 +197,15 @@ func TestCallPerSession_concurrentFirstCalls_dialOnce(t *testing.T) {
 		var dials atomic.Int32
 		upstream := upstreamNamed("svc")
 		upstream.clock = clock.NewFake()
-		upstream.open = func(context.Context) (transport.Connection, transport.ToolList, error) {
+		upstream.open = func(context.Context, config.ServerConfig, string) (transport.Connection, transport.ToolList, error) {
 			dials.Add(1)
 			<-release
 			return conn, transport.ToolList{}, nil
 		}
 		srv := &Server{logger: discardLogger()}
-		call := dispatchParams{Upstream: upstream, Tool: "test", Session: session}
+		call := dispatchParams{Upstream: upstream, Tool: "test", connOwner: session}
 		callOnce := func() error {
-			_, err := srv.callPerSession(context.Background(), call)
+			_, err := srv.callOwned(context.Background(), call)
 			return err
 		}
 
@@ -222,13 +226,13 @@ func TestCallPerSession_aConnectionError_closesAndForgetsTheSessionsConnection(t
 	conn := &transport.FakeConnection{Err: &transport.ConnectionError{Err: errors.New("connection reset")}}
 	srv, call := newPerSessionDispatch(t, conn)
 
-	if _, err := srv.callPerSession(t.Context(), call); !transport.IsConnectionError(err) {
+	if _, err := srv.callOwned(t.Context(), call); !transport.IsConnectionError(err) {
 		t.Fatalf("call error = %v, want the upstream's connection error", err)
 	}
 	if !conn.Closed {
 		t.Error("the failed connection was left open")
 	}
-	if call.Session.Conn(call.Upstream) != nil {
+	if call.connOwner.Conn(call.Upstream) != nil {
 		t.Error("the session kept the failed connection, want the next call to dial a new one")
 	}
 }
@@ -237,7 +241,7 @@ func TestCallPerSession_whileTheSharedConnectionIsDown_stillDialsItsOwn(t *testi
 	sessionConn := &transport.FakeConnection{Responses: map[string]json.RawMessage{"tools/call": pingOKResult}}
 	upstream := upstreamNamed("svc")
 	upstream.clock = clock.NewFake()
-	upstream.open = func(context.Context) (transport.Connection, transport.ToolList, error) {
+	upstream.open = func(context.Context, config.ServerConfig, string) (transport.Connection, transport.ToolList, error) {
 		return sessionConn, transport.ToolList{}, nil
 	}
 	session := newSession(clock.NewFake())
@@ -247,11 +251,118 @@ func TestCallPerSession_whileTheSharedConnectionIsDown_stillDialsItsOwn(t *testi
 		t.Fatal("setup: want a running server with no shared connection")
 	}
 
-	_, err := srv.callPerSession(t.Context(), dispatchParams{Upstream: upstream, Tool: "test", Session: session})
+	_, err := srv.callOwned(t.Context(), dispatchParams{Upstream: upstream, Tool: "test", connOwner: session})
 	if err != nil {
 		t.Fatalf("call = %v, want the session to dial its own connection", err)
 	}
 	if sessionConn.LastParams == nil {
 		t.Error("the session's own connection did not get the call")
 	}
+}
+
+func TestDispatch_aFoldersCopyThatExitsWhileTheMainProcessRuns_suggestsSharedMode(t *testing.T) {
+	exited := fmt.Errorf("upstream exited: %w", &transport.ConnectionError{Err: errors.New("connection closed")})
+	exits := func(context.Context) error { return exited }
+	perSession := config.ServerConfig{Name: "svc", Command: "svc", SessionMode: config.SessionModePerSession}
+	const hint = "if svc can only run one copy at a time, set session_mode: shared in "
+	for name, tc := range map[string]struct {
+		sc       config.ServerConfig
+		upstream func(*upstreamServer)
+		fail     func(context.Context) error
+		want     bool
+	}{
+		"the copy exits":              {fail: exits, want: true},
+		"no main process":             {fail: exits, upstream: func(u *upstreamServer) { u.conn = nil }},
+		"main process reconnecting":   {fail: exits, upstream: func(u *upstreamServer) { u.openLoopRunning = true }},
+		"main process can't be used":  {fail: exits, upstream: func(u *upstreamServer) { u.ready = false }},
+		"per_session server":          {fail: exits, sc: perSession},
+		"the copy never answers":      {fail: untilCancelled, sc: config.ServerConfig{HandshakeTimeout: "10ms"}},
+		"the copy answers with error": {fail: func(context.Context) error { return errors.New("unsupported version") }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tc.sc.Name, tc.sc.Command = "svc", "svc"
+			srv, server := newInternalTestServer(t), newStartRecorder(tc.sc)
+			if tc.upstream != nil {
+				tc.upstream(server.upstream)
+			}
+			server.upstream.open = func(ctx context.Context, _ config.ServerConfig, _ string) (
+				transport.Connection, transport.ToolList, error,
+			) {
+				return nil, transport.ToolList{}, tc.fail(ctx)
+			}
+
+			_, _, err := srv.dispatchRaw(t.Context(), dispatchParams{
+				Upstream: server.upstream, Tool: "ping", Session: chatIn(srv, "chat", t.TempDir()),
+			})
+
+			if err == nil || strings.Contains(err.Error(), hint+srv.serverFilePath("svc")) != tc.want {
+				t.Errorf("error = %v, want the suggestion: %v", err, tc.want)
+			}
+			if tc.want && !errors.Is(err, exited) {
+				t.Errorf("error = %v, want the original error kept", err)
+			}
+		})
+	}
+}
+
+// A process stopped at the deadline also loses its connection.
+func untilCancelled(ctx context.Context) error {
+	<-ctx.Done()
+	return &transport.ConnectionError{Err: ctx.Err()}
+}
+
+func TestDispatch_aCopyThatNeverRan_doesNotSuggestSharedMode(t *testing.T) {
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+	missingFolder := filepath.Join(t.TempDir(), "missing")
+	for name, tc := range map[string]struct {
+		ctx             context.Context
+		command, folder string
+	}{
+		"missing command": {ctx: t.Context(), command: "mini-test-no-such-command", folder: t.TempDir()},
+		"deleted folder":  {ctx: t.Context(), command: "/bin/sh", folder: missingFolder},
+		"cancelled call":  {ctx: cancelled, command: "/bin/sh", folder: t.TempDir()},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv, server := newInternalTestServer(t), newStartRecorder(command(tc.command))
+			server.upstream.open = srv.openUpstream
+
+			_, _, err := srv.dispatchRaw(tc.ctx, dispatchParams{
+				Upstream: server.upstream, Tool: "ping", Session: chatIn(srv, "chat", tc.folder),
+			})
+
+			if err == nil || strings.Contains(err.Error(), "session_mode") {
+				t.Errorf("error = %v, want the start's own error only", err)
+			}
+		})
+	}
+}
+
+func TestDispatchPerSession_aStartLongerThanToolTimeout_stillRunsTheCall(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		conn := &transport.FakeConnection{Responses: map[string]json.RawMessage{"tools/call": pingOKResult}}
+		upstream := upstreamNamed("svc")
+		upstream.clock = clock.NewFake()
+		upstream.cfg.Command = "svc-mcp"
+		upstream.cfg.SessionMode = config.SessionModePerSession
+		upstream.cfg.ToolTimeout = "1s"
+		upstream.open = func(ctx context.Context, _ config.ServerConfig, _ string) (
+			transport.Connection, transport.ToolList, error,
+		) {
+			select {
+			case <-time.After(2 * time.Second):
+				return conn, transport.ToolList{}, nil
+			case <-ctx.Done():
+				return nil, transport.ToolList{}, ctx.Err()
+			}
+		}
+		session := newSession(clock.NewFake())
+		defer session.Close()
+		srv := &Server{logger: discardLogger(), clock: clock.NewFake()}
+
+		_, _, err := srv.dispatchRaw(t.Context(), dispatchParams{Upstream: upstream, Tool: "test", Session: session})
+		if err != nil {
+			t.Fatalf("call = %v, want it to run once its server has started", err)
+		}
+	})
 }

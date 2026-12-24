@@ -84,7 +84,7 @@ func TestReview_listsEachAddedServerWithWhatItStillNeeds(t *testing.T) {
 		"  canva   ✓ ready\n" +
 		"  sentry  needs a login, run: mini login sentry\n" +
 		"  asana   needs your own OAuth app: follow the comment at the top of ~/.mini/servers/asana.yaml\n" +
-		"  github  needs a token or key: follow the comment at the top of ~/.mini/servers/github.yaml\n" +
+		"  github  needs a token or key: add it to ~/.mini/servers/github.yaml as https://mini.getfusi.com/docs/logins/#tokens-and-api-keys shows\n" +
 		"  linear  checking…"
 	if body := ansi.Strip(s.body(10, false)); body != want {
 		t.Errorf("body:\n%s\nwant:\n%s", body, want)
@@ -157,9 +157,9 @@ func TestReview_aLongStepWrapsUnderItsColumn(t *testing.T) {
 		joined += strings.TrimSpace(line)
 	}
 	if len(lines) < 3 || !strings.HasPrefix(lines[2], "          ") ||
-		!strings.HasSuffix(joined, "~/.mini/servers/github.yaml") {
+		!strings.Contains(joined, "~/.mini/servers/github.yaml") {
 		t.Errorf(
-			"body at 40 columns:\n%s\nwant the step wrapped under its column, ending in the full path",
+			"body at 40 columns:\n%s\nwant the step wrapped under its column, with the full path in it",
 			strings.Join(lines, "\n"),
 		)
 	}

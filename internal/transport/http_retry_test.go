@@ -4,6 +4,7 @@ package transport
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -29,11 +30,11 @@ func newRateLimitedServer(t *testing.T, failUntilCall int32, calls *atomic.Int32
 	return srv
 }
 
-func TestRetry_429WithRetryAfter_retriesAndSucceeds(t *testing.T) {
+func TestRetry_toolCallRetriesAfter429(t *testing.T) {
 	var calls atomic.Int32
 	srv := newRateLimitedServer(t, 3, &calls)
 	conn, _ := NewHTTPConnection(HTTPConnectionConfig{URL: srv.URL, Clock: clock.NewFake()})
-	result, err := conn.rpc(t.Context(), "ping", nil)
+	result, err := conn.rpc(t.Context(), "tools/call", []byte(`{"name":"create","arguments":{}}`))
 	if err != nil {
 		t.Fatalf("expected success after retries, got: %v", err)
 	}
@@ -62,7 +63,7 @@ func TestRetry_429_exhaustsMaxRetries(t *testing.T) {
 	}
 }
 
-func TestRetry_503WithRetryAfter_retries(t *testing.T) {
+func TestRetry_toolListingRetriesAfter503(t *testing.T) {
 	var calls atomic.Int32
 	srv := testutil.Serve(t, func(w http.ResponseWriter, r *http.Request) {
 		n := calls.Add(1)
@@ -76,12 +77,33 @@ func TestRetry_503WithRetryAfter_retries(t *testing.T) {
 	})
 
 	conn, _ := NewHTTPConnection(HTTPConnectionConfig{URL: srv.URL, Clock: clock.NewFake()})
-	_, err := conn.rpc(t.Context(), "ping", nil)
+	_, err := conn.rpc(t.Context(), "tools/list", nil)
 	if err != nil {
 		t.Fatalf("expected success after 503 retry, got: %v", err)
 	}
 	if calls.Load() != 2 {
 		t.Errorf("expected 2 calls, got %d", calls.Load())
+	}
+}
+
+func TestRetry_toolCallDoesNotReplayAfter503(t *testing.T) {
+	var calls atomic.Int32
+	srv := newModernServer(t, modernUpstream{
+		Tools: []ToolDefinition{modernTool("create", `{"type":"object"}`)},
+		Handle: func(w http.ResponseWriter, _ *http.Request, _ Request) {
+			calls.Add(1)
+			w.Header().Set("Retry-After", "0")
+			w.WriteHeader(http.StatusServiceUnavailable)
+		},
+	})
+	conn := mustHTTPConn(t, HTTPConnectionConfig{URL: srv.URL})
+	_, err := conn.Call(t.Context(), "tools/call", []byte(`{"name":"create","arguments":{}}`))
+	if got := calls.Load(); got != 1 {
+		t.Errorf("tools/call attempts = %d after a 503, want 1", got)
+	}
+	var failure *HTTPStatusError
+	if !errors.As(err, &failure) || failure.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("tools/call error = %v, want HTTP 503", err)
 	}
 }
 

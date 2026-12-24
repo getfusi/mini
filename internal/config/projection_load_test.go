@@ -181,7 +181,12 @@ func TestLoadProjection_rejectsUnknownOption(t *testing.T) {
 		},
 	)
 	sc, err := config.LoadServer(dir, "gh")
-	if err != nil || sc.ProjectionsErr == nil || !strings.Contains(sc.ProjectionsErr.Err.Error(), `"passthrough"`) {
-		t.Fatalf("LoadServer = %+v, %v; want a projection error naming the passthrough option", sc.ProjectionsErr, err)
+	if err != nil || sc.ProjectionsErr == nil ||
+		!strings.Contains(sc.ProjectionsErr.Err.Error(), "unknown projection option on line") {
+		t.Fatalf(
+			"LoadServer = %+v, %v; want a projection error giving the unknown option's line",
+			sc.ProjectionsErr,
+			err,
+		)
 	}
 }

@@ -2,6 +2,7 @@ package server
 
 import (
 	"log/slog"
+	"slices"
 	"sync"
 
 	"github.com/getfusi/mini/internal/auth/provider"
@@ -24,8 +25,10 @@ type Server struct {
 	stopWaitingOnce  sync.Once
 	projections      *serverProjections
 	store            *response.Store
+	readFilters      *filterRunner
 	projDefaults     *projection.Defaults
 	sessions         *sessionStore
+	sessionsByFolder *sessionStore
 	logger           *slog.Logger
 	clock            clock.Clock
 	daemonAuthToken  string
@@ -59,10 +62,17 @@ func (s *Server) Close() {
 	}
 	// Before closing connections: a token refresh lives as long as the provider registry, not an incarnation.
 	s.providerRegistry.Close()
-	for _, u := range upstreams {
+	s.closeConnections(upstreams)
+	s.store.Close()
+}
+
+func (s *Server) closeConnections(upstreams []*upstreamServer) {
+	var closing sync.WaitGroup
+	closing.Go(s.sessions.closeAll)
+	closing.Go(s.sessionsByFolder.closeAll)
+	inParallel(slices.Values(upstreams), func(u *upstreamServer) {
 		u.closeConn()
 		u.awaitStopped()
-	}
-	s.sessions.closeAll()
-	s.store.Close()
+	})
+	closing.Wait()
 }

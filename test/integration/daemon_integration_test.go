@@ -130,9 +130,15 @@ func daemonForTest(t *testing.T) string {
 
 func startProxyCmd(t *testing.T, cfg string) (io.WriteCloser, *bufio.Scanner) {
 	t.Helper()
+	return startProxyCmdIn(t, cfg, "")
+}
+
+func startProxyCmdIn(t *testing.T, cfg, folder string) (io.WriteCloser, *bufio.Scanner) {
+	t.Helper()
 	args := []string{"--config", cfg, "connect", "--log-level", "error"}
 	stopDaemonsAtCleanup(t, cfg)
 	cmd := exec.Command(miniBin, args...)
+	cmd.Dir = folder
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -156,7 +162,12 @@ func startProxyCmd(t *testing.T, cfg string) (io.WriteCloser, *bufio.Scanner) {
 
 func connect(t *testing.T, cfg string) *mcpClient {
 	t.Helper()
-	stdin, scanner := startProxyCmd(t, cfg)
+	return connectIn(t, cfg, "")
+}
+
+func connectIn(t *testing.T, cfg, folder string) *mcpClient {
+	t.Helper()
+	stdin, scanner := startProxyCmdIn(t, cfg, folder)
 	c := newMCPClient(t, stdin, scanner)
 	c.mustCall("initialize", map[string]any{
 		"protocolVersion": "2024-11-05",

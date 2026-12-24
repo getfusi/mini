@@ -20,7 +20,7 @@ test("touchThrottle sends at most once a minute", () => {
 
 test("callTool stays a cancel when the call is aborted while its reply arrives", async () => {
   const aborted = new DOMException("The operation was aborted.", "AbortError");
-  vi.stubGlobal("fetch", async () => ({ ok: true, status: 200, json: () => Promise.reject(aborted) }));
+  vi.stubGlobal("fetch", async () => ({ ok: true, status: 200, text: () => Promise.reject(aborted) }));
   await assert.rejects(callTool({ tool: "get_note", args: {} }), { name: "AbortError" });
 });
 

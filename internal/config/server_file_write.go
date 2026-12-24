@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -58,6 +57,8 @@ var errSharedSettings = errors.New(
 	"these settings can't be changed on their own, because the file uses a YAML anchor or merge key",
 )
 
+var ErrServerFileInvalid = errors.New("the server file does not load")
+
 // EditServerFile returns the settings as saved, which is current itself when nothing changed. change runs again if the
 // file changes meanwhile, so it must not have side effects.
 func EditServerFile(
@@ -71,7 +72,7 @@ func EditServerFile(
 	_, err = fileio.EditFile(fileio.EditParams{Path: path, Edit: func(data []byte) ([]byte, error) {
 		current, loadErr := parseValidServerFile(path, data)
 		if loadErr != nil {
-			return nil, fmt.Errorf("the server file does not load: %w", loadErr)
+			return nil, fmt.Errorf("%w: %w", ErrServerFileInvalid, loadErr)
 		}
 		c, changeErr := change(current)
 		if changeErr != nil {
@@ -170,12 +171,12 @@ func CommentLines(text string) string {
 
 func parseServerDocument(data []byte) (*yaml.Node, error) {
 	decoder := yaml.NewDecoder(bytes.NewReader(data))
-	var doc, extra yaml.Node
+	var doc yaml.Node
 	if err := decoder.Decode(&doc); err != nil {
 		return nil, err
 	}
-	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
-		return nil, errors.New("the server file holds more than one YAML document")
+	if err := refuseMoreDocuments(decoder); err != nil {
+		return nil, err
 	}
 	if len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {
 		return nil, errors.New("the server file is not a YAML mapping")

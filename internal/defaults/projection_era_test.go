@@ -3,7 +3,6 @@ package defaults_test
 import (
 	"encoding/json"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"testing"
 
@@ -71,9 +70,7 @@ func TestGitHubProjectionsMatchWhatEachProtocolEraReturns(t *testing.T) {
 
 func excludedFromEraFixture(t *testing.T, tool, era string) []string {
 	t.Helper()
-	_, source, _, _ := runtime.Caller(0)
 	path := filepath.Join(
-		filepath.Dir(source),
 		"..",
 		"..",
 		"benchmarks",

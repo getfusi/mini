@@ -8,6 +8,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/getfusi/mini/internal/config"
@@ -91,5 +92,40 @@ func TestInvokeRaw_callerDeadlineIsNotATimeoutOfTheTool(t *testing.T) {
 	})
 	if !errors.Is(err, context.DeadlineExceeded) || strings.Contains(err.Error(), "tool_timeout") {
 		t.Fatalf("InvokeRaw error = %v, want the caller's deadline, not a tool_timeout of 1m", err)
+	}
+}
+
+func TestWithinStartTimeout_aStartThatNeverEndsFailsNamingTheSettingThatLimitedIt(t *testing.T) {
+	for name, tc := range map[string]struct {
+		server config.ServerConfig
+		after  time.Duration
+		want   string
+	}{
+		"handshake_timeout": {
+			server: config.ServerConfig{HandshakeTimeout: "3s", ToolTimeout: "1s"}, after: 3 * time.Second,
+			want: "raise handshake_timeout in",
+		},
+		"tool_timeout when handshake_timeout is off": {
+			server: config.ServerConfig{HandshakeTimeout: "0", ToolTimeout: "7s"}, after: 7 * time.Second,
+			want: "raise tool_timeout in",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				tc.server.Name, tc.server.Command = "svc", "svc-mcp"
+				began := time.Now()
+				err := invoke.WithinStartTimeout(t.Context(), invoke.ToolCall{Server: tc.server, Tool: "op"},
+					func(ctx context.Context) error {
+						<-ctx.Done()
+						return ctx.Err()
+					})
+				if err == nil || !strings.Contains(err.Error(), tc.want) {
+					t.Errorf("error = %v, want one containing %q", err, tc.want)
+				}
+				if waited := time.Since(began); waited != tc.after {
+					t.Errorf("gave up after %v, want %v", waited, tc.after)
+				}
+			})
+		})
 	}
 }

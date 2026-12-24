@@ -1,7 +1,7 @@
 import { test } from "vitest";
 import assert from "node:assert/strict";
 import { errorMessage } from "./error_copy.ts";
-import { serverStatus, signInOutcome, stateLabel } from "./server_status.ts";
+import { serverStatus, signInOutcome, stateLabel, configProblemMessage } from "./server_status.ts";
 import { messageText } from "../testing/message_text.ts";
 
 test("serverStatus says what happened and one next step for each state", () => {
@@ -44,6 +44,11 @@ test("serverStatus says what happened and one next step for each state", () => {
       { state: "needs_login" },
       "needs_login",
       "linear needs you to log in. This page updates once it connects. To log in, run:\n$ mini login linear",
+    ],
+    [
+      { state: "needs_token" },
+      "needs_token",
+      `linear needs a token before it can connect. Create one on its website and add it to ${file}. This page updates once it connects. [See how to add a token](https://mini.getfusi.com/docs/logins/#tokens-and-api-keys)`,
     ],
     [
       { state: "failed", missing_env: ["LINEAR_KEY"], unset_env_remedy: oneRemedy },
@@ -153,13 +158,14 @@ test("serverStatus names the server file in words when the view has no path", ()
 });
 
 test("no state's message carries agent-facing wording", () => {
-  for (const state of ["logging_in", "connecting", "needs_login", "failed", "disabled", "rebooting"]) {
+  for (const state of ["logging_in", "connecting", "needs_login", "needs_token", "failed", "disabled", "rebooting"]) {
     assert.doesNotMatch(messageText(serverStatus({ name: "x", state }).message), /ask the user/i, state);
   }
 });
 
 test("stateLabel reads as words, and an unknown state as failed", () => {
   assert.equal(stateLabel({ name: "linear", state: "needs_login" }), "needs login");
+  assert.equal(stateLabel({ name: "linear", state: "needs_token" }), "needs token");
   assert.equal(stateLabel({ name: "linear", state: "disabled" }), "turned off");
   assert.equal(
     stateLabel({ name: "linear", state: "connecting", command: "npx", command_problem: "not_on_path" }),
@@ -178,6 +184,53 @@ test("A ready server whose login was rejected needs a new login, with the same r
   );
   assert.equal(stateLabel(server), "needs login");
   assert.equal(serverStatus({ ...server, login_revoked: false }).kind, "ready");
+});
+
+test("a mistake in the settings file says what still applies, and that the tools work only when they do", () => {
+  const file = "/home/u/.mini/servers/linear.yaml";
+  const cases = [
+    [
+      { state: "ready", config_file: file, config_problem: { only_trimming_rules: true, rule: "get_item" } },
+      "invalid config",
+      "linear's trimming rules have a mistake, so mini isn't using them. Its tools still work. Fix the `get_item` rule in `linear.yaml`.",
+    ],
+    [
+      {
+        state: "ready",
+        config_file: file,
+        config_problem: { only_trimming_rules: true, rule: "get_item", uses_previous: true },
+      },
+      "invalid config",
+      "linear's trimming rules have a mistake, so mini is still using the previous ones. Its tools still work. Fix the `get_item` rule in `linear.yaml`.",
+    ],
+    [
+      { state: "ready", login_revoked: true, config_file: file, config_problem: { only_trimming_rules: true } },
+      "needs login",
+      "linear's trimming rules have a mistake, so mini isn't using them. Fix them in `linear.yaml`.",
+    ],
+    [
+      { state: "disabled", config_problem: { only_trimming_rules: true, rule: "get_item" } },
+      "turned off",
+      "linear's trimming rules have a mistake, so mini isn't using them. Fix the `get_item` rule in linear's server file.",
+    ],
+    [
+      { state: "ready", config_file: file, config_problem: { uses_previous: true } },
+      "invalid config",
+      "linear's settings file has a mistake, so mini is still using the previous settings. Its tools still work. Fix `linear.yaml`.",
+    ],
+    [
+      { state: "failed", config_file: file, config_problem: { uses_previous: true } },
+      "failed",
+      "linear's settings file has a mistake, so mini is still using the previous settings. Fix `linear.yaml`.",
+    ],
+  ];
+  for (const [fields, label, want] of cases) {
+    const server = { name: "linear", ...fields };
+    assert.deepEqual(
+      [stateLabel(server), messageText(configProblemMessage(server, server.config_problem))],
+      [label, want],
+    );
+  }
 });
 
 test("a connect that fails after the sign-in is a failure, so the page shows the server's notice instead of the greeting", () => {

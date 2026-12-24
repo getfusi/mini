@@ -60,7 +60,7 @@ func (s *Server) runOpenLoop(u *upstreamServer, p openLoopParams) {
 		backoff = nextBackoff(backoff)
 	}
 	for {
-		conn, tools, err := u.open(u.ctx)
+		conn, tools, err := u.openMainProcess(u.ctx, withDownloadTime(u.cfg))
 		if err == nil {
 			s.adoptConn(u, conn, tools)
 			s.notifyIfToolsChanged()
@@ -73,6 +73,16 @@ func (s *Server) runOpenLoop(u *upstreamServer, p openLoopParams) {
 		}
 		backoff = nextBackoff(backoff)
 	}
+}
+
+// npx, uvx and docker run can take a while to download a server on its first start.
+const downloadTimeout = "1m"
+
+func withDownloadTime(sc config.ServerConfig) config.ServerConfig {
+	if !sc.IsHTTPTransport() && sc.HandshakeTimeout == "" {
+		sc.HandshakeTimeout = downloadTimeout
+	}
+	return sc
 }
 
 func (s *Server) endOpenLoop(u *upstreamServer) {
@@ -179,9 +189,10 @@ func (s *Server) recordFailure(u *upstreamServer, failure startupFailure) {
 func (s *Server) openUpstream(
 	ctx context.Context,
 	sc config.ServerConfig,
+	dir string,
 ) (transport.Connection, transport.ToolList, error) {
 	return invoke.Open(ctx, invoke.OpenParams{DialParams: invoke.DialParams{
 		Logger: s.logger, Config: s.cfg, Server: sc, Clock: s.clock,
-		ConfigDir: s.configDir, ProviderRegistry: s.providerRegistry,
+		ConfigDir: s.configDir, ProviderRegistry: s.providerRegistry, LongLived: true, Dir: dir,
 	}})
 }

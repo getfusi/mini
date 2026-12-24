@@ -11,6 +11,12 @@
   "shell_profile_error": "couldn't run zsh",
   "untrusted": true,
   "unreadable": true,
+  "config_problem": {
+    "only_trimming_rules": true,
+    "rule": "list_issues",
+    "detail": "projection list_issues: bad format",
+    "uses_previous": true
+  },
   "permissions": {
     "new_tools": "disabled",
     "tools": {

@@ -27,6 +27,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"syscall"
 )
 
 type fakeOpts struct {
@@ -48,6 +49,7 @@ func parseFlags() (fakeOpts, error) {
 	)
 	callLog := flag.String("call-log", "", "append a JSON line per tool call to this file")
 	listPageSize := flag.Int("list-page-size", 0, "paginate tools/list at this page size (0 = disabled)")
+	flag.Func("lock-file", "refuse to start while another copy holds this file", lockUntilExit)
 	flag.Parse()
 	faults := &FaultRegistry{}
 	tools := newToolRegistry(*callLog)
@@ -62,6 +64,14 @@ func parseFlags() (fakeOpts, error) {
 		controlAddr:  *controlAddr,
 		controlFile:  *controlFile,
 	}, nil
+}
+
+func lockUntilExit(path string) error {
+	fd, err := syscall.Open(path, syscall.O_CREAT|syscall.O_RDWR|syscall.O_CLOEXEC, 0o600)
+	if err != nil {
+		return err
+	}
+	return syscall.Flock(fd, syscall.LOCK_EX|syscall.LOCK_NB)
 }
 
 func loadFixtures(tools *ToolRegistry, fixturesDir string) {

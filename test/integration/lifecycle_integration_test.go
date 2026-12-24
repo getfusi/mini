@@ -172,7 +172,7 @@ func TestIntegrationDaemonSIGTERM_withAStuckConnectAndAReconnectedUpstream_exits
 		t.Fatal(err)
 	}
 
-	waitForExit(t, daemon, daemonDrainBound)
+	waitForExit(t, daemon, daemonStopTimeout)
 	waitUntilFakeExited(t, waitForControlFile(t, stuckControl))
 	waitUntilFakeExited(t, reconnected)
 }
@@ -251,8 +251,6 @@ func TestIntegrationLifecycle_tenServersSimultaneously(t *testing.T) {
 }
 
 const stuckInitialize = `{"method":"initialize","type":"slow_initialize","delay_ms":30000}`
-
-const daemonDrainBound = 10 * time.Second
 
 // Outlasts one 5s config poll, yet ends inside waitUntilFakeExited's 10s.
 const initializeStuckPastOneReloadTick = `{"method":"initialize","type":"slow_initialize","delay_ms":9000}`

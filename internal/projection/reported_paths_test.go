@@ -296,24 +296,24 @@ func TestTruncatedReportKeepsKeysAndIndexesApart(t *testing.T) {
 	}{
 		{
 			name:  "a key spelled [0][0] and a key then an index format alike but stay separate",
-			input: `{"a":{"[0][0]":"long text","[0]":["long text"]}}`,
+			input: `{"a":{"[0][0]":"a text long enough that cutting it pays for the mark","[0]":["a text long enough that cutting it pays for the mark"]}}`,
 			want: []Truncation{
-				{JQPath: ".a[0][0]", Chars: 8},
-				{JQPath: ".a[0][0]", Chars: 8},
+				{JQPath: ".a[0][0]", Chars: 51},
+				{JQPath: ".a[0][0]", Chars: 51},
 			},
 		},
 		{
 			name:  "keys spelled like indexes are not merged into one list entry",
-			input: `{"[0]":"long text","[1]":"long text"}`,
+			input: `{"[0]":"a text long enough that cutting it pays for the mark","[1]":"a text long enough that cutting it pays for the mark"}`,
 			want: []Truncation{
-				{JQPath: ".[0]", Chars: 8},
-				{JQPath: ".[1]", Chars: 8},
+				{JQPath: ".[0]", Chars: 51},
+				{JQPath: ".[1]", Chars: 51},
 			},
 		},
 		{
 			name:  "a real list under a bracket-shaped key still merges",
-			input: `{"[0]":["long text","long text"]}`,
-			want:  []Truncation{{JQPath: ".[0][]", Indexes: []int{0, 1}, Chars: 16}},
+			input: `{"[0]":["a text long enough that cutting it pays for the mark","a text long enough that cutting it pays for the mark"]}`,
+			want:  []Truncation{{JQPath: ".[0][]", Indexes: []int{0, 1}, Chars: 102}},
 		},
 	}
 	for _, tc := range cases {
@@ -331,8 +331,17 @@ func TestTruncatedReportSurvivesOddKeysAtMixedDepths(t *testing.T) {
 	for _, outer := range keys {
 		for _, inner := range keys {
 			input := map[string]any{
-				outer: map[string]any{inner: "long text", "list": []any{"long text", "long text"}},
-				inner: []any{map[string]any{outer: "long text"}, []any{"long text"}},
+				outer: map[string]any{
+					inner: "a text long enough that cutting it pays for the mark",
+					"list": []any{
+						"a text long enough that cutting it pays for the mark",
+						"a text long enough that cutting it pays for the mark",
+					},
+				},
+				inner: []any{
+					map[string]any{outer: "a text long enough that cutting it pays for the mark"},
+					[]any{"a text long enough that cutting it pays for the mark"},
+				},
 			}
 			t.Run(outer+"|"+inner, func(t *testing.T) {
 				Apply(Params{Value: input, Defaults: &Defaults{TextLimit: 1}})

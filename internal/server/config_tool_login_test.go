@@ -67,6 +67,21 @@ func TestLoginAction_noOAuthConfig_returnsError(t *testing.T) {
 	}
 }
 
+func TestLoginAction_aServerThatNeedsATokenTellsTheAgentToAskTheUserToAddIt(t *testing.T) {
+	dir := t.TempDir()
+	configtest.WriteServer(t, dir, gitHubWithoutToken("github"))
+	srv := newServerWithDir(t, dir)
+
+	resp := serve(t, srv, callTool("config", map[string]any{"action": "login", "server": "github"}))
+
+	text := toolResultText(t, resp)
+	for _, want := range []string{"Ask the user to add one to " + config.ServerPath(dir, "github"), "Never ask for the token in chat"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("login action github = %q, want it to say %q", text, want)
+		}
+	}
+}
+
 func TestLoginAction_loadsTheNamedServerWhenAnotherServerFileIsBroken(t *testing.T) {
 	dir := t.TempDir()
 	configtest.WriteServer(t, dir, config.ServerConfig{Name: "plain", Command: "echo hello"})
