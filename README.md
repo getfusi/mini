@@ -3,7 +3,7 @@
 **mini** sits between your agents and their [MCP](https://modelcontextprotocol.io) servers. It lets you:
 
 - remove fields your agents don't need
-- hide tools you don't want agents to call, e.g. writes and deletes
+- turn off tools you don't want agents to call, e.g. writes and deletes
 - cap the length of long fields, e.g. bodies and descriptions
 - call any MCP tool from your terminal: `mini call github get_me`
 
@@ -46,7 +46,7 @@
 
 <sub>An illustration of mini's GitHub settings, not a measurement.</sub>
 
-When mini cuts text, the result says what it cut, and the agent can fetch the rest with mini's `read` tool. Full responses are stored for a while so the agent doesn't have to repeat the request. Small cuts that wouldn't pay for that note aren't made. Excluding a field saves tokens; it doesn't hide data from your agent. To keep a tool's data from your agents, disable the tool.
+When mini cuts a long text, a mark shows where, and the agent can fetch the rest with mini's `read` tool. Full responses are stored for a while so the agent doesn't have to repeat the request. Small cuts that wouldn't pay for that note aren't made. Excluding a field saves tokens, but it doesn't hide data from your agent. To keep a tool's data from your agents, disable the tool, and block mini's `config` tool in your agent's settings so the agent can't turn it back on.
 
 The full docs are on [mini.getfusi.com/docs](https://mini.getfusi.com/docs/), and in [docs/](docs/) here.
 
@@ -120,7 +120,7 @@ mini status
 mini call github list_pull_requests '{"owner":"golang","repo":"go","perPage":5}'
 ```
 
-mini recognizes GitHub's URL and installs its bundled projections. Every tool is visible; your MCP client's approval settings control writes.
+mini recognizes GitHub's URL and installs its bundled projections. Every tool is enabled, and your MCP client's approval settings control writes.
 
 ### Other servers
 
@@ -133,16 +133,17 @@ mini add atlassian --url https://mcp.atlassian.com/v2/mcp
 
 To skip the `mini init` questions, use `mini init --import` (every agent found), `mini init --from cursor` (one agent or config file), or `mini init --add linear,sentry` (catalog servers). These leave logins and agent configs alone and print what's left to do.
 
-mini ships with default projections for popular tools including GitHub, Slack, Linear and Atlassian. You can see all [the bundled settings here](internal/defaults/projections/).
+mini works with any MCP server, and ships with [extra trimming rules](internal/defaults/projections/) for some popular ones, such as GitHub and Notion.
 
 ## See and manage a server's tools
 
 `mini config github` opens GitHub's page in your browser.
 - **What the page shows:** every tool, with its description, the arguments it takes, and whether it's enabled. Tools are grouped into Read only, Makes changes, Destructive and Not labelled, going by the hints the server gives, and a filter narrows a long list.
-- **After a sign-in:** the page says the server is connected, then sums up its tools by kind, with the list folded behind Review. `mini config` shows the list straight away. Either way, each kind starts folded; click its heading to open it.
+- **After a login:** the page says the server is connected, then sums up its tools by kind, with the list folded behind Review. `mini config` shows the list straight away. Either way, each kind starts folded; click its heading to open it.
 - **Turning tools off:** switch a tool to Disabled or back to Enabled, then Apply. mini saves the change to `servers/github.yaml`, and your agents' tool list changes right away, with no reconnect.
-- **Trying a tool:** expand it, fill in its arguments and Run it to see what your agent would get back, and how many tokens mini saved.
-- **When something's wrong:** if the server is still connecting, needs a login, or can't start, the page says so and what to do.
+- **Trying a tool:** expand it, open Try it, fill in the arguments and Run it to see what your agent would get back, and how many tokens mini saved.
+- **Getting help from your agent:** copy the prompt on the page into your agent. It helps you choose which tools to keep and what to trim.
+- **When something's wrong:** if the server is still connecting, needs a login or a token, can't start, or has a mistake in its file, the page says so and what to do.
 
 The page is private to you: it runs on `127.0.0.1` and opens with a one-time link.
 
@@ -181,7 +182,7 @@ auth:
   token: "${GITHUB_TOKEN}"
 projections:
   list_issues:
-    string_limits:
+    text_limits:
       body: 1500     # cap each issue body at 1,500 chars
 ```
 
@@ -201,10 +202,12 @@ mini call -t github list_issues '{"owner":"golang","repo":"go","state":"open","p
 mini call -r github get_file_contents '{"owner":"golang","repo":"go","path":"README.md"}'
 ```
 
+It uses the running mini when there is one. Add `--no-daemon` to connect from your terminal instead.
+
 ## Commands
 
 ```
-mini connect [--standalone]               Connect an agent (stdio MCP)
+mini connect [--no-daemon]                Connect an agent (stdio MCP)
 mini daemon                               Run as a shared background daemon
 mini daemon status                        Check whether the daemon is running
 mini daemon restart                       Restart it with this version and your current environment
@@ -215,7 +218,7 @@ mini add NAME (--url URL | -- CMD [ARGS...])  Add a server
 mini rm NAME                              Remove a server
 mini status                               Server health and tool counts
 mini test [--timeout T]                   CI health check (exits 1 on any failure)
-mini auth NAME                            OAuth2 PKCE flow for a server
+mini login NAME                           Log in to a server in your browser
 mini config SERVER                        Open a server's page to see, disable and try its tools
 mini init [--import | --from AGENT | --add NAMES]  Setup wizard
 mini cleanup                              Delete expired response files

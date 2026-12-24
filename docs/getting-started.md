@@ -48,7 +48,7 @@ Start a new chat in your agent, so it loads mini, and ask for something a server
 
 > List the five most recent pull requests in golang/go.
 
-Your agent sees each server's tools under mini, named like `github__list_pull_requests`. A call that mini trimmed ends with a short `__mini` note that says what it cut. Your agent can ask mini's `read` tool for the rest.
+Your agent sees each server's tools under mini, named like `github__list_pull_requests`. A long text that mini cut ends with a mark, and the result has a short `__mini` note that says what was cut. Your agent can ask mini's `read` tool for the rest.
 
 You can also call a tool from your terminal, without an agent:
 
@@ -63,12 +63,12 @@ mini status
 ```
 
 ```
-NAME    TRANSPORT  STATUS                                                                          TOOLS
-github  http       ok                                                                              41
-linear  http       error: list tools from linear: linear is not logged in; run `mini auth linear`  -
+NAME    TRANSPORT  STATUS                                                   TOOLS
+github  http       ok                                                       41
+linear  http       error: linear is not logged in; run `mini login linear`  -
 ```
 
-Every server should say `ok`. If one doesn't, its error says what to do. See [Troubleshooting](troubleshooting.md) if your agent doesn't show mini's tools.
+Every server should say `ok`. If one doesn't, its error says what to do. A server that runs as a command on your computer, such as one that starts with `npx`, may need up to a minute the first time, while it downloads. See [Troubleshooting](troubleshooting.md) if your agent doesn't show mini's tools.
 
 ## Next
 

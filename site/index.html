@@ -5,11 +5,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>mini: fewer tokens and more control over your AI agents' tools</title>
-<meta name="description" content="Remove fields your agents don't need, hide tools you don't want them to call, cap long fields, and call any MCP tool from your terminal.">
+<meta name="description" content="Remove fields your agents don't need, turn off tools you don't want them to call, cap long fields, and call any MCP tool from your terminal.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://mini.getfusi.com/">
 <meta property="og:title" content="mini: fewer tokens, more control">
-<meta property="og:description" content="Remove fields your agents don't need, hide tools you don't want them to call, cap long fields, and call any MCP tool from your terminal.">
+<meta property="og:description" content="Remove fields your agents don't need, turn off tools you don't want them to call, cap long fields, and call any MCP tool from your terminal.">
 <meta property="og:image" content="https://mini.getfusi.com/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
@@ -30,7 +30,7 @@
         <p>mini sits between your AI agents and their MCP servers. It lets you:</p>
         <ul>
           <li>remove fields your agents don't need</li>
-          <li>hide tools you don't want agents to call, e.g. writes and deletes</li>
+          <li>turn off tools you don't want agents to call, e.g. writes and deletes</li>
           <li>cap the length of long fields, e.g. bodies and descriptions</li>
           <li>call any MCP tool from your terminal: <code>mini call github get_me</code></li>
         </ul>
@@ -56,7 +56,7 @@
       <source media="(prefers-color-scheme: dark)" src="https://static.getfusi.com/blog/announcing-mini/demo-dark.071ab9af.mp4" type="video/mp4">
       <source src="https://static.getfusi.com/blog/announcing-mini/demo.16c135d7.mp4" type="video/mp4">
     </video>
-    <figcaption class="caption">mini in under a minute: <code>mini init</code> brings in your MCP servers, you sign in once, choose which tools your agent gets, and mini connects your agents.</figcaption>
+    <figcaption class="caption">mini in under a minute: <code>mini init</code> brings in your MCP servers, you log in once, choose which tools your agent gets, and mini connects your agents.</figcaption>
   </figure>
 
   <section class="section" aria-labelledby="what">
@@ -100,7 +100,7 @@
       <li><strong>Fewer tokens.</strong> You choose which fields to drop and how long text may run; mini comes with settings to start from. When it cuts text, it says so, and your agent can ask for the rest.</li>
       <li><strong>Your choice of tools.</strong> Disable any tool your agents shouldn't see, or enable it again, for every agent at once.</li>
       <li><strong>One setup for all your agents.</strong> Claude Code, Codex, Cursor and other agents share the same mini and the same logins.</li>
-      <li><strong>Ready for popular tools.</strong> mini comes with trimming settings for GitHub, Slack, Linear and Atlassian, and works with any MCP server.</li>
+      <li><strong>Ready for popular tools.</strong> mini works with any MCP server, and comes with extra trimming settings for some popular ones, such as GitHub and Notion.</li>
       <li><strong>Runs on your computer.</strong> Your data goes straight from your tools to your agent. Nothing passes through us.</li>
     </ul>
   </section>
@@ -147,7 +147,7 @@
     <ol class="steps">
       <li>It finds the tools your agents already use and brings them into mini.</li>
       <li>It offers popular tools you can add, like GitHub, Linear or Slack.</li>
-      <li>It opens your browser to sign in to the tools that need it.</li>
+      <li>It opens your browser to log in to the tools that need it.</li>
       <li>It connects mini to your agents, keeping a backup of each setting it changes.</li>
     </ol>
     <p>Then use your agent as usual. To see a tool's settings, or try it out, run <code>mini config github</code> (or any tool's name).</p>
@@ -157,7 +157,7 @@
     <h2 id="more">Learn more</h2>
     <ul class="links">
       <li><a href="https://github.com/getfusi/mini#readme"><strong>Guide</strong><span>Setup by hand, adding tools, everyday commands</span></a></li>
-      <li><a href="docs/"><strong>Docs</strong><span>Settings, sign-in, how mini trims answers</span></a></li>
+      <li><a href="docs/"><strong>Docs</strong><span>Settings, logins, how mini trims answers</span></a></li>
       <li><a href="https://github.com/getfusi/mini/blob/main/SECURITY.md"><strong>Security</strong><span>What mini protects against, and how to report a problem</span></a></li>
       <li><a href="https://github.com/getfusi/mini/blob/main/CHANGELOG.md"><strong>Changelog</strong><span>What's new in each release</span></a></li>
     </ul>
