@@ -61,7 +61,7 @@ func normalizeCallFile(out string) string {
 
 func TestIntegrationCLICall_throughMiniRunsTheServerInTheCallersFolderAndKeepsIt(t *testing.T) {
 	cfg, folder := shortConfigDir(t), t.TempDir()
-	server := callLoggingServer(t)
+	server := serverLoggingCallsInItsFolder(t)
 	configtest.WriteServer(t, cfg, server)
 	startDaemon(t, cfg)
 	if _, stderr, code := runCLIIn(t, cliFolders{Config: cfg, Working: folder}, "call", "svc", "get_item"); code != 0 {
