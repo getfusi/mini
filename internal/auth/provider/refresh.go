@@ -58,6 +58,16 @@ func (p *tokenProvider) proactiveRefreshLocked() error {
 }
 
 func (p *tokenProvider) refreshLocked(stillNeeded func() bool) error {
+	if err := p.syncWithSavedLoginLocked(); err != nil {
+		return err
+	}
+	if !stillNeeded() {
+		return nil
+	}
+	return p.coordinatedRefreshLocked(stillNeeded)
+}
+
+func (p *tokenProvider) coordinatedRefreshLocked(stillNeeded func() bool) error {
 	refreshCtx, cancel := context.WithTimeout(p.lifetime, refreshTimeout)
 	defer cancel()
 	lock, lockErr := p.lockRefresh(refreshCtx)
@@ -68,8 +78,8 @@ func (p *tokenProvider) refreshLocked(stillNeeded func() bool) error {
 	if err := p.syncWithSavedLoginLocked(); err != nil {
 		return err
 	}
-	// A provider can renew a login and keep its access token, which stillNeeded can't tell from no renewal.
-	renewedWhileWaiting := lockErr == nil && lock.waited && !sameLogin(loginBeforeWait, p.persistedLogin)
+	// OAuth renewals can preserve the access token.
+	renewedWhileWaiting := !sameLogin(loginBeforeWait, p.persistedLogin)
 	if renewedWhileWaiting || !stillNeeded() {
 		return nil
 	}

@@ -5,6 +5,7 @@ package provider_test
 import (
 	"context"
 	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/getfusi/mini/internal/auth/provider"
+	"github.com/getfusi/mini/internal/clock"
 	"github.com/getfusi/mini/internal/testutil"
 	"github.com/getfusi/mini/internal/transport"
 )
@@ -82,6 +84,35 @@ func TestRefreshAuthorization_waiterAdoptsRenewalThatKeptTheAccessToken(t *testi
 	if hits := f.endpoint.Hits.Load(); hits != 1 {
 		t.Errorf("token endpoint received %d requests, want one", hits)
 	}
+}
+
+func TestAuthorization_duringBackoff_servesValidTokenWhileAnotherProcessRefreshes(t *testing.T) {
+	f := newProviderFixture(t, providerSetup{Token: storedToken(clock.NewFake().Now().Add(time.Minute))})
+	f.endpoint.Status.Store(http.StatusServiceUnavailable)
+	if _, err := f.provider.Authorization(t.Context()); err != nil {
+		t.Fatalf("first call (sets backoff): %v", err)
+	}
+	f.endpoint.Status.Store(http.StatusOK)
+	cli, err := newProvider(t, f.params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	received, release := f.endpoint.HoldNextRequest()
+	t.Cleanup(release)
+	refreshing := refreshStoredLogin(t.Context(), cli)
+	testutil.WaitForReceive(t, received, "the other process's refresh")
+
+	served := make(chan refreshResult, 1)
+	go func() {
+		header, err := f.provider.Authorization(t.Context())
+		served <- refreshResult{header, err}
+	}()
+	got := testutil.WaitForReceive(t, served, "a valid token without waiting for the other refresh")
+	if got.err != nil || got.header != "Bearer stored-access" {
+		t.Errorf("Authorization during backoff = %+v, want the still valid token", got)
+	}
+	release()
+	checkRenewed(t, refreshing)
 }
 
 func waitForRefreshLock(t *testing.T, f *providerFixture) {
