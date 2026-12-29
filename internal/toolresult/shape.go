@@ -32,8 +32,8 @@ type Shaped struct {
 
 // Shape trims an upstream tools/call result in place. When it cuts anything, it stores the
 // untrimmed result and adds a notice whose paths read it back, excluded fields included. Cuts that
-// don't pay for their notice aren't made: the result then keeps its exclusions but
-// no string or array cuts and no notice, so it is never larger than the upstream's.
+// don't pay for their notice aren't made: the result then keeps its exclusions but no string
+// or array cuts and no notice, so it is never larger than the upstream's.
 func Shape(p ShapeParams) (Shaped, error) {
 	if trimmed, smaller, err := shapeIfSmaller(p); err != nil || smaller {
 		return trimmed, err

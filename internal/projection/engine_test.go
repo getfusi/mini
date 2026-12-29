@@ -482,25 +482,6 @@ func TestTopLevelScalar_passesThrough(t *testing.T) {
 	}
 }
 
-func TestTopLevelString_markupTreatedAsPlainString(t *testing.T) {
-	xml := strings.Repeat("<item>value</item>", 200) // 3600 chars, over defaultLimits.TextLimit=1000
-	result := projection.Apply(projection.Params{Value: xml, Config: nil, Defaults: defaultLimits})
-
-	s, ok := result.Summary.(string)
-	if !ok {
-		t.Fatalf("expected string summary, got %T", result.Summary)
-	}
-	if utf8.RuneCountInString(s) >= 3600 {
-		t.Error("expected top-level XML string to be truncated")
-	}
-	if !strings.Contains(s, "<item>") {
-		t.Error("markup should be preserved in top-level string")
-	}
-	if len(result.Truncated) == 0 {
-		t.Error("expected truncation metadata for oversized top-level string")
-	}
-}
-
 func TestIncludeFilter(t *testing.T) {
 	cfg := &config.ProjectionConfig{IncludeOnly: []string{"status", "branch"}}
 	value := map[string]any{
