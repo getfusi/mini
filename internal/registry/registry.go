@@ -174,12 +174,11 @@ func (r *Registry) ServerTools(server string) []*ToolEntry {
 	return entries
 }
 
-// AllFull keeps each server's own tool order, and sorts the servers because a list that changes between requests
-// breaks the agent's prompt cache.
 func (r *Registry) AllFull() []*ToolEntry {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	out := make([]*ToolEntry, 0, len(r.tools))
+	// Sort the servers, because a list that changes between requests breaks the agent's prompt cache.
 	for _, server := range slices.Sorted(maps.Keys(r.byServer)) {
 		out = append(out, r.byServer[server]...)
 	}
