@@ -32,8 +32,8 @@ type Shaped struct {
 
 // Shape trims an upstream tools/call result in place. When it cuts anything, it stores the
 // untrimmed result and adds a notice whose paths read it back, excluded fields included. Cuts that
-// don't pay for their notice aren't made: the result then keeps its exclusions and markup stripping
-// but no string or array cuts and no notice, so it is never larger than the upstream's.
+// don't pay for their notice aren't made: the result then keeps its exclusions but
+// no string or array cuts and no notice, so it is never larger than the upstream's.
 func Shape(p ShapeParams) (Shaped, error) {
 	if trimmed, smaller, err := shapeIfSmaller(p); err != nil || smaller {
 		return trimmed, err
@@ -59,19 +59,14 @@ type sizingWriter struct{}
 
 func (sizingWriter) WriteRaw([]byte) (string, error) { return "20060102150405000", nil }
 
-// withoutCuts applies everything in the rule but its text and list limits: exclusions and markup
-// stripping only remove, so the result needs no notice and can't grow.
+// withoutCuts applies everything in the rule but its text and list limits: exclusions only remove, so
+// the result needs no notice and can't grow.
 func withoutCuts(p ShapeParams) (Shaped, error) {
 	var cfg *config.ProjectionConfig
 	if p.Projection != nil {
 		uncut := *p.Projection
 		uncut.TextLimits, uncut.ListLimits = nil, nil
 		cfg = &uncut
-	}
-	defaults := projection.Defaults{}
-	if p.Defaults != nil {
-		defaults = *p.Defaults
-		defaults.TextLimit = 0
 	}
 	unchanged := Shaped{Raw: p.Raw, noticeBlock: -1}
 	doc, ok := parseResultDoc(p.Raw)
@@ -80,7 +75,7 @@ func withoutCuts(p ShapeParams) (Shaped, error) {
 	}
 	units := doc.collectUnits()
 	for i := range units {
-		units[i].project(cfg, &defaults)
+		units[i].project(cfg, &projection.Defaults{})
 	}
 	if !anyChanged(units) {
 		return unchanged, nil
@@ -101,7 +96,7 @@ func shape(p ShapeParams) (Shaped, error) {
 	if err != nil {
 		return Shaped{}, err
 	}
-	if notice == nil && !anyChanged(units) {
+	if notice == nil {
 		return unchanged, nil
 	}
 	return doc.assemble(units, carrier, notice)

@@ -115,16 +115,6 @@ type Config struct {
 	// isn't cut at default_text_limit. 0, or a value at or below default_text_limit, turns it off.
 	DocTextLimit int `yaml:"doc_text_limit"`
 
-	// ContentFields are field names that get HTML/MD stripped automatically
-	// when their value is >= AutoStripThreshold chars.
-	// Defaults to common content fields: body, description, summary, etc.
-	ContentFields []string `yaml:"content_fields,omitempty"`
-
-	// AutoStripThreshold is the min char length for auto-stripping content fields.
-	// 0 means disabled (default). Enable only if your upstreams embed raw HTML
-	// in responses — modern markdown is better left intact for LLMs.
-	AutoStripThreshold int `yaml:"auto_strip_threshold"`
-
 	// ResponseDir overrides where response files are written.
 	// Defaults to ~/.mini/internal/responses/
 	ResponseDir string `yaml:"response_dir"`
@@ -172,19 +162,13 @@ const (
 // Under what Claude Code and Codex keep of one result (docs/internal/large-mcp-responses.md).
 const DefaultDocTextLimit = 25_000
 
-var DefaultContentFields = []string{
-	"body", "description", "text", "readme", "content", "message", "summary", "patch",
-}
-
 func DefaultConfig() *Config {
 	return &Config{
 		DefaultTextLimit:     2000,
 		DocTextLimit:         DefaultDocTextLimit,
-		AutoStripThreshold:   0,
 		ResponseTTL:          "24h",
 		ResponseDiskBudgetMB: 500,
 		LogLevel:             "info",
-		ContentFields:        DefaultContentFields,
 	}
 }
 
@@ -379,7 +363,6 @@ type ProjectionConfig struct {
 	ListLimits  map[string]int `yaml:"list_limits,omitempty"  json:"list_limits,omitempty"`
 	// TextLimits overrides the global DefaultTextLimit per field name.
 	// 0 disables truncation for that field (ignoring the global default).
-	TextLimits  map[string]int `yaml:"text_limits,omitempty" json:"text_limits,omitempty"`
-	StripMarkup bool           `yaml:"strip_markup,omitempty"   json:"strip_markup,omitempty"`
-	Format      ResponseFormat `yaml:"format,omitempty"         json:"format,omitempty"`
+	TextLimits map[string]int `yaml:"text_limits,omitempty" json:"text_limits,omitempty"`
+	Format     ResponseFormat `yaml:"format,omitempty"         json:"format,omitempty"`
 }

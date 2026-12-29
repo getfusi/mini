@@ -8,34 +8,27 @@ import (
 
 // Defaults are the global fallback limits when no projection config exists.
 type Defaults struct {
-	TextLimit          int
-	DocTextLimit       int
-	ContentFields      []string // field names auto-stripped when >= AutoStripThreshold chars
-	AutoStripThreshold int      // 0 = disabled
+	TextLimit    int
+	DocTextLimit int
 }
 
 func DefaultsFrom(cfg *config.Config) *Defaults {
 	return &Defaults{
-		TextLimit:          cfg.DefaultTextLimit,
-		DocTextLimit:       cfg.DocTextLimit,
-		ContentFields:      cfg.ContentFields,
-		AutoStripThreshold: cfg.AutoStripThreshold,
+		TextLimit:    cfg.DefaultTextLimit,
+		DocTextLimit: cfg.DocTextLimit,
 	}
 }
 
 // effectiveConfig is the merged, runtime-ready config derived from ProjectionConfig + Defaults.
 type effectiveConfig struct {
-	includeOnly        []string
-	exclude            [][]config.ExcludeStep
-	listLimits         map[string]int
-	textLimits         map[string]int
-	defaultListLimit   int
-	defaultTextLimit   int
-	docTextLimit       int
-	stripContent       bool
-	contentFieldSet    map[string]bool // precomputed set for O(1) lookup
-	autoStripThreshold int
-	docText            *DocText
+	includeOnly      []string
+	exclude          [][]config.ExcludeStep
+	listLimits       map[string]int
+	textLimits       map[string]int
+	defaultListLimit int
+	defaultTextLimit int
+	docTextLimit     int
+	docText          *DocText
 }
 
 func (c *effectiveConfig) textLimitFor(field string, path []string) int {
@@ -67,18 +60,10 @@ func mergeWithDefaults(cfg *config.ProjectionConfig, d *Defaults) *effectiveConf
 }
 
 func effectiveFromDefaults(d *Defaults) *effectiveConfig {
-	e := &effectiveConfig{
-		defaultTextLimit:   d.TextLimit,
-		docTextLimit:       d.DocTextLimit,
-		autoStripThreshold: d.AutoStripThreshold,
+	return &effectiveConfig{
+		defaultTextLimit: d.TextLimit,
+		docTextLimit:     d.DocTextLimit,
 	}
-	if len(d.ContentFields) > 0 {
-		e.contentFieldSet = make(map[string]bool, len(d.ContentFields))
-		for _, f := range d.ContentFields {
-			e.contentFieldSet[f] = true
-		}
-	}
-	return e
 }
 
 func applyProjectionConfig(e *effectiveConfig, cfg *config.ProjectionConfig) {
@@ -89,9 +74,6 @@ func applyProjectionConfig(e *effectiveConfig, cfg *config.ProjectionConfig) {
 		e.defaultListLimit = v
 	}
 	e.textLimits = cfg.TextLimits
-	if cfg.StripMarkup {
-		e.stripContent = true
-	}
 }
 
 func prepareExclusions(rules []string) [][]config.ExcludeStep {

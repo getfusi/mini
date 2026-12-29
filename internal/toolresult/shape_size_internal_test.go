@@ -79,18 +79,6 @@ func TestShape_aResultIsNeverLargerThanTheUpstreams(t *testing.T) {
 	}
 }
 
-func TestShape_markupStrippingDoesNotDependOnWhetherACutPays(t *testing.T) {
-	raw := json.RawMessage(
-		`{"content":[{"type":"text","text":"{\"desc\":\"<b>bold</b>\",\"title\":\"` + shortBody + `\"}"}]}`,
-	)
-	cfg := &config.ProjectionConfig{StripMarkup: true, TextLimits: map[string]int{"title": 5}}
-	shaped, _ := shapeWithDefaults(t, raw, cfg)
-	want := `{"content":[{"type":"text","text":"{\"desc\":\"bold\",\"title\":\"` + shortBody + `\"}"}]}`
-	if string(shaped.Raw) != want {
-		t.Fatalf("a skipped 95-char cut must not switch stripping off:\n got %s\nwant %s", shaped.Raw, want)
-	}
-}
-
 const deepResultLevels = 9000
 
 var (

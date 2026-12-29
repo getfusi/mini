@@ -102,15 +102,6 @@ func TestDocText_longStringsOutsideListsFollowWhatProjectionKeeps(t *testing.T) 
 			want:  [][]string{{"body"}},
 		},
 		{
-			name: "markup that strips to under the text limit is left out",
-			value: map[string]any{
-				"html": `<p>hi <img src="data:image/png;base64,` + strings.Repeat("A", 500) + `"></p>`,
-				"body": longText,
-			},
-			cfg:  &config.ProjectionConfig{StripMarkup: true},
-			want: [][]string{{"body"}},
-		},
-		{
 			name:  "a string nested past the projection's nesting bound is left out",
 			value: map[string]any{"body": longText, "deep": nestedUnder(130, longText)},
 			want:  [][]string{{"body"}},

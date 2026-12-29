@@ -13,7 +13,7 @@ var trimSensitiveKeywords = []string{
 	"required", "dependentRequired", "dependencies", "minProperties",
 	// the added __mini key
 	"maxProperties",
-	// text limits and markup stripping
+	// text limits
 	"minLength", "pattern", "format",
 	// list limits
 	"minItems", "contains", "minContains",
