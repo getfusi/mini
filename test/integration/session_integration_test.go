@@ -173,6 +173,44 @@ func TestIntegrationSession_aServerRunsOncePerFolder(t *testing.T) {
 	waitForProcesses(t, server, 0)
 }
 
+const controlFileName = "control"
+
+func controlOfServerIn(t *testing.T, folder string) *FakeMCPControl {
+	t.Helper()
+	return &FakeMCPControl{addr: waitForControlFile(t, filepath.Join(folder, controlFileName)), t: t}
+}
+
+func TestIntegrationSession_aServerThatDiesMidCallIsReplacedOnlyInItsFolder(t *testing.T) {
+	t.Parallel()
+	cfg, server := shortConfigDir(t), serverLoggingCallsInItsFolder(t)
+	server.Args = append(server.Args, "--control-file", controlFileName)
+	configtest.WriteServer(t, cfg, server)
+	connectIn(t, cfg, t.TempDir())
+	waitForDaemonServersConnected(t, cfg)
+	folderA, folderB := t.TempDir(), t.TempDir()
+	chatInA, chatInB := connectIn(t, cfg, folderA), connectIn(t, cfg, folderB)
+	chatInA.execResult("svc", "get_item", nil)
+	chatInB.execResult("svc", "get_item", nil)
+	serverInA, serverInB := controlOfServerIn(t, folderA), controlOfServerIn(t, folderB)
+
+	serverInA.SetFault(map[string]any{"method": "tools/call", "type": "connection_drop"})
+	text, isErr := chatInA.execToolAllowingProtocolError("svc", "get_item")
+	if !isErr || !strings.Contains(text, "connection closed") {
+		t.Fatalf("call whose server died = %q (error: %v), want it to fail with connection closed", text, isErr)
+	}
+
+	chatInB.execResult("svc", "get_item", nil)
+	requireCallsServedIn(t, folderB, 2)
+	if now := controlOfServerIn(t, folderB); now.addr != serverInB.addr {
+		t.Error("the other folder's server was restarted, want it left running")
+	}
+	if result := chatInA.execResult("svc", "get_item", nil); result.IsError {
+		t.Errorf("next call after the crash = %+v, want it to work on a new process", result)
+	}
+	requireCallsServedIn(t, folderA, 2)
+	waitForProcesses(t, server, 3)
+}
+
 func TestIntegrationSession_aServerThatRunsOnlyOnceSuggestsSharedModeWhichWorks(t *testing.T) {
 	t.Parallel()
 	cfg := shortConfigDir(t)
