@@ -36,7 +36,7 @@ Fields that clear the bar, once checked against the tool's real values:
 
 Concrete API URLs and label ids do not clear it yet; keep them until agent-flow testing shows they go unused. Never exclude a field the tool lets the caller request by name (for example through a `fields` argument). A null or empty sample does not establish that a field is useless.
 
-Every excluded field that matched is listed in the response's `__mini` notice. When the notice would cost more than the cuts save, mini drops the notice and the string and array cuts, and still removes the excluded fields and strips markup, so a rule never makes a result larger (see [Projection rules](../configuration.md#trimming-rules)). An exclude that only ever saves a few bytes is still worth questioning: it rarely earns its notice.
+Every excluded field that matched is listed in the response's `__mini` notice. When the notice would cost more than the cuts save, mini drops the notice and the string and array cuts, and still removes the excluded fields, so a rule never makes a result larger (see [Projection rules](../configuration.md#trimming-rules)). An exclude that only ever saves a few bytes is still worth questioning: it rarely earns its notice.
 
 ### List vs get vs write operations have different needs
 
@@ -71,15 +71,6 @@ These are starting points, not rules. If a field is important and the limit is c
 
 See [Exclude paths](#exclude-paths) for stepping into array items with `[]`. Keep an array when its items contain useful context; do not remove it just to discard metadata on each item.
 
-### HTML/Markdown stripping
-
-Stripping is opt-in. There are two mechanisms:
-
-- `strip_markup: true` on a `ProjectionConfig` — strips HTML and Markdown from all content fields in that tool's response.
-- `auto_strip_threshold` in the global `~/.mini/config.yaml` — strips content fields globally when their value exceeds the threshold. Disabled by default (0). Enable only if your upstreams consistently embed large blocks of rendered HTML that add no value for agents.
-
-Do not set `auto_strip_threshold` inside a projection YAML — `ProjectionConfig` does not have that field. It belongs in global config only.
-
 ### Response shape matters
 
 Some MCPs return flat arrays for list operations; others (particularly GraphQL-based ones like the GitHub MCP's issue tools) return wrapped objects like `{issues: [], totalCount, pageInfo}`. `include_only` operates at the **top level** of the response. A list like `[number, title, state]` on a `{issues: []}` response would drop the `issues` array entirely.
@@ -113,7 +104,6 @@ When an agent creates a PR, posts a comment, or pushes files, the response typic
 3. Use `include_only` only for list operations, and only when you can name everything an agent needs
 4. Set text limits generously, using the guidance above
 5. For each tool, justify API URL, URL template or node ID exclusions against the workflow and the information retained
-6. Use `strip_markup: true` on a specific tool only if the response embeds raw HTML that adds no value
 
 ### Validating configs
 

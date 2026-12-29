@@ -6,15 +6,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/projection"
 )
 
-var benchDefaults = &projection.Defaults{
-	TextLimit:          1000,
-	ContentFields:      []string{"body"},
-	AutoStripThreshold: 500,
-}
+var benchDefaults = &projection.Defaults{TextLimit: 1000}
 
 func makeBenchPayload(items int, strLen int) map[string]any {
 	arr := make([]any, items)
@@ -45,15 +40,5 @@ func BenchmarkApply(b *testing.B) {
 				projection.Apply(projection.Params{Value: payload, Config: nil, Defaults: benchDefaults})
 			}
 		})
-	}
-}
-
-func BenchmarkApply_stripContent(b *testing.B) {
-	body := strings.Repeat("# Heading\n\nParagraph with **bold** and `code`.\n\n", 50)
-	payload := map[string]any{"body": body, "title": "benchmark"}
-	cfg := &config.ProjectionConfig{StripMarkup: true}
-
-	for i := 0; i < b.N; i++ {
-		projection.Apply(projection.Params{Value: payload, Config: cfg, Defaults: benchDefaults})
 	}
 }

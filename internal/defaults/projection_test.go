@@ -89,11 +89,7 @@ func loadBundledProjection(t *testing.T, tc projectionFixtureCase) *config.Proje
 
 func defaultProjectionDefaults() *projection.Defaults {
 	cfg := config.DefaultConfig()
-	return &projection.Defaults{
-		TextLimit:          cfg.DefaultTextLimit,
-		ContentFields:      cfg.ContentFields,
-		AutoStripThreshold: cfg.AutoStripThreshold,
-	}
+	return &projection.Defaults{TextLimit: cfg.DefaultTextLimit}
 }
 
 func firstObject(t *testing.T, value any) map[string]any {

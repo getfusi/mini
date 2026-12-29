@@ -217,12 +217,6 @@ func TestShape_trimsContentBlocksInPlace(t *testing.T) {
 			want:     map[string]any{"content": []any{textBlock(`{"id":1,"body":"abc"}`)}},
 		},
 		{
-			name:       "markup stripped within the limit is rewritten without a notice",
-			upstream:   map[string]any{"content": []any{textBlock(`{"html":"<p>hello <b>world</b></p>"}`)}},
-			projection: &config.ProjectionConfig{StripMarkup: true},
-			want:       map[string]any{"content": []any{textBlock(`{"html":"hello world"}`)}},
-		},
-		{
 			name:       "truncated object field puts the notice inside the object",
 			upstream:   map[string]any{"content": []any{textBlock(jsonText(t, object))}},
 			projection: bodyLimit,

@@ -179,7 +179,7 @@ func TestRunListShowsServerWithBrokenProjectionsAsReady(t *testing.T) {
 }
 
 func TestRunStatus_aTrimmingMistake_saysWhereItIsAndWhyInOneRow(t *testing.T) {
-	const options = "options are alias, exclude, format, include_only, list_limits, strip_markup, text_limits"
+	const options = "options are alias, exclude, format, include_only, list_limits, text_limits"
 	const listAdvice = "write each item on its own line after a dash, like - value, or - NAME=value in env"
 	for name, tc := range map[string]struct{ rules, want string }{
 		"unknown option": {
