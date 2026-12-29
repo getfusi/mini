@@ -114,7 +114,7 @@ func TestIntegrationCLI_aCommandThatPrintsTextSaysWhatHappened(t *testing.T) {
 	}{
 		{name: "call, printing then exiting", script: "echo hello; exit 1", args: []string{"call", "svc", "x"}, want: notMCP},
 		{name: "ls, printing then exiting", script: "echo hello; exit 1", args: []string{"ls", "svc"}, want: notMCP},
-		{name: "test, printing then starting slowly", script: "echo starting; exec sleep 30", args: []string{"test"}, want: slow},
+		{name: "status, printing then starting slowly", script: "echo starting; exec sleep 30", args: []string{"status"}, want: slow},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

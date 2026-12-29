@@ -223,18 +223,6 @@ Check each server's connection.
 mini status
 ```
 
-## mini test
-
-Check every server for scripts and CI; exits 1 if any fails.
-
-```
-mini test [flags]
-```
-
-| Flag | Description |
-|---|---|
-| `--timeout duration` | per-upstream connect timeout (default `30s`) |
-
 ## mini version
 
 Print mini's version.

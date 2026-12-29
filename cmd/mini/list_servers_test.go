@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"errors"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -134,47 +133,48 @@ func TestRunListShowsServerWithBrokenProjectionsAsReady(t *testing.T) {
 	}
 }
 
-func TestCheckServersDoesNotSerializeConnections(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
-	defer cancel()
-	started := make(chan struct{})
-	probe := func(ctx context.Context, sc config.ServerConfig) (int, error) {
-		if sc.Name == "two" {
-			close(started)
-			return 1, nil
-		}
-		select {
-		case <-started:
-		case <-ctx.Done():
-			return 0, ctx.Err()
-		}
-		return 1, nil
-	}
-	servers := []config.ServerConfig{{Name: "one"}, {Name: "two"}}
-	results := checkServers(checkServersParams{Context: ctx, Probe: probe, Servers: servers, Timeout: time.Second})
-	if len(results) != 2 || results[0].name != "one" || results[1].name != "two" || results[0].err != nil ||
-		results[1].err != nil {
-		t.Fatalf("results = %+v; want one and two successful in order", results)
-	}
-}
-
-func TestCheckServersKeepsDisabledProjectionErrors(t *testing.T) {
-	servers := []config.ServerConfig{
-		{Name: "disabled", Enabled: new(false)},
-		{
-			Name:           "broken",
-			Enabled:        new(false),
-			ProjectionsErr: &config.SourceError{Err: errors.New("invalid projection")},
+func TestRunStatus_aTrimmingMistake_saysWhereItIsAndWhyInOneRow(t *testing.T) {
+	const options = "options are alias, exclude, format, include_only, list_limits, strip_markup, text_limits"
+	const listAdvice = "write each item on its own line after a dash, like - value, or - NAME=value in env"
+	for name, tc := range map[string]struct{ rules, want string }{
+		"unknown option": {
+			"  get_item:\n    exlude: [id]\n",
+			"fix the get_item rule on line 4 of svc.yaml: unknown projection option on line 5; " + options,
 		},
-	}
-	probe := func(context.Context, config.ServerConfig) (int, error) {
-		t.Error("disabled server was probed")
-		return 0, nil
-	}
-	results := checkServers(
-		checkServersParams{Context: t.Context(), Probe: probe, Servers: servers, Timeout: time.Second},
-	)
-	if len(results) != 1 || results[0].name != "broken" || results[0].err == nil {
-		t.Fatalf("results = %+v; want only broken with projection error", results)
+		"a missing space makes a secret part of an option's name": {
+			"  get_item: {exclude:SECRET}\n",
+			"fix the get_item rule on line 4 of svc.yaml: unknown projection option on line 4; " + options,
+		},
+		"wrong type": {
+			"  get_item:\n    include_only: 5\n",
+			"fix the get_item rule on line 4 of svc.yaml: line 5 must be a list; " + listAdvice,
+		},
+		"merged rule, whose own line isn't known": {
+			"  <<: {get_item: {include_only: 5}}\n",
+			"fix the get_item rule in svc.yaml: line 4 must be a list; " + listAdvice,
+		},
+		"the same rule twice": {
+			"  get_item: {}\n  get_item: {}\n",
+			"fix them on line 3 of svc.yaml: line 5 repeats a setting from line 4; delete one",
+		},
+		"a list instead of rules by name": {
+			"  - exclude: [id]\n",
+			"fix them on line 3 of svc.yaml: projections must list rules by tool name",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			server := "command: echo\nenabled: false\nprojections:\n" + tc.rules
+			testutil.WriteFile(t, config.ServerPath(dir, "svc"), server)
+			var out bytes.Buffer
+
+			err := runStatus(dir, &out)
+
+			want := "svc stdio disabled; warning: trimming rules have a mistake; " + tc.want + " -"
+			rows := strings.Split(out.String(), "\n")
+			if err == nil || len(rows) < 2 || strings.Join(strings.Fields(rows[1]), " ") != want {
+				t.Errorf("status = %v, printed:\n%s\nwant a failure and the row %q", err, out.String(), want)
+			}
+		})
 	}
 }

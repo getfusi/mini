@@ -356,7 +356,6 @@ func checkBrokenServerFileShowsNoCredentials(t *testing.T, settings, wantError s
 	out.add("config page", string(shown))
 	out.cli("status")
 	out.cli("ls", "svc")
-	out.cli("test")
 	out.cli("call", "svc", "get_item", "{}")
 
 	if !strings.Contains(string(shown), wantError) {

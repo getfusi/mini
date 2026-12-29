@@ -234,13 +234,22 @@ func keyLine(mapping *yaml.Node, key string) int {
 	return 0
 }
 
-func decodeProjections(node *yaml.Node) (map[string]*ProjectionConfig, *SourceError) {
+func projectionRules(node *yaml.Node) (map[string]yaml.Node, error) {
 	var rules map[string]yaml.Node
-	if err := node.Decode(&rules); err != nil {
-		if resolvedNode(node).Kind != yaml.MappingNode {
-			return nil, &SourceError{Err: errProjectionsShape}
-		}
-		return nil, &SourceError{Err: plainYAMLError(err, nil)}
+	err := node.Decode(&rules)
+	switch {
+	case err == nil:
+		return rules, nil
+	case resolvedNode(node).Kind != yaml.MappingNode:
+		return nil, errProjectionsShape
+	}
+	return nil, plainYAMLError(err, nil)
+}
+
+func decodeProjections(node *yaml.Node) (map[string]*ProjectionConfig, *SourceError) {
+	rules, err := projectionRules(node)
+	if err != nil {
+		return nil, &SourceError{Err: err, Reason: err}
 	}
 	if rules == nil {
 		return nil, nil
@@ -249,23 +258,26 @@ func decodeProjections(node *yaml.Node) (map[string]*ProjectionConfig, *SourceEr
 	// Sorted, so a file with several mistakes reports the same one on every load.
 	for _, tool := range slices.Sorted(maps.Keys(rules)) {
 		rule := rules[tool]
-		var p *ProjectionConfig
-		err := rule.Decode(&p)
-		if err != nil {
-			err = plainYAMLError(err, nil)
-		} else {
-			err = ValidateProjection(p)
-		}
+		p, err := decodeProjection(&rule)
 		if err != nil {
 			return nil, &SourceError{
-				Err:  fmt.Errorf("projection %s: %w", tool, err),
-				Rule: tool,
-				Line: keyLine(node, tool),
+				Err:    fmt.Errorf("projection %s: %w", tool, err),
+				Rule:   tool,
+				Line:   keyLine(node, tool),
+				Reason: err,
 			}
 		}
 		projections[tool] = p
 	}
 	return projections, nil
+}
+
+func decodeProjection(rule *yaml.Node) (*ProjectionConfig, error) {
+	var p *ProjectionConfig
+	if err := rule.Decode(&p); err != nil {
+		return nil, plainYAMLError(err, nil)
+	}
+	return p, ValidateProjection(p)
 }
 
 func (sc ServerConfig) MarshalYAML() (any, error) {

@@ -22,6 +22,9 @@ type SourceError struct {
 	// Rule and Line locate a mistake in projections; either may be unknown.
 	Rule string
 	Line int
+	// Reason is Err without the file and rule, for a message that already names them. Only a mistake in
+	// projections has one.
+	Reason error
 }
 
 // LoadServers fails only when it can't list the server files: an empty result must mean no servers,

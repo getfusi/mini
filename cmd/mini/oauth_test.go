@@ -142,7 +142,6 @@ func toolListingCommands() []toolListingCommand {
 			func(dir string) error { return runList(listParams{ConfigDir: dir, Out: io.Discard}, []string{"live"}) },
 		},
 		{"status without a daemon", func(dir string) error { return runStatus(dir, io.Discard) }},
-		{"test", func(dir string) error { return runTest(dir, 5*time.Second, io.Discard) }},
 	}
 }
 
