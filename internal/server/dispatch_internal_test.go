@@ -223,7 +223,7 @@ func TestCallPerSession_concurrentFirstCalls_dialOnce(t *testing.T) {
 }
 
 func TestDispatch_simultaneousFirstCallsFromChatsInAFolder_startOneProcess(t *testing.T) {
-	// Two processes start only if two chats look for one at the same instant, which a single try rarely hits.
+	// Chats rarely look up the folder at the same instant, so one try would usually miss a race.
 	for range 50 {
 		synctest.Test(t, checkFirstCallsStartOneProcess)
 	}
@@ -240,19 +240,16 @@ func checkFirstCallsStartOneProcess(t *testing.T) {
 		<-finishStart
 		return answeringConn(), transport.ToolList{}, nil
 	}
-	// Looking through many folders takes long enough for the chats' lookups to overlap.
-	for i := range 100 {
-		_, release := srv.sessionsByFolder.acquireForFolder(serverFolder{path: fmt.Sprint("other folder ", i)})
-		release()
-	}
+	slowDownFolderLookups(srv)
 	calls := make([]<-chan error, chats)
 	for i := range calls {
-		call := dispatchParams{
-			Upstream: server.upstream, Tool: "ping", Session: chatIn(srv, fmt.Sprint("chat", i), project),
-		}
+		chat := chatIn(srv, fmt.Sprint("chat", i), project)
 		calls[i] = testutil.RunInBackground(func() error {
 			<-callNow
-			_, _, err := srv.dispatchRaw(t.Context(), call)
+			_, _, err := srv.dispatchRaw(
+				t.Context(),
+				dispatchParams{Upstream: server.upstream, Tool: "ping", Session: chat},
+			)
 			return err
 		})
 	}
@@ -272,6 +269,13 @@ func checkFirstCallsStartOneProcess(t *testing.T) {
 	}
 	if dir := <-starts; !serverFolderAt(dir).same(serverFolderAt(project)) {
 		t.Fatalf("the process started in %q, want the chats' folder %q", dir, project)
+	}
+}
+
+func slowDownFolderLookups(srv *Server) {
+	for i := range 100 {
+		_, release := srv.sessionsByFolder.acquireForFolder(serverFolder{path: fmt.Sprint("other folder ", i)})
+		release()
 	}
 }
 
