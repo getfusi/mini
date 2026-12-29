@@ -222,6 +222,63 @@ func TestCallPerSession_concurrentFirstCalls_dialOnce(t *testing.T) {
 	})
 }
 
+func TestDispatch_simultaneousFirstCallsFromChatsInAFolder_startOneProcess(t *testing.T) {
+	// Chats rarely look up the folder at the same instant, so one try would usually miss a race.
+	for range 50 {
+		synctest.Test(t, checkFirstCallsStartOneProcess)
+	}
+}
+
+func checkFirstCallsStartOneProcess(t *testing.T) {
+	const chats = 10
+	srv, server, project := newInternalTestServer(t), newStartRecorder(command("svc")), t.TempDir()
+	starts, callNow, finishStart := make(chan string, chats), make(chan struct{}), make(chan struct{})
+	server.upstream.open = func(_ context.Context, _ config.ServerConfig, dir string) (
+		transport.Connection, transport.ToolList, error,
+	) {
+		starts <- dir
+		<-finishStart
+		return answeringConn(), transport.ToolList{}, nil
+	}
+	slowDownFolderLookups(srv)
+	calls := make([]<-chan error, chats)
+	for i := range calls {
+		chat := chatIn(srv, fmt.Sprint("chat", i), project)
+		calls[i] = testutil.RunInBackground(func() error {
+			<-callNow
+			_, _, err := srv.dispatchRaw(
+				t.Context(),
+				dispatchParams{Upstream: server.upstream, Tool: "ping", Session: chat},
+			)
+			return err
+		})
+	}
+
+	synctest.Wait()
+	close(callNow)
+	synctest.Wait()
+	close(finishStart)
+
+	for i, call := range calls {
+		if err := <-call; err != nil {
+			t.Errorf("chat %d's call = %v, want it to succeed", i, err)
+		}
+	}
+	if len(starts) != 1 {
+		t.Fatalf("%d processes started for the folder, want one that every chat shares", len(starts))
+	}
+	if dir := <-starts; !serverFolderAt(dir).same(serverFolderAt(project)) {
+		t.Fatalf("the process started in %q, want the chats' folder %q", dir, project)
+	}
+}
+
+func slowDownFolderLookups(srv *Server) {
+	for i := range 100 {
+		_, release := srv.sessionsByFolder.acquireForFolder(serverFolder{path: fmt.Sprint("other folder ", i)})
+		release()
+	}
+}
+
 func TestCallPerSession_aConnectionError_closesAndForgetsTheSessionsConnection(t *testing.T) {
 	conn := &transport.FakeConnection{Err: &transport.ConnectionError{Err: errors.New("connection reset")}}
 	srv, call := newPerSessionDispatch(t, conn)
