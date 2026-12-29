@@ -190,6 +190,10 @@ func TestRunStatus_aTrimmingMistake_saysWhereItIsAndWhyInOneRow(t *testing.T) {
 			"  get_item: {exclude:SECRET}\n",
 			"fix the get_item rule on line 4 of svc.yaml: unknown projection option on line 4; " + options,
 		},
+		"a secret typed as a value": {
+			"  get_item: {format: SECRET}\n",
+			"fix the get_item rule on line 4 of svc.yaml: format: must be json or toon",
+		},
 		"wrong type": {
 			"  get_item:\n    include_only: 5\n",
 			"fix the get_item rule on line 4 of svc.yaml: line 5 must be a list; " + listAdvice,

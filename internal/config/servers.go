@@ -22,8 +22,7 @@ type SourceError struct {
 	// Rule and Line locate a mistake in projections; either may be unknown.
 	Rule string
 	Line int
-	// Reason is Err without the file and rule, for a message that already names them. Only a mistake in
-	// projections has one.
+	// Reason is Err before the file and rule are added to it; set only for a mistake in projections.
 	Reason error
 }
 
