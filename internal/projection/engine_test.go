@@ -10,11 +10,7 @@ import (
 	"github.com/getfusi/mini/internal/projection"
 )
 
-var defaultLimits = &projection.Defaults{
-	TextLimit:          1000,
-	ContentFields:      []string{"body", "description", "text", "readme", "content", "message", "summary", "patch"},
-	AutoStripThreshold: 500,
-}
+var defaultLimits = &projection.Defaults{TextLimit: 1000}
 
 func TestPassthroughOnNoConfig(t *testing.T) {
 	value := map[string]any{"status": "ok", "id": "abc"}
@@ -128,7 +124,6 @@ func TestStringTruncation_marksOnlyWhatMiniCut(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		text string
-		cfg  *config.ProjectionConfig
 		want string
 	}{
 		{name: "a text within the limit that already ends in a mark", text: "short" + mark, want: "short" + mark},
@@ -137,16 +132,10 @@ func TestStringTruncation_marksOnlyWhatMiniCut(t *testing.T) {
 			text: strings.Repeat("x", 100+400-len(mark)) + mark,
 			want: strings.Repeat("x", 100) + mark,
 		},
-		{
-			name: "markup is stripped before the cut, so the mark stays",
-			text: "<b>" + strings.Repeat("x", 500) + "</b>",
-			cfg:  &config.ProjectionConfig{StripMarkup: true},
-			want: strings.Repeat("x", 100) + mark,
-		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			result := projection.Apply(projection.Params{
-				Value: tc.text, Config: tc.cfg, Defaults: &projection.Defaults{TextLimit: 100},
+				Value: tc.text, Defaults: &projection.Defaults{TextLimit: 100},
 			})
 			if result.Summary != tc.want {
 				t.Errorf("got %q\nwant %q", result.Summary, tc.want)
@@ -162,11 +151,7 @@ func namedListLimitsApply(t *testing.T) projection.Result {
 		"issues":     []any{1, 2, 3, 4, 5, 6, 7},
 		"other_list": []any{"a", "b", "c", "d", "e"},
 	}
-	limits := &projection.Defaults{
-		TextLimit:     1000,
-		ContentFields: []string{}, AutoStripThreshold: 0,
-	}
-	return projection.Apply(projection.Params{Value: value, Config: cfg, Defaults: limits})
+	return projection.Apply(projection.Params{Value: value, Config: cfg, Defaults: defaultLimits})
 }
 
 func TestNamedListLimit_namedLimitApplied(t *testing.T) {
@@ -494,29 +479,6 @@ func TestTopLevelScalar_passesThrough(t *testing.T) {
 		if len(result.Truncated) != 0 {
 			t.Errorf("scalar %v produced unexpected truncations", v)
 		}
-	}
-}
-
-func TestTopLevelString_markupTreatedAsPlainString(t *testing.T) {
-	// Mini does not parse or strip markup in top-level strings — only in string
-	// fields within objects (where the HTML/MD stripping logic runs). This test
-	// documents that behavior as intentional: truncation is by rune count only.
-	xml := strings.Repeat("<item>value</item>", 200) // 3600 chars, over defaultLimits.TextLimit=1000
-	result := projection.Apply(projection.Params{Value: xml, Config: nil, Defaults: defaultLimits})
-
-	s, ok := result.Summary.(string)
-	if !ok {
-		t.Fatalf("expected string summary, got %T", result.Summary)
-	}
-	// String must be truncated but markup must not be stripped.
-	if utf8.RuneCountInString(s) >= 3600 {
-		t.Error("expected top-level XML string to be truncated")
-	}
-	if !strings.Contains(s, "<item>") {
-		t.Error("markup should be preserved in top-level string (no HTML stripping at root level)")
-	}
-	if len(result.Truncated) == 0 {
-		t.Error("expected truncation metadata for oversized top-level string")
 	}
 }
 

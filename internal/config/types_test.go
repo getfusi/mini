@@ -26,9 +26,6 @@ func assertDefaultConfigFields(t *testing.T, cfg *config.Config) {
 			t.Errorf("%s: expected %v, got %v", c.name, c.want, c.got)
 		}
 	}
-	if len(cfg.ContentFields) == 0 {
-		t.Error("expected non-empty default content fields")
-	}
 }
 
 func TestServerConfig_IsEnabled(t *testing.T) {

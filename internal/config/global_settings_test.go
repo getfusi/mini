@@ -22,13 +22,13 @@ func TestLoadLiteralDefaultTextLimit(t *testing.T) {
 	}
 }
 
-func TestLoadContentFieldsDistinguishesEmptyFromOmitted(t *testing.T) {
+func TestLoadDocTextLimitDistinguishesZeroFromOmitted(t *testing.T) {
 	for _, tc := range []struct {
 		name, yaml string
 		want       int
 	}{
-		{"explicit empty", "content_fields: []\n", 0},
-		{"omitted", "{}\n", len(config.DefaultContentFields)},
+		{"explicit zero", "doc_text_limit: 0\n", 0},
+		{"omitted", "{}\n", config.DefaultDocTextLimit},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -37,8 +37,8 @@ func TestLoadContentFieldsDistinguishesEmptyFromOmitted(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(got.ContentFields) != tc.want {
-				t.Fatalf("content_fields = %v, want %d fields", got.ContentFields, tc.want)
+			if got.DocTextLimit != tc.want {
+				t.Fatalf("doc_text_limit = %d, want %d", got.DocTextLimit, tc.want)
 			}
 		})
 	}

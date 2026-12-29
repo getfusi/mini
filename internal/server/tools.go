@@ -59,7 +59,6 @@ func projectionSchema() map[string]any {
 		"exclude":      describe(names, "Paths to drop, such as issues[].author.avatar_url"),
 		"text_limits":  describe(limits, "Most characters by plain field name; 0 keeps all"),
 		"list_limits":  describe(limits, "Most items by plain field name"),
-		"strip_markup": map[string]any{"type": "boolean"},
 		"format":       enum(config.FormatJSON, config.FormatToon),
 		"alias":        prop("string", `Name agents see; "" removes it`),
 	})
