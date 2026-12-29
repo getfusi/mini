@@ -18,7 +18,7 @@ In-process integration tests (fakes, `httptest`) are fast and stay in the unit r
 
 A bug fix usually deserves a regression that reaches the old failure through a production path. A pure refactor may need only the existing suite; add a test if it exposes an unprotected contract. For auth, permissions, persistence, concurrency, retries, and shutdown, consider the relevant failure and cleanup state as well as success. Do not build a Cartesian product of cases without a distinct risk. Higher-level tests may repeat a little behavior to prove a boundary works, but should not replay every component permutation.
 
-Coverage is a way to find surprising unexercised code, not a score to optimize. There is no global percentage target or routine mutation-testing requirement. A race-detector pass covers only paths and processes actually run with race instrumentation.
+Coverage is a way to find surprising unexercised code, not a score to optimize. It shows that code ran, not that a test checked the result. There is no global percentage target. A race-detector pass covers only paths and processes actually run with race instrumentation.
 
 ## Conformance suite
 
@@ -59,6 +59,6 @@ Synchronize on events, channels, completion, or fake-clock registration. A bound
 
 Before writing a test, inspect nearby tests and helpers, identify the changed behavior and failure risk, and choose the test level. Run the focused test with the right build tags and confirm that it selected the intended cases; a successful `-run` command can select zero tests. Then run the relevant repository checks. Report the commands, results, and any meaningful gap; distinguish an environment failure from a product failure.
 
-Self-review the test as code: does it reach the changed path, show the action, and assert a stable contract? If an assertion's strength is uncertain, temporarily revert or perturb the behavior and rerun the focused test. The test should fail for the expected reason; a compile error or unrelated failure is not evidence. Restore the code afterward. This is an optional confidence check, not mandatory test-first development or a per-test mutation exercise.
+Self-review the test as code: does it reach the changed path, show the action, and assert a stable contract? For behavior a user would notice breaking, temporarily break the code and rerun the focused test. The test should fail for the expected reason; a compile error or unrelated failure is not evidence. Restore the code afterward. You don't need to do this for every test, or to write tests first.
 
 A reviewer asks whether the coverage matches the risk, whether the setup is realistic, whether assertions could pass despite a plausible regression, and whether helpers improve readability without hiding behavior. Findings should reflect meaningful product risk or maintenance cost, not a preferred testing style alone. The PR review workflow carries that judgment.

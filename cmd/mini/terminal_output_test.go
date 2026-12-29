@@ -31,8 +31,8 @@ func TestListServerTools_UpstreamEscapes_ReachTheTerminalEscaped(t *testing.T) {
 	}
 	var list, detail bytes.Buffer
 
-	listErr := listServerTools(dir, "evil", &list)
-	detailErr := listToolDetail(toolDetailParams{
+	listErr := listServerTools(listParams{ConfigDir: dir, ServerName: "evil", Out: &list})
+	detailErr := listToolDetail(listParams{
 		ConfigDir: dir, ServerName: "evil", ToolName: "delete_repo" + eraseLine + "get_repo", Out: &detail,
 	})
 

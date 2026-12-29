@@ -21,6 +21,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.serveLogin(w, r)
 	case daemon.ConfigPagePath:
 		s.serveConfigPage(w, r)
+	case daemon.ServerPreparePath:
+		s.serveCLIPrepare(w, r)
+	case daemon.ServerCallPath:
+		s.serveCLICall(w, r)
+	case daemon.ServerToolsPath:
+		s.serveCLITools(w, r)
 	case daemon.StatusPath:
 		s.serveStatus(w, r)
 	default:
@@ -188,6 +194,7 @@ func (s *Server) parsePostRequest(w http.ResponseWriter, r *http.Request) (parse
 	}
 	session, release := s.sessions.acquire(sessionID)
 	session.httpSession.Store(true)
+	session.setServerFolder(r.Header.Get(daemon.FolderHeader))
 	return parsedPostRequest{body: body, sessionID: sessionID, session: session, release: release}, true
 }
 

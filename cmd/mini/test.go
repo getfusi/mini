@@ -12,6 +12,7 @@ import (
 
 	"github.com/getfusi/mini/internal/clock"
 	"github.com/getfusi/mini/internal/config"
+	"github.com/getfusi/mini/internal/invoke"
 )
 
 type upstreamResult struct {
@@ -76,24 +77,17 @@ func brokenServerResults(broken []config.SourceError) []upstreamResult {
 }
 
 func checkServers(params checkServersParams) []upstreamResult {
-	var results []upstreamResult
-	for _, sc := range params.Servers {
-		if sc.IsEnabled() {
-			results = append(
-				results,
-				checkServer(
-					probeUpstreamParams{
-						Context: params.Context,
-						Probe:   params.Probe,
-						Config:  sc,
-						Timeout: params.Timeout,
-					},
-				),
-			)
-		} else if sc.ProjectionsErr != nil {
-			results = append(results, upstreamResult{name: sc.Name, transport: sc.Transport, err: projectionsError(sc)})
+	servers := slices.DeleteFunc(slices.Clone(params.Servers), func(sc config.ServerConfig) bool {
+		return !sc.IsEnabled() && sc.ProjectionsErr == nil
+	})
+	results := probeConcurrently(servers, func(sc config.ServerConfig) upstreamResult {
+		if !sc.IsEnabled() {
+			return upstreamResult{name: sc.Name, transport: sc.Transport, err: projectionsError(sc)}
 		}
-	}
+		return checkServer(probeUpstreamParams{
+			Context: params.Context, Probe: params.Probe, Config: sc, Timeout: params.Timeout,
+		})
+	})
 	return results
 }
 
@@ -154,7 +148,7 @@ func printTestResults(out io.Writer, results []upstreamResult) error {
 
 func writeTestRow(w *tabwriter.Writer, r upstreamResult) error {
 	if r.err != nil {
-		_, err := fmt.Fprintf(w, "FAIL\t%s\t%s\t%s\n", r.name, displayTransport(r.transport), singleLine(r.err))
+		_, err := fmt.Fprintf(w, "FAIL\t%s\t%s\t%s\n", r.name, displayTransport(r.transport), invoke.SingleLine(r.err))
 		return err
 	}
 	_, err := fmt.Fprintf(

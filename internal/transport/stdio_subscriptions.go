@@ -37,7 +37,7 @@ func (c *StdioConnection) startSubscriptionListener(parent context.Context) {
 func (c *StdioConnection) listenForToolChanges(ctx context.Context) {
 	subscription, err := c.beginSubscription(ctx)
 	if err != nil {
-		if ctx.Err() == nil && !c.isClosed() {
+		if ctx.Err() == nil && !c.IsClosed() {
 			c.logger.Warn("upstream tool-change subscription stopped", "err", err)
 		}
 		return

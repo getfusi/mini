@@ -24,7 +24,7 @@ trap 'rm -rf "$config"; [[ -n ${MINI_PID:-} ]] && kill "$MINI_PID" 2>/dev/null |
 # shellcheck disable=SC2016 # the literal ${GITHUB_TOKEN} is what mini stores and expands
 "$mini" --config "$config" add github --url "$url" --header 'Authorization=Bearer ${GITHUB_TOKEN}' >/dev/null
 
-coproc MINI { "$mini" --config "$config" connect --standalone 2>/dev/null; }
+coproc MINI { "$mini" --config "$config" connect --no-daemon 2>/dev/null; }
 next_id=0
 
 # Coprocess pipes don't reach subshells, so replies come back through this variable rather than stdout.

@@ -247,8 +247,9 @@ type ServerConfig struct {
 	DisableRetryOnRateLimit bool `yaml:"disable_retry_on_rate_limit,omitempty"`
 
 	// SessionMode controls upstream connection sharing:
-	//   "shared" (default) — one connection pooled across all sessions (stateless APIs)
-	//   "per_session"      — one connection per session (Playwright, Puppeteer, Memory)
+	//   unset         — a URL server has one connection; a command server runs once per folder that chats start in
+	//   "shared"      — one connection for every chat, whatever its folder
+	//   "per_session" — one connection per chat
 	SessionMode SessionMode `yaml:"session_mode,omitempty"`
 
 	// Enabled defaults to true.

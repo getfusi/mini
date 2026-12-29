@@ -64,6 +64,35 @@ func (s *Server) startupWaitTarget() (changed <-chan struct{}, until time.Time, 
 	return nil, time.Time{}, false
 }
 
+func (s *Server) waitForFirstConnect(ctx context.Context, u *upstreamServer) {
+	for waited := false; ; waited = true {
+		// Two connects at once would both renew a login that is due.
+		changed, now := s.startupChanged.wait(), s.clock.Now()
+		connecting := u.isFirstConnecting(now) || waited && u.isFinishingConnect(now)
+		if !connecting {
+			return
+		}
+		windowEnd := s.clock.NewTimer(u.windowEnd().Sub(now))
+		err := s.awaitStartupChange(ctx, changed, windowEnd.Chan())
+		windowEnd.Stop()
+		if err != nil {
+			return
+		}
+	}
+}
+
+func (u *upstreamServer) isFirstConnecting(now time.Time) bool {
+	u.mu.RLock()
+	defer u.mu.RUnlock()
+	return !u.group.Stopped() && u.lastConnectErr == nil && u.startupStateLocked(now).phase() == phaseConnecting
+}
+
+func (u *upstreamServer) isFinishingConnect(now time.Time) bool {
+	u.mu.RLock()
+	defer u.mu.RUnlock()
+	return !u.group.Stopped() && u.ready && u.openLoopRunning && now.Before(u.windowEnd())
+}
+
 // ReleaseShutdownHolds ends startup waits and notification streams, which would otherwise hold an HTTP
 // shutdown's drain open until its deadline; in-flight tool calls still drain.
 func (s *Server) ReleaseShutdownHolds() {

@@ -3,10 +3,13 @@ package server
 import (
 	"context"
 	"log/slog"
+	"maps"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/getfusi/mini/internal/clock"
+	"github.com/getfusi/mini/internal/transport"
 )
 
 type sessionStore struct {
@@ -70,14 +73,39 @@ func (st *sessionStore) delete(id string) {
 	}
 }
 
+func (st *sessionStore) acquireForFolder(folder serverFolder) (*Session, func()) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	owner := st.getForFolderLocked(folder)
+	if owner == nil {
+		owner, _ = st.getOrCreateLocked(transport.NewSessionID())
+	}
+	owner.rememberServerFolder(folder)
+	owner.beginCall()
+	return owner, owner.endCall
+}
+
+func (st *sessionStore) getForFolder(folder serverFolder) *Session {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return st.getForFolderLocked(folder)
+}
+
+func (st *sessionStore) getForFolderLocked(folder serverFolder) *Session {
+	for _, owner := range st.sessions {
+		if owner.lastServerFolder().same(folder) {
+			return owner
+		}
+	}
+	return nil
+}
+
 func (st *sessionStore) closeAll() {
 	st.mu.Lock()
 	sessions := st.sessions
 	st.sessions = make(map[string]*Session)
 	st.mu.Unlock()
-	for _, session := range sessions {
-		session.Close()
-	}
+	inParallel(maps.Values(sessions), (*Session).Close)
 }
 
 func (st *sessionStore) count() int {
@@ -97,9 +125,7 @@ func (st *sessionStore) snapshotSessions() []*Session {
 }
 
 func (st *sessionStore) closeServerConnections(upstream *upstreamServer) {
-	for _, s := range st.snapshotSessions() {
-		s.CloseRetiredConn(upstream)
-	}
+	inParallel(slices.Values(st.snapshotSessions()), func(s *Session) { s.CloseRetiredConn(upstream) })
 }
 
 type sessionMetrics struct {
@@ -153,7 +179,7 @@ func (st *sessionStore) collectIdleSessions(deadline time.Time) []evictedSession
 }
 
 func (st *sessionStore) evictIdle(deadline time.Time) {
-	for _, e := range st.collectIdleSessions(deadline) {
+	inParallel(slices.Values(st.collectIdleSessions(deadline)), func(e evictedSession) {
 		slog.Info(
 			"session evicted",
 			"session_id",
@@ -163,7 +189,7 @@ func (st *sessionStore) evictIdle(deadline time.Time) {
 		)
 		e.session.markAborted()
 		e.session.Close()
-	}
+	})
 }
 
 // RunSessionEviction blocks until ctx is canceled.
@@ -172,12 +198,13 @@ func (s *Server) RunSessionEviction(ctx context.Context, maxIdle time.Duration) 
 }
 
 func (s *Server) runSessionEviction(ctx context.Context, maxIdle time.Duration, afterEvict func()) {
-	ticker := s.clock.NewTicker(maxIdle / 2)
+	ticker := s.clock.NewTicker(min(maxIdle/2, unusedServerCheckInterval))
 	defer ticker.Stop()
 	for {
 		select {
 		case <-ticker.Chan():
 			s.sessions.evictIdle(s.clock.Now().Add(-maxIdle))
+			s.closeUnusedServers()
 			if afterEvict != nil {
 				afterEvict()
 			}

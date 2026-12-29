@@ -43,6 +43,14 @@ func TestProxyToolFailure_aURLWithCredentials_reachesTheAgentWithoutThem(t *test
 	assertNoCredentials(t, "tool error", string(body))
 }
 
+func TestCLICallError_aURLWithCredentials_reachesTheTerminalWithoutThem(t *testing.T) {
+	srv := newInternalTestServer(t)
+
+	failure := srv.cliCallError(upstreamNamed("svc"), credentialedCallError())
+
+	assertNoCredentials(t, "mini call error", failure.Message)
+}
+
 func TestUpstreamStats_aCallErrorWithCredentials_recordsLastErrorWithoutThem(t *testing.T) {
 	u := &upstreamServer{cfg: config.ServerConfig{Name: "svc"}}
 
