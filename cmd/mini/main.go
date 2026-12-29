@@ -26,8 +26,8 @@ import (
 )
 
 type connectFlags struct {
-	logLevel   string
-	standalone bool
+	logLevel string
+	noDaemon bool
 }
 
 func newConnectCmd(opts *rootOptions) *cobra.Command {
@@ -50,7 +50,7 @@ func runConnect(configDir string, f connectFlags) error {
 	}
 	warnSettings(os.Stderr, rc.SettingsErr)
 	logger := buildLogger(rc.Cfg, f.logLevel, os.Stderr)
-	if !f.standalone {
+	if !f.noDaemon {
 		err := connectViaDaemon(configDir, logger)
 		if err == nil {
 			return nil
@@ -59,7 +59,7 @@ func runConnect(configDir string, f connectFlags) error {
 			printNotice(os.Stderr, "mini: %v; serving this agent on its own, without sharing connections\n", err)
 		}
 	}
-	return serveStandalone(ServeParams{
+	return serveWithoutDaemon(ServeParams{
 		ConfigDir: configDir, Cfg: rc.Cfg, Servers: rc.Servers.Loaded, Logger: logger, SettingsErr: rc.SettingsErr,
 	})
 }
@@ -118,7 +118,7 @@ func shutdownContext(notify notifyFunc) (context.Context, context.CancelFunc) {
 	return ctx, stop
 }
 
-func serveStandalone(p ServeParams) error {
+func serveWithoutDaemon(p ServeParams) error {
 	ctx, stop := shutdownContext(signal.NotifyContext)
 	defer stop()
 	srv := buildAndStart(ctx, BuildServerParams{
@@ -269,5 +269,5 @@ func terminalSafe(args []any) []any {
 func bindConnectFlags(cmd *cobra.Command, f *connectFlags) {
 	fl := cmd.Flags()
 	fl.StringVar(&f.logLevel, "log-level", "", "log level (debug|info|warn|error)")
-	fl.BoolVar(&f.standalone, "standalone", false, "skip daemon detection, serve directly (useful for debugging)")
+	fl.BoolVar(&f.noDaemon, "no-daemon", false, "run a separate mini for this agent instead of using the mini daemon")
 }

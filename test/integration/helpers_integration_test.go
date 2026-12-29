@@ -279,7 +279,7 @@ func startMiniCmd(t *testing.T, configDir string) (io.WriteCloser, *bufio.Scanne
 		"--config",
 		configDir,
 		"connect",
-		"--standalone",
+		"--no-daemon",
 		"--log-level",
 		"error",
 	)
