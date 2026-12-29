@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/getfusi/mini/internal/invoke"
 	"github.com/getfusi/mini/internal/mcptest"
@@ -46,10 +45,10 @@ func TestListServerTools_UpstreamEscapes_ReachTheTerminalEscaped(t *testing.T) {
 	}
 }
 
-func TestRunTest_UpstreamErrorBodyWithEscapes_IsPrintedEscaped(t *testing.T) {
+func TestRunStatus_UpstreamErrorBodyWithEscapes_IsPrintedEscaped(t *testing.T) {
 	up := mcptest.NewHTTP(t, mcptest.Upstream{Methods: map[string]mcptest.Method{
 		"initialize": func(mcptest.Request) mcptest.Reply {
-			return mcptest.Reply{Status: 400, Body: []byte("bad request" + writeClipboard + eraseLine + "PASS")}
+			return mcptest.Reply{Status: 400, Body: []byte("bad request" + writeClipboard + eraseLine + "ok")}
 		},
 	}})
 	dir := t.TempDir()
@@ -58,10 +57,10 @@ func TestRunTest_UpstreamErrorBodyWithEscapes_IsPrintedEscaped(t *testing.T) {
 	}
 	var out bytes.Buffer
 
-	_ = runTest(dir, 5*time.Second, &out) //nolint:errcheck // the server fails on purpose; the output is under test
+	err := runStatus(dir, &out)
 
-	if strings.Contains(out.String(), "\x1b") || !strings.Contains(out.String(), "FAIL") {
-		t.Errorf("mini test printed %q; want a FAIL row with the body's escapes shown", out.String())
+	if err == nil || strings.Contains(out.String(), "\x1b") || !strings.Contains(out.String(), `bad request\x1b]52`) {
+		t.Errorf("status = %v, printed %q; want a failure whose row shows the body's escapes", err, out.String())
 	}
 }
 

@@ -2,6 +2,7 @@ package registry_test
 
 import (
 	"encoding/json"
+	"slices"
 	"testing"
 
 	"github.com/getfusi/mini/internal/config"
@@ -66,17 +67,31 @@ func TestRemoveServer(t *testing.T) {
 	}
 }
 
-func TestAll_sortedDeterministic(t *testing.T) {
+func TestAllFull_keepsEachServersOrderWithServersSortedByName(t *testing.T) {
 	reg := registry.New()
-	reg.AddServer(serverParams("srv", defs("zebra", "alpha", "mango"), nil))
-
-	all := reg.AllFull()
-	if len(all) != 3 {
-		t.Fatalf("expected 3, got %d", len(all))
+	web := registry.ServerParams{
+		Name:            "web",
+		Defs:            defs("search", "open", "click"),
+		AliasByToolName: map[string]string{"open": "browse"},
 	}
-	for i := 1; i < len(all); i++ {
-		if all[i].FullName < all[i-1].FullName {
-			t.Errorf("All() not sorted: %s before %s", all[i-1].FullName, all[i].FullName)
+	webWithoutSearch := web
+	webWithoutSearch.Perm = &config.PermissionsConfig{Tools: map[string]config.Permission{"search": "disabled"}}
+	reg.ReplaceServer(webWithoutSearch)
+	reg.ReplaceServer(serverParams("files", defs("write", "append", "read"), nil))
+
+	files := []string{"files.write", "files.append", "files.read"}
+	assertListedOrder(t, reg, append(files, "web.browse", "web.click"))
+
+	reg.ReplaceServer(web)
+	assertListedOrder(t, reg, append(files, "web.search", "web.browse", "web.click"))
+}
+
+func assertListedOrder(t *testing.T, reg *registry.Registry, want []string) {
+	t.Helper()
+	// One read could match by luck if the servers came out in random map order.
+	for range 50 {
+		if got := fullNames(reg.AllFull()); !slices.Equal(got, want) {
+			t.Fatalf("AllFull = %v, want %v", got, want)
 		}
 	}
 }

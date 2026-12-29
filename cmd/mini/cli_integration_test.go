@@ -75,32 +75,6 @@ func TestIntegrationCLI_addRequiresDashBeforeStdioCommand(t *testing.T) {
 	}
 }
 
-func TestIntegrationCLI_test_noServers(t *testing.T) {
-	t.Parallel()
-	bin := miniBin(t)
-	cfg := t.TempDir()
-	_, _, code := run(runParams{T: t, Bin: bin, ConfigDir: cfg, Args: []string{"test"}})
-	if code != 0 {
-		t.Errorf("test with no servers should exit 0, got %d", code)
-	}
-}
-
-func TestIntegrationCLI_test_unreachableServer(t *testing.T) {
-	t.Parallel()
-	bin := miniBin(t)
-	cfg := t.TempDir()
-
-	run(runParams{T: t, Bin: bin, ConfigDir: cfg, Args: []string{"add", "dead", "--url", "http://127.0.0.1:19999"}})
-
-	stdout, _, code := run(runParams{T: t, Bin: bin, ConfigDir: cfg, Args: []string{"test", "--timeout", "2s"}})
-	if code == 0 {
-		t.Error("test with unreachable server should exit non-zero")
-	}
-	if !strings.Contains(stdout, "FAIL") {
-		t.Errorf("expected FAIL in output, got: %q", stdout)
-	}
-}
-
 func TestIntegrationCLI_connect_badConfigServesOnDefaults(t *testing.T) {
 	t.Parallel()
 	bin := miniBin(t)

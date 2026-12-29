@@ -147,6 +147,14 @@ func TestReplaceServer_reportsAListChangeOnlyForWhatAgentsSee(t *testing.T) {
 		"an annotation": {change: replaceWithEdited(func(p *registry.ServerParams) {
 			p.Defs[0].Annotations = json.RawMessage(`{"readOnlyHint":true}`)
 		}), want: true},
+		"only the order": {
+			change: func(reg *registry.Registry) {
+				reg.ReplaceServer(registry.ServerParams{Name: "svc", Defs: defs("ping", "pong")})
+				reg.ConsumeListingChange()
+				reg.ReplaceServer(registry.ServerParams{Name: "svc", Defs: defs("pong", "ping")})
+			},
+			want: true,
+		},
 		"a disabled tool's definition": {change: replaceWithEdited(func(p *registry.ServerParams) {
 			p.Defs[1].Description = "new"
 		}), want: false},
