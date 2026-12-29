@@ -32,6 +32,7 @@ In `~/.mini/config.yaml`:
 |---|---|
 | `default_string_limit` | `default_text_limit` |
 | `disable_auth_browser_open` | `disable_login_browser_open` |
+| `auto_strip_threshold`, `content_fields` | Delete them. mini no longer strips HTML and Markdown. |
 
 If you leave an old name in this file, mini ignores the whole file and uses its default settings.
 
@@ -44,9 +45,10 @@ In each server's file:
 | `new_tools: hidden` | `new_tools: disabled` |
 | `string_limits` | `text_limits` |
 | `array_limits` | `list_limits` |
+| `strip_markup` | Delete it. mini no longer strips HTML and Markdown. |
 | `max_pending_requests` | Delete it. mini no longer has this limit. |
 
-Until you fix the file, a server with an old `permissions` setting or `max_pending_requests` doesn't connect. One with the old limits connects, but without any of its trimming rules. [Configuring mini](configuration.md#disable-a-tool) shows the new settings in place.
+Until you fix the file, a server with an old `permissions` setting or `max_pending_requests` doesn't connect. One with the old limits or `strip_markup` connects, but without any of its trimming rules. [Configuring mini](configuration.md#disable-a-tool) shows the new settings in place.
 
 When you're done:
 
@@ -84,9 +86,9 @@ Your agent sees tools named `SERVER__TOOL`, such as `github__list_issues`.
 - **`unknown setting on line 3`**: the file has a setting mini doesn't know, often a typo or a name from v0.1. Fix that line or delete it. Until you do, a server that's already running keeps its previous settings, even though `mini status` shows the error, and any other server stays off. For `config.yaml`, mini uses its default settings; after you fix it, run `mini daemon restart`.
 - **`invalid config`** on a server's page: the server's file has a mistake. The page names the file to fix, and Show details says what's wrong. The server's tools still work meanwhile.
 - **`permissions takes only new_tools and tools`** or **`must be enabled or disabled`**: the server's file has a misspelled setting or one from v0.1, and mini doesn't use the file until you fix it. See [Upgrade from v0.1](#upgrade-from-v01).
-- **A warning about trimming rules** in `mini status`: a rule has a misspelled name, one from v0.1, or a value of the wrong kind. The warning names the rule and usually its line, and `mini test` says what's wrong with it. The server's tools still work, but without its trimming rules, or with the previous ones if mini had already loaded them.
+- **A warning about trimming rules** in `mini status`: a rule has a misspelled name, one from v0.1, or a value of the wrong kind. The warning names the rule and usually its line, and says what's wrong with it. The server's tools still work, but without its trimming rules, or with the previous ones if mini had already loaded them.
 - **`it didn't start within handshake_timeout`**: the server's command took too long to start. Run the command in a terminal to see why. If it's only slow, set a longer limit, such as `handshake_timeout: 3m`, in the server's file.
-- **`hasn't connected yet; mini keeps trying`**: wait a minute, then run `mini status` again. The first start of a server that runs with a command like `npx` can be slow, because it downloads the server. `mini ls` waits only 15 seconds, and so does `mini status` when mini isn't running for your agents, so a slow server can look broken there.
+- **`hasn't connected yet; mini keeps trying`**: wait a minute, then run `mini status` again. The first start of a server that runs with a command like `npx` can be slow, because it downloads the server. `mini ls` waits only 15 seconds, so a slow server can look broken there.
 - **`NAME needs a token`**: logging in doesn't work for this server. Create a token and [add it to the server's file](logins.md#tokens-and-api-keys). `mini ls` shows this as `needs-token`.
 - **`NAME doesn't let mini log in by itself`**: [add a token](logins.md#tokens-and-api-keys) if the provider offers one, or use [your own OAuth app](logins.md#your-own-oauth-app).
 - **A call fails with 403 or 404**: the token lacks access to that repository or resource.

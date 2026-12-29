@@ -14,7 +14,7 @@ Check your spelling. If a server's file has a mistake, such as a setting mini do
 
 While a running server's file has a mistake, its page says `invalid config` and what to fix. The page shows the tool settings in use, and can't save changes until you fix the file.
 
-To check your files, run `mini status`. It names the line or the setting to fix in each one. If the mistake is in a trimming rule, run `mini test` to see what's wrong with it.
+To check your files, run `mini status`. It names the line or the setting to fix in each one, and says what's wrong with it.
 
 ```
 ~/.mini/
@@ -167,7 +167,6 @@ Changes to `config.yaml` take effect after `mini daemon restart`. If the file ha
 | `include_only` | Keeps only these top-level fields, or each item's fields in a list. |
 | `text_limits` | Caps text in fields with this name, at any depth. `0` means no cap. |
 | `list_limits` | Keeps the first items of lists with this name. `default` applies to every list. |
-| `strip_markup: true` | Strips HTML and Markdown from every string. |
 | `format` | `json` or `toon` for this tool, overriding `response_format`. |
 | `alias` | Shows the tool to your agents under another name. In your terminal and the server file, keep using its original name. |
 
