@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -25,12 +26,12 @@ type Tool struct {
 
 type ToolRegistry struct {
 	mu      sync.RWMutex
-	tools   map[string]Tool
+	tools   []Tool
 	callLog string // append JSON-line call records here if non-empty
 }
 
 func newToolRegistry(callLog string) *ToolRegistry {
-	return &ToolRegistry{tools: make(map[string]Tool), callLog: callLog}
+	return &ToolRegistry{callLog: callLog}
 }
 
 func (r *ToolRegistry) LoadFixtures(dir string) {
@@ -122,29 +123,35 @@ func isWriteOpFile(path string) bool {
 func (r *ToolRegistry) Add(t Tool) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	prev, exists := r.tools[t.ToolDefinition.Name]
-	r.tools[t.ToolDefinition.Name] = t
-	return !exists || !toolEqual(prev, t)
+	i := r.indexLocked(t.ToolDefinition.Name)
+	if i < 0 {
+		r.tools = append(r.tools, t)
+		return true
+	}
+	changed := !toolEqual(r.tools[i], t)
+	r.tools[i] = t
+	return changed
+}
+
+func (r *ToolRegistry) indexLocked(name string) int {
+	return slices.IndexFunc(r.tools, func(t Tool) bool { return t.ToolDefinition.Name == name })
 }
 
 func (r *ToolRegistry) Remove(name string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if _, ok := r.tools[name]; !ok {
+	i := r.indexLocked(name)
+	if i < 0 {
 		return false
 	}
-	delete(r.tools, name)
+	r.tools = slices.Delete(r.tools, i, i+1)
 	return true
 }
 
 func (r *ToolRegistry) List() []Tool {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	out := make([]Tool, 0, len(r.tools))
-	for _, t := range r.tools {
-		out = append(out, t)
-	}
-	return out
+	return slices.Clone(r.tools)
 }
 
 var emptySchema = json.RawMessage(`{"type":"object","properties":{}}`)
@@ -177,11 +184,13 @@ func (r *ToolRegistry) appendCall(tool string) {
 
 func (r *ToolRegistry) Call(name string, args map[string]any, sizeBytes int) transport.ToolCallResult {
 	r.mu.RLock()
-	t, ok := r.tools[name]
-	r.mu.RUnlock()
-	if !ok {
+	i := r.indexLocked(name)
+	if i < 0 {
+		r.mu.RUnlock()
 		return errResult("unknown tool: " + name)
 	}
+	t := r.tools[i]
+	r.mu.RUnlock()
 	r.appendCall(name)
 	if t.WriteOp {
 		return syntheticWriteResult(name, args)

@@ -3,9 +3,9 @@ package registry
 import (
 	"fmt"
 	"log/slog"
+	"maps"
 	"reflect"
 	"slices"
-	"sort"
 	"sync"
 
 	"github.com/getfusi/mini/internal/config"
@@ -174,14 +174,15 @@ func (r *Registry) ServerTools(server string) []*ToolEntry {
 	return entries
 }
 
+// AllFull keeps each server's own tool order, and sorts the servers because a list that changes between requests
+// breaks the agent's prompt cache.
 func (r *Registry) AllFull() []*ToolEntry {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	out := make([]*ToolEntry, 0, len(r.tools))
-	for _, e := range r.tools {
-		out = append(out, e)
+	for _, server := range slices.Sorted(maps.Keys(r.byServer)) {
+		out = append(out, r.byServer[server]...)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].FullName < out[j].FullName })
 	return out
 }
 

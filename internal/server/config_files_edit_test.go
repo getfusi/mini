@@ -360,6 +360,7 @@ func TestServerReload_editedPermissions_appliesWithoutAReconnect(t *testing.T) {
 	e := newServerReloadEnv(t)
 	e.upstream = mcptest.NewHTTP(t, mcptest.Upstream{Tools: append(pingTools, otherTools...)})
 	e.startWithServers("svc")
+	before := toolNames(toolsList(t, e.srv))
 	agent := openAgent(t, e.srv)
 
 	e.writeServer(config.ServerConfig{
@@ -383,7 +384,7 @@ func TestServerReload_editedPermissions_appliesWithoutAReconnect(t *testing.T) {
 	e.advanceTick()
 
 	agent.waitForLine("notifications/tools/list_changed")
-	if tools := toolsList(t, e.srv); !containsName(tools, "svc__ping") {
-		t.Errorf("tools = %v after svc__ping was enabled, want it back", toolNames(tools))
+	if after := toolNames(toolsList(t, e.srv)); !slices.Equal(after, before) {
+		t.Errorf("tools = %v after svc__ping was enabled, want it back in its place in %v", after, before)
 	}
 }
