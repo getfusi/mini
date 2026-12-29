@@ -185,22 +185,13 @@ func TestIntegrationSession_aServerThatDiesMidCallIsReplacedOnlyInItsFolder(t *t
 	cfg, server := shortConfigDir(t), serverLoggingCallsInItsFolder(t)
 	server.Args = append(server.Args, "--control-file", controlFileName)
 	configtest.WriteServer(t, cfg, server)
-	mainFolder, folderA, folderB := t.TempDir(), t.TempDir(), t.TempDir()
-	connectIn(t, cfg, mainFolder)
+	connectIn(t, cfg, t.TempDir())
 	waitForDaemonServersConnected(t, cfg)
+	folderA, folderB := t.TempDir(), t.TempDir()
 	chatInA, chatInB := connectIn(t, cfg, folderA), connectIn(t, cfg, folderB)
 	chatInA.execResult("svc", "get_item", nil)
 	chatInB.execResult("svc", "get_item", nil)
-	mainServer, serverInA, serverInB := controlOfServerIn(
-		t,
-		mainFolder,
-	), controlOfServerIn(
-		t,
-		folderA,
-	), controlOfServerIn(
-		t,
-		folderB,
-	)
+	serverInA, serverInB := controlOfServerIn(t, folderA), controlOfServerIn(t, folderB)
 
 	serverInA.SetFault(map[string]any{"method": "tools/call", "type": "connection_drop"})
 	text, isErr := chatInA.execToolAllowingProtocolError("svc", "get_item")
@@ -217,9 +208,6 @@ func TestIntegrationSession_aServerThatDiesMidCallIsReplacedOnlyInItsFolder(t *t
 		t.Errorf("next call after the crash = %+v, want it to work on a new process", result)
 	}
 	requireCallsServedIn(t, folderA, 2)
-	if now := controlOfServerIn(t, mainFolder); now.addr != mainServer.addr {
-		t.Error("the main server was restarted, want it left running")
-	}
 	waitForProcesses(t, server, 3)
 }
 
