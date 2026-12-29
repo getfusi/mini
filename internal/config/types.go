@@ -100,7 +100,7 @@ func ValidResponseFormat(format ResponseFormat) error {
 	case "mini":
 		return fmt.Errorf(`response format "mini" was renamed to "toon"; use "toon" instead`)
 	default:
-		return fmt.Errorf("invalid response format %q: must be \"json\" or \"toon\"", format)
+		return errors.New("must be json or toon")
 	}
 }
 

@@ -51,7 +51,7 @@ flowchart LR
   admission checks as `/mcp`. Expanded connection settings and effective private-address policy must
   match. Projections, permissions and output remain local to the CLI.
   `mini call --no-daemon` and named `mini ls --no-daemon` use the terminal's environment; shared commands inherit mini's environment.
-  Plain `mini ls`, `mini test` and `mini status` keep their existing paths.
+  Plain `mini ls` and `mini status` keep their existing paths.
 
 A call prepares its folder connection before starting `tool_timeout`, using `handshake_timeout`
 (and falling back to `tool_timeout` when zero). The call rechecks settings and connection

@@ -201,11 +201,12 @@ func TestConfigPageBackend_describesAMistakeInTheServersFileAndWhatStillApplies(
 		want       *configui.ConfigProblem
 	}{
 		"trimming rules, with none in use; a URL loses its secrets": {
-			file: "command: echomcp\nprojections: {getData: {format: 'https://me:secret@h/p?k=1'}}\n",
+			file: "command: echomcp\nprojections: {getData: {exclude: ['https://me:secret@h/p[?k=1']}}\n",
 			want: &configui.ConfigProblem{
 				OnlyTrimmingRules: true,
 				Rule:              "getData",
-				Detail:            `svc.yaml: projection getData: format: invalid response format "https://h/p": must be "json" or "toon"`,
+				Detail: `svc.yaml: projection getData: invalid exclude path "https://h/p%5B": fields may contain only ` +
+					`ASCII letters, digits, underscores and hyphens; wildcards and jq expressions are unsupported`,
 			},
 		},
 		"trimming rules, with the previous ones in use; a secret typed as a value stays hidden": {
