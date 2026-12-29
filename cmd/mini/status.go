@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"text/tabwriter"
-	"time"
 
 	"github.com/spf13/cobra"
 
@@ -112,15 +111,24 @@ func printStatus(configDir string, rc runConfig, out io.Writer) (bool, error) {
 		return printDaemonStatus(daemonStatusParams{Out: out, Warn: os.Stderr, Servers: rc.Servers, Report: report})
 	}
 	warnSettings(os.Stderr, rc.SettingsErr)
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	anyFailed, err := printStatusTable(statusTableParams{
-		Context: ctx, Probe: probeWith(rc.Cfg, configDir, newProviderRegistry(ctx)), Out: out, Servers: rc.Servers,
+	anyFailed, err := printTerminalStatus(out, rc.Servers, func(ctx context.Context) probeFunc {
+		return probeWith(rc.Cfg, configDir, newProviderRegistry(ctx))
 	})
 	if err == nil {
 		_, err = fmt.Fprintln(out, terminalNoteFor(fetchErr))
 	}
 	return anyFailed, err
+}
+
+func printTerminalStatus(
+	out io.Writer,
+	servers config.Servers,
+	newProbe func(context.Context) probeFunc,
+) (bool, error) {
+	// No time limit here: it would end a server's check before the handshake_timeout its owner set.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	return printStatusTable(statusTableParams{Context: ctx, Probe: newProbe(ctx), Out: out, Servers: servers})
 }
 
 type probeFunc func(context.Context, config.ServerConfig) (int, error)

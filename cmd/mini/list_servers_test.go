@@ -9,6 +9,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/getfusi/mini/internal/auth/provider"
@@ -89,6 +90,50 @@ func TestPrintStatusTableDoesNotSerializeConnections(t *testing.T) {
 	if !failed || len(lines) != 3 || !strings.HasPrefix(lines[1], "slow ") ||
 		!strings.HasPrefix(strings.Join(strings.Fields(lines[2]), " "), "healthy http ok ") {
 		t.Fatalf("failed = %v, status table:\n%s\nwant slow failed then healthy ok", failed, out.String())
+	}
+}
+
+func TestPrintTerminalStatus_aServerSlowerThanAnyDefault_isWaitedFor(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		answersAfterAnHour := func(ctx context.Context, _ config.ServerConfig) (int, error) {
+			select {
+			case <-time.After(time.Hour):
+				return 1, nil
+			case <-ctx.Done():
+				return 0, ctx.Err()
+			}
+		}
+		servers := config.Servers{Loaded: []config.ServerConfig{{Name: "slow", HandshakeTimeout: "2h"}}}
+		var out bytes.Buffer
+
+		failed, err := printTerminalStatus(&out, servers, func(context.Context) probeFunc { return answersAfterAnHour })
+
+		got := strings.Join(strings.Fields(out.String()), " ")
+		if err != nil || failed || !strings.Contains(got, "slow stdio ok 1") {
+			t.Errorf("failed = %v, err = %v, printed:\n%s\nwant slow ok: only its own handshake_timeout limits it",
+				failed, err, out.String())
+		}
+	})
+}
+
+func TestRunStatus_aHungServer_saysWhichTimeoutToRaiseBesideAHealthyRow(t *testing.T) {
+	dir := t.TempDir()
+	release := make(chan struct{})
+	hung := testutil.Serve(t, func(http.ResponseWriter, *http.Request) { <-release })
+	t.Cleanup(func() { close(release) })
+	configtest.WriteServer(t, dir, config.ServerConfig{
+		Name: "hung", Transport: "http", URL: hung.URL, HandshakeTimeout: "200ms",
+	})
+	healthy := mcptest.NewHTTP(t, mcptest.Upstream{Tools: []mcptest.Tool{{Name: "get_item"}}})
+	configtest.WriteServer(t, dir, config.ServerConfig{Name: "healthy", Transport: "http", URL: healthy.URL})
+	var out bytes.Buffer
+
+	err := runStatus(dir, &out)
+
+	got := strings.Join(strings.Fields(out.String()), " ")
+	advice := "no reply within handshake_timeout (200ms); raise handshake_timeout in " + config.ServerPath(dir, "hung")
+	if err == nil || !strings.Contains(got, advice) || !strings.Contains(got, "healthy http ok 1") {
+		t.Errorf("status = %v, printed:\n%s\nwant a failure, %q and healthy ok", err, out.String(), advice)
 	}
 }
 
