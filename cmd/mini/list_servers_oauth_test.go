@@ -27,7 +27,7 @@ func TestRunListUsesStoredOAuthLogin(t *testing.T) {
 		Token: &oauth2.Token{AccessToken: "stored-access", Expiry: time.Now().Add(time.Hour)},
 	})
 	var out bytes.Buffer
-	if err := runList(dir, nil, &out); err != nil {
+	if err := runList(listParams{ConfigDir: dir, Out: &out}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := upstream.srv.Last("tools/list").Header.Get("Authorization"); got != "Bearer stored-access" {

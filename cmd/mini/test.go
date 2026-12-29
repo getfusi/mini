@@ -12,6 +12,7 @@ import (
 
 	"github.com/getfusi/mini/internal/clock"
 	"github.com/getfusi/mini/internal/config"
+	"github.com/getfusi/mini/internal/invoke"
 )
 
 type upstreamResult struct {
@@ -147,7 +148,7 @@ func printTestResults(out io.Writer, results []upstreamResult) error {
 
 func writeTestRow(w *tabwriter.Writer, r upstreamResult) error {
 	if r.err != nil {
-		_, err := fmt.Fprintf(w, "FAIL\t%s\t%s\t%s\n", r.name, displayTransport(r.transport), singleLine(r.err))
+		_, err := fmt.Fprintf(w, "FAIL\t%s\t%s\t%s\n", r.name, displayTransport(r.transport), invoke.SingleLine(r.err))
 		return err
 	}
 	_, err := fmt.Fprintf(

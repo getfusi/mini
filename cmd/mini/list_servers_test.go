@@ -46,7 +46,7 @@ func TestRunListShowsConnectionStates(t *testing.T) {
 	}
 	testutil.WriteFile(t, filepath.Join(dir, "servers", "broken.yaml"), "transport: [broken")
 	var out bytes.Buffer
-	if err := runList(dir, nil, &out); err != nil {
+	if err := runList(listParams{ConfigDir: dir, Out: &out}, nil); err != nil {
 		t.Fatalf("runList: %v", err)
 	}
 	got := strings.Join(strings.Fields(out.String()), " ")
@@ -126,7 +126,7 @@ func TestRunListShowsServerWithBrokenProjectionsAsReady(t *testing.T) {
 		configtest.WriteRawProjectionsParams{T: t, Dir: dir, ServerName: "badproj", Projections: `"*": [bad]`},
 	)
 	var out bytes.Buffer
-	if err := runList(dir, nil, &out); err != nil {
+	if err := runList(listParams{ConfigDir: dir, Out: &out}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := strings.Join(strings.Fields(out.String()), " "); !strings.Contains(got, "badproj http ready") {

@@ -96,7 +96,7 @@ func (c *StdioConnection) setUpEra(ctx context.Context) error {
 
 func (c *StdioConnection) exitedBeforeSetup(ctx context.Context, err error) bool {
 	var explicit explicitModernProbeError
-	return ctx.Err() == nil && !errors.As(err, &explicit) && c.isClosed()
+	return ctx.Err() == nil && !errors.As(err, &explicit) && c.IsClosed()
 }
 
 func (c *StdioConnection) setModern(protocolVersion string) {

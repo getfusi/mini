@@ -263,7 +263,7 @@ func TestStdioConnection_noticeBehindAnotherWrite_givesUpAtItsBound(t *testing.T
 	}
 	fakeClock.Advance(upstreamCancelTimeout)
 	testutil.WaitForReceive(t, sent, "the cancellation to give up waiting behind another write")
-	if conn.isClosed() {
+	if conn.IsClosed() {
 		t.Fatal("a cancellation that never started writing ended the connection")
 	}
 }
@@ -345,8 +345,8 @@ func TestStdioModernResultOfAnUnknownTypeIsNotAConnectionError(t *testing.T) {
 	conn.setModern(ModernVersions[0])
 	scriptStdioUpstream(serverW, serverR, replyResult(serverW, map[string]any{"resultType": "teleport"}))
 	_, err := conn.Call(t.Context(), "tools/call", json.RawMessage(`{}`))
-	if err == nil || IsConnectionError(err) || conn.isClosed() {
+	if err == nil || IsConnectionError(err) || conn.IsClosed() {
 		t.Fatalf("Call answered with an unknown resultType = %v (closed: %v), want an error that keeps the link",
-			err, conn.isClosed())
+			err, conn.IsClosed())
 	}
 }

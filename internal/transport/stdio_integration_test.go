@@ -138,7 +138,7 @@ func TestIntegrationStdioCallReturnsAtItsDeadlineWhenTheServerStopsReadingStdin(
 	if !errors.Is(err, os.ErrDeadlineExceeded) {
 		t.Fatalf("Call error = %v, want the interrupted write", err)
 	}
-	if !conn.isClosed() {
+	if !conn.IsClosed() {
 		t.Fatal("a half-written request left the connection usable")
 	}
 }
@@ -200,7 +200,7 @@ func TestIntegrationStdioClose_killsAServerThatSpokeMCPButWontStopAndRepeatsItsR
 	if second := conn.Close(); first == nil || fmt.Sprint(second) != fmt.Sprint(first) {
 		t.Fatalf("Close = %v, then %v; want the kill reported both times", first, second)
 	}
-	if !conn.isClosed() {
+	if !conn.IsClosed() {
 		t.Fatal("closed connection still reports healthy")
 	}
 }

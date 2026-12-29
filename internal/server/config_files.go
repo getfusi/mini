@@ -3,7 +3,6 @@ package server
 import (
 	"maps"
 	"os"
-	"reflect"
 	"slices"
 	"sync"
 	"time"
@@ -276,7 +275,7 @@ func (s *Server) loginSavedSinceAuthFailed(name string) bool {
 
 func (s *Server) settingsChanged(sc config.ServerConfig) bool {
 	u := s.upstreams.get(sc.Name)
-	return u != nil && !sameSettings(u.savedSettings(), sc)
+	return u != nil && !config.SameConnectionSettings(u.savedSettings(), sc)
 }
 
 func (u *upstreamServer) loginSavedAtFailure() time.Time {
@@ -293,14 +292,4 @@ func (u *upstreamServer) savedSettings() config.ServerConfig {
 		saved.Auth = u.detectedAuth
 	}
 	return saved
-}
-
-func sameSettings(a, b config.ServerConfig) bool {
-	for _, sc := range []*config.ServerConfig{&a, &b} {
-		// these apply without a reconnect, and UnsetEnv only explains a failure
-		sc.Projections, sc.ProjectionsErr, sc.UnsetEnv, sc.Enabled, sc.Permissions = nil, nil, nil, nil, nil
-	}
-	// Fields added later compare too: a needless reconnect costs seconds, a missed edit leaves old
-	// settings running.
-	return reflect.DeepEqual(a, b)
 }

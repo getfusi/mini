@@ -67,7 +67,7 @@ func TestInvokeRaw_namesToolTimeoutWhenTheCallRunsOut(t *testing.T) {
 		ConfigDir: "/cfg",
 		Tool:      "op",
 	})
-	want := "svc's op didn't finish within tool_timeout (0.05s); raise tool_timeout in /cfg/servers/svc.yaml to allow longer"
+	want := "svc's op didn't finish within tool_timeout (0.05s); raise tool_timeout in /cfg/servers/svc.yaml to allow longer; the tool may still finish, so check before you repeat it"
 	if err == nil || err.Error() != want || !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("InvokeRaw error = %v, want %q", err, want)
 	}
@@ -103,24 +103,25 @@ func TestWithinStartTimeout_aStartThatNeverEndsFailsNamingTheSettingThatLimitedI
 	}{
 		"handshake_timeout": {
 			server: config.ServerConfig{HandshakeTimeout: "3s", ToolTimeout: "1s"}, after: 3 * time.Second,
-			want: "raise handshake_timeout in",
+			want: "connect to svc: it didn't start within handshake_timeout (3s). Run its command in a terminal to see why, " +
+				"or raise handshake_timeout in /cfg/servers/svc.yaml",
 		},
 		"tool_timeout when handshake_timeout is off": {
 			server: config.ServerConfig{HandshakeTimeout: "0", ToolTimeout: "7s"}, after: 7 * time.Second,
-			want: "raise tool_timeout in",
+			want: "svc didn't start within tool_timeout (7s); raise tool_timeout in /cfg/servers/svc.yaml",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				tc.server.Name, tc.server.Command = "svc", "svc-mcp"
 				began := time.Now()
-				err := invoke.WithinStartTimeout(t.Context(), invoke.ToolCall{Server: tc.server, Tool: "op"},
+				err := invoke.WithinStartTimeout(t.Context(), invoke.ToolCall{Server: tc.server, ConfigDir: "/cfg"},
 					func(ctx context.Context) error {
 						<-ctx.Done()
 						return ctx.Err()
 					})
-				if err == nil || !strings.Contains(err.Error(), tc.want) {
-					t.Errorf("error = %v, want one containing %q", err, tc.want)
+				if err == nil || err.Error() != tc.want || !errors.Is(err, context.DeadlineExceeded) {
+					t.Errorf("error = %v, want the timeout %q", err, tc.want)
 				}
 				if waited := time.Since(began); waited != tc.after {
 					t.Errorf("gave up after %v, want %v", waited, tc.after)

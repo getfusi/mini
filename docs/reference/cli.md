@@ -67,6 +67,7 @@ echo '{"repoName": "facebook/react"}' | mini call deepwiki read_wiki_structure -
 
 | Flag | Description |
 |---|---|
+| `--no-daemon` | connect to the server from this terminal, with its environment, instead of through the mini daemon |
 | `-j, --json` | JSON output (projected envelope, default) |
 | `-t, --toon` | TOON format (token-oriented object notation) |
 | `-r, --raw` | raw upstream response, no projection |
@@ -185,7 +186,7 @@ mini login NAME
 List servers, a server's tools, or one tool's details.
 
 ```
-mini ls [SERVER] [TOOL]
+mini ls [SERVER] [TOOL] [flags]
 ```
 
 List configured servers and check their connections. With SERVER, list its tools and the hints each gives about what it does. With SERVER and TOOL, show the description and arguments.
@@ -199,6 +200,10 @@ mini ls
 mini ls notion
 mini ls notion notion-search
 ```
+
+| Flag | Description |
+|---|---|
+| `--no-daemon` | connect to the server from this terminal, with its environment, instead of through the mini daemon |
 
 ## mini rm
 

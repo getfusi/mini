@@ -39,10 +39,26 @@ func Open(ctx context.Context, op OpenParams) (transport.Connection, transport.T
 	tools, err := conn.ListTools(openCtx)
 	if err != nil {
 		conn.Close() //nolint:errcheck // The listing error is what the caller needs.
-		err = fmt.Errorf("list tools from %s: %w", p.Server.Name, h.explain(openCtx, p, err))
-		return nil, transport.ToolList{}, p.plain(markOAuthIfRequired(ctx, p, err))
+		return nil, transport.ToolList{}, p.explainListFailure(ctx, h.explain(openCtx, p, err))
 	}
 	return conn, tools, nil
+}
+
+// ListToolsOrExplain lists a connected server's tools within its handshake_timeout, and fails with Open's messages.
+func ListToolsOrExplain(ctx context.Context, conn transport.Connection, p DialParams) (transport.ToolList, error) {
+	p = p.withDefaults()
+	listCtx, cancel, timeout := withHandshakeTimeout(ctx, nil, p.Server.HandshakeTimeout)
+	defer cancel()
+	tools, err := conn.ListTools(listCtx)
+	if err != nil {
+		err = handshake{parent: ctx, timeout: timeout}.explain(listCtx, p, err)
+		return transport.ToolList{}, p.explainListFailure(ctx, err)
+	}
+	return tools, nil
+}
+
+func (p DialParams) explainListFailure(ctx context.Context, err error) error {
+	return p.plain(markOAuthIfRequired(ctx, p, fmt.Errorf("list tools from %s: %w", p.Server.Name, err)))
 }
 
 // DialWithinHandshake is Dial bounded by the server's handshake_timeout. Dial sends nothing to a URL server, so only a

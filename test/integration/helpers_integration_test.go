@@ -120,8 +120,19 @@ func parseToolCallResult(raw json.RawMessage) (string, bool) {
 
 func runCLI(t *testing.T, configDir string, args ...string) (stdout, stderr string, exitCode int) {
 	t.Helper()
-	stopDaemonsAtCleanup(t, configDir) // mini login, add and config start one
-	cmd := exec.Command(miniBin, cliArgs(configDir, args)...)
+	return runCLIIn(t, cliFolders{Config: configDir}, args...)
+}
+
+type cliFolders struct {
+	Config  string
+	Working string
+}
+
+func runCLIIn(t *testing.T, folders cliFolders, args ...string) (stdout, stderr string, exitCode int) {
+	t.Helper()
+	stopDaemonsAtCleanup(t, folders.Config) // mini login, add and config start one
+	cmd := exec.Command(miniBin, cliArgs(folders.Config, args)...)
+	cmd.Dir = folders.Working
 	var outBuf, errBuf strings.Builder
 	cmd.Stdout = &outBuf
 	cmd.Stderr = &errBuf

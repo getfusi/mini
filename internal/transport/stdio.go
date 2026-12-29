@@ -157,7 +157,7 @@ func newConn(p newStdioConnParams) *StdioConnection {
 	}
 }
 
-func (c *StdioConnection) isClosed() bool {
+func (c *StdioConnection) IsClosed() bool {
 	select {
 	case <-c.done:
 		return true
