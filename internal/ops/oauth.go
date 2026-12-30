@@ -4,7 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"slices"
+	"strings"
+	"unicode"
 
 	"github.com/getfusi/mini/internal/auth"
 	"github.com/getfusi/mini/internal/catalog"
@@ -80,6 +83,54 @@ func NeedsToken(sc config.ServerConfig) bool {
 	return err == nil && slices.ContainsFunc(known.Entries, func(entry catalog.Entry) bool {
 		return entry.Auth == catalog.AuthToken && catalog.Host(entry.URL) == catalog.Host(sc.URL)
 	})
+}
+
+// CatalogLoginURL returns the catalog's own URL for the browser-login server whose address rawURL spells.
+func CatalogLoginURL(rawURL string) (string, bool) {
+	return findCatalogLogin(rawURL, func(listed, added *url.URL) bool { return *listed == *added })
+}
+
+// CatalogLoginURLOnHost returns the catalog's own URL for a browser-login server with rawURL's scheme,
+// host and port, at any path.
+func CatalogLoginURLOnHost(rawURL string) (string, bool) {
+	return findCatalogLogin(rawURL, func(listed, added *url.URL) bool {
+		return listed.Scheme == added.Scheme && listed.Host == added.Host
+	})
+}
+
+func findCatalogLogin(rawURL string, matches func(listed, added *url.URL) bool) (string, bool) {
+	added, ok := plainAddress(rawURL)
+	if !ok {
+		return "", false
+	}
+	known, err := catalog.Load() // not the published catalog, which is unsigned
+	if err != nil {
+		return "", false
+	}
+	for _, entry := range known.Entries {
+		listed, ok := plainAddress(entry.URL)
+		if ok && entry.Auth == catalog.AuthOAuth2 && matches(listed, added) {
+			return entry.URL, true
+		}
+	}
+	return "", false
+}
+
+func plainAddress(rawURL string) (*url.URL, bool) {
+	u, err := url.Parse(rawURL)
+	if err != nil || u.User != nil || u.RawQuery != "" || u.ForceQuery || strings.Contains(rawURL, "#") {
+		return nil, false
+	}
+	// Some non-ASCII letters lowercase to ASCII ones, but they name another host.
+	if strings.ContainsFunc(u.Host, func(r rune) bool { return r > unicode.MaxASCII }) {
+		return nil, false
+	}
+	canonical, err := auth.CanonicalResourceURI(rawURL)
+	if err != nil {
+		return nil, false
+	}
+	u, err = url.Parse(canonical)
+	return u, err == nil
 }
 
 func TokenStep(serverName, file string) string {

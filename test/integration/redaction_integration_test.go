@@ -225,6 +225,42 @@ func TestIntegrationRedaction_loginDiscoveryFailure_showsNoCredentials(t *testin
 	}
 }
 
+func TestIntegrationRedaction_addServerTurnedAway_showsNoCredentials(t *testing.T) {
+	t.Parallel()
+	srv := mcptest.NewHTTP(t, mcptest.Upstream{Authorize: func(mcptest.Request) bool { return false }})
+	cfg := shortConfigDir(t)
+	settings := config.DefaultConfig()
+	settings.DisableLoginBrowserOpen = true
+	settings.DangerousAllowPrivateURLs = true
+	configtest.WriteConfig(t, cfg, settings)
+	out := &minisOutputs{t: t, cfg: cfg, daemonOut: startDebugDaemon(t, cfg)}
+
+	_, refusal := addServerViaRPC(t, addServerParams{
+		Client: connect(t, cfg), Name: "svc", URL: credentialedURL(srv.URL, "/mcp"),
+	})
+	out.add("add_server", refusal)
+
+	if want := "mini add svc --url URL. Replace URL with the user's whole URL"; !strings.Contains(refusal, want) {
+		t.Fatalf("add_server = %q, want it to say %q", refusal, want)
+	}
+	out.assertNoCredentials()
+}
+
+func TestIntegrationRedaction_addServerAlreadySaved_showsNoCredentials(t *testing.T) {
+	t.Parallel()
+	cfg, _ := oauthRedactionConfig(t, "")
+	out := &minisOutputs{t: t, cfg: cfg, daemonOut: startDebugDaemon(t, cfg)}
+	agent := connect(t, cfg)
+
+	waitFor(t, "add_server to say svc is already saved, with its URL", func() bool {
+		_, refusal := addServerViaRPC(t, addServerParams{Client: agent, Name: "svc", URL: "https://8.8.8.8/mcp"})
+		out.add("add_server", refusal)
+		return strings.Contains(refusal, "svc is already saved, with the URL http://127.0.0.1")
+	})
+
+	out.assertNoCredentials()
+}
+
 func TestIntegrationRedaction_tokenRefreshFailure_showsNoCredentials(t *testing.T) {
 	t.Parallel()
 	var refreshed atomic.Bool

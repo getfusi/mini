@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/getfusi/mini/internal/auth"
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/configui"
 	"github.com/getfusi/mini/internal/invoke"
@@ -42,7 +43,11 @@ type (
 	connectedStatus  struct{}
 	connectingStatus struct{}
 	delayedStatus    struct{ missingCommand, problem string }
-	needsLoginStatus struct{}
+	needsLoginStatus struct {
+		stage           loginStage
+		portHolder      string
+		portHolderStage loginStage
+	}
 	needsTokenStatus struct{ serverFile string }
 	needsEnvStatus   struct {
 		envVars      []string
@@ -97,6 +102,11 @@ func (u *upstreamServer) startupStateLocked(now time.Time) startupState {
 	return startupState{status: delayedStatus{
 		missingCommand: commandNotOnPath(u.cfg, u.lastConnectErr), problem: plainProblem(u.lastConnectErr),
 	}}
+}
+
+func (u *upstreamServer) needsLogin() bool {
+	_, needsLogin := u.startupState(u.clock.Now()).status.(needsLoginStatus)
+	return needsLogin
 }
 
 func commandNotOnPath(sc config.ServerConfig, connectErr error) string {
@@ -155,6 +165,18 @@ type startupReport struct {
 	unavailable map[string]any
 }
 
+func (s *Server) startupStateWithLogin(u *upstreamServer, now time.Time) startupState {
+	state := u.startupState(now)
+	if _, needsLogin := state.status.(needsLoginStatus); !needsLogin {
+		return state
+	}
+	status := needsLoginStatus{stage: s.logins.stage(u.cfg.Name)}
+	if status.stage == loginNone {
+		status.portHolder, status.portHolderStage = s.logins.onPort(auth.ResolvedCallbackPort(u.cfg.Auth))
+	}
+	return startupState{status: status}
+}
+
 // Each server is classified from one read of its state, so one that finishes connecting meanwhile
 // is never listed both as ready and as starting.
 func (s *Server) classifyStartup(upstreams []*upstreamServer) (map[string]*upstreamServer, startupReport) {
@@ -162,7 +184,7 @@ func (s *Server) classifyStartup(upstreams []*upstreamServer) (map[string]*upstr
 	ready := make(map[string]*upstreamServer, len(upstreams))
 	report := startupReport{starting: []string{}, unavailable: map[string]any{}}
 	for _, u := range upstreams {
-		state := u.startupState(now)
+		state := s.startupStateWithLogin(u, now)
 		if _, connected := state.status.(connectedStatus); connected {
 			ready[u.cfg.Name] = u
 			continue
@@ -248,10 +270,23 @@ func envVarList(names []string) string {
 	return "the environment variables " + strings.Join(names, ", ")
 }
 
-func (needsLoginStatus) reason(name string) string {
-	return fmt.Sprintf(
-		`server %q needs a login: call config with action "login" and server %q, `+
-			"then finish the login in the browser.", name, name)
+func (status needsLoginStatus) reason(name string) string {
+	callLogin := fmt.Sprintf(`call config with action "login" and server %q`, name)
+	switch {
+	case status.stage == loginInBrowser:
+		return fmt.Sprintf("server %q is waiting for the user to finish its login in the browser. "+
+			"Only if they closed it, %s.", name, callLogin)
+	case status.stage == loginFinishing:
+		return fmt.Sprintf("the browser is back from the login to server %q and mini is finishing it. "+
+			"There is nothing to do; its tools appear once it succeeds.", name)
+	case status.portHolderStage == loginInBrowser:
+		return fmt.Sprintf("server %q needs a login, but the login to %q is still open and starting this one would "+
+			"cancel it. Once the user has finished or closed that one, %s.", name, status.portHolder, callLogin)
+	case status.portHolderStage == loginFinishing:
+		return fmt.Sprintf("server %q needs a login, but mini is finishing the login to %q. "+
+			"Try again shortly: %s.", name, status.portHolder, callLogin)
+	}
+	return fmt.Sprintf("server %q needs a login: %s, then finish the login in the browser.", name, callLogin)
 }
 
 func (notTrustedStatus) reason(name string) string {
