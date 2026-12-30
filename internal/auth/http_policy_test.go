@@ -154,3 +154,25 @@ func TestRequireHTTPS_PrivateHTTPHost_AllowedOnlyAfterReachingPrivateSource(t *t
 		}
 	}
 }
+
+func TestSameOrigin_comparesTheHostsMiniConnectsTo(t *testing.T) {
+	origin, err := url.Parse("http://b\u00fccher.lan:8080/mcp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	flow := &oauthHTTPFlow{origin: origin}
+	for other, want := range map[string]bool{
+		"http://xn--bcher-kva.lan:8080/token": true,
+		"http://B\u00dcCHER.lan:8080/token":   true,
+		"http://xn--bcher-kva.lan:9000/token": false,
+		"http://bucher.lan:8080/token":        false,
+	} {
+		u, err := url.Parse(other)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := flow.sameOrigin(u); got != want {
+			t.Errorf("sameOrigin(%s) = %v, want %v", other, got, want)
+		}
+	}
+}

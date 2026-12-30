@@ -157,6 +157,32 @@ func TestLoadServerConfig_bundledAuthRejectsLookalikeHost(t *testing.T) {
 	}
 }
 
+func TestLoadServerConfig_bundledAuthGoesByTheHostMiniConnectsTo(t *testing.T) {
+	for name, tc := range map[string]struct {
+		url      string
+		wantAuth bool
+	}{
+		"dotted capital I, another domain":     {"https://mcp.l\u0130near.app/mcp", false},
+		"the same, percent-encoded":            {"https://mcp.l%C4%B0near.app/mcp", false},
+		"non-ASCII host":                       {"https://b\u00fccher.example/mcp", false},
+		"Kelvin sign, the vendor's own domain": {"https://mcp.slac\u212a.com/mcp", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			configtest.WriteServer(t, dir, config.ServerConfig{Name: "svc", URL: tc.url, AgentAdded: true})
+			sc := mustLoadOneServer(t, dir)
+			if sc.URL != tc.url || (sc.Auth != nil) != tc.wantAuth {
+				t.Errorf(
+					"loaded url %q, auth %+v; want the url as written, bundled auth = %v",
+					sc.URL,
+					sc.Auth,
+					tc.wantAuth,
+				)
+			}
+		})
+	}
+}
+
 func TestLoadServerConfig_bundledAuthIgnoresCommandOnURLServer(t *testing.T) {
 	dir := t.TempDir()
 	configtest.WriteServer(t, dir, config.ServerConfig{

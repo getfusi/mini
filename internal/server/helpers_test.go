@@ -254,6 +254,15 @@ func assertSvcServes(t *testing.T, srv *server.Server, want ...string) {
 	}
 }
 
+var nonASCIIHosts = []struct{ host, wantLookup string }{
+	{host: "b\u00fccher.example", wantLookup: "xn--bcher-kva.example"},
+	{host: "mcp.l\u0130near.app", wantLookup: "mcp.xn--linear-qyd.app"},
+}
+
+func atHost(loopbackURL, host string) string {
+	return strings.Replace(loopbackURL, "127.0.0.1", host, 1)
+}
+
 type loginUpstream struct {
 	*mcptest.Server
 	metadataDown  atomic.Bool

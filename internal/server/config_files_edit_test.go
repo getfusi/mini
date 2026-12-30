@@ -183,6 +183,28 @@ func TestServerReload_permissionsMiniWouldIgnore_keepTheToolDisabled(t *testing.
 	}
 }
 
+func TestServerReload_aNonASCIIHost_connectsWithNoVendorLogin(t *testing.T) {
+	for _, tc := range nonASCIIHosts {
+		t.Run(tc.wantLookup, func(t *testing.T) {
+			dns := testutil.UseLocalDNS(t)
+			e := newServerReloadEnv(t)
+			e.startPoller()
+
+			e.writeServer(config.ServerConfig{Name: "svc", URL: atHost(e.upstream.URL, tc.host)})
+			e.advanceTick()
+			e.srv.WaitForOpenLoops()
+
+			e.assertConnected("svc")
+			if auth := loadServerConfig(t, e.dir, "svc").Auth; auth != nil {
+				t.Errorf("auth = %+v, want none", auth)
+			}
+			if asked := dns.Asked(); !slices.Equal(asked, []string{tc.wantLookup}) {
+				t.Errorf("looked up %v, want only %s", asked, tc.wantLookup)
+			}
+		})
+	}
+}
+
 func TestServerReload_aHeaderFromTheEnvironment_isNotAnEdit(t *testing.T) {
 	t.Setenv("MINI_TEST_KEY", "from-env")
 	e := newServerReloadEnv(t)
