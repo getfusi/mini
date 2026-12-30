@@ -90,7 +90,7 @@ func TestProxy_MiniRead_PartlyCutListReportsCutIndexesAsOneWorkingFilter(t *test
 }
 
 func TestProxy_MiniRead_ReadTooLarge_NamesAFilterThatWorks(t *testing.T) {
-	// Reading 5 MB takes seconds under -race on a busy machine, and read's time limit must not answer before the size cap.
+	// On a busy machine, read's time limit could answer before the size cap does.
 	h := newProxyHarness(t, newTestServer(t, server.Params{
 		Config: configWithTempResponses(t), Clock: clock.NewFake(),
 	}))

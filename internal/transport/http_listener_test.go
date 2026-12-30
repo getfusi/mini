@@ -271,8 +271,7 @@ func TestNotificationListener_survivesClientTimeout(t *testing.T) {
 			writeSSEJSON(t, w, Notification{JsonRPC: JsonRPCVersion, Method: NotificationToolsChanged})
 			<-r.Context().Done()
 		}))
-		inMemory := srv.Client().Transport
-		// The fake clock never fires the reconnect, so a second stream can't hide that the first was cut.
+		inMemory := srv.Client().Transport // Client also sets srv.URL, so it has to come first.
 		conn := mustLegacyHTTPConn(t, HTTPConnectionConfig{
 			URL: srv.URL, Clock: clock.NewFake(), ClientTimeout: clientTimeout,
 		})
