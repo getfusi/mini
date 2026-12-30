@@ -37,6 +37,8 @@ Headers, env and auth are the only server fields where `${VAR}` expands, so leav
 
 **Reusing a name**: `add_server` refuses a name that is already configured or running (remove it with `remove_server` first). Adding or removing a server deletes the OAuth token, client registration and OAuth marker stored under its name, because those are keyed by name alone: a server reusing the name would otherwise be sent the old one's token. `add_server` and `remove_server` stop a token refresh or browser login still running for the name before they delete the token, so neither can save it back, and a login that finishes after a remove or a re-add is refused. An OAuth marker never applies to an agent-added server. A saved login also records the server URL, client and token endpoint it was made for. mini refuses it once the URL or `client_id` changes, or a configured `token_url` differs, and refreshes it only at the recorded endpoint. Bundled vendor auth is picked by an HTTP server's host alone, never by a `command` on it.
 
+**Comparing hosts**: a server's address may use non-ASCII letters. mini compares hosts by the ASCII (`xn--`) name it connects to, so an address that only looks like a vendor's never gets that vendor's login settings.
+
 **`remove_server` deletes config**: like `mini rm`, it deletes `servers/<name>.yaml` for any server, including ones the user added. This is deliberate: the config tool does what the CLI does unless an action could gain an agent something, and removing a server can only lose things. The cost is that an agent can permanently delete config the user wrote, or remove a server and add another under its name. Block the `config` tool in the MCP client to keep agents from changing servers.
 
 **SSRF blocking** (`internal/transport/ssrf.go: ValidateURL`):
@@ -59,10 +61,6 @@ HTTP upstreams follow zero redirects. A redirect to an attacker URL would bypass
 ### Server name validation
 
 Server names are validated at every input boundary: CLI flags, MCP protocol `add_server` calls, and config file loading. They may use letters, digits, `-` and `_`, which prevents path traversal via names like `../../../etc` that could escape `~/.mini/servers/`. They may not contain `__` or end in `_`: agents see `server__tool`, so `notes_` would offer the same tool names as `notes` and its calls would reach `notes`.
-
-### Server URL host validation
-
-A server whose URL host has a non-ASCII character is refused whenever its settings are loaded or saved, whoever added it. mini compares hosts in lower case, which turns U+0130 into a plain `i`, so a lookalike domain could otherwise pass for a vendor's; an internationalized host works in its `xn--` form.
 
 ### HTTP transport only for runtime `add_server`
 

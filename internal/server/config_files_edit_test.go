@@ -183,29 +183,25 @@ func TestServerReload_permissionsMiniWouldIgnore_keepTheToolDisabled(t *testing.
 	}
 }
 
-func TestServerReload_aNonASCIIHost_isNeverConnectedOrLoggedInTo(t *testing.T) {
-	e := newServerReloadEnv(t)
-	e.startWithServers("edited")
-	const lookalike = "https://l\u0130near.invalid/mcp"
+func TestServerReload_aNonASCIIHost_connectsWithNoVendorLogin(t *testing.T) {
+	for _, tc := range nonASCIIHosts {
+		t.Run(tc.lookup, func(t *testing.T) {
+			dns := testutil.UseLocalDNS(t)
+			e := newServerReloadEnv(t)
+			e.startPoller()
 
-	e.writeServer(config.ServerConfig{Name: "edited", Transport: "http", URL: lookalike})
-	e.writeServer(config.ServerConfig{Name: "added", Transport: "http", URL: lookalike})
-	e.advanceTick()
+			e.writeServer(config.ServerConfig{Name: "svc", URL: atHost(e.upstream.URL, tc.host)})
+			e.advanceTick()
+			e.srv.WaitForOpenLoops()
 
-	e.assertConnected("edited")
-	if logs := e.logs.String(); strings.Contains(logs, reconnectedLog) ||
-		strings.Contains(logs, "server added by config change") ||
-		strings.Count(logs, "non-ASCII character, U+0130") != 2 {
-		t.Errorf("want both files refused and neither server started; logs:\n%s", logs)
-	}
-	for _, name := range []string{"edited", "added"} {
-		reply := toolResultText(
-			t,
-			serve(t, e.srv, callTool("config", map[string]any{"action": "login", "server": name})),
-		)
-		if !strings.Contains(reply, "non-ASCII character, U+0130") {
-			t.Errorf("login to %s = %q, want it refused for the host", name, reply)
-		}
+			e.assertConnected("svc")
+			if auth := loadServerConfig(t, e.dir, "svc").Auth; auth != nil {
+				t.Errorf("auth = %+v, want none", auth)
+			}
+			if asked := dns.Asked(); !slices.Equal(asked, []string{tc.lookup}) {
+				t.Errorf("looked up %v, want only %s", asked, tc.lookup)
+			}
+		})
 	}
 }
 

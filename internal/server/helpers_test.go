@@ -245,3 +245,13 @@ func assertSvcServes(t *testing.T, srv *server.Server, want ...string) {
 		t.Errorf("svc serves %v, want %v", got, want)
 	}
 }
+
+// lookup is the name mini must ask DNS for.
+var nonASCIIHosts = []struct{ host, lookup string }{
+	{host: "b\u00fccher.example", lookup: "xn--bcher-kva.example"},
+	{host: "mcp.l\u0130near.app", lookup: "mcp.xn--linear-qyd.app"},
+}
+
+func atHost(loopbackURL, host string) string {
+	return strings.Replace(loopbackURL, "127.0.0.1", host, 1)
+}

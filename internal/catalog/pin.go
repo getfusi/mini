@@ -3,6 +3,8 @@ package catalog
 import (
 	"net/url"
 	"strings"
+
+	"github.com/getfusi/mini/internal/transport"
 )
 
 // PinHosts keeps each name this build ships at the host it ships it with. The published catalog
@@ -24,11 +26,11 @@ func PinHosts(published, builtIn Catalog) Catalog {
 	return pinned
 }
 
-// Host is the URL's host, or "" when it has none.
+// Host is the host mini connects to for the URL, or "" when it has none.
 func Host(rawURL string) string {
 	u, err := url.Parse(rawURL)
 	if err != nil {
 		return ""
 	}
-	return strings.ToLower(u.Hostname())
+	return transport.DialedHost(u)
 }

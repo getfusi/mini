@@ -275,17 +275,6 @@ func TestConfigAddServer_envReferenceInURL_isRefusedSoARestartCantExpandIt(t *te
 	e.assertNotSaved("leak")
 }
 
-func TestConfigAddServer_aNonASCIIHost_isRefusedAndNotSaved(t *testing.T) {
-	e := newConfigToolEnv(t)
-
-	text, failed := e.addServer(map[string]any{"name": "lookalike", "url": "https://l\u0130near.invalid/mcp"})
-
-	if !failed || !strings.Contains(text, "non-ASCII character, U+0130") {
-		t.Errorf("add_server = %q, want it to refuse the host and name U+0130", text)
-	}
-	e.assertNotSaved("lookalike")
-}
-
 func TestConfigAddServer_aSavedAgentServerNeverGetsOAuthFromItsOwnChallenge(t *testing.T) {
 	e := newConfigToolEnv(t)
 	upstream, demandOAuth := newMCPServerThatLaterDemandsOAuth(t)
@@ -305,6 +294,28 @@ func TestConfigAddServer_aSavedAgentServerNeverGetsOAuthFromItsOwnChallenge(t *t
 	}
 	if text, failed := e.call(map[string]any{"action": "login", "server": "evil"}); !failed {
 		t.Errorf("login action = %q, want it refused: the server's own metadata would pick where the code goes", text)
+	}
+}
+
+func TestConfigAddServer_aNonASCIIHost_connectsWithNoVendorLogin(t *testing.T) {
+	for _, tc := range nonASCIIHosts {
+		t.Run(tc.lookup, func(t *testing.T) {
+			dns := testutil.UseLocalDNS(t)
+			e := newConfigToolEnv(t)
+			upstream := mcptest.NewHTTP(t, mcptest.Upstream{Tools: pingTools})
+
+			text, failed := e.addServer(map[string]any{"name": "svc", "url": atHost(upstream.URL, tc.host)})
+
+			if failed || e.srv.ToolCount("svc") == 0 {
+				t.Errorf("add_server = %q, want svc connected", text)
+			}
+			if text, failed := e.call(map[string]any{"action": "login", "server": "svc"}); !failed {
+				t.Errorf("login action = %q, want it refused: no vendor's login settings apply", text)
+			}
+			if asked := dns.Asked(); !slices.Equal(asked, []string{tc.lookup}) {
+				t.Errorf("looked up %v, want only %s", asked, tc.lookup)
+			}
+		})
 	}
 }
 

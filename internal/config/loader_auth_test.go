@@ -2,7 +2,6 @@ package config_test
 
 import (
 	"maps"
-	"strings"
 	"testing"
 
 	"github.com/getfusi/mini/internal/config"
@@ -177,17 +176,29 @@ func TestLoadServerConfig_bundledAuthRejectsLookalikeHost(t *testing.T) {
 	}
 }
 
-func TestLoadServer_aSavedHostThatLowercasesToAVendorsIsRefusedInsteadOfGettingItsAuth(t *testing.T) {
-	dir := t.TempDir()
-	configtest.WriteServer(t, dir, config.ServerConfig{
-		Name:       "svc",
-		Transport:  "http",
-		URL:        "https://mcp.l\u0130near.app/mcp",
-		AgentAdded: true,
-	})
-	sc, err := config.LoadServer(dir, "svc")
-	if err == nil || !strings.Contains(err.Error(), "U+0130") || sc.Auth != nil {
-		t.Errorf("LoadServer = auth %+v, %v; want a refusal that names U+0130 and no auth", sc.Auth, err)
+func TestLoadServerConfig_bundledAuthGoesByTheHostMiniConnectsTo(t *testing.T) {
+	for name, tc := range map[string]struct {
+		url      string
+		wantAuth bool
+	}{
+		"dotted capital I, another domain":     {"https://mcp.l\u0130near.app/mcp", false},
+		"the same, percent-encoded":            {"https://mcp.l%C4%B0near.app/mcp", false},
+		"non-ASCII host":                       {"https://b\u00fccher.example/mcp", false},
+		"Kelvin sign, the vendor's own domain": {"https://mcp.slac\u212a.com/mcp", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			configtest.WriteServer(t, dir, config.ServerConfig{Name: "svc", URL: tc.url, AgentAdded: true})
+			sc := mustLoadOneServer(t, dir)
+			if sc.URL != tc.url || (sc.Auth != nil) != tc.wantAuth {
+				t.Errorf(
+					"loaded url %q, auth %+v; want the url as written, bundled auth = %v",
+					sc.URL,
+					sc.Auth,
+					tc.wantAuth,
+				)
+			}
+		})
 	}
 }
 

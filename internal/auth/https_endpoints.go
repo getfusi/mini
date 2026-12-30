@@ -20,14 +20,15 @@ func (f *oauthHTTPFlow) requireHTTPS(ctx context.Context, endpoint, name string)
 	if err != nil {
 		return fmt.Errorf("oauth %s: %w", name, err)
 	}
-	if u.Scheme == "https" || isLoopbackHost(u.Hostname()) || f.trustsPrivateHTTP(ctx, u.Hostname()) {
+	host := transport.DialedHost(u)
+	if u.Scheme == "https" || isLoopbackHost(host) || f.trustsPrivateHTTP(ctx, host) {
 		return nil
 	}
 	return fmt.Errorf("oauth %s %s must use https", name, transport.DisplayURL(endpoint))
 }
 
 func isLoopbackHost(host string) bool {
-	if strings.EqualFold(strings.TrimSuffix(host, "."), "localhost") {
+	if strings.TrimSuffix(host, ".") == "localhost" {
 		return true
 	}
 	ip := net.ParseIP(host)
@@ -38,7 +39,7 @@ func (f *oauthHTTPFlow) trustsPrivateHTTP(ctx context.Context, host string) bool
 	if !f.privateReady() {
 		return false
 	}
-	return strings.EqualFold(host, f.origin.Hostname()) || len(privateAuthAddresses(ctx, host)) > 0
+	return host == transport.DialedHost(f.origin) || len(privateAuthAddresses(ctx, host)) > 0
 }
 
 func (f *oauthHTTPFlow) requireHTTPSEndpoints(ctx context.Context, a *config.AuthConfig) error {

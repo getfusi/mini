@@ -120,16 +120,28 @@ func TestRunAdd(t *testing.T) {
 		}
 	})
 
-	t.Run("a non-ASCII host is refused and nothing is saved", func(t *testing.T) {
-		dir := t.TempDir()
-		err := runAdd(dir, []string{"svc", "--url", "https://l\u0130near.invalid/mcp"}, &bytes.Buffer{})
-		if err == nil || !strings.Contains(err.Error(), "non-ASCII character, U+0130") {
-			t.Errorf("runAdd = %v, want it to refuse the host and name U+0130", err)
-		}
-		if configtest.ServerSaved(t, dir, "svc") {
-			t.Error("the refused server was saved")
-		}
-	})
+	for name, tc := range map[string]struct{ host, wantLookup string }{
+		"a non-ASCII host connects":                         {"b\u00fccher.example", "xn--bcher-kva.example"},
+		"a host that lowercases to a vendor's gets no auth": {"mcp.l\u0130near.app", "mcp.xn--linear-qyd.app"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dns := testutil.UseLocalDNS(t)
+			upstream := mcptest.NewHTTP(t, mcptest.Upstream{})
+			dir, out := t.TempDir(), bytes.Buffer{}
+
+			err := runAdd(dir, []string{"svc", "--url", strings.Replace(upstream.URL, "127.0.0.1", tc.host, 1)}, &out)
+
+			if err != nil || !strings.Contains(out.String(), "connected to svc") {
+				t.Errorf("runAdd = %v, output %q; want it to connect", err, out.String())
+			}
+			if saved, err := config.LoadServer(dir, "svc"); err != nil || saved.Auth != nil {
+				t.Errorf("saved auth = %+v, %v; want none", saved.Auth, err)
+			}
+			if asked := dns.Asked(); !slices.Equal(asked, []string{tc.wantLookup}) {
+				t.Errorf("looked up %v, want only %s", asked, tc.wantLookup)
+			}
+		})
+	}
 
 	t.Run("connect failure unrelated to auth reports a plain note", func(t *testing.T) {
 		mcpSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

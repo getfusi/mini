@@ -1,12 +1,34 @@
 package transport
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net"
 	"net/url"
 	"strings"
+	"unicode"
+
+	"golang.org/x/net/idna"
 )
+
+// DialedHost is the lowercase ASCII host net/http connects to for u, or "" when u's host has no ASCII form. Compare
+// hosts with it, because strings.ToLower turns U+0130 into a plain i while net/http dials another domain.
+func DialedHost(u *url.URL) string {
+	host := u.Hostname()
+	if IsASCII(host) {
+		return strings.ToLower(host)
+	}
+	ascii, err := idna.Lookup.ToASCII(host)
+	if err != nil {
+		return ""
+	}
+	return ascii
+}
+
+func IsASCII(s string) bool {
+	return !strings.ContainsFunc(s, func(r rune) bool { return r > unicode.MaxASCII })
+}
 
 // ValidateURL rejects non-http(s) schemes and private hosts named literally; other hostnames need
 // DNS, so only SSRFPolicy.DialContext can check them.
@@ -25,7 +47,7 @@ func (p SSRFPolicy) ValidateURL(rawURL string) error {
 	if u.Scheme != "http" && u.Scheme != "https" {
 		return fmt.Errorf("URL scheme must be http or https, got %q", u.Scheme)
 	}
-	return p.validateHost(u.Hostname())
+	return p.validateHost(cmp.Or(DialedHost(u), u.Hostname()))
 }
 
 func (p SSRFPolicy) validateHost(host string) error {

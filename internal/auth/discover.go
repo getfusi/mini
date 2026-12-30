@@ -253,10 +253,11 @@ func decodeASMeta(body io.Reader, metaURL string) (*ServerMeta, error) {
 var errIssuerMismatch = errors.New("authorization server metadata issuer mismatch")
 
 // requireIssuer refuses metadata naming another issuer, which could steer a login's code and
-// tokens to a server other than the one the MCP server named. The spec forbids normalizing either.
+// tokens to a server other than the one the MCP server named. The spec forbids normalizing either, so
+// only a host in its two spellings, bücher.example and xn--bcher-kva.example, counts as the same.
 // https://github.com/modelcontextprotocol/modelcontextprotocol/blob/8e12bf3c/docs/specification/2026-07-28/basic/authorization/authorization-server-discovery.mdx?plain=1#L94
 func requireIssuer(meta *ServerMeta, issuer, metaURL string) error {
-	if meta.Issuer != issuer {
+	if withASCIIHost(meta.Issuer) != withASCIIHost(issuer) {
 		return fmt.Errorf(
 			"oauth discovery: %w: metadata at %s names issuer %q, not %q",
 			errIssuerMismatch,
@@ -266,6 +267,14 @@ func requireIssuer(meta *ServerMeta, issuer, metaURL string) error {
 		)
 	}
 	return nil
+}
+
+func withASCIIHost(rawURL string) string {
+	u, err := url.Parse(rawURL)
+	if err != nil || transport.IsASCII(u.Hostname()) || transport.DialedHost(u) == "" {
+		return rawURL
+	}
+	return strings.Replace(rawURL, u.Hostname(), transport.DialedHost(u), 1)
 }
 
 func pkceS256Supported(methods []string) bool {

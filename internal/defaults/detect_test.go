@@ -49,6 +49,11 @@ func TestMatchKnownServer_knownVendors(t *testing.T) {
 			want:    "",
 		},
 		{name: "lookalike host", command: "", args: nil, url: "https://evilslack.com.attacker.example/mcp", want: ""},
+		{name: "dotted capital I, another domain", url: "https://mcp.l\u0130near.app/mcp", want: ""},
+		{name: "the same, percent-encoded", url: "https://mcp.l%C4%B0near.app/mcp", want: ""},
+		{name: "vendor subdomain that can't be a domain", url: "https://\u0378.linear.app/mcp", want: ""},
+		{name: "Kelvin sign, the vendor's own domain", url: "https://mcp.slac\u212a.com/mcp", want: "slack"},
+		{name: "capitals", url: "https://MCP.Linear.App/mcp", want: "linear"},
 		{name: "unknown url", command: "", args: nil, url: "https://example.com", want: ""},
 		{name: "empty", command: "", args: nil, url: "", want: ""},
 	}

@@ -182,24 +182,25 @@ func TestSessionSync_aRejectedReplacementKeepsTheWrittenServer(t *testing.T) {
 	}
 }
 
-func TestSessionSync_aNonASCIIHostFailsAloneAndIsNeverProbed(t *testing.T) {
-	probe := newFakeProbe(false)
-	s, dir := newTestSession(t, probe, clock.System())
+func TestSessionSync_aNonASCIIHostIsAddedWithoutAVendorsAuth(t *testing.T) {
+	dir := t.TempDir()
+	s := newSession(sessionParams{
+		ConfigDir: dir, Probe: newFakeProbe(false).probe, Discover: (&fakeDiscovery{}).discover,
+	})
+	t.Cleanup(s.Close)
+	lookalike := httpServer("lookalike", "https://mcp.l\u0130near.app/mcp")
+	real := httpServer("real", "https://b\u00fccher.example/mcp")
 
-	result := s.Sync([]config.ServerConfig{
-		httpServer("lookalike", "https://l\u0130near.invalid/mcp"), httpServer("good", "https://good.example/mcp"),
-	}, nil)
-	s.WaitChecks()
+	result := s.Sync([]config.ServerConfig{lookalike, real}, nil)
 
-	if len(result.Failed) != 1 || result.Failed[0].Name != "lookalike" ||
-		!strings.Contains(result.Failed[0].Err.Error(), "non-ASCII character, U+0130") {
-		t.Errorf("failed = %+v, want only lookalike, refused for its host", result.Failed)
+	if len(result.Failed) != 0 {
+		t.Fatalf("failed = %+v, want both added", result.Failed)
 	}
-	if configtest.ServerSaved(t, dir, "lookalike") || !configtest.ServerSaved(t, dir, "good") {
-		t.Error("want good saved and lookalike not")
-	}
-	if probed, _ := probe.counts(); !slices.Equal(probed, []string{"good"}) {
-		t.Errorf("probed = %v, want only good", probed)
+	for _, want := range []config.ServerConfig{lookalike, real} {
+		saved, err := config.LoadServer(dir, want.Name)
+		if err != nil || saved.URL != want.URL || saved.Auth != nil {
+			t.Errorf("%s = url %q, auth %+v, %v; want %q and no auth", want.Name, saved.URL, saved.Auth, err, want.URL)
+		}
 	}
 }
 
