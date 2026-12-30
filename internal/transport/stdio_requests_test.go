@@ -40,6 +40,20 @@ func TestAwaitResponse_connClose(t *testing.T) {
 	}
 }
 
+func TestStdioReplyFromAServerThatExitsRightAfterItIsNotLost(t *testing.T) {
+	refusal := &RPCError{Code: CodeHeaderMismatch, Message: "rejected"}
+	for range 100 { // the reply and the close are both ready, and select picks between them at random
+		conn := newWriteOnlyConn(discardWriteCloser{Writer: io.Discard})
+		ch := conn.pending.register(int64(12))
+		conn.pending.deliver(12, &Response{Error: refusal})
+		conn.closeDone()
+		_, err := conn.awaitResponse(t.Context(), awaitResponseParams{ID: 12, Method: "server/discover", Response: ch})
+		if !errors.Is(err, refusal) {
+			t.Fatalf("reply followed by the server's exit = %v, want the server's own refusal", err)
+		}
+	}
+}
+
 func serveOneRequest(w io.Writer, r io.Reader, result any) chan struct{} {
 	done := make(chan struct{})
 	go func() {
