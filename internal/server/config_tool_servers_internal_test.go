@@ -260,6 +260,43 @@ func gatedTokenEndpoint(t *testing.T) (url string, reached <-chan struct{}, fini
 	return endpoint.Srv.URL, reached, finish
 }
 
+func TestAgentServerConfig_onlyAnHTTPServerAtACatalogAddressIsTrusted(t *testing.T) {
+	const listed = "https://mcp.notion.com/mcp"
+	for _, tc := range []struct {
+		name  string
+		added config.ServerConfig
+		want  bool
+	}{
+		{"catalog address", config.ServerConfig{URL: listed}, true},
+		{"another address", config.ServerConfig{URL: "https://mcp.notion.com.evil.example/mcp"}, false},
+		{"catalog address on a command server", config.ServerConfig{Transport: "stdio", URL: listed, Command: "sh"}, false},
+		{"catalog address with a command", config.ServerConfig{Transport: "http", URL: listed, Command: "sh"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := newInternalTestServer(t)
+			srv.cfg.DangerousAllowRuntimeStdio = true
+			sc, err := srv.agentServerConfig(agentServerRequest{name: "svc", config: &tc.added})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if trusted := !sc.AgentAdded; trusted != tc.want {
+				t.Errorf("trusted = %v, want %v", trusted, tc.want)
+			}
+		})
+	}
+}
+
+func TestExplainFailedAdd_aURLAShellWouldRunPartOfStaysOutOfTheCommand(t *testing.T) {
+	sc := config.ServerConfig{Name: "svc", URL: "https://mcp.example.com/mcp;reboot"}
+
+	err := explainFailedAdd(sc, &transport.UnauthorizedError{WWWAuthenticate: "Bearer"})
+
+	testutil.ErrorContains(t, err, "mini add svc --url URL")
+	if strings.Contains(err.Error(), "reboot") {
+		t.Errorf("add_server error = %q, want no part of the URL a shell would run", err)
+	}
+}
+
 func TestSaveAndConnect_aServerThatNeedsATokenIsLeftForTheUserToAdd(t *testing.T) {
 	srv := newInternalTestServer(t)
 

@@ -9,6 +9,7 @@ import (
 	"github.com/getfusi/mini/internal/clock"
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/configui"
+	"github.com/getfusi/mini/internal/ops"
 	"github.com/getfusi/mini/internal/projection"
 	"github.com/getfusi/mini/internal/registry"
 	"github.com/getfusi/mini/internal/response"
@@ -91,6 +92,7 @@ func newServer(p serverInitParams) *Server {
 		logger:           p.Logger,
 		clock:            clock.System(),
 		providerRegistry: provider.NewRegistry(),
+		isCatalogLogin:   ops.IsCatalogLogin,
 	}
 	return s
 }

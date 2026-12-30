@@ -47,6 +47,42 @@ func httpServer(url string) config.ServerConfig {
 	return config.ServerConfig{Name: "svc", Transport: "http", URL: url}
 }
 
+func TestIsCatalogLogin(t *testing.T) {
+	for _, tc := range []struct {
+		name, url string
+		want      bool
+	}{
+		{"the catalog's address", "https://mcp.notion.com/mcp", true},
+		{"the host in capitals", "https://MCP.Notion.com/mcp", true},
+		{"a slash after a bare host", "https://mcp.stripe.com/", true},
+		{"a missing slash after a bare host", "https://mcp.miro.com", true},
+		{"http", "http://mcp.notion.com/mcp", false},
+		{"another port", "https://mcp.notion.com:8443/mcp", false},
+		{"another path on the host", "https://mcp.notion.com/sse", false},
+		{"a slash after the path", "https://mcp.notion.com/mcp/", false},
+		{"a path that resolves to the catalog's", "https://mcp.notion.com/x/../mcp", false},
+		{"a query", "https://mcp.notion.com/mcp?next=evil", false},
+		{"an empty query", "https://mcp.notion.com/mcp?", false},
+		{"a fragment", "https://mcp.notion.com/mcp#x", false},
+		{"a user", "https://user@mcp.notion.com/mcp", false},
+		{"the catalog's host as a user", "https://mcp.notion.com@evil.example/mcp", false},
+		{"the catalog's host as a subdomain", "https://mcp.notion.com.evil.example/mcp", false},
+		{"a misspelled host", "https://mcp.noti0n.com/mcp", false},
+		{"a dot after the host", "https://mcp.notion.com./mcp", false},
+		{"a Cyrillic letter in the host", "https://mcp.n\u043etion.com/mcp", false},
+		{"a backslash before another host", `https://mcp.notion.com\@evil.example/mcp`, false},
+		{"a catalog server that needs a token", "https://api.githubcopilot.com/mcp/", false},
+		{"a catalog server without a login", "https://mcp.deepwiki.com/mcp", false},
+		{"no URL", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := ops.IsCatalogLogin(tc.url); got != tc.want {
+				t.Errorf("IsCatalogLogin(%q) = %v, want %v", tc.url, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestDetectOAuth(t *testing.T) {
 	ctx := context.Background()
 

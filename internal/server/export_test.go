@@ -129,6 +129,11 @@ func (s *Server) isUpstreamConnected(name string) bool {
 	return u != nil && u.currentConn() != nil
 }
 
+// ListInCatalog makes url count as a catalog server that uses a browser login; the real ones aren't local.
+func (s *Server) ListInCatalog(url string) {
+	s.isCatalogLogin = func(added string) bool { return added == url }
+}
+
 func (s *Server) ConfigDir() string { return s.configDir }
 
 func (s *Server) LiveProjection(server, tool string) *config.ProjectionConfig {

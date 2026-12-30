@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"slices"
 
 	"github.com/getfusi/mini/internal/auth"
@@ -79,6 +80,25 @@ func NeedsToken(sc config.ServerConfig) bool {
 	known, err := catalog.Load()
 	return err == nil && slices.ContainsFunc(known.Entries, func(entry catalog.Entry) bool {
 		return entry.Auth == catalog.AuthToken && catalog.Host(entry.URL) == catalog.Host(sc.URL)
+	})
+}
+
+// IsCatalogLogin reports whether rawURL is exactly the address of a server that logs in through the browser in the
+// catalog built into this binary. The published catalog is unsigned, so it has no say here.
+func IsCatalogLogin(rawURL string) bool {
+	u, err := url.Parse(rawURL)
+	// CanonicalResourceURI drops these parts, so a URL that has one would pass for the catalog's.
+	if err != nil || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+		return false
+	}
+	address, err := auth.CanonicalResourceURI(rawURL)
+	if err != nil {
+		return false
+	}
+	known, err := catalog.Load()
+	return err == nil && slices.ContainsFunc(known.Entries, func(entry catalog.Entry) bool {
+		listed, err := auth.CanonicalResourceURI(entry.URL)
+		return err == nil && entry.Auth == catalog.AuthOAuth2 && listed == address
 	})
 }
 

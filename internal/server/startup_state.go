@@ -99,6 +99,11 @@ func (u *upstreamServer) startupStateLocked(now time.Time) startupState {
 	}}
 }
 
+func (u *upstreamServer) needsLogin() bool {
+	_, needsLogin := u.startupState(u.clock.Now()).status.(needsLoginStatus)
+	return needsLogin
+}
+
 func commandNotOnPath(sc config.ServerConfig, connectErr error) string {
 	if commandProblem(sc, connectErr) == configui.CommandNotOnPath {
 		return sc.Command

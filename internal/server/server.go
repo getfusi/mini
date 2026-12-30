@@ -41,6 +41,7 @@ type Server struct {
 	loggedProblems loggedProblems
 	reloadLoop     backgroundLoop
 	configPage     *configui.Manager
+	isCatalogLogin func(url string) bool // a field so a test can list a local fake
 }
 
 func (s *Server) ToolCount(serverName string) int {

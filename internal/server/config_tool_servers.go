@@ -30,11 +30,36 @@ func (s *Server) addServerFromAgent(ctx context.Context, req agentServerRequest)
 	}
 	s.logger.Info("server added by the config tool", "server", sc.Name)
 	result := map[string]any{"ok": true, "server": sc.Name}
+	var notes []string
+	if u := s.upstreams.get(sc.Name); u != nil && u.needsLogin() {
+		notes = append(notes, s.startLoginOfAdded(ctx, sc.Name, result))
+	}
 	if ignored := ignoredCredentials(req.config); len(ignored) > 0 {
-		result["note"] = strings.Join(ignored, ", ") +
-			" ignored: mini never takes credentials from an agent; the user can add them to the server's file"
+		notes = append(notes, strings.Join(ignored, ", ")+
+			" ignored: mini never takes credentials from an agent; the user can add them to the server's file")
+	}
+	if len(notes) > 0 {
+		result["note"] = strings.Join(notes, " ")
 	}
 	return result, nil
+}
+
+// startLoginOfAdded runs under the lock the add took, so a remove_server can't come between the two.
+func (s *Server) startLoginOfAdded(ctx context.Context, name string, result map[string]any) (note string) {
+	result["needs_login"] = true
+	flow, err := s.beginAuthFlowLocked(ctx, authFlowParams{Server: name, FromAgent: true})
+	if err != nil {
+		reason := transport.RedactedError(err)
+		s.logger.Warn("login of the added server didn't start", "server", name, "err", reason)
+		return fmt.Sprintf(
+			"%s is saved, but its login didn't start: %s. To try again, call config with action login and server %s.",
+			name, reason, name)
+	}
+	result["url"] = flow.login.AuthURL()
+	return fmt.Sprintf(
+		"Ask the user to finish the login in their browser, at url if it didn't open. %s's tools appear once they do. "+
+			"Wait for that before starting another login, which can cancel this one.",
+		name)
 }
 
 func ignoredCredentials(raw *config.ServerConfig) []string {
@@ -77,15 +102,34 @@ func (s *Server) saveAndConnect(ctx context.Context, sc config.ServerConfig) err
 
 func explainFailedAdd(sc config.ServerConfig, err error) error {
 	var needsToken *ops.NeedsTokenError
-	if !errors.As(err, &needsToken) {
+	var refused *transport.UnauthorizedError
+	reason := ""
+	switch {
+	case errors.As(err, &needsToken):
+		reason = "needs a token, which mini never takes from an agent, so it wasn't added. " +
+			"Never ask for the token in chat. Ask the user to run this, which says where the token goes"
+	case errors.Is(err, transport.ErrReauthRequired):
+		reason = "needs a login, so it wasn't added. mini starts a login from an agent " + onlyForCatalog
+	case errors.As(err, &refused):
+		reason = "turned mini away (401), so it wasn't added. " +
+			"It may need a login, which mini starts from an agent " + onlyForCatalog
+	default:
 		return err
 	}
 	// Keep the URL last, because redaction takes any text touching it as part of it.
-	return fmt.Errorf(
-		"add_server: %s needs a token, which mini never takes from an agent, so it wasn't added. "+
-			"Never ask for the token in chat. Ask the user to run this, which says where the token goes: "+
-			"mini add %s --url %s",
-		sc.Name, sc.Name, transport.DisplayURL(sc.URL))
+	return fmt.Errorf("add_server: %s %s: mini add %s --url %s", sc.Name, reason, sc.Name, urlForShell(sc.URL))
+}
+
+const onlyForCatalog = "only for servers in its catalog, by their exact URL. " +
+	"Confirm the URL with the user, then run this in a terminal, or ask them to"
+
+// urlForShell leaves out a URL that a shell would run or expand part of, since agents paste the command it goes in.
+func urlForShell(rawURL string) string {
+	shown := transport.DisplayURL(rawURL)
+	if strings.ContainsAny(shown, "$&;|<>()*!'\"` \\") {
+		return "URL"
+	}
+	return shown
 }
 
 func (s *Server) refuseConfiguredName(name string) error {
@@ -104,7 +148,20 @@ func (s *Server) connectSaved(ctx context.Context, name string) error {
 	if err != nil {
 		return fmt.Errorf("add_server: %w", err)
 	}
-	return s.openAndReplace(ctx, s.newUpstreamServer(saved))
+	err = s.openAndReplace(ctx, s.newUpstreamServer(saved))
+	if !canKeepForLogin(saved, err) {
+		return err
+	}
+	// Loaded again, because the refused connect recorded that the server uses OAuth.
+	if saved, err = config.LoadServer(s.configDir, name); err != nil {
+		return fmt.Errorf("add_server: %w", err)
+	}
+	return s.replaceNeedingLogin(s.newUpstreamServer(saved))
+}
+
+func canKeepForLogin(sc config.ServerConfig, connErr error) bool {
+	var needsToken *ops.NeedsTokenError
+	return !sc.AgentAdded && errors.Is(connErr, transport.ErrReauthRequired) && !errors.As(connErr, &needsToken)
 }
 
 func (s *Server) rollBackAdd(name string) error {
@@ -171,6 +228,10 @@ func (s *Server) agentServerConfig(req agentServerRequest) (config.ServerConfig,
 	}
 	if err := s.resolveAgentTransport(&sc); err != nil {
 		return config.ServerConfig{}, err
+	}
+	// A catalog address is mini's choice, not the agent's, so its own metadata may say where the login goes.
+	if sc.IsHTTPTransport() && sc.Command == "" && s.isCatalogLogin(sc.URL) {
+		sc.AgentAdded = false
 	}
 	return sc, nil
 }
