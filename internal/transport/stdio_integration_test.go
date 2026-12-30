@@ -369,7 +369,7 @@ func checkCloseWithBlockedLog(t *testing.T, script string) {
 func TestIntegrationStdioClose_returnsWhenTheToolChangeListenerIsBlockedLogging(t *testing.T) {
 	t.Parallel()
 	logs := &gatedLog{writing: make(chan struct{}, 1), release: make(chan struct{})}
-	refusesToListen := `read -r _; echo '{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"no"}}'`
+	refusesToListen := `read -r _; echo '{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"no"}}'; cat >/dev/null`
 	conn := startShell(t, shellParams{script: refusesToListen, logs: logs})
 	conn.setModern(ModernVersions[0])
 	conn.startSubscriptionListener(t.Context())
