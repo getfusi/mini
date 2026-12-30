@@ -120,6 +120,17 @@ func TestRunAdd(t *testing.T) {
 		}
 	})
 
+	t.Run("a non-ASCII host is refused and nothing is saved", func(t *testing.T) {
+		dir := t.TempDir()
+		err := runAdd(dir, []string{"svc", "--url", "https://l\u0130near.invalid/mcp"}, &bytes.Buffer{})
+		if err == nil || !strings.Contains(err.Error(), "the host contains U+0130") {
+			t.Errorf("runAdd = %v, want it to refuse the host and name U+0130", err)
+		}
+		if configtest.ServerSaved(t, dir, "svc") {
+			t.Error("the refused server was saved")
+		}
+	})
+
 	t.Run("connect failure unrelated to auth reports a plain note", func(t *testing.T) {
 		mcpSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusInternalServerError)

@@ -182,6 +182,27 @@ func TestSessionSync_aRejectedReplacementKeepsTheWrittenServer(t *testing.T) {
 	}
 }
 
+func TestSessionSync_aNonASCIIHostFailsAloneAndIsNeverProbed(t *testing.T) {
+	probe := newFakeProbe(false)
+	s, dir := newTestSession(t, probe, clock.System())
+
+	result := s.Sync([]config.ServerConfig{
+		httpServer("lookalike", "https://l\u0130near.invalid/mcp"), httpServer("good", "https://good.example/mcp"),
+	}, nil)
+	s.WaitChecks()
+
+	if len(result.Failed) != 1 || result.Failed[0].Name != "lookalike" ||
+		!strings.Contains(result.Failed[0].Err.Error(), "the host contains U+0130") {
+		t.Errorf("failed = %+v, want only lookalike, refused for its host", result.Failed)
+	}
+	if configtest.ServerSaved(t, dir, "lookalike") || !configtest.ServerSaved(t, dir, "good") {
+		t.Error("want good saved and lookalike not")
+	}
+	if probed, _ := probe.counts(); !slices.Equal(probed, []string{"good"}) {
+		t.Errorf("probed = %v, want only good", probed)
+	}
+}
+
 func TestSessionSync_neverRemovesServersFromBeforeTheRun(t *testing.T) {
 	s, dir := newTestSession(t, newFakeProbe(false), clock.System())
 	configtest.WriteServer(t, dir, config.ServerConfig{Name: "existing", Command: "run"})

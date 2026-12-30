@@ -114,6 +114,39 @@ func TestValidateServerFile_mistakesInHowItIsWrittenSayHowToFixThem(t *testing.T
 	}
 }
 
+func TestValidateServerFile_onlyAnASCIIHostIsAccepted(t *testing.T) {
+	const path = "/cfg/servers/svc.yaml"
+	refusal := func(char string) string {
+		return path + ": url: the host contains " + char + `, which is outside a-z, 0-9, "-" and "."; ` +
+			"check the spelling, or write the host in its xn-- form"
+	}
+	cases := map[string]struct{ url, want string }{
+		"a dotted capital I":              {"https://mcp.l\u0130near.app/mcp", refusal("U+0130")},
+		"a Kelvin sign":                   {"https://mcp.slac\u212a.com/mcp", refusal("U+212A")},
+		"a percent-encoded letter":        {"https://mcp.l%C4%B0near.app/mcp", refusal("U+0130")},
+		"an international name":           {"https://b\u00fccher.example/mcp", refusal("U+00FC")},
+		"credentials around the bad host": {"https://u:SECRET@l\u0130near.app:8443/mcp?key=SECRET", refusal("U+0130")},
+		"the xn-- form":                   {"https://xn--bcher-kva.example/mcp", ""},
+		"capital letters":                 {"https://MCP.Linear.App/mcp", ""},
+		"an IPv6 address and port":        {"http://[::1]:8080/mcp", ""},
+		"an IPv4 address":                 {"http://192.168.1.20/mcp", ""},
+		"localhost and port":              {"http://localhost:8080/mcp", ""},
+		"other letters after the host":    {"https://api.example/b\u00fccher?q=\u0130", ""},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			err := config.ValidateServerFile(path, []byte("url: "+tc.url+"\n"))
+			got := ""
+			if err != nil {
+				got = err.Error()
+			}
+			if got != tc.want {
+				t.Errorf("error = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestEditServerFile_aFileWithSettingsMiniWouldIgnoreIsRefused(t *testing.T) {
 	const ignored = "mini reads only the first part of this file; " +
 		"start every top-level setting at the beginning of its line, and remove any --- or ... line"

@@ -5,12 +5,14 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"gopkg.in/yaml.v3"
 )
@@ -71,10 +73,32 @@ func (sc *ServerConfig) check(path string) error {
 	if err := checkUnexpandedFields(*sc); err != nil {
 		return fmt.Errorf("%s: %w", path, err)
 	}
+	if err := sc.checkURLHost(); err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
 	if err := sc.resolveTransport(path); err != nil {
 		return err
 	}
 	return sc.checkNetworkCap(path, network)
+}
+
+// checkURLHost keeps lookalike hosts out: mini compares hosts in lower case, which turns U+0130 into a plain i,
+// while net/http dials that host as a different domain.
+func (sc *ServerConfig) checkURLHost() error {
+	u, err := url.Parse(sc.URL)
+	if err != nil {
+		return nil //nolint:nilerr // Connecting parses the URL the same way, so it fails before any request.
+	}
+	for _, char := range u.Hostname() {
+		if char > unicode.MaxASCII {
+			return fmt.Errorf(
+				`url: the host contains %U, which is outside a-z, 0-9, "-" and "."; `+
+					"check the spelling, or write the host in its xn-- form",
+				char,
+			)
+		}
+	}
+	return nil
 }
 
 func (sc *ServerConfig) resolveTransport(path string) error {

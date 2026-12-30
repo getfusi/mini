@@ -183,6 +183,32 @@ func TestServerReload_permissionsMiniWouldIgnore_keepTheToolDisabled(t *testing.
 	}
 }
 
+func TestServerReload_aNonASCIIHost_isNeverConnectedOrLoggedInTo(t *testing.T) {
+	e := newServerReloadEnv(t)
+	e.startWithServers("edited")
+	const lookalike = "https://l\u0130near.invalid/mcp"
+
+	e.writeServer(config.ServerConfig{Name: "edited", Transport: "http", URL: lookalike})
+	e.writeServer(config.ServerConfig{Name: "added", Transport: "http", URL: lookalike})
+	e.advanceTick()
+
+	e.assertConnected("edited")
+	if logs := e.logs.String(); strings.Contains(logs, reconnectedLog) ||
+		strings.Contains(logs, "server added by config change") ||
+		strings.Count(logs, "the host contains U+0130") != 2 {
+		t.Errorf("want both files refused and neither server started; logs:\n%s", logs)
+	}
+	for _, name := range []string{"edited", "added"} {
+		reply := toolResultText(
+			t,
+			serve(t, e.srv, callTool("config", map[string]any{"action": "login", "server": name})),
+		)
+		if !strings.Contains(reply, "the host contains U+0130") {
+			t.Errorf("login to %s = %q, want it refused for the host", name, reply)
+		}
+	}
+}
+
 func TestServerReload_aHeaderFromTheEnvironment_isNotAnEdit(t *testing.T) {
 	t.Setenv("MINI_TEST_KEY", "from-env")
 	e := newServerReloadEnv(t)

@@ -2,6 +2,7 @@ package config_test
 
 import (
 	"maps"
+	"strings"
 	"testing"
 
 	"github.com/getfusi/mini/internal/config"
@@ -173,6 +174,20 @@ func TestLoadServerConfig_bundledAuthRejectsLookalikeHost(t *testing.T) {
 	sc := mustLoadOneServer(t, dir)
 	if sc.Auth != nil {
 		t.Errorf("Auth = %+v, a lookalike host must not trigger the bundled default", sc.Auth)
+	}
+}
+
+func TestLoadServer_aSavedHostThatLowercasesToAVendorsIsRefusedInsteadOfGettingItsAuth(t *testing.T) {
+	dir := t.TempDir()
+	configtest.WriteServer(t, dir, config.ServerConfig{
+		Name:       "svc",
+		Transport:  "http",
+		URL:        "https://mcp.l\u0130near.app/mcp",
+		AgentAdded: true,
+	})
+	sc, err := config.LoadServer(dir, "svc")
+	if err == nil || !strings.Contains(err.Error(), "U+0130") || sc.Auth != nil {
+		t.Errorf("LoadServer = auth %+v, %v; want a refusal that names U+0130 and no auth", sc.Auth, err)
 	}
 }
 

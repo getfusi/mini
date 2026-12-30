@@ -60,6 +60,10 @@ HTTP upstreams follow zero redirects. A redirect to an attacker URL would bypass
 
 Server names are validated at every input boundary: CLI flags, MCP protocol `add_server` calls, and config file loading. They may use letters, digits, `-` and `_`, which prevents path traversal via names like `../../../etc` that could escape `~/.mini/servers/`. They may not contain `__` or end in `_`: agents see `server__tool`, so `notes_` would offer the same tool names as `notes` and its calls would reach `notes`.
 
+### Server URL host validation
+
+A server whose URL host has a non-ASCII character is refused whenever its settings are loaded or saved, whoever added it. mini compares hosts in lower case, which turns U+0130 into a plain `i`, so a lookalike domain could otherwise pass for a vendor's; an internationalized host works in its `xn--` form.
+
 ### HTTP transport only for runtime `add_server`
 
 Agents can only register HTTP upstreams via `add_server` by default. Stdio subprocess execution from agent-controlled commands requires `dangerous_allow_runtime_stdio: true` in global config — an explicit opt-in that surfaces the risk to the user.
