@@ -65,8 +65,10 @@ func (s *Server) beginAuthFlowLocked(ctx context.Context, p authFlowParams) (*au
 		return nil, err
 	}
 	s.applyEditBeforeLogin(sc)
-	if open := s.logins.reusable(sc); p.FromAgent && open != nil {
-		s.maybeOpenAuthBrowser(sc, open.login.AuthURL())
+	if open := s.logins.openLoginMatching(sc); p.FromAgent && open != nil {
+		if s.logins.stageOf(open) == loginInBrowser {
+			s.maybeOpenAuthBrowser(sc, open.login.AuthURL())
+		}
 		return open, nil
 	}
 	return s.launchAuthFlow(ctx, sc, p)
@@ -148,8 +150,8 @@ func (s *Server) startPKCEFlow(
 	}
 	login, err := auth.BeginLogin(ctx, sc, params)
 	var taken *auth.CallbackPortTakenError
-	// The newest sign-in the user asked for is the one in front of them, so it takes the port.
 	if errors.As(err, &taken) && !p.KeepOtherLogins && s.logins.cancelOnPort(taken.Port, loginReplacedBy(serverName)) {
+		// The user asked for this sign-in last, so it takes the port.
 		login, err = auth.BeginLogin(ctx, sc, params)
 	}
 	if err != nil {

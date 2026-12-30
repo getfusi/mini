@@ -44,8 +44,9 @@ type (
 	connectingStatus struct{}
 	delayedStatus    struct{ missingCommand, problem string }
 	needsLoginStatus struct {
-		loginOpen   bool
-		wouldCancel string
+		stage           loginStage
+		portHolder      string
+		portHolderStage loginStage
 	}
 	needsTokenStatus struct{ serverFile string }
 	needsEnvStatus   struct {
@@ -169,11 +170,11 @@ func (s *Server) startupStateWithLogin(u *upstreamServer, now time.Time) startup
 	if _, needsLogin := state.status.(needsLoginStatus); !needsLogin {
 		return state
 	}
-	if s.logins.stage(u.cfg.Name) != loginNone {
-		return startupState{status: needsLoginStatus{loginOpen: true}}
+	status := needsLoginStatus{stage: s.logins.stage(u.cfg.Name)}
+	if status.stage == loginNone {
+		status.portHolder, status.portHolderStage = s.logins.onPort(auth.ResolvedCallbackPort(u.cfg.Auth))
 	}
-	other, _ := s.logins.openOnPort(auth.ResolvedCallbackPort(u.cfg.Auth))
-	return startupState{status: needsLoginStatus{wouldCancel: other}}
+	return startupState{status: status}
 }
 
 // Each server is classified from one read of its state, so one that finishes connecting meanwhile
@@ -270,20 +271,22 @@ func envVarList(names []string) string {
 }
 
 func (status needsLoginStatus) reason(name string) string {
-	if status.loginOpen {
-		return fmt.Sprintf(
-			"server %q is waiting for the user to finish its login in the browser. "+
-				`Only if they closed it, call config with action "login" and server %q.`, name, name)
+	callLogin := fmt.Sprintf(`call config with action "login" and server %q`, name)
+	switch {
+	case status.stage == loginInBrowser:
+		return fmt.Sprintf("server %q is waiting for the user to finish its login in the browser. "+
+			"Only if they closed it, %s.", name, callLogin)
+	case status.stage == loginFinishing:
+		return fmt.Sprintf("the browser is back from the login to server %q and mini is finishing it. "+
+			"There is nothing to do; its tools appear once it succeeds.", name)
+	case status.portHolderStage == loginInBrowser:
+		return fmt.Sprintf("server %q needs a login, but the login to %q is still open and starting this one would "+
+			"cancel it. Once the user has finished or closed that one, %s.", name, status.portHolder, callLogin)
+	case status.portHolderStage == loginFinishing:
+		return fmt.Sprintf("server %q needs a login, but mini is finishing the login to %q. "+
+			"Try again shortly: %s.", name, status.portHolder, callLogin)
 	}
-	if status.wouldCancel != "" {
-		return fmt.Sprintf(
-			"server %q needs a login, but the login to %q is still open and starting this one would cancel it. "+
-				`Once the user has finished or closed that one, call config with action "login" and server %q.`,
-			name, status.wouldCancel, name)
-	}
-	return fmt.Sprintf(
-		`server %q needs a login: call config with action "login" and server %q, `+
-			"then finish the login in the browser.", name, name)
+	return fmt.Sprintf("server %q needs a login: %s, then finish the login in the browser.", name, callLogin)
 }
 
 func (notTrustedStatus) reason(name string) string {

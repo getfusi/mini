@@ -326,7 +326,7 @@ func TestExplainFailedAdd_onACatalogServersHost_namesTheCatalogsURL(t *testing.T
 			nearMiss := config.ServerConfig{Name: "jira", URL: "https://mcp.atlassian.com/v1/mcp", AgentAdded: true}
 			testutil.ErrorContains(t, explainFailedAdd(nearMiss, connErr), again+"https://mcp.atlassian.com/v2/mcp")
 
-			listed := config.ServerConfig{Name: "jira", URL: "https://mcp.atlassian.com/v2/mcp"}
+			listed := config.ServerConfig{Name: "jira", URL: "HTTPS://MCP.Atlassian.com:443/v2/mcp"}
 			err := explainFailedAdd(listed, connErr)
 			testutil.ErrorContains(t, err, "couldn't tell how to log in to it. Try again later")
 			if strings.Contains(err.Error(), again) || strings.Contains(err.Error(), "exact URL") {

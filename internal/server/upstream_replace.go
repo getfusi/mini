@@ -23,8 +23,6 @@ func (r retireReason) loginCancelReason() error {
 	return errLoginSettingsEdit
 }
 
-// Everything that changes a running incarnation before Close runs under the name's lock, and stops the previous
-// incarnation before starting the next.
 func (s *Server) replace(name string, next *upstreamServer) {
 	if s.swapIn(name, next, retireReplaced) {
 		s.startOpenLoop(next, openLoopParams{immediate: true})
@@ -86,6 +84,7 @@ func (s *Server) remove(name string, reason retireReason) {
 	s.swapIn(name, nil, reason)
 }
 
+// swapIn needs the name's lock held, and stops the previous incarnation before the caller starts the next.
 func (s *Server) swapIn(name string, next *upstreamServer, reason retireReason) bool {
 	prev, ok := s.upstreams.swap(name, next)
 	if !ok {

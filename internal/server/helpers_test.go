@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"net"
 	"net/http"
 	"os"
 	"slices"
@@ -16,6 +17,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/getfusi/mini/internal/auth"
 	"github.com/getfusi/mini/internal/auth/authtest"
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/mcptest"
@@ -254,12 +256,13 @@ type loginUpstream struct {
 	*mcptest.Server
 	metadataDown  atomic.Bool
 	metadataReads atomic.Int32
+	tokens        *authtest.TokenServer
 }
 
 func newLoginUpstream(t *testing.T, beforeMetadata func()) *loginUpstream {
 	t.Helper()
 	tokens := authtest.NewTokenServer(t)
-	u := &loginUpstream{}
+	u := &loginUpstream{tokens: tokens}
 	u.Server = mcptest.NewHTTP(t, mcptest.Upstream{
 		Tools: pingTools,
 		Authorize: func(r mcptest.Request) bool {
@@ -292,4 +295,56 @@ func (u *loginUpstream) serveMetadata(w http.ResponseWriter, r *http.Request, to
 		"issuer": issuer, "authorization_endpoint": issuer + "/authorize", "token_endpoint": tokenURL,
 		"code_challenge_methods_supported": []string{"S256"}, "registration_endpoint": issuer + "/.well-known/register",
 	})
+}
+
+func useOneCallbackPort(t *testing.T) {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	listener.Close()
+	t.Cleanup(auth.UseDefaultCallbackPort(listener.Addr().(*net.TCPAddr).Port))
+}
+
+type catalogLoginEnv struct{ configToolEnv }
+
+func newCatalogLoginEnv(t *testing.T, catalog ...*loginUpstream) *catalogLoginEnv {
+	t.Helper()
+	cfg := config.DefaultConfig()
+	cfg.DangerousAllowPrivateURLs = true
+	cfg.DisableLoginBrowserOpen = true
+	e := &catalogLoginEnv{newConfigToolEnvWithConfig(t, cfg)}
+	for _, upstream := range catalog {
+		e.srv.ListInCatalog(upstream.URL, upstream.URL)
+	}
+	return e
+}
+
+func (e *catalogLoginEnv) add(name string, upstream *loginUpstream) map[string]any {
+	e.t.Helper()
+	text, failed := e.addServer(map[string]any{"name": name, "transport": "http", "url": upstream.URL})
+	if failed {
+		e.t.Errorf("add_server failed: %s", text)
+	}
+	return parseEnvelope(e.t, text)
+}
+
+// newEnvWithAnApprovedLogin holds svc's login at its token exchange until finish; other needs a login on the same port.
+func newEnvWithAnApprovedLogin(t *testing.T) (e *catalogLoginEnv, finish func()) {
+	t.Helper()
+	useOneCallbackPort(t)
+	step := newHeldStep(t)
+	first, second := newLoginUpstream(t, func() {}), newLoginUpstream(t, func() {})
+	e = newCatalogLoginEnv(t, first, second)
+	authURL, _ := e.add("svc", first)["url"].(string)
+	e.add("other", second)
+	holdNextTokenRequest(t, first.tokens, step)
+	callbackAnswered := deliverLoginCallback(t, authURL)
+	step.awaitReached("the token exchange")
+	return e, func() {
+		step.release()
+		testutil.WaitForReceive(t, callbackAnswered, "the login page to answer")
+		e.srv.WaitForLogins()
+	}
 }

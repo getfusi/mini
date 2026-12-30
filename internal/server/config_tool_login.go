@@ -13,9 +13,28 @@ import (
 func (s *Server) handleLogin(ctx context.Context, serverName string) (any, error) {
 	flow, err := s.beginAuthFlow(ctx, authFlowParams{Server: serverName, FromAgent: true})
 	if err != nil {
-		return nil, err
+		return nil, s.explainFinishingLoginOnPort(serverName, err)
+	}
+	if s.logins.stageOf(flow) == loginFinishing {
+		return map[string]any{
+			"ok":   true,
+			"note": "The browser is back from the login to " + flow.server + " and mini is finishing it. Check status shortly.",
+		}, nil
 	}
 	return loginStartResponse(flow.server, flow.login.AuthURL()), nil
+}
+
+func (s *Server) explainFinishingLoginOnPort(name string, err error) error {
+	var taken *auth.CallbackPortTakenError
+	if !errors.As(err, &taken) {
+		return err
+	}
+	other, stage := s.logins.onPort(taken.Port)
+	if stage != loginFinishing {
+		return err
+	}
+	return fmt.Errorf("the login to %s didn't start, because mini is finishing the login to %s; try again shortly",
+		name, other)
 }
 
 func (s *Server) loadOAuthServerConfig(serverName string) (config.ServerConfig, error) {

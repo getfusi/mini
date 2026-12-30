@@ -361,7 +361,7 @@ func TestLoginsCancelOnPort_leavesALoginTheBrowserCameBackTo(t *testing.T) {
 	if srv.logins.cancelOnPort(approved.CallbackPort(), errLoginReplaced) {
 		t.Error("cancelOnPort cancelled a login whose browser had already come back with its code")
 	}
-	if srv.logins.stage("svc") == loginNone {
-		t.Error("the approved login is gone after cancelOnPort")
+	if stage := srv.logins.stage("svc"); stage != loginFinishing {
+		t.Errorf("the approved login's stage after cancelOnPort = %v, want finishing", stage)
 	}
 }

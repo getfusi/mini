@@ -27,11 +27,9 @@ func (l *logins) cancel(name string, reason error) {
 	l.cancelWhere(func(flow *authFlowState) bool { return flow.server == name }, reason)
 }
 
-// cancelOnPort leaves a login the browser already came back to, so an approved sign-in isn't thrown away.
 func (l *logins) cancelOnPort(port int, reason error) bool {
 	return l.cancelWhere(func(flow *authFlowState) bool {
-		return !flow.committed && // a committed login has already released its port
-			flow.login.CallbackPort() == port && !flow.login.CallbackReceived()
+		return flow.stageLocked() == loginInBrowser && flow.login.CallbackPort() == port
 	}, reason)
 }
 
@@ -56,28 +54,6 @@ func (l *logins) cancelWhere(matches func(*authFlowState) bool, reason error) bo
 	return len(stopping) > 0
 }
 
-// reusable returns the server's open login when finishing it in the browser would still log in to sc.
-func (l *logins) reusable(sc config.ServerConfig) *authFlowState {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	flow := l.byName[sc.Name]
-	if flow == nil || flow.committed || flow.login.CallbackReceived() || flow.login.MatchesConfig(sc) != nil {
-		return nil
-	}
-	return flow
-}
-
-func (l *logins) openOnPort(port int) (server string, ok bool) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	for name, flow := range l.byName {
-		if !flow.committed && flow.login.CallbackPort() == port {
-			return name, true
-		}
-	}
-	return "", false
-}
-
 type loginStage int
 
 const (
@@ -86,16 +62,50 @@ const (
 	loginFinishing
 )
 
-func (l *logins) stage(name string) loginStage {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	switch flow := l.byName[name]; {
-	case flow == nil:
+// stageLocked calls a login finishing from the moment the browser is back: its code is being exchanged, so the user
+// has nothing left to do and starting the login again would throw their approval away.
+func (f *authFlowState) stageLocked() loginStage {
+	switch {
+	case f == nil:
 		return loginNone
-	case flow.committed:
+	case f.committed || f.login.CallbackReceived():
 		return loginFinishing
 	}
 	return loginInBrowser
+}
+
+func (l *logins) stage(name string) loginStage {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.byName[name].stageLocked()
+}
+
+func (l *logins) stageOf(flow *authFlowState) loginStage {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return flow.stageLocked()
+}
+
+func (l *logins) openLoginMatching(sc config.ServerConfig) *authFlowState {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	flow := l.byName[sc.Name]
+	if flow == nil || flow.login.MatchesConfig(sc) != nil {
+		return nil
+	}
+	return flow
+}
+
+func (l *logins) onPort(port int) (server string, stage loginStage) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for name, flow := range l.byName {
+		// A committed login has already released its port.
+		if !flow.committed && flow.login.CallbackPort() == port {
+			return name, flow.stageLocked()
+		}
+	}
+	return "", loginNone
 }
 
 func (l *logins) cancelUncommitted(flow *authFlowState) {

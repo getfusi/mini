@@ -241,6 +241,26 @@ func TestConfigStatus_whileAnotherServersLoginIsOpen_saysThisOnesWouldCancelIt(t
 	}
 }
 
+func TestConfigStatus_onceTheUserApprovedALogin_asksNothingThatWouldUndoIt(t *testing.T) {
+	e, finish := newEnvWithAnApprovedLogin(t)
+
+	unavailable := statusOf(t, e.srv).Unavailable
+
+	if reason := unavailable["svc"].Reason; !strings.Contains(reason, "mini is finishing it. There is nothing to do") {
+		t.Errorf("svc's reason = %q, want nothing left for the user or the agent", reason)
+	}
+	reason := unavailable["other"].Reason
+	if !strings.Contains(reason, `mini is finishing the login to "svc". Try again shortly`) ||
+		strings.Contains(reason, "cancel") {
+		t.Errorf("other's reason = %q, want it to wait for svc's login without claiming to cancel it", reason)
+	}
+	third := newLoginUpstream(t, func() {})
+	e.srv.ListInCatalog(third.URL, third.URL)
+	assertLoginNotStarted(t, e.add("third", third), "because mini is finishing the login to svc")
+	finish()
+	assertSvcServes(t, e.srv, "svc__ping")
+}
+
 func TestConfigStatus_aFailedServerThatConnectsIsConnectedOnly(t *testing.T) {
 	needsLogin := httptest.NewServer(http.HandlerFunc(requireBearer))
 	t.Cleanup(needsLogin.Close)

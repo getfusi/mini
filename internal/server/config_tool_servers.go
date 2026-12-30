@@ -31,31 +31,38 @@ func (s *Server) addServerFromAgent(ctx context.Context, req agentServerRequest)
 		return nil, err
 	}
 	s.logger.Info("server added by the config tool", "server", sc.Name)
-	result := map[string]any{"ok": true, "server": sc.Name}
+	return s.addedServerResponseLocked(ctx, sc.Name, ignoredCredentials(req.config)), nil
+}
+
+func (s *Server) addedServerResponseLocked(ctx context.Context, name string, ignored []string) map[string]any {
+	result := map[string]any{"ok": true, "server": name}
 	var notes []string
-	if u := s.upstreams.get(sc.Name); u != nil && u.needsLogin() {
-		notes = append(notes, s.startAddedLoginLocked(ctx, sc.Name, result))
+	if u := s.upstreams.get(name); u != nil && u.needsLogin() {
+		authURL, note := s.startAddedLoginLocked(ctx, name)
+		result["needs_login"] = true
+		if authURL != "" {
+			result["url"] = authURL
+		}
+		notes = append(notes, note)
 	}
-	if ignored := ignoredCredentials(req.config); len(ignored) > 0 {
+	if len(ignored) > 0 {
 		notes = append(notes, strings.Join(ignored, ", ")+
 			" ignored: mini never takes credentials from an agent; the user can add them to the server's file")
 	}
 	if len(notes) > 0 {
 		result["note"] = strings.Join(notes, " ")
 	}
-	return result, nil
+	return result
 }
 
-func (s *Server) startAddedLoginLocked(ctx context.Context, name string, result map[string]any) (note string) {
-	result["needs_login"] = true
+func (s *Server) startAddedLoginLocked(ctx context.Context, name string) (authURL, note string) {
 	flow, err := s.beginAuthFlowLocked(ctx, authFlowParams{Server: name, FromAgent: true, KeepOtherLogins: true})
 	if err != nil {
 		reason := transport.RedactedError(err)
 		s.logger.Warn("login of the added server didn't start", "server", name, "err", reason)
-		return s.explainLoginNotStarted(name, reason)
+		return "", s.explainLoginNotStarted(name, reason)
 	}
-	result["url"] = flow.login.AuthURL()
-	return fmt.Sprintf(
+	return flow.login.AuthURL(), fmt.Sprintf(
 		"Ask the user to finish the login in their browser, at url if it didn't open. %s's tools appear once they do. "+
 			"Wait for that before starting another login, which can cancel this one.",
 		name)
@@ -69,8 +76,12 @@ func (s *Server) explainLoginNotStarted(name string, reason error) string {
 			name, reason, name)
 	}
 	holder := fmt.Sprintf("another login or app is using port %d, where logins return", taken.Port)
-	if other, ok := s.logins.openOnPort(taken.Port); ok {
+	switch other, stage := s.logins.onPort(taken.Port); stage {
+	case loginInBrowser:
 		holder = fmt.Sprintf("the login to %s is still open and only one can be at a time", other)
+	case loginFinishing:
+		holder = fmt.Sprintf("mini is finishing the login to %s", other)
+	case loginNone:
 	}
 	return fmt.Sprintf(
 		"%s is saved, but its login hasn't started, because %s. "+
@@ -94,7 +105,7 @@ func ignoredCredentials(raw *config.ServerConfig) []string {
 
 func (s *Server) saveAndConnect(ctx context.Context, sc config.ServerConfig) error {
 	if u := s.upstreams.get(sc.Name); u != nil {
-		return s.errAlreadyRunning(u)
+		return s.errAlreadyAdded(u)
 	}
 	if err := s.refuseConfiguredName(sc.Name); err != nil {
 		return err
@@ -134,8 +145,7 @@ func explainFailedAdd(sc config.ServerConfig, err error) error {
 }
 
 func explainNoLogin(sc config.ServerConfig, problem, whoStartsLogins string) error {
-	listed, onCatalogHost := ops.CatalogLoginURLOnHost(sc.URL)
-	if onCatalogHost && listed == sc.URL {
+	if _, exact := ops.CatalogLoginURL(sc.URL); exact {
 		return fmt.Errorf(
 			"add_server: %s %s, so it wasn't added. It's in mini's catalog, but mini couldn't tell how to log in to it. "+
 				"Try again later",
@@ -143,7 +153,7 @@ func explainNoLogin(sc config.ServerConfig, problem, whoStartsLogins string) err
 			problem,
 		)
 	}
-	if onCatalogHost {
+	if listed, ok := ops.CatalogLoginURLOnHost(sc.URL); ok {
 		return fmt.Errorf(
 			"add_server: %s %s, so it wasn't added. mini can start its login only at the URL its catalog has for "+
 				"this host. If that's the server the user wants, call add_server again with %s",
@@ -187,8 +197,9 @@ func (s *Server) connectSaved(ctx context.Context, name string) error {
 }
 
 func canKeepForLogin(sc config.ServerConfig, connErr error) bool {
-	var needsToken *ops.NeedsTokenError
-	return !sc.AgentAdded && errors.Is(connErr, transport.ErrReauthRequired) && !errors.As(connErr, &needsToken)
+	failure, _ := terminalStartupFailure(connErr)
+	_, needsLogin := failure.(needsLoginStatus)
+	return needsLogin && !sc.AgentAdded
 }
 
 func (s *Server) rollBackAdd(name string) error {
@@ -206,7 +217,7 @@ func (s *Server) removeSavedFiles(name string) error {
 	return ops.RemoveServer(s.configDir, name)
 }
 
-func (s *Server) errAlreadyRunning(u *upstreamServer) error {
+func (s *Server) errAlreadyAdded(u *upstreamServer) error {
 	name := u.cfg.Name
 	if u.needsLogin() {
 		reason := s.startupStateWithLogin(u, s.clock.Now()).reason(name)

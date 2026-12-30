@@ -67,7 +67,7 @@ func (st startupState) retryable() bool {
 func (st startupState) action() string {
 	switch status := st.status.(type) {
 	case needsLoginStatus:
-		if status.loginOpen || status.wouldCancel != "" {
+		if status.stage != loginNone || status.portHolderStage != loginNone {
 			return ""
 		}
 		return "login"

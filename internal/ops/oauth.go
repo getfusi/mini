@@ -85,13 +85,12 @@ func NeedsToken(sc config.ServerConfig) bool {
 	})
 }
 
-// CatalogLoginURL returns the catalog's own URL for the server at rawURL, when that server logs in through the browser.
-// Use the returned URL, not rawURL, so that what mini trusts is what it connects to.
+// CatalogLoginURL returns the catalog's own URL for the browser-login server whose address rawURL spells.
 func CatalogLoginURL(rawURL string) (string, bool) {
 	return findCatalogLogin(rawURL, func(listed, added *url.URL) bool { return *listed == *added })
 }
 
-// CatalogLoginURLOnHost is CatalogLoginURL for a rawURL whose path may differ from the catalog's.
+// CatalogLoginURLOnHost returns the catalog's own URL for a browser-login server on rawURL's host, at any path.
 func CatalogLoginURLOnHost(rawURL string) (string, bool) {
 	return findCatalogLogin(rawURL, func(listed, added *url.URL) bool {
 		return listed.Scheme == added.Scheme && listed.Host == added.Host

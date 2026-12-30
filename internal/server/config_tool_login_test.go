@@ -6,12 +6,10 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"net"
 	"net/http"
 	"strings"
 	"testing"
 
-	"github.com/getfusi/mini/internal/auth"
 	"github.com/getfusi/mini/internal/auth/authtest"
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/config/configtest"
@@ -166,7 +164,7 @@ func TestClose_duringTheReconnectOfAFinishedLogin_returnsAndLeavesNoTools(t *tes
 	}
 }
 
-func TestConfigAddServer_aCatalogServerIsKeptAndItsToolsAppearOnceTheUserLogsIn(t *testing.T) {
+func TestConfigAddServer_aCatalogServerStaysThroughAReloadAndConnectsOnceTheUserLogsIn(t *testing.T) {
 	upstream := newLoginUpstream(t, func() {})
 	e := newCatalogLoginEnv(t, upstream)
 
@@ -191,7 +189,7 @@ func TestConfigAddServer_aCatalogServerIsKeptAndItsToolsAppearOnceTheUserLogsIn(
 	if err := restartWithSavedServer(t, e.dir, "svc"); !errors.Is(err, transport.ErrReauthRequired) {
 		t.Errorf("restart before the login = %v, want svc still waiting for one", err)
 	}
-	e.call(map[string]any{"action": "reload"}) // what the file watcher does, which must not end the login
+	e.call(map[string]any{"action": "reload"})
 
 	authtest.CompleteAuthorization(t, authURL, "test-code")
 	e.srv.WaitForLogins()
@@ -199,6 +197,31 @@ func TestConfigAddServer_aCatalogServerIsKeptAndItsToolsAppearOnceTheUserLogsIn(
 	assertSvcServes(t, e.srv, "svc__ping")
 	if err := restartWithSavedServer(t, e.dir, "svc"); err != nil {
 		t.Errorf("restart after the login = %v, want svc connected", err)
+	}
+}
+
+func TestLoginAction_onceTheUserApprovedALogin_leavesItToFinish(t *testing.T) {
+	for _, tc := range []struct {
+		name, server, want string
+		wantFailed         bool
+	}{
+		{name: "the same server", server: "svc", want: "The browser is back from the login to svc and mini is finishing it"},
+		{
+			name: "a server that needs the same port", server: "other", wantFailed: true,
+			want: "because mini is finishing the login to svc; try again shortly",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e, finish := newEnvWithAnApprovedLogin(t)
+
+			text, failed := e.call(map[string]any{"action": "login", "server": tc.server})
+
+			if failed != tc.wantFailed || !strings.Contains(text, tc.want) || strings.Contains(text, "/authorize") {
+				t.Fatalf("login = %q (failed %v), want %q and no login URL", text, failed, tc.want)
+			}
+			finish()
+			assertSvcServes(t, e.srv, "svc__ping")
+		})
 	}
 }
 
@@ -357,39 +380,6 @@ func assertLoginNotStarted(t *testing.T, added map[string]any, reason string) {
 		!strings.Contains(note, "config with action login") {
 		t.Fatalf("add_server = %v, want it saved without a login because %s", added, reason)
 	}
-}
-
-func useOneCallbackPort(t *testing.T) {
-	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	listener.Close()
-	t.Cleanup(auth.UseDefaultCallbackPort(listener.Addr().(*net.TCPAddr).Port))
-}
-
-type catalogLoginEnv struct{ configToolEnv }
-
-func newCatalogLoginEnv(t *testing.T, catalog ...*loginUpstream) *catalogLoginEnv {
-	t.Helper()
-	cfg := config.DefaultConfig()
-	cfg.DangerousAllowPrivateURLs = true
-	cfg.DisableLoginBrowserOpen = true
-	e := &catalogLoginEnv{newConfigToolEnvWithConfig(t, cfg)}
-	for _, upstream := range catalog {
-		e.srv.ListInCatalog(upstream.URL, upstream.URL)
-	}
-	return e
-}
-
-func (e *catalogLoginEnv) add(name string, upstream *loginUpstream) map[string]any {
-	e.t.Helper()
-	text, failed := e.addServer(map[string]any{"name": name, "transport": "http", "url": upstream.URL})
-	if failed {
-		e.t.Errorf("add_server failed: %s", text)
-	}
-	return parseEnvelope(e.t, text)
 }
 
 func deliverLoginCallback(t *testing.T, authURL string) <-chan error {
