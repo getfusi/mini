@@ -236,9 +236,11 @@ func TestConfigStatus_whileAnotherServersLoginIsOpen_saysThisOnesWouldCancelIt(t
 
 	reason := statusOf(t, e.srv).Unavailable["other"].Reason
 
-	if !strings.Contains(reason, `the login to "svc" is still open and starting this one would cancel it`) {
+	const want = `the login to "svc" is still open and starting this one would cancel it`
+	if !strings.Contains(reason, want) {
 		t.Errorf("other's reason = %q, want it to name svc's open login", reason)
 	}
+	requireLoginReasonWithoutAction(t, serve(t, e.srv, callTool("other__ping", nil)), want)
 }
 
 func TestConfigStatus_onceTheUserApprovedALogin_asksNothingThatWouldUndoIt(t *testing.T) {
@@ -246,14 +248,17 @@ func TestConfigStatus_onceTheUserApprovedALogin_asksNothingThatWouldUndoIt(t *te
 
 	unavailable := statusOf(t, e.srv).Unavailable
 
-	if reason := unavailable["svc"].Reason; !strings.Contains(reason, "mini is finishing it. There is nothing to do") {
+	const own = "mini is finishing it. There is nothing to do"
+	if reason := unavailable["svc"].Reason; !strings.Contains(reason, own) {
 		t.Errorf("svc's reason = %q, want nothing left for the user or the agent", reason)
 	}
+	requireLoginReasonWithoutAction(t, serve(t, e.srv, callTool("svc__ping", nil)), own)
+	const other = `mini is finishing the login to "svc". Try again shortly`
 	reason := unavailable["other"].Reason
-	if !strings.Contains(reason, `mini is finishing the login to "svc". Try again shortly`) ||
-		strings.Contains(reason, "cancel") {
+	if !strings.Contains(reason, other) || strings.Contains(reason, "cancel") {
 		t.Errorf("other's reason = %q, want it to wait for svc's login without claiming to cancel it", reason)
 	}
+	requireLoginReasonWithoutAction(t, serve(t, e.srv, callTool("other__ping", nil)), other)
 	third := newLoginUpstream(t, func() {})
 	e.srv.ListInCatalog(third.URL, third.URL)
 	assertLoginNotStarted(t, e.add("third", third), "because mini is finishing the login to svc")

@@ -151,7 +151,7 @@ func (s *Server) startPKCEFlow(
 	login, err := auth.BeginLogin(ctx, sc, params)
 	var taken *auth.CallbackPortTakenError
 	if errors.As(err, &taken) && !p.KeepOtherLogins && s.logins.cancelOnPort(taken.Port, loginReplacedBy(serverName)) {
-		// The user asked for this sign-in last, so it takes the port.
+		// An explicit login takes the port from one still waiting in the browser.
 		login, err = auth.BeginLogin(ctx, sc, params)
 	}
 	if err != nil {

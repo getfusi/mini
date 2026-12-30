@@ -2,6 +2,8 @@ package server
 
 import (
 	"fmt"
+	"iter"
+	"maps"
 	"sync"
 
 	"github.com/getfusi/mini/internal/config"
@@ -62,13 +64,12 @@ const (
 	loginFinishing
 )
 
-// stageLocked calls a login finishing from the moment the browser is back: its code is being exchanged, so the user
-// has nothing left to do and starting the login again would throw their approval away.
 func (f *authFlowState) stageLocked() loginStage {
 	switch {
 	case f == nil:
 		return loginNone
 	case f.committed || f.login.CallbackReceived():
+		// Starting again after the callback would throw away an approval.
 		return loginFinishing
 	}
 	return loginInBrowser
@@ -99,13 +100,20 @@ func (l *logins) openLoginMatching(sc config.ServerConfig) *authFlowState {
 func (l *logins) onPort(port int) (server string, stage loginStage) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	for name, flow := range l.byName {
-		// A committed login has already released its port.
-		if !flow.committed && flow.login.CallbackPort() == port {
-			return name, flow.stageLocked()
+	return loginOnPort(port, maps.Values(l.byName))
+}
+
+func loginOnPort(port int, flows iter.Seq[*authFlowState]) (server string, stage loginStage) {
+	for flow := range flows {
+		if flow.committed || flow.login.CallbackPort() != port {
+			continue
 		}
+		if flowStage := flow.stageLocked(); flowStage == loginInBrowser {
+			return flow.server, flowStage
+		}
+		server, stage = flow.server, loginFinishing
 	}
-	return "", loginNone
+	return server, stage
 }
 
 func (l *logins) cancelUncommitted(flow *authFlowState) {

@@ -177,15 +177,11 @@ func TestConfigAddServer_aCatalogServerStaysThroughAReloadAndConnectsOnceTheUser
 	if status, _ := e.call(map[string]any{"action": "status"}); !strings.Contains(status, "is waiting for the user") {
 		t.Errorf("status = %s, want svc listed as waiting for its login", status)
 	}
-	if text := toolResultText(
+	requireLoginReasonWithoutAction(
 		t,
 		serve(t, e.srv, callTool("svc__ping", nil)),
-	); !strings.Contains(
-		text,
 		"is waiting for the user",
-	) {
-		t.Errorf("svc__ping = %s, want it to say svc is waiting for its login", text)
-	}
+	)
 	if err := restartWithSavedServer(t, e.dir, "svc"); !errors.Is(err, transport.ErrReauthRequired) {
 		t.Errorf("restart before the login = %v, want svc still waiting for one", err)
 	}
