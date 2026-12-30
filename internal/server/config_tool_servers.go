@@ -80,20 +80,21 @@ func (s *Server) startAddedLoginLocked(
 		return "", "", explainNoLogin(sc)
 	}
 	authURL = flow.login.AuthURL()
+	if sc.AgentAdded {
+		return authURL, checkBeforeLoginNote(sc, authURL), nil
+	}
 	return authURL, fmt.Sprintf(
 		"Ask the user to finish the login in their browser, at url if it didn't open. %s's tools appear once they do. "+
 			"Wait for that before starting another login, which can cancel this one.",
-		sc.Name) + signInWarning(sc, authURL), nil
+		sc.Name), nil
 }
 
-func signInWarning(sc config.ServerConfig, authURL string) string {
-	if !sc.AgentAdded {
-		return ""
-	}
+func checkBeforeLoginNote(sc config.ServerConfig, authURL string) string {
 	return fmt.Sprintf(
-		" %s isn't in mini's catalog. The user will sign in at %s. "+
-			"If that isn't the company they expect, have them stop.",
-		sc.Name, auth.SignInSite(authURL))
+		"%s isn't in mini's catalog, so mini didn't open its login. Show the user the server's address, %s, "+
+			"and the site they'll sign in at, %s. Give them the link in url only if they say both look right. "+
+			"%s's tools appear once they log in. Wait for that before starting another login, which can cancel this one.",
+		sc.Name, transport.DisplayURL(sc.URL), cmp.Or(auth.SignInSite(authURL), "which mini couldn't tell"), sc.Name)
 }
 
 func (s *Server) explainPortTaken(name string, taken *auth.CallbackPortTakenError) string {

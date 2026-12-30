@@ -26,13 +26,13 @@ func oauthServerWithBrowserCmd(cmd string) config.ServerConfig {
 	return config.ServerConfig{Auth: &config.AuthConfig{Type: config.AuthTypeOAuth2, BrowserCmd: cmd}}
 }
 
-func TestAuthOpener_usesPlatformDefaultWhenNeitherSet(t *testing.T) {
+func TestAuthOpener_opensAnAgentAddedServersLoginWithThePlatformDefault(t *testing.T) {
 	var called bool
 	orig := openBrowser
 	openBrowser = func(_ auth.Browser, url string) error { called = true; return nil }
 	t.Cleanup(func() { openBrowser = orig })
 
-	opener := loginOpener(&config.Config{}, config.ServerConfig{}, t.TempDir())
+	opener := loginOpener(&config.Config{}, config.ServerConfig{AgentAdded: true}, t.TempDir())
 	_ = opener("http://example.com")
 	if !called {
 		t.Error("expected platform opener to be called when neither per-server nor global cmd is set")

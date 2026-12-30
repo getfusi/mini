@@ -50,12 +50,12 @@ func (s *Server) loadOAuthServerConfig(serverName string) (config.ServerConfig, 
 }
 
 func loginStartResponse(sc config.ServerConfig, authURL string) map[string]any {
-	return map[string]any{
-		"ok":  true,
-		"url": authURL,
-		"note": "Open the URL in a browser to log in to " + sc.Name + ". mini reconnects to " + sc.Name +
-			" on its own once the login finishes." + signInWarning(sc, authURL),
+	note := "Open the URL in a browser to log in to " + sc.Name + ". mini reconnects to " + sc.Name +
+		" on its own once the login finishes."
+	if sc.AgentAdded {
+		note = checkBeforeLoginNote(sc, authURL)
 	}
+	return map[string]any{"ok": true, "url": authURL, "note": note}
 }
 
 func (s *Server) loadServerConfig(serverName string) (config.ServerConfig, error) {

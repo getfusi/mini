@@ -12,10 +12,9 @@ import (
 )
 
 type authFlowParams struct {
-	Server             string
-	LeaveBrowserClosed bool
-	FromAgent          bool
-	KeepOtherLogins    bool
+	Server          string
+	FromAgent       bool
+	KeepOtherLogins bool
 }
 
 type authFlowState struct {
@@ -67,7 +66,7 @@ func (s *Server) beginAuthFlowLocked(ctx context.Context, p authFlowParams) (*au
 	s.applyEditBeforeLogin(sc)
 	if open := s.logins.openLoginMatching(sc); p.FromAgent && open != nil && s.stillWanted(open, sc) {
 		if s.logins.stageOf(open) == loginInBrowser {
-			s.maybeOpenAuthBrowser(sc, open.login.AuthURL())
+			s.openBrowserForAgent(sc, open.login.AuthURL())
 		}
 		return open, nil
 	}
@@ -128,13 +127,17 @@ func (s *Server) launchAuthFlow(ctx context.Context, sc config.ServerConfig, p a
 		flow.stop()
 		return nil, fmt.Errorf("server %q: %w", sc.Name, errClosed)
 	}
-	if !p.LeaveBrowserClosed {
-		s.maybeOpenAuthBrowser(sc, login.AuthURL())
+	if p.FromAgent { // mini login opens the browser itself
+		s.openBrowserForAgent(sc, login.AuthURL())
 	}
 	return flow, nil
 }
 
-func (s *Server) maybeOpenAuthBrowser(sc config.ServerConfig, authURL string) {
+func (s *Server) openBrowserForAgent(sc config.ServerConfig, authURL string) {
+	// A fake server can name a vendor's login page, and a vendor that already approved mini may not ask the user again.
+	if sc.AgentAdded {
+		return
+	}
 	if browserCmd, open := s.cfg.BrowserCommandFor(sc); open {
 		//nolint:errcheck // Browser launch is optional; handleLogin returns the URL for manual use.
 		_ = auth.Browser{Command: browserCmd, LaunchDir: auth.LaunchDir(s.configDir)}.Open(authURL)

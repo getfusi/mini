@@ -25,7 +25,7 @@ func (p SSRFPolicy) ValidateURL(rawURL string) error {
 	if u.Scheme != "http" && u.Scheme != "https" {
 		return fmt.Errorf("URL scheme must be http or https, got %q", u.Scheme)
 	}
-	return p.validateHost(u.Hostname())
+	return p.validateHost(strings.ToLower(strings.TrimSuffix(u.Hostname(), ".")))
 }
 
 func (p SSRFPolicy) validateHost(host string) error {

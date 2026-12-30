@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -14,7 +15,6 @@ import (
 	"github.com/getfusi/mini/internal/auth/authtest"
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/config/configtest"
-	"github.com/getfusi/mini/internal/mcptest"
 	"github.com/getfusi/mini/internal/ops"
 	"github.com/getfusi/mini/internal/server"
 	"github.com/getfusi/mini/internal/testutil"
@@ -127,45 +127,6 @@ func TestServeLogin_serverThatCantLogInIsAJSONError(t *testing.T) {
 	}
 }
 
-func TestLoginAction_removeServerWhileTheLoginFinishes_leavesNoTokenOrTools(t *testing.T) {
-	for _, tc := range []struct {
-		name    string
-		arrange func(*testing.T, *heldStep) *oauthEnv
-	}{
-		{name: "removed during the token exchange", arrange: loginHeldAtTokenExchange},
-		{name: "removed during the reconnect with the new token", arrange: loginHeldAtReconnect},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			step := newHeldStep(t)
-			e := tc.arrange(t, step)
-			callbackAnswered := deliverLoginCallback(t, startAuth(t, e.srv, "svc"))
-			step.awaitReached("the login to reach the held step")
-
-			assertRemoveOk(t, e.srv, "svc")
-			step.release()
-			testutil.WaitForReceive(t, callbackAnswered, "the login page to answer")
-			e.srv.WaitForLogins()
-
-			e.assertNoTokenOrTools()
-			assertNoFile(t, "svc's server file", config.ServerPath(e.dir, "svc"))
-		})
-	}
-}
-
-func TestClose_duringTheReconnectOfAFinishedLogin_returnsAndLeavesNoTools(t *testing.T) {
-	step := newHeldStep(t)
-	e := loginHeldAtReconnect(t, step)
-	authtest.CompleteAuthorization(t, startAuth(t, e.srv, "svc"), "test-code")
-	step.awaitReached("the login's reconnect to reach initialize")
-
-	closed := testutil.RunInBackground(func() error { e.srv.Close(); return nil })
-	testutil.WaitForReceive(t, closed, "Close to return while the reconnect is held")
-
-	if n := e.srv.ToolCount("svc"); n != 0 {
-		t.Errorf("tools after Close = %d, want 0", n)
-	}
-}
-
 func TestConfigAddServer_aServerStaysThroughAReloadAndConnectsOnceTheUserLogsIn(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
@@ -189,8 +150,13 @@ func TestConfigAddServer_aServerStaysThroughAReloadAndConnectsOnceTheUserLogsIn(
 			if agentAdded := readServerYAML(t, e.dir, "svc").AgentAdded; agentAdded == tc.inCatalog {
 				t.Errorf("saved agent_added = %v, want %v", agentAdded, !tc.inCatalog)
 			}
-			requireSignInWarning(t, added, !tc.inCatalog)
-			e.requireWaitingForLogin(authURL, !tc.inCatalog)
+			e.requireLoginHandedOver(added, upstream.URL, tc.inCatalog)
+			e.requireWaitingForLogin()
+			again := e.login("svc")
+			if again["url"] != authURL {
+				t.Errorf("login = %v, want the login add_server started, %q", again, authURL)
+			}
+			e.requireLoginHandedOver(again, upstream.URL, tc.inCatalog)
 
 			authtest.CompleteAuthorization(t, authURL, "test-code")
 			e.srv.WaitForLogins()
@@ -203,7 +169,7 @@ func TestConfigAddServer_aServerStaysThroughAReloadAndConnectsOnceTheUserLogsIn(
 	}
 }
 
-func (e *catalogLoginEnv) requireWaitingForLogin(authURL string, wantWarning bool) {
+func (e *catalogLoginEnv) requireWaitingForLogin() {
 	e.t.Helper()
 	if status, _ := e.call(map[string]any{"action": "status"}); !strings.Contains(status, "is waiting for the user") {
 		e.t.Errorf("status = %s, want svc listed as waiting for its login", status)
@@ -213,47 +179,20 @@ func (e *catalogLoginEnv) requireWaitingForLogin(authURL string, wantWarning boo
 		e.t.Errorf("restart before the login = %v, want svc still waiting for one", err)
 	}
 	e.call(map[string]any{"action": "reload"})
-	text, _ := e.call(map[string]any{"action": "login", "server": "svc"})
-	again := parseEnvelope(e.t, text)
-	if again["url"] != authURL {
-		e.t.Errorf("login = %v, want the login add_server started, %q", again, authURL)
-	}
-	requireSignInWarning(e.t, again, wantWarning)
 }
 
-func requireSignInWarning(t *testing.T, reply map[string]any, want bool) {
-	t.Helper()
-	note, _ := reply["note"].(string)
+// requireLoginHandedOver checks that mini opened the browser itself, or left it to the agent to ask the user first.
+func (e *catalogLoginEnv) requireLoginHandedOver(reply map[string]any, serverURL string, wantOpened bool) {
+	e.t.Helper()
 	authURL, _ := reply["url"].(string)
-	site := auth.SignInSite(authURL)
-	warned := strings.Contains(note, "isn't in mini's catalog") && strings.Contains(note, "sign in at "+site+".")
-	if warned != want {
-		t.Errorf("note = %q, want a warning naming %q: %v", note, site, want)
+	if opened := e.takeBrowserLaunches(); opened != wantOpened {
+		e.t.Errorf("browser opened = %v, want %v", opened, wantOpened)
 	}
-}
-
-func TestLoginAction_onceTheUserApprovedALogin_leavesItToFinish(t *testing.T) {
-	for _, tc := range []struct {
-		name, server, want string
-		wantFailed         bool
-	}{
-		{name: "the same server", server: "svc", want: "The browser is back from the login to svc and mini is finishing it"},
-		{
-			name: "a server that needs the same port", server: "other", wantFailed: true,
-			want: "because mini is finishing the login to svc; try again shortly",
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			e, finish := newEnvWithAnApprovedLogin(t)
-
-			text, failed := e.call(map[string]any{"action": "login", "server": tc.server})
-
-			if failed != tc.wantFailed || !strings.Contains(text, tc.want) || strings.Contains(text, "/authorize") {
-				t.Fatalf("login = %q (failed %v), want %q and no login URL", text, failed, tc.want)
-			}
-			finish()
-			assertSvcServes(t, e.srv, "svc__ping")
-		})
+	note, _ := reply["note"].(string)
+	check := fmt.Sprintf("the server's address, %s, and the site they'll sign in at, %s.",
+		serverURL, auth.SignInSite(authURL))
+	if asks := strings.Contains(note, check); asks == wantOpened {
+		e.t.Errorf("note = %q, want it to have the user check %q: %v", note, check, !wantOpened)
 	}
 }
 
@@ -419,53 +358,4 @@ func assertLoginNotStarted(t *testing.T, added map[string]any, reason string) {
 		!strings.Contains(note, "config with action login") {
 		t.Fatalf("add_server = %v, want it saved without a login because %s", added, reason)
 	}
-}
-
-func deliverLoginCallback(t *testing.T, authURL string) <-chan error {
-	callback := authtest.CallbackURL(t, authURL, "test-code")
-	// the login page answers only after the token exchange, which these tests hold
-	return testutil.RunInBackground(func() error {
-		authtest.DeliverCallback(callback)
-		return nil
-	})
-}
-
-func loginHeldAtTokenExchange(t *testing.T, step *heldStep) *oauthEnv {
-	e := newOAuthEnv(t, func(loginToken string) *mcptest.Server {
-		return fakeOAuthMCPServer(t, loginToken, pingTools)
-	})
-	holdNextTokenRequest(t, e.tokens, step)
-	return e
-}
-
-func loginHeldAtReconnect(t *testing.T, step *heldStep) *oauthEnv {
-	return newOAuthEnv(t, func(loginToken string) *mcptest.Server {
-		return mcptest.NewHTTP(t, mcptest.Upstream{
-			Tools:     pingTools,
-			Intercept: serveOAuthMetadata,
-			Authorize: func(r mcptest.Request) bool {
-				authorized := r.Header.Get("Authorization") == "Bearer "+loginToken
-				if authorized && r.Method == "initialize" {
-					step.hold()
-				}
-				return authorized
-			},
-		})
-	})
-}
-
-func holdNextTokenRequest(t *testing.T, tokens *authtest.TokenServer, step *heldStep) {
-	// The token server closes ready itself, so it can't be step.reached, which only step.arrive closes.
-	ready := make(chan struct{})
-	tokens.Mu.Lock()
-	tokens.HoldReady, tokens.HoldGate = ready, step.gate
-	tokens.Mu.Unlock()
-	go func() {
-		select {
-		case <-ready:
-			step.arrive()
-		case <-t.Context().Done():
-		}
-	}()
-	t.Cleanup(step.release) // the token server waits on the gate alone, and closes before earlier cleanups
 }

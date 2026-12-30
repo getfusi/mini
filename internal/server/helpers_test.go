@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -321,7 +322,7 @@ func newCatalogLoginEnv(t *testing.T, catalog ...*loginUpstream) *catalogLoginEn
 	t.Helper()
 	cfg := config.DefaultConfig()
 	cfg.DangerousAllowPrivateURLs = true
-	cfg.DisableLoginBrowserOpen = true
+	cfg.BrowserCommand = "true"
 	e := &catalogLoginEnv{newConfigToolEnvWithConfig(t, cfg)}
 	for _, upstream := range catalog {
 		e.srv.ListInCatalog(upstream.URL, upstream.URL)
@@ -336,6 +337,28 @@ func (e *catalogLoginEnv) add(name string, upstream *loginUpstream) map[string]a
 		e.t.Errorf("add_server failed: %s", text)
 	}
 	return parseEnvelope(e.t, text)
+}
+
+func (e *catalogLoginEnv) login(name string) map[string]any {
+	e.t.Helper()
+	text, _ := e.call(map[string]any{"action": "login", "server": name})
+	return parseEnvelope(e.t, text)
+}
+
+// takeBrowserLaunches reports whether mini opened the browser since the last call. It writes the page the browser
+// opens before it answers.
+func (e *catalogLoginEnv) takeBrowserLaunches() bool {
+	e.t.Helper()
+	pages, err := filepath.Glob(filepath.Join(auth.LaunchDir(e.dir), "*.html"))
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	for _, page := range pages {
+		if err := os.Remove(page); err != nil {
+			e.t.Fatal(err)
+		}
+	}
+	return len(pages) > 0
 }
 
 // newEnvWithAnApprovedLogin holds svc's login at its token exchange until finish; other needs a login on the same port.

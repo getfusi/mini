@@ -16,6 +16,8 @@ var validateURLCases = []struct {
 	{"accepts public http", "http://mcp.example.com/api", false},
 	{"rejects non-http scheme", "ftp://mcp.example.com", true},
 	{"rejects localhost", "http://localhost:8080", true},
+	{"rejects localhost with a trailing dot, in capitals", "http://LOCALHOST.:8080", true},
+	{"rejects loopback IP with a trailing dot", "http://127.0.0.1.", true},
 	{"rejects subdomain of localhost", "http://evil.localhost:8080", true},
 	{"rejects .local hostname", "http://internal.local", true},
 	{"rejects .internal hostname", "http://db.internal", true},
