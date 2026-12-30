@@ -17,6 +17,18 @@ func configuredCallbackAddr(ac *config.AuthConfig) string {
 
 var callbackListenAddr = configuredCallbackAddr
 
+func callbackListenPort(ac *config.AuthConfig) int {
+	_, port, err := net.SplitHostPort(callbackListenAddr(ac))
+	if err != nil {
+		return ResolvedCallbackPort(ac)
+	}
+	number, err := strconv.Atoi(port)
+	if err != nil {
+		return ResolvedCallbackPort(ac)
+	}
+	return number
+}
+
 // listenCallback binds every loopback address the redirect URI's "localhost" can name. Go alone would bind only
 // 127.0.0.1, and a browser that tries [::1] first would hand the code to any other app holding the port there.
 func listenCallback(ctx context.Context, ac *config.AuthConfig) ([]net.Listener, error) {

@@ -78,7 +78,7 @@ func BeginLogin(ctx context.Context, sc config.ServerConfig, p BeginLoginParams)
 }
 
 func callbackPortTaken(ac *config.AuthConfig, serverFile string) error {
-	return &CallbackPortTakenError{Port: ResolvedCallbackPort(ac), serverFile: serverFile}
+	return &CallbackPortTakenError{Port: callbackListenPort(ac), serverFile: serverFile}
 }
 
 // CallbackPortTakenError says another listener holds the port a sign-in returns on.

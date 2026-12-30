@@ -42,7 +42,7 @@ type (
 	connectedStatus  struct{}
 	connectingStatus struct{}
 	delayedStatus    struct{ missingCommand, problem string }
-	needsLoginStatus struct{}
+	needsLoginStatus struct{ loginOpen bool }
 	needsTokenStatus struct{ serverFile string }
 	needsEnvStatus   struct {
 		envVars      []string
@@ -160,6 +160,14 @@ type startupReport struct {
 	unavailable map[string]any
 }
 
+func (s *Server) startupStateWithLogin(u *upstreamServer, now time.Time) startupState {
+	state := u.startupState(now)
+	if _, needsLogin := state.status.(needsLoginStatus); needsLogin {
+		state.status = needsLoginStatus{loginOpen: s.logins.stage(u.cfg.Name) != loginNone}
+	}
+	return state
+}
+
 // Each server is classified from one read of its state, so one that finishes connecting meanwhile
 // is never listed both as ready and as starting.
 func (s *Server) classifyStartup(upstreams []*upstreamServer) (map[string]*upstreamServer, startupReport) {
@@ -167,7 +175,7 @@ func (s *Server) classifyStartup(upstreams []*upstreamServer) (map[string]*upstr
 	ready := make(map[string]*upstreamServer, len(upstreams))
 	report := startupReport{starting: []string{}, unavailable: map[string]any{}}
 	for _, u := range upstreams {
-		state := u.startupState(now)
+		state := s.startupStateWithLogin(u, now)
 		if _, connected := state.status.(connectedStatus); connected {
 			ready[u.cfg.Name] = u
 			continue
@@ -253,7 +261,12 @@ func envVarList(names []string) string {
 	return "the environment variables " + strings.Join(names, ", ")
 }
 
-func (needsLoginStatus) reason(name string) string {
+func (status needsLoginStatus) reason(name string) string {
+	if status.loginOpen {
+		return fmt.Sprintf(
+			"server %q is waiting for the user to finish its login in the browser. "+
+				`Only if they closed it, call config with action "login" and server %q.`, name, name)
+	}
 	return fmt.Sprintf(
 		`server %q needs a login: call config with action "login" and server %q, `+
 			"then finish the login in the browser.", name, name)

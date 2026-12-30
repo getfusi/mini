@@ -54,6 +54,17 @@ func (l *logins) cancelWhere(matches func(*authFlowState) bool, reason error) bo
 	return len(stopping) > 0
 }
 
+func (l *logins) openOnPort(port int) (server string, ok bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for name, flow := range l.byName {
+		if !flow.committed && flow.login.CallbackPort() == port {
+			return name, true
+		}
+	}
+	return "", false
+}
+
 type loginStage int
 
 const (

@@ -267,6 +267,8 @@ func TestAgentServerConfig_onlyAnHTTPServerAtACatalogAddressIsTrusted(t *testing
 		added config.ServerConfig
 		want  bool
 	}{
+		{"catalog address in another spelling", config.ServerConfig{URL: "HTTPS://MCP.Notion.com:443/mcp"}, true},
+		{"address that only lowercases to the catalog's", config.ServerConfig{URL: "https://mcp.not\u0130on.com/mcp"}, false},
 		{"catalog address", config.ServerConfig{URL: listed}, true},
 		{"another address", config.ServerConfig{URL: "https://mcp.notion.com.evil.example/mcp"}, false},
 		{"catalog address on a command server", config.ServerConfig{Transport: "stdio", URL: listed, Command: "sh"}, false},
@@ -282,18 +284,46 @@ func TestAgentServerConfig_onlyAnHTTPServerAtACatalogAddressIsTrusted(t *testing
 			if trusted := !sc.AgentAdded; trusted != tc.want {
 				t.Errorf("trusted = %v, want %v", trusted, tc.want)
 			}
+			if tc.want && sc.URL != listed {
+				t.Errorf("url = %q, want the catalog's %q", sc.URL, listed)
+			}
 		})
 	}
 }
 
-func TestExplainFailedAdd_aURLAShellWouldRunPartOfStaysOutOfTheCommand(t *testing.T) {
-	sc := config.ServerConfig{Name: "svc", URL: "https://mcp.example.com/mcp;reboot"}
+func TestExplainFailedAdd_theCommandNeverCarriesAURLThatWouldAddSomethingElse(t *testing.T) {
+	refused := &transport.UnauthorizedError{WWWAuthenticate: "Bearer"}
+	for _, tc := range []struct{ name, url, hidden string }{
+		{"a query", "https://mcp.example.com/mcp?read_only=true&project_ref=abc", "read_only"},
+		{"a user", "https://user:synthetic-secret@mcp.example.com/mcp", "synthetic-secret"},
+		{"shell syntax", "https://mcp.example.com/mcp;reboot", "reboot"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := explainFailedAdd(config.ServerConfig{Name: "svc", URL: tc.url, AgentAdded: true}, refused)
 
-	err := explainFailedAdd(sc, &transport.UnauthorizedError{WWWAuthenticate: "Bearer"})
+			testutil.ErrorContains(t, err, "mini add svc --url 'URL', with the user's whole URL in the quotes")
+			if strings.Contains(err.Error(), tc.hidden) || strings.Contains(err.Error(), "https://mcp.example.com") {
+				t.Errorf("add_server error = %q, want no shortened or runnable URL", err)
+			}
+		})
+	}
+}
 
-	testutil.ErrorContains(t, err, "mini add svc --url URL")
-	if strings.Contains(err.Error(), "reboot") {
-		t.Errorf("add_server error = %q, want no part of the URL a shell would run", err)
+func TestExplainFailedAdd_onACatalogServersHost_namesTheCatalogsURL(t *testing.T) {
+	const again = "call add_server again with "
+	for name, connErr := range map[string]error{
+		"refused with a 401": &transport.UnauthorizedError{WWWAuthenticate: "Bearer"},
+		"known to use OAuth": transport.ErrReauthRequired,
+	} {
+		t.Run(name, func(t *testing.T) {
+			nearMiss := config.ServerConfig{Name: "jira", URL: "https://mcp.atlassian.com/v1/mcp", AgentAdded: true}
+			testutil.ErrorContains(t, explainFailedAdd(nearMiss, connErr), again+"https://mcp.atlassian.com/v2/mcp")
+
+			listed := config.ServerConfig{Name: "jira", URL: "https://mcp.atlassian.com/v2/mcp"}
+			if err := explainFailedAdd(listed, connErr); strings.Contains(err.Error(), again) {
+				t.Errorf("add_server error = %q, want no advice to repeat the URL that just failed", err)
+			}
+		})
 	}
 }
 
@@ -306,7 +336,7 @@ func TestSaveAndConnect_aServerThatNeedsATokenIsLeftForTheUserToAdd(t *testing.T
 		Auth: &config.AuthConfig{Type: config.AuthTypeOAuth2},
 	})
 
-	testutil.ErrorContains(t, err, "mini add github --url https://api.githubcopilot.com/mcp/")
+	testutil.ErrorContains(t, err, "mini add github --url 'URL', with the user's whole URL in the quotes")
 	testutil.ErrorContains(t, err, "Never ask for the token in chat")
 	if strings.Contains(err.Error(), "synthetic-secret") {
 		t.Errorf("add_server error = %q, want it without the URL's query", err)

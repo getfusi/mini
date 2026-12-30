@@ -129,9 +129,15 @@ func (s *Server) isUpstreamConnected(name string) bool {
 	return u != nil && u.currentConn() != nil
 }
 
-// ListInCatalog makes url count as a catalog server that uses a browser login; the real ones aren't local.
-func (s *Server) ListInCatalog(url string) {
-	s.isCatalogLogin = func(added string) bool { return added == url }
+// ListInCatalog makes added match a catalog server at listed that uses a browser login; the real ones aren't local.
+func (s *Server) ListInCatalog(added, listed string) {
+	others := s.catalogLogin
+	s.catalogLogin = func(url string) (string, bool) {
+		if url == added {
+			return listed, true
+		}
+		return others(url)
+	}
 }
 
 func (s *Server) ConfigDir() string { return s.configDir }

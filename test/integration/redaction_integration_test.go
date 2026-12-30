@@ -240,7 +240,7 @@ func TestIntegrationRedaction_addServerTurnedAway_showsNoCredentials(t *testing.
 	})
 	out.add("add_server", refusal)
 
-	if want := "mini add svc --url " + srv.URL + "/mcp"; !strings.Contains(refusal, want) {
+	if want := "mini add svc --url 'URL', with the user's whole URL"; !strings.Contains(refusal, want) {
 		t.Fatalf("add_server = %q, want it to say %q", refusal, want)
 	}
 	out.assertNoCredentials()

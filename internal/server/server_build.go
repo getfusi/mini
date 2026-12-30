@@ -92,7 +92,7 @@ func newServer(p serverInitParams) *Server {
 		logger:           p.Logger,
 		clock:            clock.System(),
 		providerRegistry: provider.NewRegistry(),
-		isCatalogLogin:   ops.IsCatalogLogin,
+		catalogLogin:     ops.CatalogLoginURL,
 	}
 	return s
 }

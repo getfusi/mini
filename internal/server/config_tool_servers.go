@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"strings"
 
+	"github.com/getfusi/mini/internal/auth"
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/ops"
 	"github.com/getfusi/mini/internal/transport"
@@ -32,7 +33,7 @@ func (s *Server) addServerFromAgent(ctx context.Context, req agentServerRequest)
 	result := map[string]any{"ok": true, "server": sc.Name}
 	var notes []string
 	if u := s.upstreams.get(sc.Name); u != nil && u.needsLogin() {
-		notes = append(notes, s.startLoginOfAdded(ctx, sc.Name, result))
+		notes = append(notes, s.startAddedLoginLocked(ctx, sc.Name, result))
 	}
 	if ignored := ignoredCredentials(req.config); len(ignored) > 0 {
 		notes = append(notes, strings.Join(ignored, ", ")+
@@ -44,22 +45,36 @@ func (s *Server) addServerFromAgent(ctx context.Context, req agentServerRequest)
 	return result, nil
 }
 
-// startLoginOfAdded runs under the lock the add took, so a remove_server can't come between the two.
-func (s *Server) startLoginOfAdded(ctx context.Context, name string, result map[string]any) (note string) {
+func (s *Server) startAddedLoginLocked(ctx context.Context, name string, result map[string]any) (note string) {
 	result["needs_login"] = true
-	flow, err := s.beginAuthFlowLocked(ctx, authFlowParams{Server: name, FromAgent: true})
+	flow, err := s.beginAuthFlowLocked(ctx, authFlowParams{Server: name, FromAgent: true, KeepOtherLogins: true})
 	if err != nil {
 		reason := transport.RedactedError(err)
 		s.logger.Warn("login of the added server didn't start", "server", name, "err", reason)
-		return fmt.Sprintf(
-			"%s is saved, but its login didn't start: %s. To try again, call config with action login and server %s.",
-			name, reason, name)
+		return s.explainLoginNotStarted(name, reason)
 	}
 	result["url"] = flow.login.AuthURL()
 	return fmt.Sprintf(
 		"Ask the user to finish the login in their browser, at url if it didn't open. %s's tools appear once they do. "+
 			"Wait for that before starting another login, which can cancel this one.",
 		name)
+}
+
+func (s *Server) explainLoginNotStarted(name string, reason error) string {
+	var taken *auth.CallbackPortTakenError
+	if !errors.As(reason, &taken) {
+		return fmt.Sprintf(
+			"%s is saved, but its login didn't start: %s. To try again, call config with action login and server %s.",
+			name, reason, name)
+	}
+	holder := fmt.Sprintf("another login or app is using port %d, where logins return", taken.Port)
+	if other, ok := s.logins.openOnPort(taken.Port); ok {
+		holder = fmt.Sprintf("the login to %s is still open and only one can be at a time", other)
+	}
+	return fmt.Sprintf(
+		"%s is saved, but its login hasn't started, because %s. "+
+			"Once that is done, call config with action login and server %s.",
+		name, holder, name)
 }
 
 func ignoredCredentials(raw *config.ServerConfig) []string {
@@ -78,7 +93,7 @@ func ignoredCredentials(raw *config.ServerConfig) []string {
 
 func (s *Server) saveAndConnect(ctx context.Context, sc config.ServerConfig) error {
 	if u := s.upstreams.get(sc.Name); u != nil {
-		return errAlreadyRunning(u.cfg.Name)
+		return s.errAlreadyRunning(u)
 	}
 	if err := s.refuseConfiguredName(sc.Name); err != nil {
 		return err
@@ -103,33 +118,42 @@ func (s *Server) saveAndConnect(ctx context.Context, sc config.ServerConfig) err
 func explainFailedAdd(sc config.ServerConfig, err error) error {
 	var needsToken *ops.NeedsTokenError
 	var refused *transport.UnauthorizedError
-	reason := ""
 	switch {
 	case errors.As(err, &needsToken):
-		reason = "needs a token, which mini never takes from an agent, so it wasn't added. " +
-			"Never ask for the token in chat. Ask the user to run this, which says where the token goes"
+		return fmt.Errorf(
+			"add_server: %s needs a token, which mini never takes from an agent, so it wasn't added. "+
+				"Never ask for the token in chat. Ask the user to run this, which says where the token goes: %s",
+			sc.Name, addCommand(sc))
 	case errors.Is(err, transport.ErrReauthRequired):
-		reason = "needs a login, so it wasn't added. mini starts a login from an agent " + onlyForCatalog
+		return explainNoLogin(sc, "needs a login", "mini starts a login from an agent")
 	case errors.As(err, &refused):
-		reason = "turned mini away (401), so it wasn't added. " +
-			"It may need a login, which mini starts from an agent " + onlyForCatalog
-	default:
-		return err
+		return explainNoLogin(sc, "turned mini away (401)", "It may need a login, which mini starts from an agent")
 	}
-	// Keep the URL last, because redaction takes any text touching it as part of it.
-	return fmt.Errorf("add_server: %s %s: mini add %s --url %s", sc.Name, reason, sc.Name, urlForShell(sc.URL))
+	return err
 }
 
-const onlyForCatalog = "only for servers in its catalog, by their exact URL. " +
-	"Confirm the URL with the user, then run this in a terminal, or ask them to"
-
-// urlForShell leaves out a URL that a shell would run or expand part of, since agents paste the command it goes in.
-func urlForShell(rawURL string) string {
-	shown := transport.DisplayURL(rawURL)
-	if strings.ContainsAny(shown, "$&;|<>()*!'\"` \\") {
-		return "URL"
+func explainNoLogin(sc config.ServerConfig, problem, whoStartsLogins string) error {
+	if listed, ok := ops.CatalogLoginURLOnHost(sc.URL); ok && listed != sc.URL {
+		return fmt.Errorf(
+			"add_server: %s %s, so it wasn't added. mini can start its login only at the URL its catalog has for "+
+				"this host. If that's the server the user wants, call add_server again with %s",
+			sc.Name, problem, listed)
 	}
-	return shown
+	return fmt.Errorf(
+		"add_server: %s %s, so it wasn't added. %s only for servers in its catalog, by their exact URL. "+
+			"Confirm the URL with the user, then run this in a terminal, or ask them to: %s",
+		sc.Name, problem, whoStartsLogins, addCommand(sc))
+}
+
+func addCommand(sc config.ServerConfig) string {
+	command := "mini add " + sc.Name + " --url "
+	shown := transport.DisplayURL(sc.URL)
+	// A shell would run or expand part of a URL with one of these.
+	hasShellSyntax := strings.ContainsAny(shown, "$&;|<>()*!'\"` \\")
+	if shown != sc.URL || hasShellSyntax {
+		return command + "'URL', with the user's whole URL in the quotes, including the part mini left out here"
+	}
+	return command + shown // last, because redaction takes any text touching a URL as part of it
 }
 
 func (s *Server) refuseConfiguredName(name string) error {
@@ -179,7 +203,13 @@ func (s *Server) removeSavedFiles(name string) error {
 	return ops.RemoveServer(s.configDir, name)
 }
 
-func errAlreadyRunning(name string) error {
+func (s *Server) errAlreadyRunning(u *upstreamServer) error {
+	name := u.cfg.Name
+	if u.needsLogin() {
+		reason := s.startupStateWithLogin(u, s.clock.Now()).reason(name)
+		return fmt.Errorf("add_server: %s is already saved, with the URL %s; %s",
+			name, transport.DisplayURL(u.cfg.URL), reason)
+	}
 	return fmt.Errorf("add_server: %s is already running; remove it with remove_server first", name)
 }
 
@@ -230,8 +260,8 @@ func (s *Server) agentServerConfig(req agentServerRequest) (config.ServerConfig,
 		return config.ServerConfig{}, err
 	}
 	// A catalog address is mini's choice, not the agent's, so its own metadata may say where the login goes.
-	if sc.IsHTTPTransport() && sc.Command == "" && s.isCatalogLogin(sc.URL) {
-		sc.AgentAdded = false
+	if listed, ok := s.catalogLogin(sc.URL); ok && sc.IsHTTPTransport() && sc.Command == "" {
+		sc.URL, sc.AgentAdded = listed, false
 	}
 	return sc, nil
 }

@@ -8,13 +8,17 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"net/http"
 	"os"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
+	"github.com/getfusi/mini/internal/auth/authtest"
 	"github.com/getfusi/mini/internal/config"
+	"github.com/getfusi/mini/internal/mcptest"
 	"github.com/getfusi/mini/internal/server"
 	"github.com/getfusi/mini/internal/testutil"
 	"github.com/getfusi/mini/internal/transport"
@@ -244,4 +248,44 @@ func assertSvcServes(t *testing.T, srv *server.Server, want ...string) {
 	if !slices.Equal(got, want) {
 		t.Errorf("svc serves %v, want %v", got, want)
 	}
+}
+
+type loginUpstream struct {
+	*mcptest.Server
+	metadataDown  atomic.Bool
+	metadataReads atomic.Int32
+}
+
+func newLoginUpstream(t *testing.T, beforeMetadata func()) *loginUpstream {
+	t.Helper()
+	tokens := authtest.NewTokenServer(t)
+	u := &loginUpstream{}
+	u.Server = mcptest.NewHTTP(t, mcptest.Upstream{
+		Tools: pingTools,
+		Authorize: func(r mcptest.Request) bool {
+			return r.Header.Get("Authorization") == "Bearer "+tokens.AccessToken
+		},
+		Intercept: func(w http.ResponseWriter, r *http.Request) bool {
+			if !strings.HasPrefix(r.URL.Path, "/.well-known/") {
+				return false
+			}
+			u.metadataReads.Add(1)
+			beforeMetadata()
+			u.serveMetadata(w, r, tokens.TokenURL())
+			return true
+		},
+	})
+	return u
+}
+
+func (u *loginUpstream) serveMetadata(w http.ResponseWriter, r *http.Request, tokenURL string) {
+	if u.metadataDown.Load() || r.URL.Path != "/.well-known/oauth-authorization-server" {
+		http.NotFound(w, r)
+		return
+	}
+	issuer := "http://" + r.Host
+	testutil.WriteJSON(w, http.StatusOK, map[string]any{
+		"issuer": issuer, "authorization_endpoint": issuer + "/authorize", "token_endpoint": tokenURL,
+		"code_challenge_methods_supported": []string{"S256"}, "client_id_metadata_document_supported": true,
+	})
 }

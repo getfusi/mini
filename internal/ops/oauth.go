@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/url"
 	"slices"
+	"strings"
+	"unicode"
 
 	"github.com/getfusi/mini/internal/auth"
 	"github.com/getfusi/mini/internal/catalog"
@@ -83,23 +85,53 @@ func NeedsToken(sc config.ServerConfig) bool {
 	})
 }
 
-// IsCatalogLogin reports whether rawURL is exactly the address of a server that logs in through the browser in the
-// catalog built into this binary. The published catalog is unsigned, so it has no say here.
-func IsCatalogLogin(rawURL string) bool {
-	u, err := url.Parse(rawURL)
-	// CanonicalResourceURI drops these parts, so a URL that has one would pass for the catalog's.
-	if err != nil || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
-		return false
-	}
-	address, err := auth.CanonicalResourceURI(rawURL)
-	if err != nil {
-		return false
+// CatalogLoginURL returns the catalog's own URL for the server at rawURL, when that server logs in through the browser.
+// Use the returned URL, not rawURL, so that what mini trusts is what it connects to.
+func CatalogLoginURL(rawURL string) (string, bool) {
+	return findCatalogLogin(rawURL, func(listed, added *url.URL) bool { return *listed == *added })
+}
+
+// CatalogLoginURLOnHost is CatalogLoginURL for a rawURL whose path may differ from the catalog's.
+func CatalogLoginURLOnHost(rawURL string) (string, bool) {
+	return findCatalogLogin(rawURL, func(listed, added *url.URL) bool {
+		return listed.Scheme == added.Scheme && listed.Host == added.Host
+	})
+}
+
+// findCatalogLogin reads the catalog built into this binary, because the published one is unsigned.
+func findCatalogLogin(rawURL string, matches func(listed, added *url.URL) bool) (string, bool) {
+	added, ok := plainAddress(rawURL)
+	if !ok {
+		return "", false
 	}
 	known, err := catalog.Load()
-	return err == nil && slices.ContainsFunc(known.Entries, func(entry catalog.Entry) bool {
-		listed, err := auth.CanonicalResourceURI(entry.URL)
-		return err == nil && entry.Auth == catalog.AuthOAuth2 && listed == address
-	})
+	if err != nil {
+		return "", false
+	}
+	for _, entry := range known.Entries {
+		listed, ok := plainAddress(entry.URL)
+		if ok && entry.Auth == catalog.AuthOAuth2 && matches(listed, added) {
+			return entry.URL, true
+		}
+	}
+	return "", false
+}
+
+func plainAddress(rawURL string) (*url.URL, bool) {
+	u, err := url.Parse(rawURL)
+	if err != nil || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+		return nil, false
+	}
+	// Lowercasing turns some other letters into ASCII ones, but mini would connect to the host with those letters.
+	if strings.ContainsFunc(u.Host, func(r rune) bool { return r > unicode.MaxASCII }) {
+		return nil, false
+	}
+	canonical, err := auth.CanonicalResourceURI(rawURL)
+	if err != nil {
+		return nil, false
+	}
+	u, err = url.Parse(canonical)
+	return u, err == nil
 }
 
 func TokenStep(serverName, file string) string {
