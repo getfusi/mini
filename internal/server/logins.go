@@ -2,7 +2,11 @@ package server
 
 import (
 	"fmt"
+	"iter"
+	"maps"
 	"sync"
+
+	"github.com/getfusi/mini/internal/config"
 )
 
 type logins struct {
@@ -25,11 +29,9 @@ func (l *logins) cancel(name string, reason error) {
 	l.cancelWhere(func(flow *authFlowState) bool { return flow.server == name }, reason)
 }
 
-// cancelOnPort leaves a login the browser already came back to, so an approved sign-in isn't thrown away.
 func (l *logins) cancelOnPort(port int, reason error) bool {
 	return l.cancelWhere(func(flow *authFlowState) bool {
-		return !flow.committed && // a committed login has already released its port
-			flow.login.CallbackPort() == port && !flow.login.CallbackReceived()
+		return flow.stageLocked() == loginInBrowser && flow.login.CallbackPort() == port
 	}, reason)
 }
 
@@ -62,16 +64,55 @@ const (
 	loginFinishing
 )
 
-func (l *logins) stage(name string) loginStage {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	switch flow := l.byName[name]; {
-	case flow == nil:
+func (f *authFlowState) stageLocked() loginStage {
+	switch {
+	case f == nil:
 		return loginNone
-	case flow.committed:
+	case f.committed || f.login.CallbackReceived():
 		return loginFinishing
 	}
 	return loginInBrowser
+}
+
+func (l *logins) stage(name string) loginStage {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.byName[name].stageLocked()
+}
+
+func (l *logins) stageOf(flow *authFlowState) loginStage {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return flow.stageLocked()
+}
+
+func (l *logins) openLoginMatching(sc config.ServerConfig) *authFlowState {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	flow := l.byName[sc.Name]
+	if flow == nil || flow.login.MatchesConfig(sc) != nil {
+		return nil
+	}
+	return flow
+}
+
+func (l *logins) onPort(port int) (server string, stage loginStage) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return loginOnPort(port, maps.Values(l.byName))
+}
+
+func loginOnPort(port int, flows iter.Seq[*authFlowState]) (server string, stage loginStage) {
+	for flow := range flows {
+		if flow.committed || flow.login.CallbackPort() != port {
+			continue
+		}
+		if flowStage := flow.stageLocked(); flowStage == loginInBrowser {
+			return flow.server, flowStage
+		}
+		server, stage = flow.server, loginFinishing
+	}
+	return server, stage
 }
 
 func (l *logins) cancelUncommitted(flow *authFlowState) {

@@ -5,6 +5,7 @@ package server_test
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
@@ -15,6 +16,7 @@ import (
 	"github.com/getfusi/mini/internal/mcptest"
 	"github.com/getfusi/mini/internal/server"
 	"github.com/getfusi/mini/internal/testutil"
+	"github.com/getfusi/mini/internal/transport"
 )
 
 func newServerWithDir(t *testing.T, configDir string) *server.Server {
@@ -159,6 +161,220 @@ func TestClose_duringTheReconnectOfAFinishedLogin_returnsAndLeavesNoTools(t *tes
 
 	if n := e.srv.ToolCount("svc"); n != 0 {
 		t.Errorf("tools after Close = %d, want 0", n)
+	}
+}
+
+func TestConfigAddServer_aCatalogServerStaysThroughAReloadAndConnectsOnceTheUserLogsIn(t *testing.T) {
+	upstream := newLoginUpstream(t, func() {})
+	e := newCatalogLoginEnv(t, upstream)
+
+	added := e.add("svc", upstream)
+
+	authURL, _ := added["url"].(string)
+	if added["ok"] != true || added["needs_login"] != true || authURL == "" {
+		t.Fatalf("add_server = %v, want it saved with a login URL", added)
+	}
+	if status, _ := e.call(map[string]any{"action": "status"}); !strings.Contains(status, "is waiting for the user") {
+		t.Errorf("status = %s, want svc listed as waiting for its login", status)
+	}
+	requireLoginReasonWithoutAction(
+		t,
+		serve(t, e.srv, callTool("svc__ping", nil)),
+		"is waiting for the user",
+	)
+	if err := restartWithSavedServer(t, e.dir, "svc"); !errors.Is(err, transport.ErrReauthRequired) {
+		t.Errorf("restart before the login = %v, want svc still waiting for one", err)
+	}
+	e.call(map[string]any{"action": "reload"})
+
+	authtest.CompleteAuthorization(t, authURL, "test-code")
+	e.srv.WaitForLogins()
+
+	assertSvcServes(t, e.srv, "svc__ping")
+	if err := restartWithSavedServer(t, e.dir, "svc"); err != nil {
+		t.Errorf("restart after the login = %v, want svc connected", err)
+	}
+}
+
+func TestLoginAction_onceTheUserApprovedALogin_leavesItToFinish(t *testing.T) {
+	for _, tc := range []struct {
+		name, server, want string
+		wantFailed         bool
+	}{
+		{name: "the same server", server: "svc", want: "The browser is back from the login to svc and mini is finishing it"},
+		{
+			name: "a server that needs the same port", server: "other", wantFailed: true,
+			want: "because mini is finishing the login to svc; try again shortly",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e, finish := newEnvWithAnApprovedLogin(t)
+
+			text, failed := e.call(map[string]any{"action": "login", "server": tc.server})
+
+			if failed != tc.wantFailed || !strings.Contains(text, tc.want) || strings.Contains(text, "/authorize") {
+				t.Fatalf("login = %q (failed %v), want %q and no login URL", text, failed, tc.want)
+			}
+			finish()
+			assertSvcServes(t, e.srv, "svc__ping")
+		})
+	}
+}
+
+func TestConfigAddServer_aCatalogServerWhoseLoginCantStartStaysSaved(t *testing.T) {
+	upstream := newLoginUpstream(t, func() {})
+	e := newCatalogLoginEnv(t, upstream)
+	upstream.metadataDown.Store(true)
+
+	added := e.add("svc", upstream)
+
+	note, _ := added["note"].(string)
+	if added["needs_login"] != true || added["url"] != nil || !strings.Contains(note, "config with action login") {
+		t.Errorf("add_server = %v, want it to say the login didn't start and how to try again", added)
+	}
+	upstream.metadataDown.Store(false)
+	authtest.CompleteAuthorization(t, startAuth(t, e.srv, "svc"), "test-code")
+	e.srv.WaitForLogins()
+	assertSvcServes(t, e.srv, "svc__ping")
+}
+
+func TestConfigAddServer_aServerOutsideTheCatalogThatWantsALoginIsRefused(t *testing.T) {
+	e := newCatalogLoginEnv(t)
+	upstream := newLoginUpstream(t, func() {})
+
+	text, failed := e.addServer(map[string]any{"name": "svc", "url": upstream.URL + "/?api_key=synthetic-secret"})
+
+	for _, want := range []string{
+		"(401), so it wasn't added", "It may need a login", "Confirm the URL with the user",
+		"mini add svc --url URL. Replace URL with the user's whole URL",
+	} {
+		if !failed || !strings.Contains(text, want) {
+			t.Errorf("add_server = %q (failed %v), want it refused saying %q", text, failed, want)
+		}
+	}
+	if strings.Contains(text, "synthetic-secret") {
+		t.Errorf("add_server = %q, want it without the URL's query", text)
+	}
+	e.assertNotSaved("svc")
+	if config.IsOAuthDetected(e.dir, "svc") || upstream.metadataReads.Load() != 0 {
+		t.Errorf("OAuth marker = %v, metadata reads = %d; want no login begun",
+			config.IsOAuthDetected(e.dir, "svc"), upstream.metadataReads.Load())
+	}
+}
+
+func TestConfigAddServer_whileAnotherLoginIsOpen_leavesThatLoginAlone(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		metadataDown bool
+	}{
+		{name: "the second server could log in"},
+		{name: "the second server's login would fail", metadataDown: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			useOneCallbackPort(t)
+			first, second := newLoginUpstream(t, func() {}), newLoginUpstream(t, func() {})
+			second.metadataDown.Store(tc.metadataDown)
+			e := newCatalogLoginEnv(t, first, second)
+			authURL, _ := e.add("svc", first)["url"].(string)
+
+			added := e.add("other", second)
+
+			assertLoginNotStarted(t, added, "the login to svc is still open")
+			authtest.CompleteAuthorization(t, authURL, "test-code")
+			e.srv.WaitForLogins()
+			assertSvcServes(t, e.srv, "svc__ping")
+			second.metadataDown.Store(false)
+			completeLoginAction(t, e.srv, "other")
+			e.srv.WaitForLogins()
+			if e.srv.ToolCount("other") == 0 {
+				t.Error("other has no tools after its own login")
+			}
+		})
+	}
+}
+
+func TestConfigAddServer_whileAnotherAddStartsItsLogin_leavesThatLoginAlone(t *testing.T) {
+	useOneCallbackPort(t)
+	metadata := newHeldStep(t)
+	first, second := newLoginUpstream(t, metadata.hold), newLoginUpstream(t, func() {})
+	e := newCatalogLoginEnv(t, first, second)
+	var firstAdded map[string]any
+	firstDone := testutil.RunInBackground(func() error { firstAdded = e.add("svc", first); return nil })
+	metadata.awaitReached("the first login to read its server's metadata")
+
+	added := e.add("other", second)
+	metadata.release()
+	testutil.WaitForReceive(t, firstDone, "the first add_server to return")
+
+	assertLoginNotStarted(t, added, "another login or app is using port")
+	authURL, _ := firstAdded["url"].(string)
+	authtest.CompleteAuthorization(t, authURL, "test-code")
+	e.srv.WaitForLogins()
+	assertSvcServes(t, e.srv, "svc__ping")
+}
+
+func TestConfigAddServer_aLoginCalledWhileItsLoginStarts_getsThatLogin(t *testing.T) {
+	metadata := newHeldStep(t)
+	upstream := newLoginUpstream(t, metadata.hold)
+	e := newCatalogLoginEnv(t, upstream)
+	var added map[string]any
+	addDone := testutil.RunInBackground(func() error { added = e.add("svc", upstream); return nil })
+	metadata.awaitReached("the login to read the server's metadata")
+	var again string
+	loginDone := make(chan struct{})
+	go func() { defer close(loginDone); again, _ = e.call(map[string]any{"action": "login", "server": "svc"}) }()
+	e.waitUntilQueuedOrDone("svc", loginDone)
+
+	metadata.release()
+	testutil.WaitForReceive(t, addDone, "add_server to return")
+	testutil.WaitForReceive(t, loginDone, "login to return")
+
+	authURL, _ := added["url"].(string)
+	if url := parseEnvelope(t, again)["url"]; authURL == "" || url != authURL {
+		t.Fatalf("login = %v, want the login add_server started, %q", url, authURL)
+	}
+	authtest.CompleteAuthorization(t, authURL, "test-code")
+	e.srv.WaitForLogins()
+	assertSvcServes(t, e.srv, "svc__ping")
+}
+
+func TestConfigAddServer_aServerSavedWithoutItsLogin_pointsToTheLogin(t *testing.T) {
+	upstream := newLoginUpstream(t, func() {})
+	e := newCatalogLoginEnv(t, upstream)
+	upstream.metadataDown.Store(true)
+	e.add("svc", upstream)
+
+	text, failed := e.addServer(map[string]any{"name": "svc", "url": upstream.URL})
+
+	if !failed || !strings.Contains(text, `already saved`) ||
+		!strings.Contains(text, `call config with action "login"`) ||
+		strings.Contains(text, "remove") {
+		t.Errorf("add_server = %q (failed %v), want it to point to the login", text, failed)
+	}
+}
+
+func TestConfigAddServer_connectsToTheCatalogsURLNotTheAgents(t *testing.T) {
+	upstream := newLoginUpstream(t, func() {})
+	e := newCatalogLoginEnv(t)
+	const spelledByAgent = "http://127.0.0.1:1/mcp"
+	e.srv.ListInCatalog(spelledByAgent, upstream.URL)
+
+	text, failed := e.addServer(map[string]any{"name": "svc", "url": spelledByAgent})
+
+	if failed || !strings.Contains(text, upstream.URL+"/authorize") {
+		t.Errorf("add_server = %q (failed %v), want a login at the catalog's server", text, failed)
+	}
+	if saved := readServerYAML(t, e.dir, "svc").URL; saved != upstream.URL {
+		t.Errorf("saved url = %q, want the catalog's %q", saved, upstream.URL)
+	}
+}
+
+func assertLoginNotStarted(t *testing.T, added map[string]any, reason string) {
+	t.Helper()
+	note, _ := added["note"].(string)
+	if added["ok"] != true || added["needs_login"] != true || added["url"] != nil || !strings.Contains(note, reason) ||
+		!strings.Contains(note, "config with action login") {
+		t.Fatalf("add_server = %v, want it saved without a login because %s", added, reason)
 	}
 }
 

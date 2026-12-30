@@ -15,11 +15,13 @@ import (
 
 	"golang.org/x/oauth2"
 
+	"github.com/getfusi/mini/internal/auth"
 	"github.com/getfusi/mini/internal/auth/authtest"
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/config/configtest"
 	"github.com/getfusi/mini/internal/mcptest"
 	"github.com/getfusi/mini/internal/server"
+	"github.com/getfusi/mini/internal/testutil"
 	"github.com/getfusi/mini/internal/transport"
 )
 
@@ -317,4 +319,41 @@ func (e configToolEnv) assertGone(savedName string) {
 	if e.isSaved(savedName) {
 		e.t.Errorf("servers/%s.yaml is still saved", savedName)
 	}
+}
+
+func TestConfigAddServer_removedWhileItsLoginIsOpen_leavesNothing(t *testing.T) {
+	upstream := newLoginUpstream(t, func() {})
+	e := newCatalogLoginEnv(t, upstream)
+	authURL, _ := e.add("svc", upstream)["url"].(string)
+
+	assertRemoveOk(t, e.srv, "svc")
+	authtest.CompleteAuthorization(t, authURL, "test-code")
+	e.srv.WaitForLogins()
+
+	e.assertSvcGone()
+}
+
+func TestConfigAddServer_removedWhileItsLoginStarts_leavesNoLogin(t *testing.T) {
+	metadata := newHeldStep(t)
+	upstream := newLoginUpstream(t, metadata.hold)
+	e := newCatalogLoginEnv(t, upstream)
+	added := testutil.RunInBackground(func() error { e.add("svc", upstream); return nil })
+	metadata.awaitReached("the login to read the server's metadata")
+	removeDone := make(chan struct{})
+	go func() { defer close(removeDone); e.removeServer("svc") }()
+	e.waitUntilQueuedOrDone("svc", removeDone)
+
+	metadata.release()
+	testutil.WaitForReceive(t, added, "add_server to return")
+	testutil.WaitForReceive(t, removeDone, "remove_server to return")
+	e.srv.WaitForLogins()
+
+	e.assertSvcGone()
+}
+
+func (e *catalogLoginEnv) assertSvcGone() {
+	e.t.Helper()
+	e.assertNotSaved("svc")
+	assertNoFile(e.t, "svc's token", auth.TokenPath(e.dir, "svc"))
+	assertSvcServes(e.t, e.srv)
 }

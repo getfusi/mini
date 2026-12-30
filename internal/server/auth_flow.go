@@ -15,6 +15,7 @@ type authFlowParams struct {
 	Server             string
 	LeaveBrowserClosed bool
 	FromAgent          bool
+	KeepOtherLogins    bool
 }
 
 type authFlowState struct {
@@ -55,12 +56,27 @@ func (s *Server) beginAuthFlow(ctx context.Context, p authFlowParams) (*authFlow
 	// A remove_server must not delete files the login is writing, so it runs first or cancels the login.
 	unlock := s.serverLocks.lock(p.Server)
 	defer unlock()
+	return s.beginAuthFlowLocked(ctx, p)
+}
+
+func (s *Server) beginAuthFlowLocked(ctx context.Context, p authFlowParams) (*authFlowState, error) {
 	sc, err := s.loadLoginServer(ctx, p)
 	if err != nil {
 		return nil, err
 	}
 	s.applyEditBeforeLogin(sc)
+	if open := s.logins.openLoginMatching(sc); p.FromAgent && open != nil && s.stillWanted(open, sc) {
+		if s.logins.stageOf(open) == loginInBrowser {
+			s.maybeOpenAuthBrowser(sc, open.login.AuthURL())
+		}
+		return open, nil
+	}
 	return s.launchAuthFlow(ctx, sc, p)
+}
+
+func (s *Server) stillWanted(open *authFlowState, sc config.ServerConfig) bool {
+	saved := auth.BeginLoginParams{ConfigDir: s.configDir, ServerName: sc.Name, Clock: s.clock}
+	return open.login.AsksForSavedChallengeScopes(sc, saved) || s.logins.stageOf(open) == loginFinishing
 }
 
 func (s *Server) loadLoginServer(ctx context.Context, p authFlowParams) (config.ServerConfig, error) {
@@ -99,7 +115,7 @@ func (s *Server) applyEditBeforeLogin(sc config.ServerConfig) {
 }
 
 func (s *Server) launchAuthFlow(ctx context.Context, sc config.ServerConfig, p authFlowParams) (*authFlowState, error) {
-	login, err := s.startPKCEFlow(ctx, sc.Name, sc)
+	login, err := s.startPKCEFlow(ctx, sc, p)
 	if err != nil {
 		return nil, err
 	}
@@ -127,9 +143,10 @@ func (s *Server) maybeOpenAuthBrowser(sc config.ServerConfig, authURL string) {
 
 func (s *Server) startPKCEFlow(
 	ctx context.Context,
-	serverName string,
 	sc config.ServerConfig,
+	p authFlowParams,
 ) (*auth.BrowserLogin, error) {
+	serverName := sc.Name
 	s.logins.cancel(serverName, errLoginReplaced)
 	params := auth.BeginLoginParams{
 		ConfigDir: s.configDir, ServerName: serverName, Clock: s.clock,
@@ -138,8 +155,7 @@ func (s *Server) startPKCEFlow(
 	}
 	login, err := auth.BeginLogin(ctx, sc, params)
 	var taken *auth.CallbackPortTakenError
-	// The newest sign-in is the one in front of the user, so it takes the port.
-	if errors.As(err, &taken) && s.logins.cancelOnPort(taken.Port, loginReplacedBy(serverName)) {
+	if errors.As(err, &taken) && !p.KeepOtherLogins && s.logins.cancelOnPort(taken.Port, loginReplacedBy(serverName)) {
 		login, err = auth.BeginLogin(ctx, sc, params)
 	}
 	if err != nil {

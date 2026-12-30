@@ -7,7 +7,9 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net"
 	"os"
+	"slices"
 	"testing"
 
 	"github.com/getfusi/mini/internal/auth"
@@ -361,7 +363,62 @@ func TestLoginsCancelOnPort_leavesALoginTheBrowserCameBackTo(t *testing.T) {
 	if srv.logins.cancelOnPort(approved.CallbackPort(), errLoginReplaced) {
 		t.Error("cancelOnPort cancelled a login whose browser had already come back with its code")
 	}
-	if srv.logins.stage("svc") == loginNone {
-		t.Error("the approved login is gone after cancelOnPort")
+	if stage := srv.logins.stage("svc"); stage != loginFinishing {
+		t.Errorf("the approved login's stage after cancelOnPort = %v, want finishing", stage)
+	}
+}
+
+func TestLoginsOnPort_prefersTheBrowserOverAFinishingLogin(t *testing.T) {
+	ac := authtest.NewTokenServer(t).AuthConfig()
+	approved := authtest.StartLogin(t, ac)
+	authtest.CompleteAuthorization(t, approved.AuthURL(), "test-code")
+	if _, err := approved.Wait(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	open := startLoginOnReleasedPort(t, ac, approved)
+	finishing := newAuthFlow(func() {}, approved, "finishing")
+	inBrowser := newAuthFlow(func() {}, open, "open")
+
+	for _, order := range [][]*authFlowState{{finishing, inBrowser}, {inBrowser, finishing}} {
+		name, stage := loginOnPort(approved.CallbackPort(), slices.Values(order))
+		if name != "open" || stage != loginInBrowser {
+			t.Errorf("shared port with %q first reports (%q, %v), want (%q, %v)",
+				order[0].server, name, stage, "open", loginInBrowser)
+		}
+	}
+}
+
+func startLoginOnReleasedPort(t *testing.T, ac *config.AuthConfig, previous *auth.BrowserLogin) *auth.BrowserLogin {
+	t.Helper()
+	port := authtest.LoopbackRedirectURI(t, previous.AuthURL()).Port()
+	listener, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	login, err := auth.StartBrowserLogin(ac, listener, auth.ResolvedLogin{
+		Client: auth.LoginClient{ID: ac.ClientID, Configured: true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { login.Close() }) //nolint:errcheck
+	return login
+}
+
+func TestLoginsOnPort_ignoresACommittedLogin(t *testing.T) {
+	srv := newInternalAuthTestServer(t)
+	t.Cleanup(srv.Close)
+	login := authtest.StartLogin(t, authtest.NewTokenServer(t).AuthConfig())
+	authtest.CompleteAuthorization(t, login.AuthURL(), "test-code")
+	if _, err := login.Wait(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	flow := storeLogin(srv, login, "svc")
+	if !srv.logins.beginCommit(flow) {
+		t.Fatal("login could not commit")
+	}
+
+	if name, stage := srv.logins.onPort(login.CallbackPort()); name != "" || stage != loginNone {
+		t.Errorf("port after commit reports (%q, %v), want no login", name, stage)
 	}
 }

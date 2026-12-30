@@ -23,8 +23,6 @@ func (r retireReason) loginCancelReason() error {
 	return errLoginSettingsEdit
 }
 
-// replace, replaceConnected, replaceReportingFirstAttempt and remove are the only ways running incarnations change
-// before Close; each runs under the name's lock and stops the previous incarnation before starting the next.
 func (s *Server) replace(name string, next *upstreamServer) {
 	if s.swapIn(name, next, retireReplaced) {
 		s.startOpenLoop(next, openLoopParams{immediate: true})
@@ -37,6 +35,14 @@ func (s *Server) replaceConnected(u *upstreamServer, c connected) error {
 		return fmt.Errorf("server %q: %w", u.cfg.Name, errClosed)
 	}
 	s.adoptConn(u, c.conn, c.tools)
+	return nil
+}
+
+func (s *Server) replaceNeedingLogin(u *upstreamServer) error {
+	if !s.swapIn(u.cfg.Name, u, retireReplaced) {
+		return fmt.Errorf("server %q: %w", u.cfg.Name, errClosed)
+	}
+	s.recordFailure(u, needsLoginStatus{})
 	return nil
 }
 
@@ -78,6 +84,7 @@ func (s *Server) remove(name string, reason retireReason) {
 	s.swapIn(name, nil, reason)
 }
 
+// swapIn needs the name's lock held.
 func (s *Server) swapIn(name string, next *upstreamServer, reason retireReason) bool {
 	prev, ok := s.upstreams.swap(name, next)
 	if !ok {

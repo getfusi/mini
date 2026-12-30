@@ -5,11 +5,16 @@ package server_test
 import (
 	"context"
 	"net/http"
+	"net/url"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
+	"github.com/getfusi/mini/internal/auth"
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/config/configtest"
+	"github.com/getfusi/mini/internal/mcptest"
 	"github.com/getfusi/mini/internal/testutil"
 )
 
@@ -147,4 +152,121 @@ func TestAddUpstream_customAuthHeaderIsNotMisclassifiedAsOAuth(t *testing.T) {
 	if config.IsOAuthDetected(dir, "apikeyserver") {
 		t.Error("a server with any manually-configured header must never be marked oauth2")
 	}
+}
+
+func TestLoginAction_repeatedAfterAToolNeedsScopes_isNewOnlyForAScopeTheOpenLoginLacks(t *testing.T) {
+	for _, tc := range []struct {
+		name, configured, before, after string
+		wantNewLogin                    bool
+		wantScopes                      string
+	}{
+		{name: "a scope it lacks", before: "read", after: "write", wantNewLogin: true, wantScopes: "write"},
+		{name: "one of its scopes", before: "read write", after: "write", wantScopes: "read write"},
+		{name: "the scope the server named when the login started", after: "connect", wantScopes: "connect"},
+		{
+			name: "a scope it has besides the configured ones", configured: "base",
+			before: "write", after: "write", wantScopes: "base write",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newScopedToolEnv(t, strings.Fields(tc.configured)...)
+			if tc.before != "" {
+				e.callToolNeeding(tc.before)
+			}
+			first := startAuth(t, e.srv, "svc")
+			e.callToolNeeding(tc.after)
+
+			second := startAuth(t, e.srv, "svc")
+
+			if (second != first) != tc.wantNewLogin {
+				t.Errorf("login = %q after %q, want a new one: %v", second, first, tc.wantNewLogin)
+			}
+			if got := requestedScopes(t, second); !slices.Equal(got, sortedFields(tc.wantScopes)) {
+				t.Errorf("login asks for scopes %q, want %q", got, tc.wantScopes)
+			}
+		})
+	}
+}
+
+func TestLoginAction_aToolNeedingOtherScopesOnceTheUserApproved_leavesTheLoginToFinish(t *testing.T) {
+	step := newHeldStep(t)
+	e := newScopedToolEnv(t)
+	holdNextTokenRequest(t, e.tokens, step)
+	callbackAnswered := deliverLoginCallback(t, startAuth(t, e.srv, "svc"))
+	step.awaitReached("the login to reach its token exchange")
+	e.callToolNeeding("write")
+
+	text := toolResultText(t, serve(t, e.srv, callTool("config", map[string]any{"action": "login", "server": "svc"})))
+
+	if !strings.Contains(text, "mini is finishing it") {
+		t.Fatalf("login = %q, want the approved login left to finish", text)
+	}
+	step.release()
+	testutil.WaitForReceive(t, callbackAnswered, "the login page to answer")
+	e.srv.WaitForLogins()
+	login, err := auth.LoadLogin(e.dir, "svc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if login.Token.AccessToken != e.tokens.AccessToken {
+		t.Error("the approved login's token wasn't saved")
+	}
+}
+
+func requestedScopes(t *testing.T, authURL string) []string {
+	t.Helper()
+	u, err := url.Parse(authURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sortedFields(u.Query().Get("scope"))
+}
+
+func sortedFields(s string) []string { return slices.Sorted(strings.FieldsSeq(s)) }
+
+type scopedToolEnv struct {
+	*oauthEnv
+	missingScopes atomic.Value
+}
+
+func newScopedToolEnv(t *testing.T, configured ...string) *scopedToolEnv {
+	t.Helper()
+	e := &scopedToolEnv{}
+	e.missingScopes.Store("")
+	e.oauthEnv = newOAuthEnv(t, func(string) *mcptest.Server {
+		return mcptest.NewHTTP(t, mcptest.Upstream{Tools: pingTools, Intercept: e.challenge})
+	})
+	sc := e.serverConfig()
+	sc.Auth.Scopes = configured
+	configtest.WriteServer(t, e.dir, sc)
+	e.saveToken("saved")
+	if err := e.srv.AddUpstream(t.Context(), e.serverConfig()); err != nil {
+		t.Fatal(err)
+	}
+	return e
+}
+
+func (e *scopedToolEnv) challenge(w http.ResponseWriter, r *http.Request) bool {
+	if serveOAuthMetadata(w, r) {
+		return true
+	}
+	if r.Header.Get("Authorization") == "" {
+		w.Header().Set("WWW-Authenticate", `Bearer scope="connect"`)
+		w.WriteHeader(http.StatusUnauthorized)
+		return true
+	}
+	missing, _ := e.missingScopes.Load().(string)
+	if missing == "" {
+		return false
+	}
+	w.Header().Set("WWW-Authenticate", `Bearer error="insufficient_scope", scope="`+missing+`"`)
+	w.WriteHeader(http.StatusForbidden)
+	return true
+}
+
+func (e *scopedToolEnv) callToolNeeding(scopes string) {
+	e.t.Helper()
+	e.missingScopes.Store(scopes)
+	defer e.missingScopes.Store("")
+	serve(e.t, e.srv, callTool("svc__ping", nil))
 }

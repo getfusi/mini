@@ -14,10 +14,10 @@ import (
 )
 
 type missingToolError struct {
-	Error     string `json:"error"`
-	Message   string `json:"message"`
-	Retryable bool   `json:"retryable"`
-	Action    string `json:"action"`
+	Error     string          `json:"error"`
+	Message   string          `json:"message"`
+	Retryable bool            `json:"retryable"`
+	Action    json.RawMessage `json:"action"`
 }
 
 func missingToolErrorOf(t *testing.T, resp map[string]any) missingToolError {
@@ -31,6 +31,19 @@ func missingToolErrorOf(t *testing.T, resp map[string]any) missingToolError {
 		t.Fatalf("tool error isn't a JSON envelope: %v\n%s", err, toolResultText(t, resp))
 	}
 	return got
+}
+
+func requireLoginReasonWithoutAction(t *testing.T, resp map[string]any, reason string) {
+	t.Helper()
+	got := missingToolErrorOf(t, resp)
+	if got.Error != "server_needs_login" || !strings.Contains(got.Message, reason) || got.Action != nil {
+		t.Errorf("got error %q, message %q, action %q. Want server_needs_login, message containing %q, and no action",
+			got.Error,
+			got.Message,
+			got.Action,
+			reason,
+		)
+	}
 }
 
 func TestMissingTool_aConfiguredServerThatIsNotConnectedSaysWhy(t *testing.T) {
@@ -56,7 +69,7 @@ func TestMissingTool_aConfiguredServerThatIsNotConnectedSaysWhy(t *testing.T) {
 		{
 			name:       "needs a login",
 			want:       "server_needs_login",
-			wantAction: "login",
+			wantAction: `"login"`,
 			start: func(t *testing.T) startupRetry {
 				return settledStartup(t, httpServer("svc", needsLogin.URL))
 			},
@@ -83,7 +96,7 @@ func TestMissingTool_aConfiguredServerThatIsNotConnectedSaysWhy(t *testing.T) {
 				serve(t, r.srv, callTool("svc__ping", nil)),
 			)
 
-			if got.Error != tc.want || got.Retryable != tc.wantRetryable || got.Action != tc.wantAction {
+			if got.Error != tc.want || got.Retryable != tc.wantRetryable || string(got.Action) != tc.wantAction {
 				t.Errorf("error = %+v, want error %q, retryable %v, action %q",
 					got, tc.want, tc.wantRetryable, tc.wantAction)
 			}

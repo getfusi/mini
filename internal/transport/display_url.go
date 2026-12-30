@@ -25,9 +25,8 @@ var urlInText = regexp.MustCompile(`(?i)https?://[^\s"<>]+`)
 // RedactURLs cuts every http(s) URL in s down to DisplayURL.
 func RedactURLs(s string) string {
 	return urlInText.ReplaceAllStringFunc(s, func(match string) string {
-		// Punctuation that ends a sentence or clause, as in "dial http://h:8080: refused", isn't part of
-		// the URL, and left on it a bare host:port wouldn't parse.
-		trimmed := strings.TrimRight(match, ".,;:)")
+		// Punctuation after a URL, as in "dial http://h:8080: refused", or a closing quote isn't part of it.
+		trimmed := strings.TrimRight(match, ".,;:)'")
 		return DisplayURL(trimmed) + match[len(trimmed):]
 	})
 }

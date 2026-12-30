@@ -20,14 +20,20 @@ Out of scope: a fully compromised host OS, or an attacker who can write to `~/.m
 
 The highest-risk MCP tool mini exposes to agents is `add_server` (via `config`), because it can register a new upstream server at a URL controlled by the caller. Like `mini add`, it saves the server to `servers/<name>.yaml`, so whatever it accepts also runs on every later start. What it accepts, and how it saves, connects and rolls back, is in `internal/server/config_tool_servers.go`.
 
-**`agent_added: true`**: the saved file records that an agent supplied the server, and mini keeps treating it as untrusted until the user deletes that line:
+**`agent_added: true`**: the saved file records that an agent supplied the server's address or command, and mini keeps treating it as untrusted until the user deletes that line:
 - every connection re-checks resolved addresses at dial time (see SSRF blocking below);
 - a command it runs starts only while `dangerous_allow_runtime_stdio` is on, so turning the setting off stops commands agents added earlier;
-- it never gets OAuth from detection. Detection would use the server's own metadata to choose the authorization and token endpoints, so an agent's server could have the user log in to a real vendor and receive the authorization code and PKCE verifier. An agent can't add an OAuth server at all: the add clears the name's token, so the first connect fails and the add is undone.
+- it never gets OAuth from detection. Detection would use the server's own metadata to choose the authorization and token endpoints, so an agent's server could have the user log in to a real vendor and receive the authorization code and PKCE verifier. So `add_server` refuses a server that turns mini away for want of a login, undoes the add, and says how the user can add it with `mini add`.
+
+**Catalog servers** are the exception, because their address is mini's choice, not the agent's. When the URL names a server in mini's catalog that logs in through the browser, `add_server` saves the catalog's own URL, never the agent's text, without `agent_added`, as `mini add` would, keeps it if all it needs is a login, and tries to start that login. The server stays saved even if the login couldn't start. The server's metadata then picks the login endpoints, but it comes over HTTPS from the vendor's own address, so an agent can't redirect the code or token.
+- The match (`ops.CatalogLoginURL`) is on scheme, host, port and path. Only the ASCII case of the scheme and host, a default or empty port and the slash after a bare host may differ. A host with a non-ASCII character, a lookalike host, another path, `http`, userinfo, a query or a fragment doesn't match, and neither does a server that has a `command`. For another path on a catalog server's host, the refusal names the catalog's URL; mini doesn't switch to it on its own.
+- The catalog is the one built into the binary (`catalog/v1.json`), so changing it takes a new release. The copy `mini init` downloads is unsigned and isn't used here.
+- Only the connection still comes from the agent, as below. The user approves the login on the vendor's own page. If they approve it, the agent gets that vendor's tools with the user's access, so close a login page you didn't expect.
+- The login `add_server` starts never cancels one already open for another server. An agent that calls `login` explicitly for a server takes over the callback port from another server's login only while that one still waits in the browser.
 
 **Only the connection is taken from the agent** (`agentServerConfig`): the saved server keeps the agent's `transport`, `url`, `command` and `args`, and every other field keeps mini's default. That includes fields added to the config later. So an agent can't set:
 
-- `auth` — a crafted auth config with a malicious `token_url` would receive the PKCE `code` + `code_verifier` during an OAuth exchange, enough to mint a token on behalf of the user. Login setup must go through the CLI (`mini login`) where endpoints are user-verified.
+- `auth` — a crafted auth config with a malicious `token_url` would receive the PKCE `code` + `code_verifier` during an OAuth exchange, enough to mint a token on behalf of the user. A login an agent starts uses only endpoints mini found for a server the user or mini's catalog chose.
 - `headers` — a crafted header map like `{"Authorization": "Bearer <stolen-token>"}` plus an attacker URL would silently forward the token on every subsequent call.
 - `env` — credentials injected as environment variables into a spawned command.
 - `projections` and `permissions` — agents change these only through `update_config`.
@@ -50,7 +56,7 @@ Headers, env and auth are the only server fields where `${VAR}` expands, so leav
 - Direct IP references to private ranges are blocked: `127.0.0.0/8`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16` (IMDS), `100.64.0.0/10`, `::1/128`, `fc00::/7`, `fe80::/10`, `0.0.0.0/8`
 - IPv4-in-IPv6 addresses (`::ffff:127.0.0.1`) are unmapped before range checks
 
-A server added by `add_server` is saved with `agent_added: true`, so every connection to it, including after a restart, re-checks the resolved IP at dial time. That covers DNS rebinding and a hostname that resolves to a private address.
+Apart from catalog servers, a server added by `add_server` is saved with `agent_added: true`, so every connection to it, including after a restart, re-checks the resolved IP at dial time. That covers DNS rebinding and a hostname that resolves to a private address. A catalog server skips the dial-time check, like one the user added: its host is a vendor's, and HTTPS stops another machine from answering for it.
 
 **Mitigation**: For defense in depth, deploy mini behind a network policy or firewall that blocks egress to private IP ranges (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 127.0.0.0/8) from the mini process.
 

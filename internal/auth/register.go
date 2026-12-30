@@ -28,12 +28,14 @@ const LoopbackCallbackPath = "/callback"
 // redirect URIs — DCR must register the same URI the PKCE flow sends. 6464 = MINI.
 const LoopbackCallbackPort = 6464
 
+var defaultCallbackPort = LoopbackCallbackPort
+
 // ResolvedCallbackPort returns the configured callback port, or LoopbackCallbackPort if not set.
 func ResolvedCallbackPort(ac *config.AuthConfig) int {
 	if ac != nil && ac.CallbackPort != 0 {
 		return ac.CallbackPort
 	}
-	return LoopbackCallbackPort
+	return defaultCallbackPort
 }
 
 func ResolvedCallbackURI(ac *config.AuthConfig) string {

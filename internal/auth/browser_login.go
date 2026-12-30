@@ -9,6 +9,8 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -155,6 +157,22 @@ func (l *BrowserLogin) CallbackPort() int { return l.callbackPort }
 
 // CallbackReceived says whether the browser has come back, so the login is exchanging or has its code.
 func (l *BrowserLogin) CallbackReceived() bool { return l.callback != nil && l.callback.claimed.Load() }
+
+// MatchesConfig returns why the login, once finished, couldn't be used with sc, or nil when it could.
+func (l *BrowserLogin) MatchesConfig(sc config.ServerConfig) error { return l.login.MatchesConfig(sc) }
+
+func (l *BrowserLogin) AsksForSavedChallengeScopes(sc config.ServerConfig, p BeginLoginParams) bool {
+	saved := loadOrClearExpiredChallenge(p, sc.URL)
+	if saved == nil {
+		return true
+	}
+	for scope := range strings.FieldsSeq(parseWWWAuthParam(saved.WWWAuthenticate, "scope")) {
+		if !slices.Contains(l.login.Scopes, scope) {
+			return false
+		}
+	}
+	return true
+}
 
 // Wait releases the callback port before it returns, so the next flow can bind it.
 func (l *BrowserLogin) Wait(ctx context.Context) (*Login, error) {

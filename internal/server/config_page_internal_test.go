@@ -27,7 +27,7 @@ func connectingServer(srv *Server) *upstreamServer {
 }
 
 func registerLogin(srv *Server, committed bool) {
-	flow := newAuthFlow(func() {}, nil, "svc")
+	flow := newAuthFlow(func() {}, &auth.BrowserLogin{}, "svc")
 	flow.committed = committed
 	srv.logins.store(flow)
 }
