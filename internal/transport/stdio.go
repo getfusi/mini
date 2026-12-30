@@ -22,7 +22,7 @@ type StdioConnection struct {
 	cmd           *exec.Cmd
 	stdin         io.WriteCloser
 	stdout        io.Closer
-	stdoutRead    chan struct{}
+	stdoutDrained chan struct{}
 	stderr        *stderrCopy
 	scanner       *bufio.Scanner
 	pending       pendingMap
@@ -65,7 +65,7 @@ func NewStdioConnection(ctx context.Context, p StdioCommand) (*StdioConnection, 
 }
 
 func startSubprocess(ctx context.Context, p StdioCommand) (*StdioConnection, error) {
-	c, err := launchWithoutReading(ctx, p)
+	c, err := launch(ctx, p)
 	if err != nil {
 		return nil, err
 	}
@@ -73,7 +73,7 @@ func startSubprocess(ctx context.Context, p StdioCommand) (*StdioConnection, err
 	return c, nil
 }
 
-func launchWithoutReading(ctx context.Context, p StdioCommand) (*StdioConnection, error) {
+func launch(ctx context.Context, p StdioCommand) (*StdioConnection, error) {
 	cmd := exec.CommandContext(ctx, p.Command, p.Args...)
 	cmd.Dir = p.Dir
 	if len(p.Env) > 0 {
@@ -170,16 +170,16 @@ func newConn(p newStdioConnParams) *StdioConnection {
 	writeGate := make(chan struct{}, 1)
 	writeGate <- struct{}{}
 	return &StdioConnection{
-		cmd:        p.cmd,
-		stdin:      p.stdin,
-		stdout:     p.stdout,
-		stdoutRead: make(chan struct{}),
-		scanner:    NewScanner(p.stdout),
-		pending:    newPendingMap(),
-		done:       make(chan struct{}),
-		logger:     p.logger,
-		clock:      clock.System(),
-		writeGate:  writeGate,
+		cmd:           p.cmd,
+		stdin:         p.stdin,
+		stdout:        p.stdout,
+		stdoutDrained: make(chan struct{}),
+		scanner:       NewScanner(p.stdout),
+		pending:       newPendingMap(),
+		done:          make(chan struct{}),
+		logger:        p.logger,
+		clock:         clock.System(),
+		writeGate:     writeGate,
 	}
 }
 
@@ -258,17 +258,16 @@ func (c *StdioConnection) killAfter(limit time.Duration, exited <-chan error) er
 func (c *StdioConnection) awaitExit() error {
 	err := c.cmd.Wait()
 	c.drainOutput()
+	// Closing the pipes unblocks reads, but a reader stuck writing to mini's log can still outlive Close.
 	c.stdout.Close()      //nolint:errcheck // it was only read
 	c.stderr.pipe.Close() //nolint:errcheck // it was only read
-	<-c.stdoutRead
-	<-c.stderr.done
 	return err
 }
 
 func (c *StdioConnection) drainOutput() {
 	// A child the server started (sh -c, npx) outlives a kill and holds its output open for as long as it runs.
 	limit := c.clock.After(outputDrainLimit)
-	for _, drained := range []chan struct{}{c.stdoutRead, c.stderr.done} {
+	for _, drained := range []chan struct{}{c.stdoutDrained, c.stderr.done} {
 		select {
 		case <-drained:
 		case <-limit:

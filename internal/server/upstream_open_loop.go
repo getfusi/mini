@@ -160,7 +160,7 @@ func (s *Server) adoptConn(u *upstreamServer, conn transport.Connection, toolLis
 	u.ready, u.lastConnectErr = true, nil
 	u.mu.Unlock()
 	s.startupChanged.signal()
-	// Outside u.mu: HTTP Close waits for notification callbacks that take u.mu.
+	// Keep u.mu free for notification callbacks that may run during Close.
 	if old != nil {
 		old.Close() //nolint:errcheck // The replacement is installed; Close only releases the stale connection.
 	}

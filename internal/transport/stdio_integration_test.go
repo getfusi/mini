@@ -170,6 +170,7 @@ func TestIntegrationStartSubprocess_prefixesUpstreamStderr(t *testing.T) {
 		Command: "sh",
 		Args:    []string{"-c", "echo from-upstream >&2"},
 		Logger:  slog.New(logs),
+		Clock:   clock.NewFake(),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -340,6 +341,31 @@ func TestIntegrationStdioClose_returnsWhenAChildOfTheServerHoldsItsOutput(t *tes
 	testutil.WaitForReceive(t, closed, "Close to stop reading the output the server's child holds")
 }
 
+func TestIntegrationStdioClose_returnsWhenAnOutputReaderIsBlockedLogging(t *testing.T) {
+	t.Parallel()
+	t.Run("stdout", func(t *testing.T) { checkCloseWithBlockedLog(t, "echo banner") })
+	t.Run("stderr", func(t *testing.T) { checkCloseWithBlockedLog(t, "echo warning >&2") })
+}
+
+func checkCloseWithBlockedLog(t *testing.T, script string) {
+	t.Helper()
+	fake := clock.NewFake()
+	logs := &gatedLog{writing: make(chan struct{}, 1), release: make(chan struct{})}
+	conn := startShell(t, shellParams{script: script, clock: fake, logs: logs})
+	t.Cleanup(func() {
+		close(logs.release)
+		testutil.WaitForReceive(t, conn.stdoutDrained, "the stdout reader to finish")
+		testutil.WaitForReceive(t, conn.stderr.done, "the stderr reader to finish")
+	})
+	testutil.WaitForReceive(t, logs.writing, "the upstream output to block in the logger")
+	closed := testutil.RunInBackground(conn.Close)
+	waitForTimers(t, fake, 2)
+	fake.Advance(outputDrainLimit)
+	if err := testutil.WaitForReceive(t, closed, "Close to return with the log write still blocked"); err != nil {
+		t.Fatalf("Close = %v, want the server's successful exit", err)
+	}
+}
+
 func TestIntegrationStdioClose_logsWhatTheServerWroteAsItExited(t *testing.T) {
 	t.Parallel()
 	fake := clock.NewFake()
@@ -349,7 +375,7 @@ func TestIntegrationStdioClose_logsWhatTheServerWroteAsItExited(t *testing.T) {
 	t.Cleanup(release) // if the test fails first, the cleanup's Close would wait for the log forever
 	testutil.WaitForReceive(t, logs.writing, "the first line")
 	closed := testutil.RunInBackground(conn.Close)
-	waitForTimers(t, fake, 2) // Close's, then the one for the rest of stderr once the server has exited
+	waitForTimers(t, fake, 2) // Close's grace period and the drain timer for stdout and stderr after exit.
 	release()
 	testutil.WaitForReceive(t, closed, "Close")
 	if want := []string{"[sh] first", "[sh] last"}; !slices.Equal(logs.msgs, want) {

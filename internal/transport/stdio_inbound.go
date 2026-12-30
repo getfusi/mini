@@ -11,7 +11,7 @@ import (
 )
 
 func (c *StdioConnection) readLoop(ctx context.Context) {
-	defer close(c.stdoutRead)
+	defer close(c.stdoutDrained)
 	defer c.closeDone()
 	for c.scanner.Scan() {
 		c.handleMessage(ctx, c.scanner.Bytes())
