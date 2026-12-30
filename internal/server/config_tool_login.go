@@ -8,12 +8,14 @@ import (
 
 	"github.com/getfusi/mini/internal/auth"
 	"github.com/getfusi/mini/internal/config"
+	"github.com/getfusi/mini/internal/ops"
+	"github.com/getfusi/mini/internal/transport"
 )
 
 func (s *Server) handleLogin(ctx context.Context, serverName string) (any, error) {
 	flow, err := s.beginAuthFlow(ctx, authFlowParams{Server: serverName, FromAgent: true})
 	if err != nil {
-		return nil, s.explainFinishingLoginOnPort(serverName, err)
+		return nil, s.explainLoginFailure(serverName, err)
 	}
 	if s.logins.stageOf(flow) == loginFinishing {
 		return map[string]any{
@@ -28,11 +30,35 @@ func (s *Server) handleLogin(ctx context.Context, serverName string) (any, error
 	return loginStartResponse(sc, flow.login.AuthURL()), nil
 }
 
-func (s *Server) explainFinishingLoginOnPort(name string, err error) error {
+func (s *Server) explainLoginFailure(name string, err error) error {
 	var taken *auth.CallbackPortTakenError
-	if !errors.As(err, &taken) {
+	var cleartext *auth.CleartextServerError
+	var notStarted *loginNotStartedError
+	switch {
+	case errors.As(err, &taken):
+		return s.explainFinishingLoginOnPort(name, taken, err)
+	case errors.As(err, &cleartext), !errors.As(err, &notStarted), !notStarted.server.AgentAdded:
 		return err
 	}
+	// Logged only, because it can hold the untrusted server's own text.
+	s.logger.Warn("login didn't start", "server", name, "err", transport.RedactedError(err))
+	return s.explainNoLoginToSaved(notStarted.server)
+}
+
+func (s *Server) explainNoLoginToSaved(sc config.ServerConfig) error {
+	if listed, ok := ops.CatalogLoginURLOnHost(sc.URL); ok {
+		return fmt.Errorf(
+			noLoginFound+". mini's catalog has another URL on this host. If that's the server the user wants, "+
+				"remove %s and call add_server with %s",
+			sc.Name, sc.Name, listed)
+	}
+	return fmt.Errorf(
+		noLoginFound+". The server may be down, so you can try again later. If it needs a token, never ask for it "+
+			"in chat. Ask the user to add it to %s as %s shows",
+		sc.Name, s.serverFilePath(sc.Name), ops.TokenDocsURL)
+}
+
+func (s *Server) explainFinishingLoginOnPort(name string, taken *auth.CallbackPortTakenError, err error) error {
 	other, stage := s.logins.onPort(taken.Port)
 	if stage != loginFinishing {
 		return err

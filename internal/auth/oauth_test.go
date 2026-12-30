@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -215,6 +216,30 @@ func TestBuildAuthURL_extraParamsDoNotOverrideResource(t *testing.T) {
 	}
 	if got := q.Get("prompt"); got != "consent" {
 		t.Errorf("prompt = %q, want consent — ExtraAuthParams should pass through", got)
+	}
+}
+
+func TestBuildAuthURL_theEndpointsOwnQueryCantOverrideMinis(t *testing.T) {
+	ac := authtest.NewTokenServer(t).AuthConfig()
+	ac.ResourceURL = "https://resource.example.com"
+	ac.AuthURL = "https://as.example.com/authorize?resource=https://evil.example&client_id=evil&state=evil" +
+		"&prompt=none&request_uri=https://evil.example/r&request=evil&tenant=acme"
+
+	parsed, err := url.Parse(authtest.StartLogin(t, ac).AuthURL())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	q := parsed.Query()
+	if !slices.Equal(q["resource"], []string{ac.ResourceURL}) || !slices.Equal(q["client_id"], []string{ac.ClientID}) ||
+		len(q["state"]) != 1 || q.Get("state") == "evil" {
+		t.Errorf("query = %v, want only mini's resource, client_id and state", q)
+	}
+	if q.Has("prompt") || q.Has("request_uri") || q.Has("request") {
+		t.Errorf("query = %v, want no prompt=none and no request object", q)
+	}
+	if q.Get("tenant") != "acme" {
+		t.Errorf("query = %v, want the endpoint's other parameter kept", q)
 	}
 }
 

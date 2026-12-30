@@ -6,8 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
+	"strings"
 
 	"golang.org/x/oauth2"
 
@@ -107,7 +110,30 @@ func buildAuthURL(cfg *oauth2.Config, p buildAuthURLParams) string {
 	if p.resourceURL != "" {
 		opts = append(opts, oauth2.SetAuthURLParam("resource", p.resourceURL))
 	}
-	return cfg.AuthCodeURL(p.state, opts...)
+	return withoutEndpointOverrides(cfg.AuthCodeURL(p.state, opts...), cfg.Endpoint.AuthURL)
+}
+
+// withoutEndpointOverrides is needed because oauth2 appends mini's parameters after the endpoint's own query, where
+// a second client_id or resource could win. It also drops prompt=none, which lets a login finish without a page.
+func withoutEndpointOverrides(authURL, endpoint string) string {
+	u, err := url.Parse(endpoint)
+	if err != nil || u.RawQuery == "" {
+		return authURL
+	}
+	kept := u.Query()
+	if slices.ContainsFunc(kept["prompt"], func(v string) bool { return slices.Contains(strings.Fields(v), "none") }) {
+		kept.Del("prompt")
+	}
+	// A server that supports signed requests reads every parameter from these instead of from mini's.
+	kept.Del("request")
+	kept.Del("request_uri")
+	sent, err := url.ParseQuery(strings.TrimPrefix(strings.TrimPrefix(authURL, endpoint), "&"))
+	if err != nil {
+		return authURL
+	}
+	maps.Copy(kept, sent)
+	u.RawQuery = kept.Encode()
+	return u.String()
 }
 
 type RefreshParams struct {
@@ -119,6 +145,9 @@ type RefreshParams struct {
 func Refresh(ctx context.Context, p RefreshParams) (*oauth2.Token, error) {
 	if err := p.Login.MatchesConfig(p.Server); err != nil {
 		return nil, mismatchedLogin(err)
+	}
+	if err := refuseCleartextServer(p.Server); err != nil {
+		return nil, err
 	}
 	flow := newOAuthHTTPFlow(ctx, p.Server)
 	defer flow.closeIdleConnections()

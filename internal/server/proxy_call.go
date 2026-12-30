@@ -211,7 +211,7 @@ func proxyToolFailure(call proxyCallParams, raw json.RawMessage, toolErr error) 
 		return upstreamResult(raw), nil
 	}
 	return response.BuildError(
-		response.BuildErrorParams{Code: "tool_error", Message: transport.RedactedError(toolErr).Error()},
+		response.BuildErrorParams{Code: "tool_error", Message: call.Upstream.explainToAgent(toolErr)},
 	), nil
 }
 

@@ -334,6 +334,15 @@ func TestCheckBeforeLoginNote_hidesTheURLsKeyAndReadsWithoutASite(t *testing.T) 
 	}
 }
 
+func TestCheckBeforeLoginNote_onACatalogServersHost_givesTheCatalogsURL(t *testing.T) {
+	note := checkBeforeLoginNote(config.ServerConfig{Name: "svc", URL: "https://mcp.atlassian.com/v1/mcp"}, "")
+
+	want := "another URL on this host, https://mcp.atlassian.com/v2/mcp. If that's the server the user wants, remove svc"
+	if !strings.Contains(note, want) {
+		t.Errorf("note = %q, want it to say %q", note, want)
+	}
+}
+
 func TestSaveAndConnect_aServerThatNeedsATokenIsLeftForTheUserToAdd(t *testing.T) {
 	srv := newInternalTestServer(t)
 

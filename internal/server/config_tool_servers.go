@@ -75,7 +75,12 @@ func (s *Server) startAddedLoginLocked(
 	if errors.As(err, &taken) {
 		return "", s.explainPortTaken(sc.Name, taken), nil
 	}
+	var cleartext *auth.CleartextServerError
+	if errors.As(err, &cleartext) {
+		return "", "", fmt.Errorf("add_server: %w. It wasn't added", cleartext)
+	}
 	if err != nil {
+		// Logged only, because it can hold the untrusted server's own text.
 		s.logger.Warn("login of the added server didn't start", "server", sc.Name, "err", transport.RedactedError(err))
 		return "", "", explainNoLogin(sc)
 	}
@@ -90,11 +95,16 @@ func (s *Server) startAddedLoginLocked(
 }
 
 func checkBeforeLoginNote(sc config.ServerConfig, authURL string) string {
-	return fmt.Sprintf(
+	note := fmt.Sprintf(
 		"%s isn't in mini's catalog, so mini didn't open its login. Show the user the server's address, %s, "+
 			"and the site they'll sign in at, %s. Give them the link in url only if they say both look right. "+
 			"%s's tools appear once they log in. Wait for that before starting another login, which can cancel this one.",
 		sc.Name, transport.DisplayURL(sc.URL), cmp.Or(auth.SignInSite(authURL), "which mini couldn't tell"), sc.Name)
+	if listed, ok := ops.CatalogLoginURLOnHost(sc.URL); ok {
+		note += fmt.Sprintf(" mini's catalog has another URL on this host, %s. If that's the server the user wants, "+
+			"remove %s and call add_server with that URL instead.", listed, sc.Name)
+	}
+	return note
 }
 
 func (s *Server) explainPortTaken(name string, taken *auth.CallbackPortTakenError) string {
@@ -164,9 +174,10 @@ func explainFailedAdd(sc config.ServerConfig, err error) error {
 	return err
 }
 
-// explainNoLogin leaves out why the login failed, because that can hold the server's own text.
+const noLoginFound = "%s needs a login or a token, but mini couldn't tell how to log in to it"
+
 func explainNoLogin(sc config.ServerConfig) error {
-	const refusal = "add_server: %s needs a login or a token, but mini couldn't tell how to log in to it, so it wasn't added. "
+	const refusal = "add_server: " + noLoginFound + ", so it wasn't added. "
 	if !sc.AgentAdded {
 		return fmt.Errorf(refusal+"It's in mini's catalog, so try again later", sc.Name)
 	}
@@ -178,7 +189,7 @@ func explainNoLogin(sc config.ServerConfig) error {
 	}
 	return fmt.Errorf(
 		refusal+"The server may be down, so you can try again later. If it needs a token, "+
-			"confirm the URL with the user, then run this in a terminal, or ask them to: %s",
+			"never ask for it in chat. Ask the user to run this: %s",
 		sc.Name, addCommand(sc))
 }
 

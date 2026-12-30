@@ -265,9 +265,9 @@ func atHost(loopbackURL, host string) string {
 
 type loginUpstream struct {
 	*mcptest.Server
-	metadataDown  atomic.Bool
-	loginEndpoint string // replaces the login page and token endpoint the metadata names
-	tokens        *authtest.TokenServer
+	metadataDown          atomic.Bool
+	loginAndTokenEndpoint string
+	tokens                *authtest.TokenServer
 }
 
 func newLoginUpstream(t *testing.T, beforeMetadata func()) *loginUpstream {
@@ -301,14 +301,14 @@ func (u *loginUpstream) serveMetadata(w http.ResponseWriter, r *http.Request, to
 		return
 	}
 	issuer := "http://" + r.Host
-	authorizeURL := cmp.Or(u.loginEndpoint, issuer+"/authorize")
+	authorizeURL := cmp.Or(u.loginAndTokenEndpoint, issuer+"/authorize")
 	testutil.WriteJSON(w, http.StatusOK, map[string]any{
-		"issuer": issuer, "authorization_endpoint": authorizeURL, "token_endpoint": cmp.Or(u.loginEndpoint, tokenURL),
+		"issuer": issuer, "authorization_endpoint": authorizeURL,
+		"token_endpoint":                   cmp.Or(u.loginAndTokenEndpoint, tokenURL),
 		"code_challenge_methods_supported": []string{"S256"}, "registration_endpoint": issuer + "/.well-known/register",
 	})
 }
 
-// allowLoopbackLoginEndpoints lets an agent-added server's login run on the test's own servers.
 func allowLoopbackLoginEndpoints(t *testing.T) {
 	t.Helper()
 	auth.UseLoopbackEndpoints()
@@ -354,8 +354,7 @@ func (e *catalogLoginEnv) login(name string) map[string]any {
 	return parseEnvelope(e.t, text)
 }
 
-// takeBrowserLaunches reports whether mini opened the browser since the last call. It writes the page the browser
-// opens before it answers.
+// mini writes the page the browser opens before it answers.
 func (e *catalogLoginEnv) takeBrowserLaunches() bool {
 	e.t.Helper()
 	pages, err := filepath.Glob(filepath.Join(auth.LaunchDir(e.dir), "*.html"))

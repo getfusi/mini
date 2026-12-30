@@ -31,6 +31,7 @@ func initLoginStarter(rootConfigDir string) initLoginStart {
 		if err != nil {
 			return tui.Login{}, err
 		}
+		params.opener(login.url) //nolint:errcheck // init shows the URL, so a failed open only costs a click
 		return tui.Login{URL: login.url, Wait: func() error { return waitForInitLogin(name, login) }}, nil
 	}
 }

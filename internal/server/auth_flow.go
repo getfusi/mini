@@ -162,10 +162,18 @@ func (s *Server) startPKCEFlow(
 		login, err = auth.BeginLogin(ctx, sc, params)
 	}
 	if err != nil {
-		return nil, err
+		return nil, &loginNotStartedError{server: sc, cause: err}
 	}
 	return login, nil
 }
+
+type loginNotStartedError struct {
+	server config.ServerConfig
+	cause  error
+}
+
+func (e *loginNotStartedError) Error() string { return e.cause.Error() }
+func (e *loginNotStartedError) Unwrap() error { return e.cause }
 
 func loginReplacedBy(server string) error {
 	return fmt.Errorf("a login to %s started, which needs the same port; log in again once it's done", server)

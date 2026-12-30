@@ -79,6 +79,27 @@ func TestRefresh_PublicHTTPTokenEndpoint_RefusedBeforeSendingRefreshToken(t *tes
 	requireHTTPSRefusal(t, err, "token_endpoint http://as.example.invalid/token")
 }
 
+func TestLoginAndRefresh_AnAgentAddedHTTPServer_Refused(t *testing.T) {
+	ac := &config.AuthConfig{
+		Type: config.AuthTypeOAuth2, ClientID: "client",
+		AuthURL: "https://as.example.invalid/authorize", TokenURL: "https://as.example.invalid/token",
+	}
+	sc := config.ServerConfig{Name: "svc", URL: "http://mcp.example.invalid/mcp?key=SECRET", AgentAdded: true, Auth: ac}
+	expired := &oauth2.Token{AccessToken: "old", RefreshToken: "r", Expiry: time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)}
+
+	_, loginErr := auth.BeginLogin(t.Context(), sc, auth.BeginLoginParams{
+		ConfigDir: t.TempDir(), ServerName: "svc", Clock: clock.System(),
+	})
+	_, refreshErr := auth.Refresh(t.Context(), refreshParams(t, sc, expired))
+
+	for name, err := range map[string]error{"login": loginErr, "refresh": refreshErr} {
+		if err == nil || !strings.Contains(err.Error(), "use its https:// address") ||
+			strings.Contains(err.Error(), "SECRET") {
+			t.Errorf("%s = %v, want it refused with advice to use https and no key", name, err)
+		}
+	}
+}
+
 // The test server is itself a loopback http issuer, so every case also covers that issuer.
 func TestDiscoverAndApply_HTTPSOrLoopbackEndpoints_Accepted(t *testing.T) {
 	cases := map[string]map[string]any{

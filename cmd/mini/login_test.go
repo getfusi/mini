@@ -115,6 +115,37 @@ func TestLogIn_savesTokenAndReportsSuccess(t *testing.T) {
 	}
 }
 
+func TestLogIn_anAgentAddedServer_printsItsAddressBeforeTheBrowserOpens(t *testing.T) {
+	for name, agentAdded := range map[string]bool{"agent-added": true, "user-added": false} {
+		t.Run(name, func(t *testing.T) {
+			stdout, err := os.Create(filepath.Join(t.TempDir(), "stdout"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			original := os.Stdout
+			os.Stdout = stdout
+			t.Cleanup(func() { os.Stdout = original; stdout.Close() })
+			var printed []byte
+			browserThat(t, func(string) { printed = testutil.ReadFile(t, stdout.Name()) })
+			sc := oauthServerFor(authtest.NewTokenServer(t))
+			sc.URL, sc.AgentAdded = "https://mcp.example.com/mcp?key=synthetic-secret", agentAdded
+
+			err = logIn(logInParams{
+				configDir: t.TempDir(), cfg: &config.Config{}, sc: sc, out: io.Discard,
+				locateDaemon: fakeLoginDaemon(t, streamLoginLines(daemonLoginURL, `{"ok":true}`)),
+			})
+
+			want := "log in at as.example.com."
+			if agentAdded {
+				want = "log in to https://mcp.example.com/mcp at as.example.com."
+			}
+			if err != nil || !strings.Contains(string(printed), want) {
+				t.Errorf("logIn = %v, printed %q before the browser opened; want %q", err, printed, want)
+			}
+		})
+	}
+}
+
 func unreachableDaemon() (string, string, error) { return "", "", errors.New("no daemon in tests") }
 
 func fakeLoginDaemon(t *testing.T, handler http.HandlerFunc) daemonLocator {

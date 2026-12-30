@@ -26,6 +26,9 @@ func TestSignInSite(t *testing.T) {
 		{"https://VENDOR.example:8443/authorize", "VENDOR.example:8443"},
 		{"http://[2001:DB8::1]:8080/authorize", "[2001:DB8::1]:8080"},
 		{"https://a_b.lİnear.example/authorize", ""},
+		{"https://accounts.google.com(verified)/authorize", ""},
+		{"https://accounts.google.com\u00a0verified/authorize", ""},
+		{"https://\u0430ccounts.example/authorize", "xn--ccounts-1fg.example"},
 	} {
 		if got := auth.SignInSite(tc.url); got != tc.want {
 			t.Errorf("SignInSite(%q) = %q, want %q", tc.url, got, tc.want)

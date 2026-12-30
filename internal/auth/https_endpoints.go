@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"net/url"
 	"strings"
 
 	"github.com/getfusi/mini/internal/config"
@@ -25,6 +26,26 @@ func (f *oauthHTTPFlow) requireHTTPS(ctx context.Context, endpoint, name string)
 		return nil
 	}
 	return fmt.Errorf("oauth %s %s must use https", name, transport.DisplayURL(endpoint))
+}
+
+type CleartextServerError struct{ server string }
+
+func (e *CleartextServerError) Error() string {
+	return e.server + " needs a login, which mini won't send over unencrypted http; use its https:// address"
+}
+
+func refuseCleartextServer(sc config.ServerConfig) error {
+	if !sc.AgentAdded {
+		return nil
+	}
+	u, err := url.Parse(sc.URL)
+	if err != nil {
+		return transport.ScrubURLError(err)
+	}
+	if u.Scheme != "http" || isLoopbackHost(transport.DialedHost(u)) {
+		return nil
+	}
+	return &CleartextServerError{server: sc.Name}
 }
 
 func isLoopbackHost(host string) bool {

@@ -51,6 +51,9 @@ type BeginLoginParams struct {
 }
 
 func BeginLogin(ctx context.Context, sc config.ServerConfig, p BeginLoginParams) (*BrowserLogin, error) {
+	if err := refuseCleartextServer(sc); err != nil {
+		return nil, err
+	}
 	// Bound before discovery so a busy port fails before a client is registered.
 	listeners, err := listenCallback(ctx, sc.Auth)
 	if errors.Is(err, syscall.EADDRINUSE) {
@@ -150,8 +153,15 @@ func SignInSite(authURL string) string {
 	if err != nil || transport.DialedHost(u) == "" { // a browser may still open such a host, under another name
 		return ""
 	}
-	return dialedURLHost(u)
+	site := dialedURLHost(u)
+	// Agents and users read this in mini's own sentences, so a host can't add words such as "(verified)".
+	if strings.ContainsFunc(site, func(r rune) bool { return !strings.ContainsRune(hostCharacters, r) }) {
+		return ""
+	}
+	return site
 }
+
+const hostCharacters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-:[]"
 
 func (l *BrowserLogin) CallbackPort() int { return l.callbackPort }
 

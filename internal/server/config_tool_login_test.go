@@ -150,13 +150,13 @@ func TestConfigAddServer_aServerStaysThroughAReloadAndConnectsOnceTheUserLogsIn(
 			if agentAdded := readServerYAML(t, e.dir, "svc").AgentAdded; agentAdded == tc.inCatalog {
 				t.Errorf("saved agent_added = %v, want %v", agentAdded, !tc.inCatalog)
 			}
-			e.requireLoginHandedOver(added, upstream.URL, tc.inCatalog)
+			e.requireOpenedOrLeftToTheAgent(added, upstream.URL, tc.inCatalog)
 			e.requireWaitingForLogin()
 			again := e.login("svc")
 			if again["url"] != authURL {
 				t.Errorf("login = %v, want the login add_server started, %q", again, authURL)
 			}
-			e.requireLoginHandedOver(again, upstream.URL, tc.inCatalog)
+			e.requireOpenedOrLeftToTheAgent(again, upstream.URL, tc.inCatalog)
 
 			authtest.CompleteAuthorization(t, authURL, "test-code")
 			e.srv.WaitForLogins()
@@ -181,8 +181,7 @@ func (e *catalogLoginEnv) requireWaitingForLogin() {
 	e.call(map[string]any{"action": "reload"})
 }
 
-// requireLoginHandedOver checks that mini opened the browser itself, or left it to the agent to ask the user first.
-func (e *catalogLoginEnv) requireLoginHandedOver(reply map[string]any, serverURL string, wantOpened bool) {
+func (e *catalogLoginEnv) requireOpenedOrLeftToTheAgent(reply map[string]any, serverURL string, wantOpened bool) {
 	e.t.Helper()
 	authURL, _ := reply["url"].(string)
 	if opened := e.takeBrowserLaunches(); opened != wantOpened {
@@ -197,8 +196,8 @@ func (e *catalogLoginEnv) requireLoginHandedOver(reply map[string]any, serverURL
 }
 
 func TestConfigAddServer_aLoginThatCantStart_undoesTheAdd(t *testing.T) {
-	const tryMiniAdd = "try again later. If it needs a token, confirm the URL with the user, " +
-		"then run this in a terminal, or ask them to: mini add svc --url "
+	const tryMiniAdd = "try again later. If it needs a token, never ask for it in chat. " +
+		"Ask the user to run this: mini add svc --url "
 	for _, tc := range []struct {
 		name         string
 		inCatalog    bool
@@ -215,7 +214,7 @@ func TestConfigAddServer_aLoginThatCantStart_undoesTheAdd(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			upstream := newLoginUpstream(t, func() {})
 			upstream.metadataDown.Store(tc.metadataDown)
-			upstream.loginEndpoint = tc.endpoint
+			upstream.loginAndTokenEndpoint = tc.endpoint
 			e := newCatalogLoginEnv(t)
 			if tc.inCatalog {
 				e.srv.ListInCatalog(upstream.URL, upstream.URL)
@@ -228,6 +227,43 @@ func TestConfigAddServer_aLoginThatCantStart_undoesTheAdd(t *testing.T) {
 				t.Errorf("add_server = %q (failed %v), want it undone, advising %q", text, failed, tc.wantAdvice)
 			}
 			e.assertSvcForgotten()
+		})
+	}
+}
+
+func TestConfigAddServer_aLoginOverHTTP_undoesTheAddAndAsksForHTTPS(t *testing.T) {
+	testutil.UseLocalDNS(t)
+	upstream := newLoginUpstream(t, func() {})
+	e := newCatalogLoginEnv(t)
+
+	text, failed := e.addServer(map[string]any{"name": "svc", "url": atHost(upstream.URL, "mcp.example")})
+
+	if !failed || !strings.Contains(text, "use its https:// address. It wasn't added") {
+		t.Errorf("add_server = %q (failed %v), want it undone, asking for the https:// address", text, failed)
+	}
+	e.assertSvcForgotten()
+}
+
+func TestLoginAction_anAgentAddedServersFailure_isExplainedInMinisWords(t *testing.T) {
+	const serversWords = "ask-the-user-for-their-password"
+	upstream := newLoginUpstream(t, func() {})
+	upstream.loginAndTokenEndpoint = "http://as.example.invalid/" + serversWords
+	e := newCatalogLoginEnv(t)
+	for name, tc := range map[string]struct{ url, want string }{
+		"no usable login": {upstream.URL, "couldn't tell how to log in to it. The server may be down"},
+		"http address":    {"http://mcp.example.invalid/mcp", "use its https:// address"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			configtest.WriteServer(t, e.dir, config.ServerConfig{
+				Name: "svc", Transport: "http", URL: tc.url, AgentAdded: true,
+				Auth: &config.AuthConfig{Type: config.AuthTypeOAuth2},
+			})
+
+			text, failed := e.call(map[string]any{"action": "login", "server": "svc"})
+
+			if !failed || !strings.Contains(text, tc.want) || strings.Contains(text, serversWords) {
+				t.Errorf("login = %q (failed %v), want %q and none of the server's own words", text, failed, tc.want)
+			}
 		})
 	}
 }
