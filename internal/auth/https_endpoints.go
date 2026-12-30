@@ -48,6 +48,14 @@ func refuseCleartextServer(sc config.ServerConfig) error {
 	return &CleartextServerError{server: sc.Name}
 }
 
+// refuseUnnamedSignInSite is needed because the user is asked whether the site looks right.
+func refuseUnnamedSignInSite(sc config.ServerConfig) error {
+	if !sc.AgentAdded || SignInSite(sc.Auth.AuthURL) != "" {
+		return nil
+	}
+	return fmt.Errorf("%s's login page has an address mini can't name for certain, so mini won't open it", sc.Name)
+}
+
 func isLoopbackHost(host string) bool {
 	if strings.TrimSuffix(host, ".") == "localhost" {
 		return true

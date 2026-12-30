@@ -45,6 +45,7 @@ type (
 	delayedStatus    struct{ missingCommand, problem string }
 	needsLoginStatus struct {
 		stage           loginStage
+		agentAdded      bool
 		portHolder      string
 		portHolderStage loginStage
 	}
@@ -170,7 +171,7 @@ func (s *Server) startupStateWithLogin(u *upstreamServer, now time.Time) startup
 	if _, needsLogin := state.status.(needsLoginStatus); !needsLogin {
 		return state
 	}
-	status := needsLoginStatus{stage: s.logins.stage(u.cfg.Name)}
+	status := needsLoginStatus{stage: s.logins.stage(u.cfg.Name), agentAdded: u.cfg.AgentAdded}
 	if status.stage == loginNone {
 		status.portHolder, status.portHolderStage = s.logins.onPort(auth.ResolvedCallbackPort(u.cfg.Auth))
 	}
@@ -273,6 +274,9 @@ func envVarList(names []string) string {
 func (status needsLoginStatus) reason(name string) string {
 	callLogin := fmt.Sprintf(`call config with action "login" and server %q`, name)
 	switch {
+	case status.stage == loginInBrowser && status.agentAdded:
+		return fmt.Sprintf("server %q is waiting for the user to finish its login in the browser. "+
+			"If they need the link again, %s, which returns the same one.", name, callLogin)
 	case status.stage == loginInBrowser:
 		return fmt.Sprintf("server %q is waiting for the user to finish its login in the browser. "+
 			"Only if they closed it, %s.", name, callLogin)

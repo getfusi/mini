@@ -24,6 +24,7 @@ type resolvedLogin struct {
 	flow       *oauthHTTPFlow
 	ServerName string
 	ServerURL  string
+	AgentAdded bool
 	challenge  *Challenge
 	afterLogin func() string
 }
@@ -51,7 +52,7 @@ func (f *oauthHTTPFlow) resolveLogin(
 		return resolvedLogin{}, err
 	}
 	a := sc.Auth
-	resolved := resolvedLogin{ServerName: p.ServerName, ServerURL: serverURL, flow: f}
+	resolved := resolvedLogin{ServerName: p.ServerName, ServerURL: serverURL, AgentAdded: sc.AgentAdded, flow: f}
 	clearSecretWithoutClientID(a)
 	challenge := loadOrClearExpiredChallenge(p, sc.URL)
 	meta, issuer, err := f.discoverForLogin(ctx, sc, challenge)
@@ -85,6 +86,9 @@ func (f *oauthHTTPFlow) discoverForLogin(
 ) (*ServerMeta, ExpectedIssuer, error) {
 	meta, err := f.discoverAndApply(ctx, discoveryParams{ServerURL: sc.URL, Auth: sc.Auth, Challenge: challenge})
 	if err != nil {
+		return nil, ExpectedIssuer{}, err
+	}
+	if err := refuseUnnamedSignInSite(*sc); err != nil {
 		return nil, ExpectedIssuer{}, err
 	}
 	if meta.Issuer == "" {

@@ -151,7 +151,7 @@ func TestConfigAddServer_aServerStaysThroughAReloadAndConnectsOnceTheUserLogsIn(
 				t.Errorf("saved agent_added = %v, want %v", agentAdded, !tc.inCatalog)
 			}
 			e.requireOpenedOrLeftToTheAgent(added, upstream.URL, tc.inCatalog)
-			e.requireWaitingForLogin()
+			e.requireWaitingForLogin(!tc.inCatalog)
 			again := e.login("svc")
 			if again["url"] != authURL {
 				t.Errorf("login = %v, want the login add_server started, %q", again, authURL)
@@ -169,10 +169,14 @@ func TestConfigAddServer_aServerStaysThroughAReloadAndConnectsOnceTheUserLogsIn(
 	}
 }
 
-func (e *catalogLoginEnv) requireWaitingForLogin() {
+func (e *catalogLoginEnv) requireWaitingForLogin(agentAdded bool) {
 	e.t.Helper()
-	if status, _ := e.call(map[string]any{"action": "status"}); !strings.Contains(status, "is waiting for the user") {
-		e.t.Errorf("status = %s, want svc listed as waiting for its login", status)
+	reason := "Only if they closed it"
+	if agentAdded {
+		reason = "which returns the same one"
+	}
+	if status, _ := e.call(map[string]any{"action": "status"}); !strings.Contains(status, reason) {
+		e.t.Errorf("status = %s, want svc waiting for its login, saying %q", status, reason)
 	}
 	requireLoginReasonWithoutAction(e.t, serve(e.t, e.srv, callTool("svc__ping", nil)), "is waiting for the user")
 	if err := restartWithSavedServer(e.t, e.dir, "svc"); !errors.Is(err, transport.ErrReauthRequired) {
@@ -242,6 +246,30 @@ func TestConfigAddServer_aLoginOverHTTP_undoesTheAddAndAsksForHTTPS(t *testing.T
 		t.Errorf("add_server = %q (failed %v), want it undone, asking for the https:// address", text, failed)
 	}
 	e.assertSvcForgotten()
+}
+
+func TestLoginAction_aURLEditedWhileTheLoginStarts_isNotShownWithTheOldLink(t *testing.T) {
+	allowLoopbackLoginEndpoints(t)
+	metadata := newHeldStep(t)
+	upstream := newLoginUpstream(t, metadata.hold)
+	e := newCatalogLoginEnv(t)
+	sc := config.ServerConfig{
+		Name: "svc", Transport: "http", URL: upstream.URL, AgentAdded: true,
+		Auth: &config.AuthConfig{Type: config.AuthTypeOAuth2},
+	}
+	configtest.WriteServer(t, e.dir, sc)
+	var reply map[string]any
+	done := testutil.RunInBackground(func() error { reply = e.login("svc"); return nil })
+	metadata.awaitReached("the login to read the server's metadata")
+
+	sc.URL = "https://edited.example/mcp"
+	configtest.WriteServer(t, e.dir, sc)
+	metadata.release()
+	testutil.WaitForReceive(t, done, "login to return")
+
+	if note, _ := reply["note"].(string); !strings.Contains(note, "the server's address, "+upstream.URL+",") {
+		t.Errorf("note = %q, want the address the link belongs to, %s", note, upstream.URL)
+	}
 }
 
 func TestLoginAction_anAgentAddedServersFailure_isExplainedInMinisWords(t *testing.T) {

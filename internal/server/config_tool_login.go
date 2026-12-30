@@ -23,11 +23,7 @@ func (s *Server) handleLogin(ctx context.Context, serverName string) (any, error
 			"note": "The browser is back from the login to " + flow.server + " and mini is finishing it. Check status shortly.",
 		}, nil
 	}
-	sc, err := s.loadServerConfig(flow.server)
-	if err != nil {
-		return nil, err
-	}
-	return loginStartResponse(sc, flow.login.AuthURL()), nil
+	return loginStartResponse(flow.settings, flow.login.AuthURL()), nil
 }
 
 func (s *Server) explainLoginFailure(name string, err error) error {

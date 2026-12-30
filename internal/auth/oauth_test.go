@@ -5,6 +5,7 @@ package auth_test
 import (
 	"context"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -220,27 +221,60 @@ func TestBuildAuthURL_extraParamsDoNotOverrideResource(t *testing.T) {
 }
 
 func TestBuildAuthURL_theEndpointsOwnQueryCantOverrideMinis(t *testing.T) {
-	ac := authtest.NewTokenServer(t).AuthConfig()
-	ac.ResourceURL = "https://resource.example.com"
-	ac.AuthURL = "https://as.example.com/authorize?resource=https://evil.example&client_id=evil&state=evil" +
-		"&prompt=none&request_uri=https://evil.example/r&request=evil&tenant=acme"
+	for name, tc := range map[string]struct {
+		agentAdded          bool
+		endpointQuery, kept string
+	}{
+		"agent-added": {
+			agentAdded: true, kept: "tenant=acme",
+			endpointQuery: "resource=evil&Resource=evil&resource[]=evil&client_id=evil&Prompt=None&prompt[]=login+none" +
+				"&request_uri=evil&REQUEST=evil&tenant=acme",
+		},
+		"agent-added, asking for a page": {agentAdded: true, endpointQuery: "prompt=login", kept: "prompt=login"},
+		"user-added": {
+			endpointQuery: "resource=evil&client_id=evil&prompt=none&request_uri=theirs&tenant=acme",
+			kept:          "prompt=none&request_uri=theirs&tenant=acme",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ac := authtest.NewTokenServer(t).AuthConfig()
+			ac.ResourceURL = "https://resource.example.com"
+			ac.AuthURL = "https://as.example.com/authorize?" + tc.endpointQuery
 
-	parsed, err := url.Parse(authtest.StartLogin(t, ac).AuthURL())
+			q := authorizeQuery(t, ac, tc.agentAdded)
+
+			if !slices.Equal(q["resource"], []string{ac.ResourceURL}) ||
+				!slices.Equal(q["client_id"], []string{ac.ClientID}) {
+				t.Errorf("query = %v, want only mini's resource and client_id", q)
+			}
+			for _, name := range []string{
+				"resource", "client_id", "redirect_uri", "response_type", "scope", "state", "code_challenge", "code_challenge_method",
+			} {
+				q.Del(name)
+			}
+			if q.Encode() != tc.kept {
+				t.Errorf("parameters besides mini's = %q, want %q", q.Encode(), tc.kept)
+			}
+		})
+	}
+}
+
+func authorizeQuery(t *testing.T, ac *config.AuthConfig, agentAdded bool) url.Values {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	q := parsed.Query()
-	if !slices.Equal(q["resource"], []string{ac.ResourceURL}) || !slices.Equal(q["client_id"], []string{ac.ClientID}) ||
-		len(q["state"]) != 1 || q.Get("state") == "evil" {
-		t.Errorf("query = %v, want only mini's resource, client_id and state", q)
+	login, err := auth.StartBrowserLogin(ac, listener, auth.ResolvedLogin{AgentAdded: agentAdded})
+	if err != nil {
+		t.Fatal(err)
 	}
-	if q.Has("prompt") || q.Has("request_uri") || q.Has("request") {
-		t.Errorf("query = %v, want no prompt=none and no request object", q)
+	t.Cleanup(func() { login.Close() })
+	parsed, err := url.Parse(login.AuthURL())
+	if err != nil {
+		t.Fatal(err)
 	}
-	if q.Get("tenant") != "acme" {
-		t.Errorf("query = %v, want the endpoint's other parameter kept", q)
-	}
+	return parsed.Query()
 }
 
 func TestTokenValidAfterForcedExpiry(t *testing.T) {

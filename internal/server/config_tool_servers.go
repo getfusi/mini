@@ -85,8 +85,8 @@ func (s *Server) startAddedLoginLocked(
 		return "", "", explainNoLogin(sc)
 	}
 	authURL = flow.login.AuthURL()
-	if sc.AgentAdded {
-		return authURL, checkBeforeLoginNote(sc, authURL), nil
+	if flow.settings.AgentAdded {
+		return authURL, checkBeforeLoginNote(flow.settings, authURL), nil
 	}
 	return authURL, fmt.Sprintf(
 		"Ask the user to finish the login in their browser, at url if it didn't open. %s's tools appear once they do. "+
@@ -99,7 +99,7 @@ func checkBeforeLoginNote(sc config.ServerConfig, authURL string) string {
 		"%s isn't in mini's catalog, so mini didn't open its login. Show the user the server's address, %s, "+
 			"and the site they'll sign in at, %s. Give them the link in url only if they say both look right. "+
 			"%s's tools appear once they log in. Wait for that before starting another login, which can cancel this one.",
-		sc.Name, transport.DisplayURL(sc.URL), cmp.Or(auth.SignInSite(authURL), "which mini couldn't tell"), sc.Name)
+		sc.Name, transport.DisplayURL(sc.URL), auth.SignInSite(authURL), sc.Name)
 	if listed, ok := ops.CatalogLoginURLOnHost(sc.URL); ok {
 		note += fmt.Sprintf(" mini's catalog has another URL on this host, %s. If that's the server the user wants, "+
 			"remove %s and call add_server with that URL instead.", listed, sc.Name)

@@ -321,14 +321,14 @@ func TestExplainFailedAdd_onACatalogServersHost_namesTheCatalogsURL(t *testing.T
 	testutil.ErrorContains(t, err, "call add_server again with https://mcp.atlassian.com/v2/mcp")
 }
 
-func TestCheckBeforeLoginNote_hidesTheURLsKeyAndReadsWithoutASite(t *testing.T) {
+func TestCheckBeforeLoginNote_hidesTheURLsKey(t *testing.T) {
 	sc := config.ServerConfig{
 		Name: "svc", URL: "https://user:synthetic-secret@mcp.example.com/mcp?key=synthetic-secret",
 	}
 
-	note := checkBeforeLoginNote(sc, "")
+	note := checkBeforeLoginNote(sc, "https://as.example.com/authorize")
 
-	want := "the server's address, https://mcp.example.com/mcp, and the site they'll sign in at, which mini couldn't tell. "
+	want := "the server's address, https://mcp.example.com/mcp, and the site they'll sign in at, as.example.com. "
 	if !strings.Contains(note, want) || strings.Contains(note, "synthetic-secret") {
 		t.Errorf("note = %q, want it to say %q and no key", note, want)
 	}

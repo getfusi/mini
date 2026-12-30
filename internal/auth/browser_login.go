@@ -112,6 +112,10 @@ func startBrowserLogin(
 		return nil, fmt.Errorf("oauth callback listener has unexpected address type %T", listeners[0].Addr())
 	}
 	cfg, verifier, state := buildPKCEConfig(resolvedAuth, tcpAddr.Port)
+	authURLParams := buildAuthURLParams{
+		state: state, verifier: verifier, resourceURL: resolvedAuth.ResourceURL,
+		extraAuthParams: resolvedAuth.ExtraAuthParams, agentAdded: resolved.AgentAdded,
+	}
 	login := &BrowserLogin{
 		callbackPort: tcpAddr.Port,
 		results:      make(chan loginCallbackResult, 1),
@@ -119,11 +123,8 @@ func startBrowserLogin(
 		oauth2Cfg:    cfg,
 		verifier:     verifier,
 		login:        loginSnapshot(resolvedAuth, resolved),
-		authURL: buildAuthURL(cfg, buildAuthURLParams{
-			state: state, verifier: verifier,
-			resourceURL: resolvedAuth.ResourceURL, extraAuthParams: resolvedAuth.ExtraAuthParams,
-		}),
-		flow: resolved.flow,
+		authURL:      buildAuthURL(cfg, authURLParams),
+		flow:         resolved.flow,
 	}
 	login.serveCallback(listeners, state, resolved)
 	return login, nil

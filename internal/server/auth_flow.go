@@ -18,11 +18,13 @@ type authFlowParams struct {
 }
 
 type authFlowState struct {
-	cancel  context.CancelFunc
-	login   *auth.BrowserLogin
-	server  string
-	done    chan struct{}
-	outcome loginOutcome
+	cancel context.CancelFunc
+	login  *auth.BrowserLogin
+	server string
+	// settings are the ones the login was started with, since the server's file may have changed since.
+	settings config.ServerConfig
+	done     chan struct{}
+	outcome  loginOutcome
 	// cancelReason and committed are guarded by logins.mu.
 	cancelReason error
 	committed    bool
@@ -66,7 +68,7 @@ func (s *Server) beginAuthFlowLocked(ctx context.Context, p authFlowParams) (*au
 	s.applyEditBeforeLogin(sc)
 	if open := s.logins.openLoginMatching(sc); p.FromAgent && open != nil && s.stillWanted(open, sc) {
 		if s.logins.stageOf(open) == loginInBrowser {
-			s.openBrowserForAgent(sc, open.login.AuthURL())
+			s.openBrowserForAgent(open.settings, open.login.AuthURL())
 		}
 		return open, nil
 	}
@@ -118,7 +120,7 @@ func (s *Server) launchAuthFlow(ctx context.Context, sc config.ServerConfig, p a
 	if err != nil {
 		return nil, err
 	}
-	authCtx, flow, err := s.registerAuthFlow(ctx, login, sc.Name)
+	authCtx, flow, err := s.registerAuthFlow(ctx, login, sc)
 	if err != nil {
 		return nil, err
 	}
@@ -127,7 +129,7 @@ func (s *Server) launchAuthFlow(ctx context.Context, sc config.ServerConfig, p a
 		flow.stop()
 		return nil, fmt.Errorf("server %q: %w", sc.Name, errClosed)
 	}
-	if p.FromAgent { // mini login opens the browser itself
+	if p.FromAgent {
 		s.openBrowserForAgent(sc, login.AuthURL())
 	}
 	return flow, nil
@@ -182,13 +184,14 @@ func loginReplacedBy(server string) error {
 func (s *Server) registerAuthFlow(
 	ctx context.Context,
 	login *auth.BrowserLogin,
-	server string,
+	sc config.ServerConfig,
 ) (context.Context, *authFlowState, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, nil, errors.Join(err, login.Close())
 	}
 	authCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), auth.LoginTimeout)
-	state := newAuthFlow(cancel, login, server)
+	state := newAuthFlow(cancel, login, sc.Name)
+	state.settings = sc
 	s.logins.store(state)
 	return authCtx, state, nil
 }
