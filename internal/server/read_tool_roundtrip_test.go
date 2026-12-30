@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/getfusi/mini/internal/clock"
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/jq"
 	"github.com/getfusi/mini/internal/server"
@@ -89,7 +90,10 @@ func TestProxy_MiniRead_PartlyCutListReportsCutIndexesAsOneWorkingFilter(t *test
 }
 
 func TestProxy_MiniRead_ReadTooLarge_NamesHowToReadFewerValues(t *testing.T) {
-	h := newProxyHarness(t, newTestServer(t, server.Params{Config: configWithTempResponses(t)}))
+	// On a busy machine, read's time limit could answer before the size cap does.
+	h := newProxyHarness(t, newTestServer(t, server.Params{
+		Config: configWithTempResponses(t), Clock: clock.NewFake(),
+	}))
 	h.addUpstream(
 		"svc",
 		textResult(listWithLongBodies(t, longBodiesParams{Total: 50, BodyLen: 100_000, LongAt: allIndexes(50)})),
