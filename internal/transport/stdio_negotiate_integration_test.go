@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -156,6 +157,40 @@ func TestIntegrationStdioCommandPrintingTextAndExitingSaysItIsNotMCP(t *testing.
 			}
 		})
 	}
+}
+
+func TestIntegrationStdioTextReadOnlyAfterTheCommandExitedStillSaysItIsNotMCP(t *testing.T) {
+	command, _ := countedProtocolHelper(t, helperPrintsTextOnFirstStartOnly)
+	exited := make(chan struct{})
+	command.Clock = &drainSignalClock{Clock: clock.NewFake(), exited: exited}
+	conn, err := launch(context.Background(), command)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn.stdin = failingWriteCloser{}
+	go func() {
+		<-exited
+		conn.readLoop(context.Background())
+	}()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_, err = conn.negotiate(ctx)
+	if !errors.Is(err, ErrNotMCPOutput) || !strings.Contains(err.Error(), "exited (exit status 4)") {
+		t.Fatalf("connect = %v, want it to say the command printed text that isn't MCP", err)
+	}
+}
+
+type drainSignalClock struct {
+	clock.Clock
+	exited chan struct{}
+	once   sync.Once
+}
+
+func (c *drainSignalClock) After(d time.Duration) <-chan time.Time {
+	if d == outputDrainLimit { // mini starts this timer once it has seen the process exit
+		c.once.Do(func() { close(c.exited) })
+	}
+	return c.Clock.After(d)
 }
 
 func TestIntegrationStdioSlowStartAfterPrintingTextIsATimeout(t *testing.T) {

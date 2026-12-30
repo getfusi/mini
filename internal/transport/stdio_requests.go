@@ -56,13 +56,26 @@ func (c *StdioConnection) awaitResponse(ctx context.Context, p awaitResponsePara
 		}
 		return nil, ctx.Err()
 	case <-c.done:
-		return nil, &ConnectionError{Err: errors.New("connection closed")}
+		return resultBeforeClose(p.Response)
 	case resp := <-p.Response:
-		if resp.Error != nil {
-			return nil, resp.Error
-		}
-		return resp.Result, nil
+		return resp.resultOrError()
 	}
+}
+
+func resultBeforeClose(response <-chan *Response) (json.RawMessage, error) {
+	select {
+	case resp := <-response: // a server can answer and exit at once, and select may notice the exit first
+		return resp.resultOrError()
+	default:
+		return nil, &ConnectionError{Err: errors.New("connection closed")}
+	}
+}
+
+func (r *Response) resultOrError() (json.RawMessage, error) {
+	if r.Error != nil {
+		return nil, r.Error
+	}
+	return r.Result, nil
 }
 
 func (c *StdioConnection) ListTools(ctx context.Context) (ToolList, error) {
