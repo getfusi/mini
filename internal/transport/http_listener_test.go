@@ -12,6 +12,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/getfusi/mini/internal/clock"
@@ -20,7 +21,11 @@ import (
 
 func newNotifListenerServer(t *testing.T, getHandler http.HandlerFunc) *httptest.Server {
 	t.Helper()
-	srv := testutil.Serve(t, func(w http.ResponseWriter, r *http.Request) {
+	return testutil.Serve(t, notifListenerHandler(getHandler))
+}
+
+func notifListenerHandler(getHandler http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {
 			getHandler(w, r)
 			return
@@ -44,8 +49,7 @@ func newNotifListenerServer(t *testing.T, getHandler http.HandlerFunc) *httptest
 				"result": map[string]any{"ok": true},
 			})
 		}
-	})
-	return srv
+	}
 }
 
 func awaitListenerTimer(t *testing.T, clk *clock.Fake) {
@@ -253,48 +257,39 @@ func TestListenerDelay_failuresDoubleToCapAndSuccessResets(t *testing.T) {
 }
 
 func TestNotificationListener_survivesClientTimeout(t *testing.T) {
-	const clientTimeout = 50 * time.Millisecond
-	const delayBeyondClientTimeout = 5 * clientTimeout
-	notifReceived := make(chan struct{}, 1)
-
-	srv := newNotifListenerServer(t, func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/event-stream")
-		w.WriteHeader(http.StatusOK)
-		if f, ok := w.(http.Flusher); ok {
-			f.Flush()
-		}
-		select {
-		case <-time.After(delayBeyondClientTimeout):
-		case <-r.Context().Done():
-			return
-		}
-		fmt.Fprintf(w, "data: {\"jsonrpc\":\"2.0\",\"method\":\"%s\"}\n\n", NotificationToolsChanged) //nolint:errcheck
-		if f, ok := w.(http.Flusher); ok {
-			f.Flush()
-		}
-		<-r.Context().Done()
-	})
-
-	clk := clock.NewFake()
-	conn := mustLegacyHTTPConn(t, HTTPConnectionConfig{
-		URL:           srv.URL,
-		Clock:         clk,
-		ClientTimeout: clientTimeout,
-	})
-	conn.SetNotificationHandler(func(n Notification) {
-		if n.Method == NotificationToolsChanged {
+	synctest.Test(t, func(t *testing.T) {
+		const clientTimeout = 50 * time.Millisecond
+		srv := httptest.NewTestServer(t, notifListenerHandler(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/event-stream")
+			w.WriteHeader(http.StatusOK)
+			w.(http.Flusher).Flush()
 			select {
-			case notifReceived <- struct{}{}:
-			default:
+			case <-time.After(5 * clientTimeout):
+			case <-r.Context().Done():
+				return
 			}
+			writeSSEJSON(t, w, Notification{JsonRPC: JsonRPCVersion, Method: NotificationToolsChanged})
+			<-r.Context().Done()
+		}))
+		inMemory := srv.Client().Transport
+		// The fake clock never fires the reconnect, so a second stream can't hide that the first was cut.
+		conn := mustLegacyHTTPConn(t, HTTPConnectionConfig{
+			URL: srv.URL, Clock: clock.NewFake(), ClientTimeout: clientTimeout,
+		})
+		conn.client.Transport = inMemory
+		notifReceived := make(chan struct{}, 1)
+		conn.SetNotificationHandler(func(n Notification) {
+			if n.Method == NotificationToolsChanged {
+				notifReceived <- struct{}{}
+			}
+		})
+
+		if _, err := conn.Call(t.Context(), "ping", nil); err != nil {
+			t.Fatalf("handshake failed: %v", err)
 		}
+
+		testutil.WaitForReceive(t, notifReceived, "a notification on a stream outliving the regular client timeout")
 	})
-
-	if _, err := conn.Call(t.Context(), "ping", nil); err != nil {
-		t.Fatalf("handshake failed: %v", err)
-	}
-
-	testutil.WaitForReceive(t, notifReceived, "a notification on a stream outliving the regular client timeout")
 }
 
 func TestNotificationListener_reauthWaitsMaxListenerBackoff(t *testing.T) {

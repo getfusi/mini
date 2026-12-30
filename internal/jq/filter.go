@@ -81,7 +81,7 @@ func writeResult(b *strings.Builder, out any, index int) error {
 	}
 	if b.Len()+size > maxOutputBytes {
 		return fmt.Errorf(
-			"jq: output exceeded %d bytes; read fewer values, such as .items[3].body or .items[0:200][].body, "+
+			"jq: output exceeded %d bytes; read fewer values, such as .items[3].body or .items[0:10][].body, "+
 				"or slice one long value, such as .field[0:100000]",
 			maxOutputBytes,
 		)

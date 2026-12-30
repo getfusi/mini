@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/getfusi/mini/internal/clock"
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/jq"
 	"github.com/getfusi/mini/internal/server"
@@ -88,8 +89,11 @@ func TestProxy_MiniRead_PartlyCutListReportsCutIndexesAsOneWorkingFilter(t *test
 	}
 }
 
-func TestProxy_MiniRead_ReadTooLarge_NamesHowToReadFewerValues(t *testing.T) {
-	h := newProxyHarness(t, newTestServer(t, server.Params{Config: configWithTempResponses(t)}))
+func TestProxy_MiniRead_ReadTooLarge_NamesAFilterThatWorks(t *testing.T) {
+	// Reading 5 MB takes seconds under -race on a busy machine, and read's time limit must not answer before the size cap.
+	h := newProxyHarness(t, newTestServer(t, server.Params{
+		Config: configWithTempResponses(t), Clock: clock.NewFake(),
+	}))
 	h.addUpstream(
 		"svc",
 		textResult(listWithLongBodies(t, longBodiesParams{Total: 50, BodyLen: 100_000, LongAt: allIndexes(50)})),
@@ -99,9 +103,15 @@ func TestProxy_MiniRead_ReadTooLarge_NamesHowToReadFewerValues(t *testing.T) {
 
 	resp := serve(t, h.srv, callTool("read", map[string]any{"file": env.File, "filter": env.Truncated[0].Path}))
 
+	const suggestedRange = "[0:10][]"
 	message := fmt.Sprint(resp["error"])
-	if !strings.Contains(message, "exceeded") || !strings.Contains(message, ".items[0:200][].body") {
-		t.Errorf("read error = %.300s, want it to say how to read fewer values", message)
+	if !strings.Contains(message, "exceeded") || !strings.Contains(message, ".items"+suggestedRange+".body") {
+		t.Fatalf("read error = %.300s, want it to suggest the range %s", message, suggestedRange)
+	}
+	fewer := strings.Replace(env.Truncated[0].Path, "[]", suggestedRange, 1)
+	bodies := h.callText("read", map[string]any{"file": env.File, "filter": fewer})
+	if got := strings.Count(bodies, longString(100_000)); got != 10 {
+		t.Errorf("read(%q) returned %d whole bodies, want 10", fewer, got)
 	}
 }
 
