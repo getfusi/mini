@@ -324,7 +324,7 @@ func TestIntegrationStdioServer_canStillWriteToStderrOnceMinisEndIsGone(t *testi
 	}
 }
 
-func TestIntegrationStdioClose_returnsWhenAChildOfTheServerHoldsStderr(t *testing.T) {
+func TestIntegrationStdioClose_returnsWhenAChildOfTheServerHoldsItsOutput(t *testing.T) {
 	t.Parallel()
 	fake := clock.NewFake()
 	answersOnceBesideAChild := `read -r _; sleep 10 & echo '{"jsonrpc":"2.0","id":1,"result":{}}'; exec sleep 30`
@@ -336,8 +336,8 @@ func TestIntegrationStdioClose_returnsWhenAChildOfTheServerHoldsStderr(t *testin
 	waitForTimers(t, fake, 1)
 	fake.Advance(closedStdinGrace) // SIGTERM ends the server, not its child
 	waitForTimers(t, fake, 2)
-	fake.Advance(stderrDrainLimit)
-	testutil.WaitForReceive(t, closed, "Close to stop reading the stderr the server's child holds")
+	fake.Advance(outputDrainLimit)
+	testutil.WaitForReceive(t, closed, "Close to stop reading the output the server's child holds")
 }
 
 func TestIntegrationStdioClose_logsWhatTheServerWroteAsItExited(t *testing.T) {

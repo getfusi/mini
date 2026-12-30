@@ -21,6 +21,8 @@ import (
 type StdioConnection struct {
 	cmd           *exec.Cmd
 	stdin         io.WriteCloser
+	stdout        io.Closer
+	stdoutRead    chan struct{}
 	stderr        *stderrCopy
 	scanner       *bufio.Scanner
 	pending       pendingMap
@@ -63,35 +65,49 @@ func NewStdioConnection(ctx context.Context, p StdioCommand) (*StdioConnection, 
 }
 
 func startSubprocess(ctx context.Context, p StdioCommand) (*StdioConnection, error) {
+	c, err := launchWithoutReading(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	go c.readLoop(ctx)
+	return c, nil
+}
+
+func launchWithoutReading(ctx context.Context, p StdioCommand) (*StdioConnection, error) {
 	cmd := exec.CommandContext(ctx, p.Command, p.Args...)
 	cmd.Dir = p.Dir
 	if len(p.Env) > 0 {
 		cmd.Env = append(cmd.Environ(), p.Env...)
 	}
-	stdin, stdout, err := cmdPipes(cmd)
+	pipes, err := cmdPipes(cmd)
 	if err != nil {
 		return nil, err
 	}
 	stderr, err := startCopyingStderr(cmd, &prefixWriter{logger: p.Logger, prefix: "[" + p.Command + "] "})
-	if isMissingFolder(err) {
-		return nil, errFolderGone
-	}
+	pipes.processStdout.Close() //nolint:errcheck // only the process writes to it
 	if err != nil {
-		return nil, fmt.Errorf("start %s: %w", p.Command, err)
+		pipes.stdout.Close() //nolint:errcheck // nothing was written to it
+		return nil, explainStartFailure(p.Command, err)
 	}
-	c := newConn(newStdioConnParams{cmd: cmd, stdin: stdin, stdout: stdout, logger: p.Logger})
+	c := newConn(newStdioConnParams{cmd: cmd, stdin: pipes.stdin, stdout: pipes.stdout, logger: p.Logger})
 	c.stderr = stderr
 	c.command = p
 	if p.Clock != nil {
 		c.clock = p.Clock
 	}
-	go c.readLoop(ctx)
 	return c, nil
 }
 
 var errFolderGone = errors.New(
 	"the folder this chat was started in no longer exists; start a new chat in a folder that does",
 )
+
+func explainStartFailure(command string, err error) error {
+	if isMissingFolder(err) {
+		return errFolderGone
+	}
+	return fmt.Errorf("start %s: %w", command, err)
+}
 
 func isMissingFolder(err error) bool {
 	var pathErr *fs.PathError
@@ -123,16 +139,24 @@ func startCopyingStderr(cmd *exec.Cmd, log io.Writer) (*stderrCopy, error) {
 	return stderr, nil
 }
 
-func cmdPipes(cmd *exec.Cmd) (io.WriteCloser, io.ReadCloser, error) {
+type stdioPipes struct {
+	stdin         io.WriteCloser
+	stdout        *os.File
+	processStdout *os.File
+}
+
+func cmdPipes(cmd *exec.Cmd) (stdioPipes, error) {
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
-		return nil, nil, fmt.Errorf("stdin pipe: %w", err)
+		return stdioPipes{}, fmt.Errorf("stdin pipe: %w", err)
 	}
-	stdout, err := cmd.StdoutPipe()
+	// Not StdoutPipe: Wait closes that one as soon as the process exits, which loses text mini hasn't read yet.
+	stdout, processStdout, err := os.Pipe()
 	if err != nil {
-		return nil, nil, fmt.Errorf("stdout pipe: %w", err)
+		return stdioPipes{}, fmt.Errorf("stdout pipe: %w", err)
 	}
-	return stdin, stdout, nil
+	cmd.Stdout = processStdout
+	return stdioPipes{stdin: stdin, stdout: stdout, processStdout: processStdout}, nil
 }
 
 type newStdioConnParams struct {
@@ -146,14 +170,16 @@ func newConn(p newStdioConnParams) *StdioConnection {
 	writeGate := make(chan struct{}, 1)
 	writeGate <- struct{}{}
 	return &StdioConnection{
-		cmd:       p.cmd,
-		stdin:     p.stdin,
-		scanner:   NewScanner(p.stdout),
-		pending:   newPendingMap(),
-		done:      make(chan struct{}),
-		logger:    p.logger,
-		clock:     clock.System(),
-		writeGate: writeGate,
+		cmd:        p.cmd,
+		stdin:      p.stdin,
+		stdout:     p.stdout,
+		stdoutRead: make(chan struct{}),
+		scanner:    NewScanner(p.stdout),
+		pending:    newPendingMap(),
+		done:       make(chan struct{}),
+		logger:     p.logger,
+		clock:      clock.System(),
+		writeGate:  writeGate,
 	}
 }
 
@@ -188,7 +214,7 @@ const (
 	sigtermGrace       = 3 * time.Second
 	installFinishLimit = 5 * time.Minute
 	oneShotFinishLimit = 5 * time.Second
-	stderrDrainLimit   = 500 * time.Millisecond
+	outputDrainLimit   = 500 * time.Millisecond
 )
 
 var errStillRunning = errors.New("it didn't exit when mini closed its stdin")
@@ -231,14 +257,24 @@ func (c *StdioConnection) killAfter(limit time.Duration, exited <-chan error) er
 
 func (c *StdioConnection) awaitExit() error {
 	err := c.cmd.Wait()
-	// A child the server started (sh -c, npx) outlives a kill and holds stderr open for as long as it runs.
-	select {
-	case <-c.stderr.done:
-	case <-c.clock.After(stderrDrainLimit):
-	}
+	c.drainOutput()
+	c.stdout.Close()      //nolint:errcheck // it was only read
 	c.stderr.pipe.Close() //nolint:errcheck // it was only read
+	<-c.stdoutRead
 	<-c.stderr.done
 	return err
+}
+
+func (c *StdioConnection) drainOutput() {
+	// A child the server started (sh -c, npx) outlives a kill and holds its output open for as long as it runs.
+	limit := c.clock.After(outputDrainLimit)
+	for _, drained := range []chan struct{}{c.stdoutRead, c.stderr.done} {
+		select {
+		case <-drained:
+		case <-limit:
+			return
+		}
+	}
 }
 
 func (c *StdioConnection) closeDone() {
