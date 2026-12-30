@@ -21,6 +21,7 @@ type oauthHTTPFlow struct {
 	addresses       []net.IPAddr
 	client          *http.Client
 	sourceContacted atomic.Bool
+	probedChallenge *Challenge
 	owned           []*http.Transport
 }
 

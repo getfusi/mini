@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -84,6 +85,18 @@ func loadOrClearExpiredChallenge(p BeginLoginParams, serverURL string) *Challeng
 func (c Challenge) equal(other Challenge) bool {
 	return c.ServerURL == other.ServerURL && c.WWWAuthenticate == other.WWWAuthenticate &&
 		c.StatusCode == other.StatusCode && c.SavedAt.Equal(other.SavedAt)
+}
+
+func (c Challenge) asksSameAs(other Challenge) bool {
+	return slices.Equal(c.scopes(), other.scopes()) &&
+		parseWWWAuthParam(c.WWWAuthenticate, "resource_metadata") ==
+			parseWWWAuthParam(other.WWWAuthenticate, "resource_metadata")
+}
+
+func (c Challenge) scopes() []string {
+	scopes := strings.Fields(parseWWWAuthParam(c.WWWAuthenticate, "scope"))
+	slices.Sort(scopes)
+	return slices.Compact(scopes)
 }
 
 func (c Challenge) valid() bool {

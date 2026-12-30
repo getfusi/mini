@@ -41,12 +41,10 @@ func UseEphemeralCallbackPort() {
 
 // UseDefaultCallbackPort makes logins whose config names no port share this one.
 func UseDefaultCallbackPort(port int) (restore func()) {
+	previousPort, previousAddr := defaultCallbackPort, callbackListenAddr
 	defaultCallbackPort = port
 	UseConfiguredCallbackPort()
-	return func() {
-		defaultCallbackPort = LoopbackCallbackPort
-		UseEphemeralCallbackPort()
-	}
+	return func() { defaultCallbackPort, callbackListenAddr = previousPort, previousAddr }
 }
 
 // UseConfiguredCallbackPort undoes UseEphemeralCallbackPort, so a login listens on the port its config names.

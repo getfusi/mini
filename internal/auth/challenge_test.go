@@ -95,6 +95,33 @@ func TestValidAuthorizationChallenge(t *testing.T) {
 	}
 }
 
+func TestChallengeAsksSameAs(t *testing.T) {
+	for _, tc := range []struct {
+		name, header, other string
+		want                bool
+	}{
+		{
+			name:   "only the scope order and other text differ",
+			header: `Bearer scope="read write", resource_metadata="https://a.test/prm"`,
+			other:  `Bearer error="invalid_token", resource_metadata="https://a.test/prm", scope="write read"`, want: true,
+		},
+		{name: "one more scope", header: `Bearer scope="read"`, other: `Bearer scope="read write"`},
+		{name: "no scope and a scope", header: `Bearer`, other: `Bearer scope="read"`},
+		{
+			name:   "other resource metadata",
+			header: `Bearer resource_metadata="https://a.test/prm"`, other: `Bearer resource_metadata="https://b.test/prm"`,
+		},
+		{name: "no resource metadata and some", header: `Bearer`, other: `Bearer resource_metadata="https://a.test/prm"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, b := Challenge{WWWAuthenticate: tc.header}, Challenge{WWWAuthenticate: tc.other}
+			if got := a.asksSameAs(b); got != tc.want {
+				t.Errorf("%s asks the same as %s = %v, want %v", tc.header, tc.other, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestSuccessfulLoginConsumesOnlyItsChallenge(t *testing.T) {
 	for _, newer := range []bool{false, true} {
 		t.Run(fmt.Sprint(newer), func(t *testing.T) {

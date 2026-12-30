@@ -69,7 +69,6 @@ func (f *authFlowState) stageLocked() loginStage {
 	case f == nil:
 		return loginNone
 	case f.committed || f.login.CallbackReceived():
-		// Starting again after the callback would throw away an approval.
 		return loginFinishing
 	}
 	return loginInBrowser

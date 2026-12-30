@@ -5,11 +5,16 @@ package server_test
 import (
 	"context"
 	"net/http"
+	"net/url"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
+	"github.com/getfusi/mini/internal/auth"
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/config/configtest"
+	"github.com/getfusi/mini/internal/mcptest"
 	"github.com/getfusi/mini/internal/testutil"
 )
 
@@ -147,4 +152,114 @@ func TestAddUpstream_customAuthHeaderIsNotMisclassifiedAsOAuth(t *testing.T) {
 	if config.IsOAuthDetected(dir, "apikeyserver") {
 		t.Error("a server with any manually-configured header must never be marked oauth2")
 	}
+}
+
+func TestLoginAction_repeatedAfterAToolNeedsScopes_isNewOnlyForOtherScopes(t *testing.T) {
+	for _, tc := range []struct {
+		name, before, after string
+		wantNewLogin        bool
+	}{
+		{name: "other scopes", before: "read", after: "write", wantNewLogin: true},
+		{name: "the same scopes in another order", before: "read write", after: "write read"},
+		{name: "the scopes the server named when the login started", after: "connect"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newScopedToolEnv(t)
+			if tc.before != "" {
+				e.callToolNeeding(tc.before)
+			}
+			first := startAuth(t, e.srv, "svc")
+			e.callToolNeeding(tc.after)
+
+			second := startAuth(t, e.srv, "svc")
+
+			if (second != first) != tc.wantNewLogin {
+				t.Errorf("login = %q after %q, want a new one: %v", second, first, tc.wantNewLogin)
+			}
+			if got := requestedScopes(t, second); !slices.Equal(got, sortedFields(tc.after)) {
+				t.Errorf("login asks for scopes %q, want %q", got, tc.after)
+			}
+		})
+	}
+}
+
+func TestLoginAction_aToolNeedingOtherScopesOnceTheUserApproved_leavesTheLoginToFinish(t *testing.T) {
+	step := newHeldStep(t)
+	e := newScopedToolEnv(t)
+	holdNextTokenRequest(t, e.tokens, step)
+	callbackAnswered := deliverLoginCallback(t, startAuth(t, e.srv, "svc"))
+	step.awaitReached("the login to reach its token exchange")
+	e.callToolNeeding("write")
+
+	text := toolResultText(t, serve(t, e.srv, callTool("config", map[string]any{"action": "login", "server": "svc"})))
+
+	if !strings.Contains(text, "mini is finishing it") {
+		t.Fatalf("login = %q, want the approved login left to finish", text)
+	}
+	step.release()
+	testutil.WaitForReceive(t, callbackAnswered, "the login page to answer")
+	e.srv.WaitForLogins()
+	login, err := auth.LoadLogin(e.dir, "svc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if login.Token.AccessToken != e.tokens.AccessToken {
+		t.Error("the approved login's token wasn't saved")
+	}
+}
+
+func requestedScopes(t *testing.T, authURL string) []string {
+	t.Helper()
+	u, err := url.Parse(authURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sortedFields(u.Query().Get("scope"))
+}
+
+func sortedFields(s string) []string { return slices.Sorted(strings.FieldsSeq(s)) }
+
+// scopedToolEnv's svc is connected, and names the scope "connect" to a request without a token.
+type scopedToolEnv struct {
+	*oauthEnv
+	missingScopes atomic.Value
+}
+
+func newScopedToolEnv(t *testing.T) *scopedToolEnv {
+	t.Helper()
+	e := &scopedToolEnv{}
+	e.missingScopes.Store("")
+	e.oauthEnv = newOAuthEnv(t, func(string) *mcptest.Server {
+		return mcptest.NewHTTP(t, mcptest.Upstream{Tools: pingTools, Intercept: e.challenge})
+	})
+	e.saveToken("saved")
+	if err := e.srv.AddUpstream(t.Context(), e.serverConfig()); err != nil {
+		t.Fatal(err)
+	}
+	return e
+}
+
+func (e *scopedToolEnv) challenge(w http.ResponseWriter, r *http.Request) bool {
+	if serveOAuthMetadata(w, r) {
+		return true
+	}
+	if r.Header.Get("Authorization") == "" {
+		w.Header().Set("WWW-Authenticate", `Bearer scope="connect"`)
+		w.WriteHeader(http.StatusUnauthorized)
+		return true
+	}
+	missing, _ := e.missingScopes.Load().(string)
+	if missing == "" {
+		return false
+	}
+	w.Header().Set("WWW-Authenticate", `Bearer error="insufficient_scope", scope="`+missing+`"`)
+	w.WriteHeader(http.StatusForbidden)
+	return true
+}
+
+func (e *scopedToolEnv) callToolNeeding(scopes string) {
+	e.t.Helper()
+	e.missingScopes.Store(scopes)
+	defer e.missingScopes.Store("")
+	serve(e.t, e.srv, callTool("svc__ping", nil))
 }

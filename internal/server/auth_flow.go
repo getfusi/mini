@@ -65,13 +65,18 @@ func (s *Server) beginAuthFlowLocked(ctx context.Context, p authFlowParams) (*au
 		return nil, err
 	}
 	s.applyEditBeforeLogin(sc)
-	if open := s.logins.openLoginMatching(sc); p.FromAgent && open != nil {
+	if open := s.logins.openLoginMatching(sc); p.FromAgent && open != nil && s.stillWanted(open, sc) {
 		if s.logins.stageOf(open) == loginInBrowser {
 			s.maybeOpenAuthBrowser(sc, open.login.AuthURL())
 		}
 		return open, nil
 	}
 	return s.launchAuthFlow(ctx, sc, p)
+}
+
+func (s *Server) stillWanted(open *authFlowState, sc config.ServerConfig) bool {
+	saved := auth.BeginLoginParams{ConfigDir: s.configDir, ServerName: sc.Name, Clock: s.clock}
+	return open.login.AnswersSavedChallenge(sc, saved) || s.logins.stageOf(open) == loginFinishing
 }
 
 func (s *Server) loadLoginServer(ctx context.Context, p authFlowParams) (config.ServerConfig, error) {

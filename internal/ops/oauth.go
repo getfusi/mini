@@ -90,7 +90,8 @@ func CatalogLoginURL(rawURL string) (string, bool) {
 	return findCatalogLogin(rawURL, func(listed, added *url.URL) bool { return *listed == *added })
 }
 
-// CatalogLoginURLOnHost returns the catalog's own URL for a browser-login server on rawURL's host, at any path.
+// CatalogLoginURLOnHost returns the catalog's own URL for a browser-login server with rawURL's scheme,
+// host and port, at any path.
 func CatalogLoginURLOnHost(rawURL string) (string, bool) {
 	return findCatalogLogin(rawURL, func(listed, added *url.URL) bool {
 		return listed.Scheme == added.Scheme && listed.Host == added.Host
