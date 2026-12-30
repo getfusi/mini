@@ -51,7 +51,7 @@ Then remove or turn off the servers you moved into mini, so the agent doesn't co
 
 - **Your servers' tools**, named `SERVER__TOOL`, such as `github__list_pull_requests` or `linear__list_issues`. Tools you've disabled aren't listed.
 - **`read`**, which fetches the parts of a result that mini cut. Your agent uses it when a result's `__mini` note lists something it needs.
-- **`config`**, which lets your agent check mini's status, start a login, turn a server's tools on or off, change how results are trimmed, and add or remove servers. Its `get_config` action reads a server's settings and `update_config` changes them. You can ask your agent to [help you configure a server](configuration.md). Servers an agent adds are saved with `agent_added: true` and get stricter checks. See [Privacy and security](privacy.md). To keep agents from changing your servers or turning tools back on, block the `config` tool in your agent's permission settings.
+- **`config`**, which lets your agent check mini's status, start a login, turn a server's tools on or off, change how results are trimmed, and add or remove servers. Its `get_config` action reads a server's settings and `update_config` changes them. You can ask your agent to [help you configure a server](configuration.md). It can also [add a server for you](logins.md#adding-a-server-through-your-agent), including one that needs a login. Servers an agent adds from outside mini's catalog are saved with `agent_added: true` and get stricter checks. See [Privacy and security](privacy.md). To keep agents from changing your servers or turning tools back on, block the `config` tool in your agent's permission settings.
 
 Your agent's own approval settings still decide which tools it may run without asking.
 

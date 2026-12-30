@@ -11,12 +11,15 @@
 - **Your agent can set up a server with you** — ask it which tools to keep and what to trim, or copy the prompt from the server's page. `mini call --projection` tries a trimming rule without saving it.
 - **Long documents stay whole** — a result's one long text keeps up to 25,000 characters instead of 2,000. Where mini does cut text, a mark such as `[mini cut 2969 chars]` shows it.
 - **Clearer logins** — `mini auth` is now `mini login`, and your agent can start a login too. When a server such as GitHub needs a token instead, mini says so and links to the steps.
+- **Your agent can add servers that need a login** — ask it to "add Notion to mini" and log in when the page opens. For a server outside mini's catalog, your agent asks you to check the address first. [Adding a server through your agent](docs/logins.md#adding-a-server-through-your-agent) says what to look for.
+- **Lookalike addresses are easier to spot** — when you log in, mini shows the name it really connects to, so `lіnear.app` with a foreign letter shows up as `xn--...`.
 - **More time for slow servers** — a server that has to download first gets up to 1 minute to start, and a tool call gets 55 seconds instead of 30. `handshake_timeout` and `tool_timeout` change these limits.
 - **Each project gets its own local servers** — a server that runs on your computer, such as Playwright or Serena, now starts in your project's folder, with one copy for each project. Files land in the right project, and two projects no longer share a browser tab. `session_mode: shared` goes back to one copy.
 - **No leftover browsers** — mini gives a server time to close its browser before stopping it, and stops a project's servers about 5 minutes after its last chat closes.
 - **`mini call` uses the running mini** — it answers faster and works with the same server as your agent. `--no-daemon` connects from your terminal instead.
 - **No repeated tool calls** — mini never sends a tool call twice after an error that leaves it unclear whether the tool ran, and never sends one to a server you changed or removed while the call was starting.
 - **One problem no longer stops mini** — a server that sends a broken reply, or a `read` filter that crashes, no longer takes mini down with it, and a filter stops after 5 seconds.
+- **Clearer reasons when a local server stops** — mini shows what the server printed before it stopped, and no longer hangs while closing one.
 - **Complete tool lists** — mini uses a server's tool list only when all of it loaded, and refuses a server with more than 1,000 tools.
 - **Exact numbers** — a long number, such as an ID, reaches the server exactly as you typed it in `mini call` or on the config page.
 - **Clearer reloads** — when your agent asks mini to reload its settings, mini names any server it skipped because it was busy.

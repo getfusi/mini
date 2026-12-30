@@ -38,6 +38,17 @@ Then retry the call. mini doesn't repeat a failed call by itself.
 
 Without a terminal, ask your agent to log you in to the server. mini gives it a link for you to open in a browser on the same computer.
 
+### Adding a server through your agent
+
+You can ask your agent to add a server, such as "add Notion to mini". If the server needs a login:
+
+- **In mini's catalog**, such as Notion, Linear or Sentry: mini opens the login page, and gives your agent the link in case it didn't open.
+- **Anywhere else**, such as your company's own server: mini doesn't open the page. Your agent should show you the server's address and the site you'll sign in at, then give you the link once you say both look right.
+
+**Check the server's address before you log in.** A fake server can send you to a real company's login page and then use your login itself, so a page that looks right isn't enough. Only continue if you asked for this server and its address belongs to the company you expect.
+
+If mini can't find a way to log in, it doesn't keep the server. If the server needs a token, add it yourself with `mini add`, and never paste the token into the chat.
+
 ## Tokens and API keys
 
 Some servers, such as GitHub, don't let mini log in for you. They need a token that you create on the provider's site. When a server needs one, `mini init`, `mini add`, `mini status` and the server's page say so, and `mini ls` shows `needs-token`.
