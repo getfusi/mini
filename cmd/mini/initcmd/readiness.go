@@ -131,7 +131,7 @@ func (s ServerStatus) Step(file, login string) string {
 }
 
 func sendsOwnCredential(sc config.ServerConfig) bool {
-	return sc.IsHTTPTransport() && !sc.AgentAdded && !sc.UsesOAuthLogin() && !ops.MayNeedOAuth(sc)
+	return sc.IsHTTPTransport() && !sc.UsesOAuthLogin() && !ops.MayNeedOAuth(sc)
 }
 
 func envReadiness(err error) NeedsEnvState {

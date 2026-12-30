@@ -21,7 +21,11 @@ func (s *Server) handleLogin(ctx context.Context, serverName string) (any, error
 			"note": "The browser is back from the login to " + flow.server + " and mini is finishing it. Check status shortly.",
 		}, nil
 	}
-	return loginStartResponse(flow.server, flow.login.AuthURL()), nil
+	sc, err := s.loadServerConfig(flow.server)
+	if err != nil {
+		return nil, err
+	}
+	return loginStartResponse(sc, flow.login.AuthURL()), nil
 }
 
 func (s *Server) explainFinishingLoginOnPort(name string, err error) error {
@@ -45,11 +49,12 @@ func (s *Server) loadOAuthServerConfig(serverName string) (config.ServerConfig, 
 	return sc, auth.ValidateOAuthServer(serverName, sc)
 }
 
-func loginStartResponse(serverName, authURL string) map[string]any {
+func loginStartResponse(sc config.ServerConfig, authURL string) map[string]any {
 	return map[string]any{
-		"ok":   true,
-		"url":  authURL,
-		"note": "Open the URL in a browser to log in to " + serverName + ". mini reconnects to " + serverName + " on its own once the login finishes.",
+		"ok":  true,
+		"url": authURL,
+		"note": "Open the URL in a browser to log in to " + sc.Name + ". mini reconnects to " + sc.Name +
+			" on its own once the login finishes." + signInWarning(sc, authURL),
 	}
 }
 

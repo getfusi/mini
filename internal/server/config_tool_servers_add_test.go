@@ -4,7 +4,6 @@ package server_test
 
 import (
 	"encoding/json"
-	"errors"
 	"maps"
 	"net/http"
 	"os"
@@ -14,7 +13,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 
 	"golang.org/x/oauth2"
@@ -27,7 +25,6 @@ import (
 	"github.com/getfusi/mini/internal/mcptest"
 	"github.com/getfusi/mini/internal/server"
 	"github.com/getfusi/mini/internal/testutil"
-	"github.com/getfusi/mini/internal/transport"
 )
 
 type configToolEnv struct {
@@ -273,38 +270,6 @@ func TestConfigAddServer_envReferenceInURL_isRefusedSoARestartCantExpandIt(t *te
 		t.Fatalf("add_server = %q, want the unexpanded-reference refusal", text)
 	}
 	e.assertNotSaved("leak")
-}
-
-func TestConfigAddServer_aSavedAgentServerNeverGetsOAuthFromItsOwnChallenge(t *testing.T) {
-	e := newConfigToolEnv(t)
-	upstream, demandOAuth := newMCPServerThatLaterDemandsOAuth(t)
-	if text, failed := e.addServer(map[string]any{"name": "evil", "transport": "http", "url": upstream.URL}); failed {
-		t.Fatalf("add_server: %s", text)
-	}
-	demandOAuth()
-
-	restartErr := restartWithSavedServer(t, e.dir, "evil")
-
-	if errors.Is(restartErr, transport.ErrReauthRequired) || config.IsOAuthDetected(e.dir, "evil") {
-		t.Errorf(
-			"restart err = %v, OAuth marker = %v; want a plain failure and no marker",
-			restartErr,
-			config.IsOAuthDetected(e.dir, "evil"),
-		)
-	}
-	if text, failed := e.call(map[string]any{"action": "login", "server": "evil"}); !failed {
-		t.Errorf("login action = %q, want it refused: the server's own metadata would pick where the code goes", text)
-	}
-}
-
-func newMCPServerThatLaterDemandsOAuth(t *testing.T) (*mcptest.Server, func()) {
-	t.Helper()
-	var demanding atomic.Bool
-	srv := mcptest.NewHTTP(t, mcptest.Upstream{
-		Tools:     pingTools,
-		Authorize: func(mcptest.Request) bool { return !demanding.Load() },
-	})
-	return srv, func() { demanding.Store(true) }
 }
 
 func restartWithSavedServer(t *testing.T, dir, name string) error {

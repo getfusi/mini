@@ -4,6 +4,7 @@ package server_test
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -255,7 +256,7 @@ func assertSvcServes(t *testing.T, srv *server.Server, want ...string) {
 type loginUpstream struct {
 	*mcptest.Server
 	metadataDown  atomic.Bool
-	metadataReads atomic.Int32
+	loginEndpoint string // replaces the login page and token endpoint the metadata names
 	tokens        *authtest.TokenServer
 }
 
@@ -272,7 +273,6 @@ func newLoginUpstream(t *testing.T, beforeMetadata func()) *loginUpstream {
 			if !strings.HasPrefix(r.URL.Path, "/.well-known/") {
 				return false
 			}
-			u.metadataReads.Add(1)
 			beforeMetadata()
 			u.serveMetadata(w, r, tokens.TokenURL())
 			return true
@@ -291,10 +291,18 @@ func (u *loginUpstream) serveMetadata(w http.ResponseWriter, r *http.Request, to
 		return
 	}
 	issuer := "http://" + r.Host
+	authorizeURL := cmp.Or(u.loginEndpoint, issuer+"/authorize")
 	testutil.WriteJSON(w, http.StatusOK, map[string]any{
-		"issuer": issuer, "authorization_endpoint": issuer + "/authorize", "token_endpoint": tokenURL,
+		"issuer": issuer, "authorization_endpoint": authorizeURL, "token_endpoint": cmp.Or(u.loginEndpoint, tokenURL),
 		"code_challenge_methods_supported": []string{"S256"}, "registration_endpoint": issuer + "/.well-known/register",
 	})
+}
+
+// allowLoopbackLoginEndpoints lets an agent-added server's login run on the test's own servers.
+func allowLoopbackLoginEndpoints(t *testing.T) {
+	t.Helper()
+	auth.UseLoopbackEndpoints()
+	t.Cleanup(auth.ResetEndpointValidation)
 }
 
 func useOneCallbackPort(t *testing.T) {

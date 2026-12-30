@@ -5,8 +5,6 @@ package server
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"io/fs"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -317,23 +315,11 @@ func TestExplainFailedAdd_theCommandAddsTheURLThatWasRefused(t *testing.T) {
 }
 
 func TestExplainFailedAdd_onACatalogServersHost_namesTheCatalogsURL(t *testing.T) {
-	const again = "call add_server again with "
-	for name, connErr := range map[string]error{
-		"refused with a 401": &transport.UnauthorizedError{WWWAuthenticate: "Bearer"},
-		"known to use OAuth": transport.ErrReauthRequired,
-	} {
-		t.Run(name, func(t *testing.T) {
-			nearMiss := config.ServerConfig{Name: "jira", URL: "https://mcp.atlassian.com/v1/mcp", AgentAdded: true}
-			testutil.ErrorContains(t, explainFailedAdd(nearMiss, connErr), again+"https://mcp.atlassian.com/v2/mcp")
+	nearMiss := config.ServerConfig{Name: "jira", URL: "https://mcp.atlassian.com/v1/mcp", AgentAdded: true}
 
-			listed := config.ServerConfig{Name: "jira", URL: "HTTPS://MCP.Atlassian.com:443/v2/mcp"}
-			err := explainFailedAdd(listed, connErr)
-			testutil.ErrorContains(t, err, "couldn't tell how to log in to it. Try again later")
-			if strings.Contains(err.Error(), again) || strings.Contains(err.Error(), "exact URL") {
-				t.Errorf("add_server error = %q, want no advice to correct a URL that is right", err)
-			}
-		})
-	}
+	err := explainFailedAdd(nearMiss, &transport.UnauthorizedError{WWWAuthenticate: "Bearer"})
+
+	testutil.ErrorContains(t, err, "call add_server again with https://mcp.atlassian.com/v2/mcp")
 }
 
 func TestSaveAndConnect_aServerThatNeedsATokenIsLeftForTheUserToAdd(t *testing.T) {
@@ -352,16 +338,22 @@ func TestSaveAndConnect_aServerThatNeedsATokenIsLeftForTheUserToAdd(t *testing.T
 	}
 }
 
-func TestSaveAndConnect_anAgentsURLOnAHostWithBundledOAuthIsNotKept(t *testing.T) {
+func TestSaveAndConnect_anAgentsURLOnAHostWithBundledOAuthIsKeptForItsLogin(t *testing.T) {
 	srv := newInternalTestServer(t)
 
 	err := srv.saveAndConnect(t.Context(), config.ServerConfig{
 		// Atlassian's bundled OAuth makes connecting fail before mini sends anything, so the test stays offline.
 		Name: "jira", Transport: "http", URL: "https://mcp.atlassian.com/v1/mcp", AgentAdded: true,
 	})
+	if err != nil {
+		t.Fatal(err)
+	}
 
-	testutil.ErrorContains(t, err, "jira needs a login, so it wasn't added")
-	if _, err := config.FindServerFile(srv.configDir, "jira"); !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("jira's server file: %v, want none", err)
+	if u := srv.upstreams.get("jira"); u == nil || !u.needsLogin() {
+		t.Error("jira isn't waiting for a login")
+	}
+	saved, err := config.LoadServer(srv.configDir, "jira")
+	if err != nil || !saved.AgentAdded || !saved.UsesOAuthLogin() {
+		t.Errorf("saved jira = %+v (%v), want it agent-added with Atlassian's login", saved, err)
 	}
 }

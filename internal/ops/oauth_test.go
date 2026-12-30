@@ -255,7 +255,6 @@ func TestDetectOAuth_ineligibleServers(t *testing.T) {
 			"custom-named credential header",
 			func(sc *config.ServerConfig) { sc.Headers = map[string]string{"X-Api-Key": "key"} },
 		},
-		{"added by an agent", func(sc *config.ServerConfig) { sc.AgentAdded = true }},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

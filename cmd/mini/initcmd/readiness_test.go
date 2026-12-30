@@ -39,6 +39,7 @@ func TestServerStatuses(t *testing.T) {
 			Name: "tokenplaceholder", Transport: "http", URL: "https://tokenplaceholder.example.com/mcp",
 			Headers: map[string]string{"Authorization": "Bearer " + tokenPlaceholder},
 		},
+		{Name: "agentadded", Transport: "http", URL: "https://agentadded.example.com/mcp", AgentAdded: true, Headers: map[string]string{"X-Api-Key": "wrong"}},
 		{Name: "local", Command: "run"},
 		{Name: "off", Command: "run", Enabled: new(false)},
 		{Name: "unset", Transport: "http", URL: "https://unset.example.com/mcp", Headers: map[string]string{"Authorization": "Bearer ${MINI_TEST_UNSET}"}},
@@ -57,10 +58,11 @@ func TestServerStatuses(t *testing.T) {
 
 	statuses, err := ServerStatuses(dir, CheckFindings{
 		NoSelfRegistration: map[string]bool{"noregistration": true, "ownapp": true, "loggedin": true},
-		NeedsCredential:    map[string]bool{"refused": true, "wrongkey": true},
+		NeedsCredential:    map[string]bool{"refused": true, "wrongkey": true, "agentadded": true},
 	})
 
 	want := []ServerStatus{
+		{Name: "agentadded", URL: "https://agentadded.example.com/mcp", Readiness: TokenRefusedState{}},
 		{Name: "appplaceholder", URL: "https://appplaceholder.example.com/mcp", Readiness: NeedsOwnAppState{}},
 		{Name: "github", URL: "https://api.githubcopilot.com/mcp/", Readiness: NeedsTokenState{}},
 		{Name: "keyed", URL: "https://keyed.example.com/mcp", Readiness: ReadyState{}},

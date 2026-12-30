@@ -47,7 +47,7 @@ func DetectOAuth(ctx context.Context, p DetectOAuthParams) (bool, error) {
 func MayNeedOAuth(sc config.ServerConfig) bool {
 	// Before auth is configured any header may hold a credential under a custom name (e.g. X-Api-Key),
 	// and an expired static key answers with the same 401 as OAuth.
-	return !sc.AgentAdded && sc.Auth == nil && sc.IsHTTPTransport() && len(sc.Headers) == 0
+	return sc.Auth == nil && sc.IsHTTPTransport() && len(sc.Headers) == 0
 }
 
 const TokenDocsURL = "https://mini.getfusi.com/docs/logins/#tokens-and-api-keys"
