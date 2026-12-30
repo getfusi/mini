@@ -84,7 +84,7 @@ func (s *Server) remove(name string, reason retireReason) {
 	s.swapIn(name, nil, reason)
 }
 
-// swapIn needs the name's lock held, and stops the previous incarnation before the caller starts the next.
+// swapIn needs the name's lock held.
 func (s *Server) swapIn(name string, next *upstreamServer, reason retireReason) bool {
 	prev, ok := s.upstreams.swap(name, next)
 	if !ok {
