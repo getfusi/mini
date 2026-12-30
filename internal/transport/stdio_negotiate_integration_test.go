@@ -162,8 +162,8 @@ func TestIntegrationStdioCommandPrintingTextAndExitingSaysItIsNotMCP(t *testing.
 func TestIntegrationStdioTextReadOnlyAfterTheCommandExitedStillSaysItIsNotMCP(t *testing.T) {
 	command, _ := countedProtocolHelper(t, helperPrintsTextOnFirstStartOnly)
 	exited := make(chan struct{})
-	command.Clock = &drainSignalClock{Clock: clock.System(), exited: exited}
-	conn, err := launchWithoutReading(context.Background(), command)
+	command.Clock = &drainSignalClock{Clock: clock.NewFake(), exited: exited}
+	conn, err := launch(context.Background(), command)
 	if err != nil {
 		t.Fatal(err)
 	}
