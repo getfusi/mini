@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"mime"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -76,7 +77,21 @@ func prmDiscoveryForURL(u *url.URL, serverURL string) prmDiscovery {
 			ExpectedResource: serverURL,
 		})
 	}
-	return prmDiscovery{Origin: base, Candidates: candidates}
+	return prmDiscovery{Origin: u.Scheme + "://" + dialedURLHost(u), Candidates: candidates}
+}
+
+func dialedURLHost(u *url.URL) string {
+	if transport.IsASCII(u.Hostname()) {
+		return u.Host
+	}
+	host := transport.DialedHost(u)
+	if host == "" {
+		return u.Host
+	}
+	if port := u.Port(); port != "" {
+		return net.JoinHostPort(host, port)
+	}
+	return host
 }
 
 func (f *oauthHTTPFlow) probePRMCandidates(ctx context.Context, discovery prmDiscovery) (asRef, error) {

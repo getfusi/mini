@@ -9,6 +9,7 @@ import (
 
 	"github.com/getfusi/mini/internal/catalog"
 	"github.com/getfusi/mini/internal/config"
+	"github.com/getfusi/mini/internal/transport"
 )
 
 func GroupByCategory(entries []catalog.Entry) []catalog.Entry {
@@ -42,8 +43,8 @@ func (k ConfiguredKeys) Has(entry catalog.Entry) bool {
 	return k[strings.ToLower(entry.Name)] || k[serverURLKey(entry.URL)]
 }
 
-// SameServerURL reports whether two URLs name one server, ignoring case in the scheme and host and a
-// trailing slash.
+// SameServerURL reports whether two URLs name one server, ignoring how the scheme and host are spelled
+// and a trailing slash.
 func SameServerURL(a, b string) bool {
 	return serverURLKey(a) == serverURLKey(b)
 }
@@ -53,6 +54,11 @@ func serverURLKey(rawURL string) string {
 	if err != nil {
 		return rawURL
 	}
-	u.Scheme, u.Host, u.Path = strings.ToLower(u.Scheme), strings.ToLower(u.Host), strings.TrimSuffix(u.Path, "/")
+	host := transport.DialedHost(u)
+	if host == "" {
+		return rawURL
+	}
+	u.Host = strings.Replace(u.Host, u.Hostname(), host, 1)
+	u.Path = strings.TrimSuffix(u.Path, "/")
 	return u.String()
 }

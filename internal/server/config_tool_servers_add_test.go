@@ -297,6 +297,28 @@ func TestConfigAddServer_aSavedAgentServerNeverGetsOAuthFromItsOwnChallenge(t *t
 	}
 }
 
+func TestConfigAddServer_aNonASCIIHost_connectsWithNoVendorLogin(t *testing.T) {
+	for _, tc := range nonASCIIHosts {
+		t.Run(tc.wantLookup, func(t *testing.T) {
+			dns := testutil.UseLocalDNS(t)
+			e := newConfigToolEnv(t)
+			upstream := mcptest.NewHTTP(t, mcptest.Upstream{Tools: pingTools})
+
+			text, failed := e.addServer(map[string]any{"name": "svc", "url": atHost(upstream.URL, tc.host)})
+
+			if failed || e.srv.ToolCount("svc") == 0 {
+				t.Errorf("add_server = %q, want svc connected", text)
+			}
+			if text, failed := e.call(map[string]any{"action": "login", "server": "svc"}); !failed {
+				t.Errorf("login action = %q, want it refused: no vendor's login settings apply", text)
+			}
+			if asked := dns.Asked(); !slices.Equal(asked, []string{tc.wantLookup}) {
+				t.Errorf("looked up %v, want only %s", asked, tc.wantLookup)
+			}
+		})
+	}
+}
+
 func newMCPServerThatLaterDemandsOAuth(t *testing.T) (*mcptest.Server, func()) {
 	t.Helper()
 	var demanding atomic.Bool

@@ -147,10 +147,10 @@ func (l *BrowserLogin) AuthURL() string { return l.authURL }
 // SignInSite is the host a login's authorize URL sends the browser to, so the user can see where they log in.
 func SignInSite(authURL string) string {
 	u, err := url.Parse(authURL)
-	if err != nil {
+	if err != nil || transport.DialedHost(u) == "" { // a browser may still open such a host, under another name
 		return ""
 	}
-	return u.Host
+	return dialedURLHost(u)
 }
 
 func (l *BrowserLogin) CallbackPort() int { return l.callbackPort }
