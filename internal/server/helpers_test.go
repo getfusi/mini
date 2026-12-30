@@ -279,6 +279,10 @@ func newLoginUpstream(t *testing.T, beforeMetadata func()) *loginUpstream {
 }
 
 func (u *loginUpstream) serveMetadata(w http.ResponseWriter, r *http.Request, tokenURL string) {
+	if r.URL.Path == "/.well-known/register" {
+		testutil.WriteJSON(w, http.StatusCreated, map[string]any{"client_id": "registered"})
+		return
+	}
 	if u.metadataDown.Load() || r.URL.Path != "/.well-known/oauth-authorization-server" {
 		http.NotFound(w, r)
 		return
@@ -286,6 +290,6 @@ func (u *loginUpstream) serveMetadata(w http.ResponseWriter, r *http.Request, to
 	issuer := "http://" + r.Host
 	testutil.WriteJSON(w, http.StatusOK, map[string]any{
 		"issuer": issuer, "authorization_endpoint": issuer + "/authorize", "token_endpoint": tokenURL,
-		"code_challenge_methods_supported": []string{"S256"}, "client_id_metadata_document_supported": true,
+		"code_challenge_methods_supported": []string{"S256"}, "registration_endpoint": issuer + "/.well-known/register",
 	})
 }

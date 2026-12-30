@@ -3,6 +3,8 @@ package server
 import (
 	"fmt"
 	"sync"
+
+	"github.com/getfusi/mini/internal/config"
 )
 
 type logins struct {
@@ -52,6 +54,17 @@ func (l *logins) cancelWhere(matches func(*authFlowState) bool, reason error) bo
 		flow.stop()
 	}
 	return len(stopping) > 0
+}
+
+// reusable returns the server's open login when finishing it in the browser would still log in to sc.
+func (l *logins) reusable(sc config.ServerConfig) *authFlowState {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	flow := l.byName[sc.Name]
+	if flow == nil || flow.committed || flow.login.CallbackReceived() || flow.login.MatchesConfig(sc) != nil {
+		return nil
+	}
+	return flow
 }
 
 func (l *logins) openOnPort(port int) (server string, ok bool) {

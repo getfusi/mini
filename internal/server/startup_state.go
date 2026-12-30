@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/getfusi/mini/internal/auth"
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/configui"
 	"github.com/getfusi/mini/internal/invoke"
@@ -42,7 +43,10 @@ type (
 	connectedStatus  struct{}
 	connectingStatus struct{}
 	delayedStatus    struct{ missingCommand, problem string }
-	needsLoginStatus struct{ loginOpen bool }
+	needsLoginStatus struct {
+		loginOpen   bool
+		wouldCancel string
+	}
 	needsTokenStatus struct{ serverFile string }
 	needsEnvStatus   struct {
 		envVars      []string
@@ -162,10 +166,14 @@ type startupReport struct {
 
 func (s *Server) startupStateWithLogin(u *upstreamServer, now time.Time) startupState {
 	state := u.startupState(now)
-	if _, needsLogin := state.status.(needsLoginStatus); needsLogin {
-		state.status = needsLoginStatus{loginOpen: s.logins.stage(u.cfg.Name) != loginNone}
+	if _, needsLogin := state.status.(needsLoginStatus); !needsLogin {
+		return state
 	}
-	return state
+	if s.logins.stage(u.cfg.Name) != loginNone {
+		return startupState{status: needsLoginStatus{loginOpen: true}}
+	}
+	other, _ := s.logins.openOnPort(auth.ResolvedCallbackPort(u.cfg.Auth))
+	return startupState{status: needsLoginStatus{wouldCancel: other}}
 }
 
 // Each server is classified from one read of its state, so one that finishes connecting meanwhile
@@ -266,6 +274,12 @@ func (status needsLoginStatus) reason(name string) string {
 		return fmt.Sprintf(
 			"server %q is waiting for the user to finish its login in the browser. "+
 				`Only if they closed it, call config with action "login" and server %q.`, name, name)
+	}
+	if status.wouldCancel != "" {
+		return fmt.Sprintf(
+			"server %q needs a login, but the login to %q is still open and starting this one would cancel it. "+
+				`Once the user has finished or closed that one, call config with action "login" and server %q.`,
+			name, status.wouldCancel, name)
 	}
 	return fmt.Sprintf(
 		`server %q needs a login: call config with action "login" and server %q, `+

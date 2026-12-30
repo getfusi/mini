@@ -227,6 +227,20 @@ func TestConfigStatus_aFailureARetryCantFixIsReportedWithItsRemedy(t *testing.T)
 	}
 }
 
+func TestConfigStatus_whileAnotherServersLoginIsOpen_saysThisOnesWouldCancelIt(t *testing.T) {
+	useOneCallbackPort(t)
+	first, second := newLoginUpstream(t, func() {}), newLoginUpstream(t, func() {})
+	e := newCatalogLoginEnv(t, first, second)
+	e.add("svc", first)
+	e.add("other", second)
+
+	reason := statusOf(t, e.srv).Unavailable["other"].Reason
+
+	if !strings.Contains(reason, `the login to "svc" is still open and starting this one would cancel it`) {
+		t.Errorf("other's reason = %q, want it to name svc's open login", reason)
+	}
+}
+
 func TestConfigStatus_aFailedServerThatConnectsIsConnectedOnly(t *testing.T) {
 	needsLogin := httptest.NewServer(http.HandlerFunc(requireBearer))
 	t.Cleanup(needsLogin.Close)

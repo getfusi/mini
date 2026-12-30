@@ -5,6 +5,8 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -291,19 +293,24 @@ func TestAgentServerConfig_onlyAnHTTPServerAtACatalogAddressIsTrusted(t *testing
 	}
 }
 
-func TestExplainFailedAdd_theCommandNeverCarriesAURLThatWouldAddSomethingElse(t *testing.T) {
+func TestExplainFailedAdd_theCommandAddsTheURLThatWasRefused(t *testing.T) {
 	refused := &transport.UnauthorizedError{WWWAuthenticate: "Bearer"}
-	for _, tc := range []struct{ name, url, hidden string }{
-		{"a query", "https://mcp.example.com/mcp?read_only=true&project_ref=abc", "read_only"},
-		{"a user", "https://user:synthetic-secret@mcp.example.com/mcp", "synthetic-secret"},
-		{"shell syntax", "https://mcp.example.com/mcp;reboot", "reboot"},
+	const placeholder = "URL. Replace URL with the user's whole URL, quoted for the shell; mini left part of it out here."
+	for _, tc := range []struct{ name, url, want string }{
+		{"a plain URL", "https://mcp.example.com/mcp", "https://mcp.example.com/mcp"},
+		{"shell syntax", "https://mcp.example.com/$HOME;reboot", "'https://mcp.example.com/$HOME;reboot'"},
+		{"shell syntax at the end", "https://mcp.example.com/mcp;", "'https://mcp.example.com/mcp;'"},
+		{"an IPv6 host, whose brackets zsh expands", "https://[2001:db8::1]/mcp", "'https://[2001:db8::1]/mcp'"},
+		{"an IPv6 host alone", "https://[2001:db8::1]", "'https://[2001:db8::1]'"},
+		{"a query", "https://mcp.example.com/mcp?read_only=true&project_ref=abc", placeholder},
+		{"a user", "https://user:synthetic-secret@mcp.example.com/mcp", placeholder},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			err := explainFailedAdd(config.ServerConfig{Name: "svc", URL: tc.url, AgentAdded: true}, refused)
 
-			testutil.ErrorContains(t, err, "mini add svc --url 'URL', with the user's whole URL in the quotes")
-			if strings.Contains(err.Error(), tc.hidden) || strings.Contains(err.Error(), "https://mcp.example.com") {
-				t.Errorf("add_server error = %q, want no shortened or runnable URL", err)
+			_, command, _ := strings.Cut(transport.RedactedError(err).Error(), "mini add svc --url ")
+			if command != tc.want {
+				t.Errorf("command ends %q, want %q", command, tc.want)
 			}
 		})
 	}
@@ -320,8 +327,10 @@ func TestExplainFailedAdd_onACatalogServersHost_namesTheCatalogsURL(t *testing.T
 			testutil.ErrorContains(t, explainFailedAdd(nearMiss, connErr), again+"https://mcp.atlassian.com/v2/mcp")
 
 			listed := config.ServerConfig{Name: "jira", URL: "https://mcp.atlassian.com/v2/mcp"}
-			if err := explainFailedAdd(listed, connErr); strings.Contains(err.Error(), again) {
-				t.Errorf("add_server error = %q, want no advice to repeat the URL that just failed", err)
+			err := explainFailedAdd(listed, connErr)
+			testutil.ErrorContains(t, err, "couldn't tell how to log in to it. Try again later")
+			if strings.Contains(err.Error(), again) || strings.Contains(err.Error(), "exact URL") {
+				t.Errorf("add_server error = %q, want no advice to correct a URL that is right", err)
 			}
 		})
 	}
@@ -336,9 +345,23 @@ func TestSaveAndConnect_aServerThatNeedsATokenIsLeftForTheUserToAdd(t *testing.T
 		Auth: &config.AuthConfig{Type: config.AuthTypeOAuth2},
 	})
 
-	testutil.ErrorContains(t, err, "mini add github --url 'URL', with the user's whole URL in the quotes")
+	testutil.ErrorContains(t, err, "mini add github --url URL. Replace URL with the user's whole URL")
 	testutil.ErrorContains(t, err, "Never ask for the token in chat")
 	if strings.Contains(err.Error(), "synthetic-secret") {
 		t.Errorf("add_server error = %q, want it without the URL's query", err)
+	}
+}
+
+func TestSaveAndConnect_anAgentsURLOnAHostWithBundledOAuthIsNotKept(t *testing.T) {
+	srv := newInternalTestServer(t)
+
+	err := srv.saveAndConnect(t.Context(), config.ServerConfig{
+		// Atlassian's bundled OAuth makes connecting fail before mini sends anything, so the test stays offline.
+		Name: "jira", Transport: "http", URL: "https://mcp.atlassian.com/v1/mcp", AgentAdded: true,
+	})
+
+	testutil.ErrorContains(t, err, "jira needs a login, so it wasn't added")
+	if _, err := config.FindServerFile(srv.configDir, "jira"); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("jira's server file: %v, want none", err)
 	}
 }

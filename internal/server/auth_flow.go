@@ -65,6 +65,10 @@ func (s *Server) beginAuthFlowLocked(ctx context.Context, p authFlowParams) (*au
 		return nil, err
 	}
 	s.applyEditBeforeLogin(sc)
+	if open := s.logins.reusable(sc); p.FromAgent && open != nil {
+		s.maybeOpenAuthBrowser(sc, open.login.AuthURL())
+		return open, nil
+	}
 	return s.launchAuthFlow(ctx, sc, p)
 }
 

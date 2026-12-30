@@ -39,6 +39,16 @@ func UseEphemeralCallbackPort() {
 	UseCallbackListenAddr("127.0.0.1:0")
 }
 
+// UseDefaultCallbackPort makes logins whose config names no port share port, as they share the real one outside tests.
+func UseDefaultCallbackPort(port int) (restore func()) {
+	defaultCallbackPort = port
+	UseConfiguredCallbackPort()
+	return func() {
+		defaultCallbackPort = LoopbackCallbackPort
+		UseEphemeralCallbackPort()
+	}
+}
+
 // UseConfiguredCallbackPort undoes UseEphemeralCallbackPort, so a login listens on the port its config names.
 func UseConfiguredCallbackPort() {
 	callbackListenAddr = configuredCallbackAddr

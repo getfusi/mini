@@ -26,8 +26,8 @@ var urlInText = regexp.MustCompile(`(?i)https?://[^\s"<>]+`)
 func RedactURLs(s string) string {
 	return urlInText.ReplaceAllStringFunc(s, func(match string) string {
 		// Punctuation that ends a sentence or clause, as in "dial http://h:8080: refused", isn't part of
-		// the URL, and left on it a bare host:port wouldn't parse.
-		trimmed := strings.TrimRight(match, ".,;:)")
+		// the URL, and left on it a bare host:port wouldn't parse. Nor is the quote closing a shell word.
+		trimmed := strings.TrimRight(match, ".,;:)'")
 		return DisplayURL(trimmed) + match[len(trimmed):]
 	})
 }

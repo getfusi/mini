@@ -346,7 +346,7 @@ func TestConfigAddServer_removedWhileItsLoginStarts_leavesNoLogin(t *testing.T) 
 	metadata.release()
 	testutil.WaitForReceive(t, added, "add_server to return")
 	testutil.WaitForReceive(t, removeDone, "remove_server to return")
-	e.srv.WaitForLogins() // a login left open would wait here for its browser
+	e.srv.WaitForLogins()
 
 	e.assertSvcGone()
 }

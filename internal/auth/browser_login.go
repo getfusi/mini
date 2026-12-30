@@ -78,7 +78,7 @@ func BeginLogin(ctx context.Context, sc config.ServerConfig, p BeginLoginParams)
 }
 
 func callbackPortTaken(ac *config.AuthConfig, serverFile string) error {
-	return &CallbackPortTakenError{Port: callbackListenPort(ac), serverFile: serverFile}
+	return &CallbackPortTakenError{Port: ResolvedCallbackPort(ac), serverFile: serverFile}
 }
 
 // CallbackPortTakenError says another listener holds the port a sign-in returns on.
@@ -155,6 +155,9 @@ func (l *BrowserLogin) CallbackPort() int { return l.callbackPort }
 
 // CallbackReceived says whether the browser has come back, so the login is exchanging or has its code.
 func (l *BrowserLogin) CallbackReceived() bool { return l.callback != nil && l.callback.claimed.Load() }
+
+// MatchesConfig returns why the login, once finished, couldn't be used with sc, or nil when it could.
+func (l *BrowserLogin) MatchesConfig(sc config.ServerConfig) error { return l.login.MatchesConfig(sc) }
 
 // Wait releases the callback port before it returns, so the next flow can bind it.
 func (l *BrowserLogin) Wait(ctx context.Context) (*Login, error) {

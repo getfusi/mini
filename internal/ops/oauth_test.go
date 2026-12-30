@@ -63,6 +63,7 @@ func TestCatalogLoginURL(t *testing.T) {
 		{"a query", "https://mcp.notion.com/mcp?next=evil", ""},
 		{"an empty query", "https://mcp.notion.com/mcp?", ""},
 		{"a fragment", "https://mcp.notion.com/mcp#x", ""},
+		{"an empty fragment", "https://mcp.notion.com/mcp#", ""},
 		{"a user", "https://user@mcp.notion.com/mcp", ""},
 		{"the catalog's host as a user", "https://mcp.notion.com@evil.example/mcp", ""},
 		{"the catalog's host as a subdomain", "https://mcp.notion.com.evil.example/mcp", ""},

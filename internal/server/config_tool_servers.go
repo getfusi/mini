@@ -11,6 +11,7 @@ import (
 	"github.com/getfusi/mini/internal/auth"
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/ops"
+	"github.com/getfusi/mini/internal/shellquote"
 	"github.com/getfusi/mini/internal/transport"
 )
 
@@ -133,7 +134,16 @@ func explainFailedAdd(sc config.ServerConfig, err error) error {
 }
 
 func explainNoLogin(sc config.ServerConfig, problem, whoStartsLogins string) error {
-	if listed, ok := ops.CatalogLoginURLOnHost(sc.URL); ok && listed != sc.URL {
+	listed, onCatalogHost := ops.CatalogLoginURLOnHost(sc.URL)
+	if onCatalogHost && listed == sc.URL {
+		return fmt.Errorf(
+			"add_server: %s %s, so it wasn't added. It's in mini's catalog, but mini couldn't tell how to log in to it. "+
+				"Try again later",
+			sc.Name,
+			problem,
+		)
+	}
+	if onCatalogHost {
 		return fmt.Errorf(
 			"add_server: %s %s, so it wasn't added. mini can start its login only at the URL its catalog has for "+
 				"this host. If that's the server the user wants, call add_server again with %s",
@@ -147,13 +157,10 @@ func explainNoLogin(sc config.ServerConfig, problem, whoStartsLogins string) err
 
 func addCommand(sc config.ServerConfig) string {
 	command := "mini add " + sc.Name + " --url "
-	shown := transport.DisplayURL(sc.URL)
-	// A shell would run or expand part of a URL with one of these.
-	hasShellSyntax := strings.ContainsAny(shown, "$&;|<>()*!'\"` \\")
-	if shown != sc.URL || hasShellSyntax {
-		return command + "'URL', with the user's whole URL in the quotes, including the part mini left out here"
+	if shown := transport.DisplayURL(sc.URL); shown == sc.URL {
+		return command + shellquote.Word(shown)
 	}
-	return command + shown // last, because redaction takes any text touching a URL as part of it
+	return command + "URL. Replace URL with the user's whole URL, quoted for the shell; mini left part of it out here."
 }
 
 func (s *Server) refuseConfiguredName(name string) error {
@@ -175,10 +182,6 @@ func (s *Server) connectSaved(ctx context.Context, name string) error {
 	err = s.openAndReplace(ctx, s.newUpstreamServer(saved))
 	if !canKeepForLogin(saved, err) {
 		return err
-	}
-	// Loaded again, because the refused connect recorded that the server uses OAuth.
-	if saved, err = config.LoadServer(s.configDir, name); err != nil {
-		return fmt.Errorf("add_server: %w", err)
 	}
 	return s.replaceNeedingLogin(s.newUpstreamServer(saved))
 }

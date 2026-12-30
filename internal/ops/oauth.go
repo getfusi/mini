@@ -98,13 +98,12 @@ func CatalogLoginURLOnHost(rawURL string) (string, bool) {
 	})
 }
 
-// findCatalogLogin reads the catalog built into this binary, because the published one is unsigned.
 func findCatalogLogin(rawURL string, matches func(listed, added *url.URL) bool) (string, bool) {
 	added, ok := plainAddress(rawURL)
 	if !ok {
 		return "", false
 	}
-	known, err := catalog.Load()
+	known, err := catalog.Load() // not the published catalog, which is unsigned
 	if err != nil {
 		return "", false
 	}
@@ -119,10 +118,10 @@ func findCatalogLogin(rawURL string, matches func(listed, added *url.URL) bool) 
 
 func plainAddress(rawURL string) (*url.URL, bool) {
 	u, err := url.Parse(rawURL)
-	if err != nil || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+	if err != nil || u.User != nil || u.RawQuery != "" || u.ForceQuery || strings.Contains(rawURL, "#") {
 		return nil, false
 	}
-	// Lowercasing turns some other letters into ASCII ones, but mini would connect to the host with those letters.
+	// Some non-ASCII letters lowercase to ASCII ones, but they name another host.
 	if strings.ContainsFunc(u.Host, func(r rune) bool { return r > unicode.MaxASCII }) {
 		return nil, false
 	}
