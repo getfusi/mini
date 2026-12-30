@@ -49,6 +49,8 @@ Headers, env and auth are the only server fields where `${VAR}` expands, so leav
 
 **Comparing hosts**: a server's address may use non-ASCII letters. mini compares hosts by the ASCII (`xn--`) name it connects to, so an address that only looks like a vendor's never gets that vendor's login settings.
 
+**Comparing hosts**: a server's address may use non-ASCII letters. mini compares hosts by the ASCII (`xn--`) name it connects to, so an address that only looks like a vendor's never gets that vendor's login settings.
+
 **`remove_server` deletes config**: like `mini rm`, it deletes `servers/<name>.yaml` for any server, including ones the user added. This is deliberate: the config tool does what the CLI does unless an action could gain an agent something, and removing a server can only lose things. The cost is that an agent can permanently delete config the user wrote, or remove a server and add another under its name. Block the `config` tool in the MCP client to keep agents from changing servers.
 
 **SSRF blocking** (`internal/transport/ssrf.go: ValidateURL`):
