@@ -197,11 +197,7 @@ func (c *StdioConnection) Close() error {
 	if c.listenCancel != nil {
 		c.listenCancel()
 	}
-	waitErr := c.shutdownProcess()
-	if c.listenDone != nil {
-		<-c.listenDone
-	}
-	return waitErr
+	return c.shutdownProcess()
 }
 
 func (c *StdioConnection) shutdownProcess() error {
@@ -258,7 +254,7 @@ func (c *StdioConnection) killAfter(limit time.Duration, exited <-chan error) er
 func (c *StdioConnection) awaitExit() error {
 	err := c.cmd.Wait()
 	c.drainOutput()
-	// Closing the pipes unblocks reads, but a reader stuck writing to mini's log can still outlive Close.
+	// Closing the pipes unblocks reads, but a reader stuck writing to mini's log outlives Close.
 	c.stdout.Close()      //nolint:errcheck // it was only read
 	c.stderr.pipe.Close() //nolint:errcheck // it was only read
 	return err

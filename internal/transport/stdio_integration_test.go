@@ -366,6 +366,22 @@ func checkCloseWithBlockedLog(t *testing.T, script string) {
 	}
 }
 
+func TestIntegrationStdioClose_returnsWhenTheToolChangeListenerIsBlockedLogging(t *testing.T) {
+	t.Parallel()
+	logs := &gatedLog{writing: make(chan struct{}, 1), release: make(chan struct{})}
+	refusesToListen := `read -r _; echo '{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"no"}}'`
+	conn := startShell(t, shellParams{script: refusesToListen, logs: logs})
+	conn.setModern(ModernVersions[0])
+	conn.startSubscriptionListener(t.Context())
+	t.Cleanup(func() {
+		close(logs.release)
+		testutil.WaitForReceive(t, conn.listenDone, "the listener to finish")
+	})
+	testutil.WaitForReceive(t, logs.writing, "the refused subscription to block in the logger")
+	closed := testutil.RunInBackground(conn.Close)
+	testutil.WaitForReceive(t, closed, "Close to return with the log write still blocked")
+}
+
 func TestIntegrationStdioClose_logsWhatTheServerWroteAsItExited(t *testing.T) {
 	t.Parallel()
 	fake := clock.NewFake()

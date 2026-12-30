@@ -138,7 +138,7 @@ func (u *upstreamServer) closeConn() {
 	u.mu.RLock()
 	conn := u.conn
 	u.mu.RUnlock()
-	// Keep u.mu free for notification callbacks that may run during Close.
+	// Outside u.mu: HTTP Close waits for notification callbacks that take u.mu.
 	if conn != nil {
 		conn.Close() //nolint:errcheck // Stopping has no caller to receive connection cleanup errors.
 	}
