@@ -276,7 +276,7 @@ func (status needsLoginStatus) reason(name string) string {
 	switch {
 	case status.stage == loginInBrowser && status.agentAdded:
 		return fmt.Sprintf("server %q is waiting for the user to finish its login in the browser. "+
-			"If they need the link again, %s, which returns the same one.", name, callLogin)
+			"If they need the link again, %s.", name, callLogin)
 	case status.stage == loginInBrowser:
 		return fmt.Sprintf("server %q is waiting for the user to finish its login in the browser. "+
 			"Only if they closed it, %s.", name, callLogin)

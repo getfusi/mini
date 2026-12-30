@@ -173,7 +173,7 @@ func (e *catalogLoginEnv) requireWaitingForLogin(agentAdded bool) {
 	e.t.Helper()
 	reason := "Only if they closed it"
 	if agentAdded {
-		reason = "which returns the same one"
+		reason = "If they need the link again"
 	}
 	if status, _ := e.call(map[string]any{"action": "status"}); !strings.Contains(status, reason) {
 		e.t.Errorf("status = %s, want svc waiting for its login, saying %q", status, reason)

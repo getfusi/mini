@@ -121,8 +121,14 @@ func TestBeginLogin_aLoginPageMiniCantName_isRefusedOnlyForAnAgentAddedServer(t 
 			if login != nil {
 				login.Close()
 			}
-			if refused := err != nil && strings.Contains(err.Error(), "can't name for certain"); refused != agentAdded {
-				t.Errorf("BeginLogin = %v, want it refused for its address: %v", err, agentAdded)
+			if !agentAdded {
+				if err != nil {
+					t.Errorf("BeginLogin = %v, want a login", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), "can't name for certain") {
+				t.Errorf("BeginLogin = %v, want it refused for its address", err)
 			}
 		})
 	}
