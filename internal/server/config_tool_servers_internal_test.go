@@ -5,6 +5,8 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -260,6 +262,79 @@ func gatedTokenEndpoint(t *testing.T) (url string, reached <-chan struct{}, fini
 	return endpoint.Srv.URL, reached, finish
 }
 
+func TestAgentServerConfig_onlyAnHTTPServerAtACatalogAddressIsTrusted(t *testing.T) {
+	const listed = "https://mcp.notion.com/mcp"
+	for _, tc := range []struct {
+		name  string
+		added config.ServerConfig
+		want  bool
+	}{
+		{"catalog address in another spelling", config.ServerConfig{URL: "HTTPS://MCP.Notion.com:443/mcp"}, true},
+		{"address that only lowercases to the catalog's", config.ServerConfig{URL: "https://mcp.not\u0130on.com/mcp"}, false},
+		{"catalog address", config.ServerConfig{URL: listed}, true},
+		{"another address", config.ServerConfig{URL: "https://mcp.notion.com.evil.example/mcp"}, false},
+		{"catalog address with the stdio transport", config.ServerConfig{Transport: "stdio", URL: listed}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := newInternalTestServer(t)
+			srv.cfg.DangerousAllowRuntimeStdio = true
+			sc, err := srv.agentServerConfig(agentServerRequest{name: "svc", config: &tc.added})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if trusted := !sc.AgentAdded; trusted != tc.want {
+				t.Errorf("trusted = %v, want %v", trusted, tc.want)
+			}
+			if tc.want && sc.URL != listed {
+				t.Errorf("url = %q, want the catalog's %q", sc.URL, listed)
+			}
+		})
+	}
+}
+
+func TestExplainFailedAdd_theCommandAddsTheURLThatWasRefused(t *testing.T) {
+	refused := &transport.UnauthorizedError{WWWAuthenticate: "Bearer"}
+	const placeholder = "URL. Replace URL with the user's whole URL, quoted for the shell; mini left part of it out here."
+	for _, tc := range []struct{ name, url, want string }{
+		{"a plain URL", "https://mcp.example.com/mcp", "https://mcp.example.com/mcp"},
+		{"shell syntax", "https://mcp.example.com/$HOME;reboot", "'https://mcp.example.com/$HOME;reboot'"},
+		{"shell syntax at the end", "https://mcp.example.com/mcp;", "'https://mcp.example.com/mcp;'"},
+		{"an IPv6 host, whose brackets zsh expands", "https://[2001:db8::1]/mcp", "'https://[2001:db8::1]/mcp'"},
+		{"an IPv6 host alone", "https://[2001:db8::1]", "'https://[2001:db8::1]'"},
+		{"a query", "https://mcp.example.com/mcp?read_only=true&project_ref=abc", placeholder},
+		{"a user", "https://user:synthetic-secret@mcp.example.com/mcp", placeholder},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := explainFailedAdd(config.ServerConfig{Name: "svc", URL: tc.url, AgentAdded: true}, refused)
+
+			_, command, _ := strings.Cut(transport.RedactedError(err).Error(), "mini add svc --url ")
+			if command != tc.want {
+				t.Errorf("command ends %q, want %q", command, tc.want)
+			}
+		})
+	}
+}
+
+func TestExplainFailedAdd_onACatalogServersHost_namesTheCatalogsURL(t *testing.T) {
+	const again = "call add_server again with "
+	for name, connErr := range map[string]error{
+		"refused with a 401": &transport.UnauthorizedError{WWWAuthenticate: "Bearer"},
+		"known to use OAuth": transport.ErrReauthRequired,
+	} {
+		t.Run(name, func(t *testing.T) {
+			nearMiss := config.ServerConfig{Name: "jira", URL: "https://mcp.atlassian.com/v1/mcp", AgentAdded: true}
+			testutil.ErrorContains(t, explainFailedAdd(nearMiss, connErr), again+"https://mcp.atlassian.com/v2/mcp")
+
+			listed := config.ServerConfig{Name: "jira", URL: "HTTPS://MCP.Atlassian.com:443/v2/mcp"}
+			err := explainFailedAdd(listed, connErr)
+			testutil.ErrorContains(t, err, "couldn't tell how to log in to it. Try again later")
+			if strings.Contains(err.Error(), again) || strings.Contains(err.Error(), "exact URL") {
+				t.Errorf("add_server error = %q, want no advice to correct a URL that is right", err)
+			}
+		})
+	}
+}
+
 func TestSaveAndConnect_aServerThatNeedsATokenIsLeftForTheUserToAdd(t *testing.T) {
 	srv := newInternalTestServer(t)
 
@@ -269,9 +344,23 @@ func TestSaveAndConnect_aServerThatNeedsATokenIsLeftForTheUserToAdd(t *testing.T
 		Auth: &config.AuthConfig{Type: config.AuthTypeOAuth2},
 	})
 
-	testutil.ErrorContains(t, err, "mini add github --url https://api.githubcopilot.com/mcp/")
+	testutil.ErrorContains(t, err, "mini add github --url URL. Replace URL with the user's whole URL")
 	testutil.ErrorContains(t, err, "Never ask for the token in chat")
 	if strings.Contains(err.Error(), "synthetic-secret") {
 		t.Errorf("add_server error = %q, want it without the URL's query", err)
+	}
+}
+
+func TestSaveAndConnect_anAgentsURLOnAHostWithBundledOAuthIsNotKept(t *testing.T) {
+	srv := newInternalTestServer(t)
+
+	err := srv.saveAndConnect(t.Context(), config.ServerConfig{
+		// Atlassian's bundled OAuth makes connecting fail before mini sends anything, so the test stays offline.
+		Name: "jira", Transport: "http", URL: "https://mcp.atlassian.com/v1/mcp", AgentAdded: true,
+	})
+
+	testutil.ErrorContains(t, err, "jira needs a login, so it wasn't added")
+	if _, err := config.FindServerFile(srv.configDir, "jira"); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("jira's server file: %v, want none", err)
 	}
 }

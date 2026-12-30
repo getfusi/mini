@@ -25,7 +25,7 @@ func (s *Server) serverNotReadyError(server string) (*response.Envelope, bool) {
 	if u == nil {
 		return nil, false
 	}
-	state := u.startupState(s.clock.Now())
+	state := s.startupStateWithLogin(u, s.clock.Now())
 	if state.phase() == phaseConnected {
 		return nil, false
 	}
@@ -65,8 +65,11 @@ func (st startupState) retryable() bool {
 }
 
 func (st startupState) action() string {
-	switch st.status.(type) {
+	switch status := st.status.(type) {
 	case needsLoginStatus:
+		if status.stage != loginNone || status.portHolderStage != loginNone {
+			return ""
+		}
 		return "login"
 	case connectedStatus, connectingStatus, delayedStatus, needsTokenStatus, needsEnvStatus, notTrustedStatus:
 		return ""

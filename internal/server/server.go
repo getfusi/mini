@@ -41,6 +41,7 @@ type Server struct {
 	loggedProblems loggedProblems
 	reloadLoop     backgroundLoop
 	configPage     *configui.Manager
+	catalogLogin   func(url string) (listed string, ok bool)
 }
 
 func (s *Server) ToolCount(serverName string) int {
