@@ -76,7 +76,7 @@ func (s *Server) beginAuthFlowLocked(ctx context.Context, p authFlowParams) (*au
 
 func (s *Server) stillWanted(open *authFlowState, sc config.ServerConfig) bool {
 	saved := auth.BeginLoginParams{ConfigDir: s.configDir, ServerName: sc.Name, Clock: s.clock}
-	return open.login.AnswersSavedChallenge(sc, saved) || s.logins.stageOf(open) == loginFinishing
+	return open.login.AsksForSavedChallengeScopes(sc, saved) || s.logins.stageOf(open) == loginFinishing
 }
 
 func (s *Server) loadLoginServer(ctx context.Context, p authFlowParams) (config.ServerConfig, error) {
@@ -156,7 +156,6 @@ func (s *Server) startPKCEFlow(
 	login, err := auth.BeginLogin(ctx, sc, params)
 	var taken *auth.CallbackPortTakenError
 	if errors.As(err, &taken) && !p.KeepOtherLogins && s.logins.cancelOnPort(taken.Port, loginReplacedBy(serverName)) {
-		// An explicit login takes the port from one still waiting in the browser.
 		login, err = auth.BeginLogin(ctx, sc, params)
 	}
 	if err != nil {

@@ -274,7 +274,7 @@ func (s *Server) agentServerConfig(req agentServerRequest) (config.ServerConfig,
 		return config.ServerConfig{}, err
 	}
 	// A catalog address is mini's choice, not the agent's, so its own metadata may say where the login goes.
-	if listed, ok := s.catalogLogin(sc.URL); ok && sc.IsHTTPTransport() && sc.Command == "" {
+	if listed, ok := s.catalogLogin(sc.URL); ok && sc.IsHTTPTransport() {
 		sc.URL, sc.AgentAdded = listed, false
 	}
 	return sc, nil
@@ -289,7 +289,7 @@ func agentServerName(server, configName string) (string, error) {
 }
 
 func (s *Server) resolveAgentTransport(sc *config.ServerConfig) error {
-	if err := sc.InferTransport(); err != nil {
+	if err := cmp.Or(sc.RefuseURLAndCommand(), sc.InferTransport()); err != nil {
 		return fmt.Errorf("config %w", err)
 	}
 	if !sc.IsHTTPTransport() {

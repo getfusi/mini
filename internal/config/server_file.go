@@ -94,13 +94,20 @@ var errURLAndCommand = errors.New("has both a url and a command: keep only the o
 
 // InferTransport makes a url-only server HTTP, as mini add --url saves it, and refuses a url plus a command.
 func (sc *ServerConfig) InferTransport() error {
-	switch {
-	case sc.Transport != "" || sc.URL == "":
+	if sc.Transport != "" || sc.URL == "" {
 		return nil
-	case sc.Command != "":
-		return errURLAndCommand
+	}
+	if err := sc.RefuseURLAndCommand(); err != nil {
+		return err
 	}
 	sc.Transport = TransportHTTP
+	return nil
+}
+
+func (sc *ServerConfig) RefuseURLAndCommand() error {
+	if sc.URL != "" && sc.Command != "" {
+		return errURLAndCommand
+	}
 	return nil
 }
 
