@@ -148,7 +148,7 @@ func SignInSite(authURL string) string {
 	if err != nil {
 		return ""
 	}
-	return u.Host
+	return dialedURLHost(u)
 }
 
 func (l *BrowserLogin) CallbackPort() int { return l.callbackPort }

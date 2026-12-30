@@ -12,8 +12,8 @@ import (
 	"golang.org/x/net/idna"
 )
 
-// DialedHost is the lowercase ASCII host net/http connects to for u, or "" when u's host has no ASCII form. Compare
-// hosts with it, because strings.ToLower turns U+0130 into a plain i while net/http dials another domain.
+// DialedHost returns the lowercase ASCII host, or "" if conversion fails.
+// strings.ToLower would turn U+0130 into i, a different domain from the one net/http dials.
 func DialedHost(u *url.URL) string {
 	host := u.Hostname()
 	if IsASCII(host) {

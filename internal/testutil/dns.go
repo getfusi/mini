@@ -11,8 +11,7 @@ import (
 	"golang.org/x/net/dns/dnsmessage"
 )
 
-// LocalDNS answers every lookup this process makes with 127.0.0.1, so a test can use any host name without
-// reaching a real one.
+// LocalDNS answers A queries with 127.0.0.1.
 type LocalDNS struct {
 	mu    sync.Mutex
 	asked []string

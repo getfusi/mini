@@ -185,7 +185,7 @@ func TestServerReload_permissionsMiniWouldIgnore_keepTheToolDisabled(t *testing.
 
 func TestServerReload_aNonASCIIHost_connectsWithNoVendorLogin(t *testing.T) {
 	for _, tc := range nonASCIIHosts {
-		t.Run(tc.lookup, func(t *testing.T) {
+		t.Run(tc.wantLookup, func(t *testing.T) {
 			dns := testutil.UseLocalDNS(t)
 			e := newServerReloadEnv(t)
 			e.startPoller()
@@ -198,8 +198,8 @@ func TestServerReload_aNonASCIIHost_connectsWithNoVendorLogin(t *testing.T) {
 			if auth := loadServerConfig(t, e.dir, "svc").Auth; auth != nil {
 				t.Errorf("auth = %+v, want none", auth)
 			}
-			if asked := dns.Asked(); !slices.Equal(asked, []string{tc.lookup}) {
-				t.Errorf("looked up %v, want only %s", asked, tc.lookup)
+			if asked := dns.Asked(); !slices.Equal(asked, []string{tc.wantLookup}) {
+				t.Errorf("looked up %v, want only %s", asked, tc.wantLookup)
 			}
 		})
 	}

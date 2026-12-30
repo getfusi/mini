@@ -246,10 +246,9 @@ func assertSvcServes(t *testing.T, srv *server.Server, want ...string) {
 	}
 }
 
-// lookup is the name mini must ask DNS for.
-var nonASCIIHosts = []struct{ host, lookup string }{
-	{host: "b\u00fccher.example", lookup: "xn--bcher-kva.example"},
-	{host: "mcp.l\u0130near.app", lookup: "mcp.xn--linear-qyd.app"},
+var nonASCIIHosts = []struct{ host, wantLookup string }{
+	{host: "b\u00fccher.example", wantLookup: "xn--bcher-kva.example"},
+	{host: "mcp.l\u0130near.app", wantLookup: "mcp.xn--linear-qyd.app"},
 }
 
 func atHost(loopbackURL, host string) string {

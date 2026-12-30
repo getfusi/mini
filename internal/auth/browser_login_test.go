@@ -19,6 +19,19 @@ import (
 	"github.com/getfusi/mini/internal/testutil"
 )
 
+func TestSignInSite(t *testing.T) {
+	for _, tc := range []struct{ url, want string }{
+		{"https://lİnear.example:8443/authorize", "xn--linear-qyd.example:8443"},
+		{"https://bücher.example/authorize", "xn--bcher-kva.example"},
+		{"https://VENDOR.example:8443/authorize", "VENDOR.example:8443"},
+		{"http://[2001:DB8::1]:8080/authorize", "[2001:DB8::1]:8080"},
+	} {
+		if got := auth.SignInSite(tc.url); got != tc.want {
+			t.Errorf("SignInSite(%q) = %q, want %q", tc.url, got, tc.want)
+		}
+	}
+}
+
 func TestBrowserLogin_endToEnd(t *testing.T) {
 	mock := authtest.NewTokenServer(t)
 	token := pkceToken(t, mock.AuthConfig())
