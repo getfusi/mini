@@ -117,7 +117,7 @@ func TestValidateServerFile_mistakesInHowItIsWrittenSayHowToFixThem(t *testing.T
 func TestValidateServerFile_onlyAnASCIIHostIsAccepted(t *testing.T) {
 	const path = "/cfg/servers/svc.yaml"
 	refusal := func(char string) string {
-		return path + ": url: the host contains " + char + `, which is outside a-z, 0-9, "-" and "."; ` +
+		return path + ": url: the host has a non-ASCII character, " + char + "; " +
 			"check the spelling, or write the host in its xn-- form"
 	}
 	cases := map[string]struct{ url, want string }{

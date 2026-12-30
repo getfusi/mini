@@ -192,7 +192,7 @@ func TestSessionSync_aNonASCIIHostFailsAloneAndIsNeverProbed(t *testing.T) {
 	s.WaitChecks()
 
 	if len(result.Failed) != 1 || result.Failed[0].Name != "lookalike" ||
-		!strings.Contains(result.Failed[0].Err.Error(), "the host contains U+0130") {
+		!strings.Contains(result.Failed[0].Err.Error(), "non-ASCII character, U+0130") {
 		t.Errorf("failed = %+v, want only lookalike, refused for its host", result.Failed)
 	}
 	if configtest.ServerSaved(t, dir, "lookalike") || !configtest.ServerSaved(t, dir, "good") {

@@ -369,9 +369,9 @@ func TestIntegrationRedaction_refusedHost_showsNoCredentials(t *testing.T) {
 	srv := mcptest.NewHTTP(t, mcptest.Upstream{Tools: []mcptest.Tool{{Name: "get_item"}}})
 	out := redactionDaemon(t, config.ServerConfig{URL: srv.URL + "/mcp"})
 	badURL := credentialedURL("http://l\u0130near.invalid", "/mcp")
-	const refusal = "the host contains U+0130"
+	const refusal = "non-ASCII character, U+0130"
 
-	_, added, _ := runCLI(t, out.cfg, "add", "lookalike", "--url", badURL)
+	addedOut, added, _ := runCLI(t, out.cfg, "add", "lookalike", "--url", badURL)
 	addedByAgent := string(connect(t, out.cfg).mustCall("tools/call", map[string]any{
 		"name": "config", "arguments": map[string]any{
 			"action": "add_server", "server": "lookalike", "config": map[string]any{"url": badURL},
@@ -381,7 +381,8 @@ func TestIntegrationRedaction_refusedHost_showsNoCredentials(t *testing.T) {
 	waitFor(t, "the daemon to log the refused file", func() bool {
 		return strings.Contains(out.daemonOut.String(), refusal)
 	})
-	_, listed, _ := runCLI(t, out.cfg, "ls", "saved")
+	listedOut, listed, _ := runCLI(t, out.cfg, "ls", "saved")
+	out.add("stdout of mini add and mini ls", addedOut+listedOut)
 	out.cli("status")
 
 	for where, text := range map[string]string{

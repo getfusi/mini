@@ -280,7 +280,7 @@ func TestConfigAddServer_aNonASCIIHost_isRefusedAndNotSaved(t *testing.T) {
 
 	text, failed := e.addServer(map[string]any{"name": "lookalike", "url": "https://l\u0130near.invalid/mcp"})
 
-	if !failed || !strings.Contains(text, "the host contains U+0130") {
+	if !failed || !strings.Contains(text, "non-ASCII character, U+0130") {
 		t.Errorf("add_server = %q, want it to refuse the host and name U+0130", text)
 	}
 	e.assertNotSaved("lookalike")

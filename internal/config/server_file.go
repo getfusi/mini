@@ -82,18 +82,16 @@ func (sc *ServerConfig) check(path string) error {
 	return sc.checkNetworkCap(path, network)
 }
 
-// checkURLHost keeps lookalike hosts out: mini compares hosts in lower case, which turns U+0130 into a plain i,
-// while net/http dials that host as a different domain.
 func (sc *ServerConfig) checkURLHost() error {
 	u, err := url.Parse(sc.URL)
 	if err != nil {
 		return nil //nolint:nilerr // Connecting parses the URL the same way, so it fails before any request.
 	}
 	for _, char := range u.Hostname() {
+		// Matching a host to a vendor lowercases it, which turns U+0130 into a plain i, but net/http dials another domain.
 		if char > unicode.MaxASCII {
 			return fmt.Errorf(
-				`url: the host contains %U, which is outside a-z, 0-9, "-" and "."; `+
-					"check the spelling, or write the host in its xn-- form",
+				"url: the host has a non-ASCII character, %U; check the spelling, or write the host in its xn-- form",
 				char,
 			)
 		}
