@@ -1,7 +1,6 @@
 package auth
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -10,6 +9,8 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -160,13 +161,17 @@ func (l *BrowserLogin) CallbackReceived() bool { return l.callback != nil && l.c
 // MatchesConfig returns why the login, once finished, couldn't be used with sc, or nil when it could.
 func (l *BrowserLogin) MatchesConfig(sc config.ServerConfig) error { return l.login.MatchesConfig(sc) }
 
-func (l *BrowserLogin) AnswersSavedChallenge(sc config.ServerConfig, p BeginLoginParams) bool {
+func (l *BrowserLogin) AsksForSavedChallengeScopes(sc config.ServerConfig, p BeginLoginParams) bool {
 	saved := loadOrClearExpiredChallenge(p, sc.URL)
 	if saved == nil {
 		return true
 	}
-	started := cmp.Or(l.login.consumedChallenge, l.flow.probedChallenge, &Challenge{})
-	return started.asksSameAs(*saved)
+	for scope := range strings.FieldsSeq(parseWWWAuthParam(saved.WWWAuthenticate, "scope")) {
+		if !slices.Contains(l.login.Scopes, scope) {
+			return false
+		}
+	}
+	return true
 }
 
 // Wait releases the callback port before it returns, so the next flow can bind it.

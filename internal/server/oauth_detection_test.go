@@ -155,17 +155,22 @@ func TestAddUpstream_customAuthHeaderIsNotMisclassifiedAsOAuth(t *testing.T) {
 	}
 }
 
-func TestLoginAction_repeatedAfterAToolNeedsScopes_isNewOnlyForOtherScopes(t *testing.T) {
+func TestLoginAction_repeatedAfterAToolNeedsScopes_isNewOnlyForAScopeTheOpenLoginLacks(t *testing.T) {
 	for _, tc := range []struct {
-		name, before, after string
-		wantNewLogin        bool
+		name, configured, before, after string
+		wantNewLogin                    bool
+		wantScopes                      string
 	}{
-		{name: "other scopes", before: "read", after: "write", wantNewLogin: true},
-		{name: "the same scopes in another order", before: "read write", after: "write read"},
-		{name: "the scopes the server named when the login started", after: "connect"},
+		{name: "a scope it lacks", before: "read", after: "write", wantNewLogin: true, wantScopes: "write"},
+		{name: "one of its scopes", before: "read write", after: "write", wantScopes: "read write"},
+		{name: "the scope the server named when the login started", after: "connect", wantScopes: "connect"},
+		{
+			name: "a scope it has besides the configured ones", configured: "base",
+			before: "write", after: "write", wantScopes: "base write",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			e := newScopedToolEnv(t)
+			e := newScopedToolEnv(t, strings.Fields(tc.configured)...)
 			if tc.before != "" {
 				e.callToolNeeding(tc.before)
 			}
@@ -177,8 +182,8 @@ func TestLoginAction_repeatedAfterAToolNeedsScopes_isNewOnlyForOtherScopes(t *te
 			if (second != first) != tc.wantNewLogin {
 				t.Errorf("login = %q after %q, want a new one: %v", second, first, tc.wantNewLogin)
 			}
-			if got := requestedScopes(t, second); !slices.Equal(got, sortedFields(tc.after)) {
-				t.Errorf("login asks for scopes %q, want %q", got, tc.after)
+			if got := requestedScopes(t, second); !slices.Equal(got, sortedFields(tc.wantScopes)) {
+				t.Errorf("login asks for scopes %q, want %q", got, tc.wantScopes)
 			}
 		})
 	}
@@ -220,19 +225,21 @@ func requestedScopes(t *testing.T, authURL string) []string {
 
 func sortedFields(s string) []string { return slices.Sorted(strings.FieldsSeq(s)) }
 
-// scopedToolEnv's svc is connected, and names the scope "connect" to a request without a token.
 type scopedToolEnv struct {
 	*oauthEnv
 	missingScopes atomic.Value
 }
 
-func newScopedToolEnv(t *testing.T) *scopedToolEnv {
+func newScopedToolEnv(t *testing.T, configured ...string) *scopedToolEnv {
 	t.Helper()
 	e := &scopedToolEnv{}
 	e.missingScopes.Store("")
 	e.oauthEnv = newOAuthEnv(t, func(string) *mcptest.Server {
 		return mcptest.NewHTTP(t, mcptest.Upstream{Tools: pingTools, Intercept: e.challenge})
 	})
+	sc := e.serverConfig()
+	sc.Auth.Scopes = configured
+	configtest.WriteServer(t, e.dir, sc)
 	e.saveToken("saved")
 	if err := e.srv.AddUpstream(t.Context(), e.serverConfig()); err != nil {
 		t.Fatal(err)

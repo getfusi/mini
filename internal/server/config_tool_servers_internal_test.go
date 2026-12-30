@@ -271,8 +271,7 @@ func TestAgentServerConfig_onlyAnHTTPServerAtACatalogAddressIsTrusted(t *testing
 		{"address that only lowercases to the catalog's", config.ServerConfig{URL: "https://mcp.not\u0130on.com/mcp"}, false},
 		{"catalog address", config.ServerConfig{URL: listed}, true},
 		{"another address", config.ServerConfig{URL: "https://mcp.notion.com.evil.example/mcp"}, false},
-		{"catalog address on a command server", config.ServerConfig{Transport: "stdio", URL: listed, Command: "sh"}, false},
-		{"catalog address with a command", config.ServerConfig{Transport: "http", URL: listed, Command: "sh"}, false},
+		{"catalog address with the stdio transport", config.ServerConfig{Transport: "stdio", URL: listed}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := newInternalTestServer(t)

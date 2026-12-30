@@ -89,7 +89,6 @@ func (f *oauthHTTPFlow) discoverASURL(ctx context.Context, serverURL string, sav
 	challenge := saved
 	if f.needsFreshChallenge(challenge) {
 		challenge = f.probeAuthorizationChallenge(ctx, serverURL)
-		f.probedChallenge = challenge
 	}
 	ref, err := f.discoverFromChallenge(ctx, serverURL, challenge)
 	if saved != nil {

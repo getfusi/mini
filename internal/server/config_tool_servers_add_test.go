@@ -447,13 +447,19 @@ func TestConfigureAddServer_viaHTTP(t *testing.T) {
 	}
 }
 
-func TestConfigAddServer_aURLAndACommandWithoutTransport_isRefusedForHavingBoth(t *testing.T) {
-	e := newConfigToolEnv(t)
-	text, failed := e.addServer(map[string]any{"name": "both", "url": "https://example.com/mcp", "command": "npx"})
-	if !failed || !strings.Contains(text, "has both a url and a command: keep only the one that reaches the server") {
-		t.Fatalf("add_server = %s (failed %v), want it refused for sending both", text, failed)
+func TestConfigAddServer_aURLAndACommand_isRefusedForHavingBoth(t *testing.T) {
+	for _, transport := range []string{"", "http", "stdio"} {
+		t.Run("transport "+transport, func(t *testing.T) {
+			e := newConfigToolEnv(t)
+			text, failed := e.addServer(map[string]any{
+				"name": "both", "transport": transport, "url": "https://127.0.0.1:1/mcp", "command": "npx",
+			})
+			if !failed || !strings.Contains(text, "has both a url and a command: keep only the one") {
+				t.Fatalf("add_server = %s (failed %v), want it refused for sending both", text, failed)
+			}
+			e.assertNotSaved("both")
+		})
 	}
-	e.assertNotSaved("both")
 }
 
 func newServerAllowPrivate(t *testing.T) *server.Server {

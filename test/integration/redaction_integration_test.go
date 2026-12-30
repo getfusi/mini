@@ -246,6 +246,21 @@ func TestIntegrationRedaction_addServerTurnedAway_showsNoCredentials(t *testing.
 	out.assertNoCredentials()
 }
 
+func TestIntegrationRedaction_addServerAlreadySaved_showsNoCredentials(t *testing.T) {
+	t.Parallel()
+	cfg, _ := oauthRedactionConfig(t, "")
+	out := &minisOutputs{t: t, cfg: cfg, daemonOut: startDebugDaemon(t, cfg)}
+	agent := connect(t, cfg)
+
+	waitFor(t, "add_server to say svc is already saved, with its URL", func() bool {
+		_, refusal := addServerViaRPC(t, addServerParams{Client: agent, Name: "svc", URL: "https://8.8.8.8/mcp"})
+		out.add("add_server", refusal)
+		return strings.Contains(refusal, "svc is already saved, with the URL http://127.0.0.1")
+	})
+
+	out.assertNoCredentials()
+}
+
 func TestIntegrationRedaction_tokenRefreshFailure_showsNoCredentials(t *testing.T) {
 	t.Parallel()
 	var refreshed atomic.Bool
