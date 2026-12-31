@@ -45,13 +45,13 @@ func NewManager(backend Backend, c clock.Clock) *Manager {
 }
 
 // Open returns a one-time link to server's page, or "" once closed or when no port can be bound.
-func (m *Manager) Open(server string) string {
-	return m.open(server, openedByUser)
+func (m *Manager) Open(server, folder string) string {
+	return m.open(server, folder, openedByUser)
 }
 
 // OpenAfterLogin returns the link a finished sign-in sends the browser to, which greets the user.
 func (m *Manager) OpenAfterLogin(server string) string {
-	return m.open(server, openedAfterLogin)
+	return m.open(server, "", openedAfterLogin)
 }
 
 type linkOpener int
@@ -61,7 +61,7 @@ const (
 	openedAfterLogin
 )
 
-func (m *Manager) open(server string, opener linkOpener) string {
+func (m *Manager) open(server, folder string, opener linkOpener) string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.closed {
@@ -76,7 +76,7 @@ func (m *Manager) open(server string, opener linkOpener) string {
 		m.listener = l
 	}
 	token := newSecret()
-	m.entries[secretKey(token)] = entry{server: server, expires: m.clock.Now().Add(LinkLifetime)}
+	m.entries[secretKey(token)] = entry{server: server, folder: folder, expires: m.clock.Now().Add(LinkLifetime)}
 	return "http://" + m.listener.host + "/#" + linkFragment(token, server, opener)
 }
 
@@ -155,7 +155,7 @@ func (m *Manager) redeem(token string) (bearer string, s session, ok bool) {
 	if !ok || !now.Before(e.expires) {
 		return "", session{}, false
 	}
-	bearer, s = newSecret(), session{server: e.server, created: now, lastActive: now}
+	bearer, s = newSecret(), session{server: e.server, folder: e.folder, created: now, lastActive: now}
 	m.sessions[secretKey(bearer)] = &s
 	return bearer, s, true
 }

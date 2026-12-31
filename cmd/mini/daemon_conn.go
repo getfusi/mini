@@ -64,14 +64,19 @@ func folderForDaemon(ctx context.Context, p daemonConnectParams) (string, error)
 			return "", err
 		}
 	}
-	folder, err := os.Getwd()
-	if err != nil && !sc.IsHTTPTransport() {
+	folder := daemonCallerFolder()
+	if folder == "" && !sc.IsHTTPTransport() {
 		return "", errConnectDirectly
 	}
 	if !daemon.SocketHealthy(daemon.SocketPath(p.ConfigDir)) {
 		return "", cmp.Or(ctx.Err(), errConnectDirectly)
 	}
 	return folder, nil
+}
+
+func daemonCallerFolder() string {
+	folder, _ := os.Getwd() //nolint:errcheck // An unavailable working directory leaves the folder unknown.
+	return folder
 }
 
 func (p daemonConnectParams) needsOwnConnection() bool {
