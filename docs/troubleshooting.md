@@ -6,7 +6,7 @@ Start with:
 mini status
 ```
 
-It shows `ok`, a warning or an error for each server, with what to do. When mini is running for your agents, this is what they see. Otherwise it checks each server from your terminal, and says so.
+It shows `ok`, a warning or an error for each server, with what to do.
 
 ## Restart mini
 
@@ -34,8 +34,6 @@ In `~/.mini/config.yaml`:
 | `disable_auth_browser_open` | `disable_login_browser_open` |
 | `auto_strip_threshold`, `content_fields` | Delete them. mini no longer strips HTML and Markdown. |
 
-If you leave an old name in this file, mini ignores the whole file and uses its default settings.
-
 In each server's file:
 
 | Old setting | New setting |
@@ -48,13 +46,12 @@ In each server's file:
 | `strip_markup` | Delete it. mini no longer strips HTML and Markdown. |
 | `max_pending_requests` | Delete it. mini no longer has this limit. |
 
-Until you fix the file, a server with an old `permissions` setting or `max_pending_requests` doesn't connect. One with the old limits or `strip_markup` connects, but without any of its trimming rules. [Configuring mini](configuration.md#disable-a-tool) shows the new settings in place.
+Until you fix the file, the server may not connect, or may stop trimming results.
 
 When you're done:
 
-1. Run `mini daemon restart`.
-2. Run `mini status`. It names each file that still has an old name, with the line or the setting to fix.
-3. Fix those and run `mini status` again, until no file has a problem. It may show only one mistake per file at a time.
+1. Run `mini daemon restart`, then `mini status`. It names each file that still needs fixing.
+2. Fix those and run `mini status` again. It may show only one mistake per file at a time.
 
 To log in to a server, `mini auth` is now `mini login`.
 
@@ -62,7 +59,7 @@ To log in to a server, `mini auth` is now `mini login`.
 
 `mini login` waits 15 minutes for the browser to come back. If it runs out, the terminal says so and prints the command to run again, such as `mini login linear`. The browser shows its own error page then, because mini has stopped listening.
 
-If the browser says the page is from an earlier or different login, use the newest login tab, or run `mini login NAME` again.
+If the browser says the page is from an earlier login, use the newest login tab, or run `mini login NAME` again.
 
 ## Your agent doesn't see mini's tools
 
@@ -81,15 +78,15 @@ Your agent sees tools named `SERVER__TOOL`, such as `github__list_issues`.
 - **`NAME isn't set where mini runs`**: a variable the server file uses isn't set for mini. Set it, then run `mini daemon restart` from that terminal.
 - **`${NAME} isn't expanded`**: variables only work in `headers`, `env`, `auth.token` and `auth.client_secret`.
 - **`didn't finish within tool_timeout`**: the tool took longer than the limit, 55 seconds unless you changed it. Set a longer `tool_timeout`, such as `tool_timeout: 5m`, in the server's file.
-- **`the call may have run`** or **`the tool may still finish`**: mini lost the server, or stopped waiting, before it had an answer. mini doesn't repeat the call. Check whether it worked before you run it again.
+- **`the call may have run`** or **`the tool may still finish`**: mini lost the server before it answered. Check whether the call worked before you run it again.
 - **`servers/NAME.yml is ignored`**: rename the file so it ends in `.yaml`.
-- **`unknown setting on line 3`**: the file has a setting mini doesn't know, often a typo or a name from v0.1. Fix that line or delete it. Until you do, a server that's already running keeps its previous settings, even though `mini status` shows the error, and any other server stays off. For `config.yaml`, mini uses its default settings; after you fix it, run `mini daemon restart`.
-- **`invalid config`** on a server's page: the server's file has a mistake. The page names the file to fix, and Show details says what's wrong. The server's tools still work meanwhile.
-- **`permissions takes only new_tools and tools`** or **`must be enabled or disabled`**: the server's file has a misspelled setting or one from v0.1, and mini doesn't use the file until you fix it. See [Upgrade from v0.1](#upgrade-from-v01).
-- **A warning about trimming rules** in `mini status`: a rule has a misspelled name, one from v0.1, or a value of the wrong kind. The warning names the rule and usually its line, and says what's wrong with it. The server's tools still work, but without its trimming rules, or with the previous ones if mini had already loaded them.
-- **`it didn't start within handshake_timeout`**: the server's command took too long to start. Run the command in a terminal to see why. If it's only slow, set a longer limit, such as `handshake_timeout: 3m`, in the server's file.
-- **`hasn't connected yet; mini keeps trying`**: wait a minute, then run `mini status` again. The first start of a server that runs with a command like `npx` can be slow, because it downloads the server. `mini ls` waits only 15 seconds, so a slow server can look broken there.
-- **`NAME needs a token`**: logging in doesn't work for this server. Create a token and [add it to the server's file](logins.md#tokens-and-api-keys). `mini ls` shows this as `needs-token`.
+- **`unknown setting on line 3`**: a typo, or a name from v0.1. Fix or delete that line. For `config.yaml`, then run `mini daemon restart`.
+- **`invalid config`** on a server's page: the server's file has a mistake. Show details says what's wrong.
+- **`permissions takes only new_tools and tools`** or **`must be enabled or disabled`**: a misspelled setting, or one from v0.1. See [Upgrade from v0.1](#upgrade-from-v01).
+- **A warning about trimming rules** in `mini status`: a rule has a mistake. The server works, but its results may not be trimmed until you fix it.
+- **`it didn't start within handshake_timeout`**: run the server's command in a terminal to see why. If it's only slow, set a longer limit, such as `handshake_timeout: 3m`, in the server's file.
+- **`hasn't connected yet; mini keeps trying`**: wait a minute, then run `mini status` again. A server that starts with a command like `npx` has to download first.
+- **`NAME needs a token`**: create a token and [add it to the server's file](logins.md#tokens-and-api-keys).
 - **`NAME doesn't let mini log in by itself`**: [add a token](logins.md#tokens-and-api-keys) if the provider offers one, or use [your own OAuth app](logins.md#your-own-oauth-app).
 - **A call fails with 403 or 404**: the token lacks access to that repository or resource.
 

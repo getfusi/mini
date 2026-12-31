@@ -42,28 +42,28 @@ Without a terminal, ask your agent to log you in to the server. mini gives it a 
 
 You can ask your agent to add a server, such as "add Notion to mini". If the server needs a login:
 
-- **In mini's catalog**, such as Notion, Linear or Sentry: mini opens the login page, and gives your agent the link in case it didn't open.
-- **Anywhere else**, such as your company's own server: mini doesn't open the page. Your agent should show you the server's address and the site you'll sign in at, then give you the link once you say both look right.
+- **In mini's catalog**, such as Notion or Linear: mini opens the login page.
+- **Anywhere else**: your agent should show you the server's address and the site you'll sign in at, then give you the link once you say both look right.
 
-**Check the server's address before you log in.** A fake server can send you to a real company's login page and then use your login itself, so a page that looks right isn't enough. Only continue if you asked for this server and its address belongs to the company you expect.
+**Check the server's address before you log in.** A fake server can send you to a real company's login page and then use your login itself.
 
-If mini can't find a way to log in, it doesn't keep the server. If the server needs a token, add it yourself with `mini add`, and never paste the token into the chat.
+If the server needs a token, add it yourself with `mini add`. Never paste a token into the chat.
 
 ## Tokens and API keys
 
-Some servers, such as GitHub, don't let mini log in for you. They need a token that you create on the provider's site. When a server needs one, `mini init`, `mini add`, `mini status` and the server's page say so, and `mini ls` shows `needs-token`.
+Some servers, such as GitHub, need a token that you create on the provider's site.
 
-1. **Create the token.** For GitHub, go to [github.com/settings/personal-access-tokens](https://github.com/settings/personal-access-tokens). Give the token access to the repositories and permissions your tools need: a token with too little access connects, but its calls fail.
-2. **Open the server's file** in a text editor. The message that sent you here says where it is, such as `~/.mini/servers/github.yaml`.
-3. **Add the token.** Put these lines at the top of the file, with your token in place of `<your token>`:
+1. **Create the token.** For GitHub, go to [github.com/settings/personal-access-tokens](https://github.com/settings/personal-access-tokens). Give it access to the repositories and permissions your tools need, or their calls will fail.
+2. **Open the server's file**, such as `~/.mini/servers/github.yaml`.
+3. **Add the token** at the top of the file:
 
    ```yaml
    headers:
        Authorization: Bearer <your token>
    ```
 
-   If you added the server with `mini init`, the lines may already be there, each starting with `#`. Remove the `#` and the space after it, then put in your token.
-4. **Save the file.** If mini is running, it connects within a few seconds. Run `mini status` to check.
+   If `mini init` already put these lines there, remove the `#` in front of each one.
+4. **Save the file**, then run `mini status` to check.
 
 You can keep the token out of the file by naming an environment variable instead:
 
@@ -100,14 +100,14 @@ env:
 
 mini runs in the background and keeps the environment it started with. Apps opened from the Dock or a desktop menu, like Claude Desktop, don't read your shell profile, so when one of them starts mini and a variable is missing, mini reads it from your login shell, the way a new terminal would. It keeps only the variables your server files name, and a server an agent added never gets them. If your profile fails or takes longer than 10 seconds, `mini status` says so. A mini that serves one agent on its own, with `mini connect --no-daemon` or when the background mini can't start, uses only the environment its app gave it.
 
-A server that runs as a local command also sees the other variables mini was started with, even if its file doesn't name them. Setting one in your terminal doesn't change it for a server that's already running: if mini started with `AWS_PROFILE=prod`, then `AWS_PROFILE=staging mini call aws whoami` still uses `prod`. To use your terminal's value for one call, add `--no-daemon`. To have `mini call` always use it, name the variable in the server's file:
+A server that runs as a local command also sees the other variables mini was started with. To have `mini call` use your terminal's value instead, name the variable in the server's file:
 
 ```yaml
 env:
   - AWS_PROFILE=${AWS_PROFILE}
 ```
 
-`mini call` then connects separately whenever your terminal's value differs from mini's. The variable now has to be set, or mini doesn't connect to that server. Your agents always use the value mini has. To change it for them, start mini with the new value: `AWS_PROFILE=staging mini daemon restart`.
+Your agents always use the value mini has. To change it, restart mini with the new one: `AWS_PROFILE=staging mini daemon restart`.
 
 After you add or change a variable:
 
@@ -134,7 +134,7 @@ A few providers don't let mini register itself. mini's catalog doesn't include t
    The issuer must match the provider's authorization server exactly, including any path or trailing slash. An app without a client secret can leave it out: mini logs in where the server's login runs, shows that site when the login starts, and from then on refuses a login run anywhere else.
 3. Run `mini login NAME`.
 
-When `mini init` imports a server from Claude Code that uses your own app, it keeps the client ID and port. Claude Code doesn't store the secret where mini can read it, so if the app has one, add `client_secret` and `issuer` yourself.
+`mini init` keeps the client ID and port of a server it imports from Claude Code, but not its secret. If the app has one, add `client_secret` and `issuer` yourself.
 
 If port 6464 is taken, set `auth.callback_port` to another port and register that one in the redirect URI instead. If the provider rejects the redirect URI, compare it with the `redirect_uri` in the link `mini login` prints.
 
