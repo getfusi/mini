@@ -179,7 +179,9 @@ When you add a server mini recognizes, such as GitHub, it copies its starting se
 
 Some servers run as a command on your computer, such as Playwright. mini starts one copy per project, in that project's folder, and stops it about 5 minutes after the project's last chat closes. The copy for the project that first started mini runs until mini stops.
 
-To run one copy for all your projects, add `session_mode: shared` to the server's file. Do this for a server that can't run twice, such as one that locks a database file.
+A command like `npx` can pick up code from the project's folder, so only open projects you trust.
+
+To run one copy for all your projects, in your home folder, add `session_mode: shared` to the server's file. Do this for a server that can't run twice, such as one that locks a database file.
 
 Cursor uses one mini for all its windows, so its projects share one copy.
 

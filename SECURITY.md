@@ -22,7 +22,7 @@ The highest-risk MCP tool mini exposes to agents is `add_server` (via `config`),
 
 **`agent_added: true`**: the saved file records that an agent supplied the server's address or command, and mini keeps treating it as untrusted until the user deletes that line:
 - every connection re-checks resolved addresses at dial time (see SSRF blocking below);
-- a command it runs starts only while `dangerous_allow_runtime_stdio` is on, so turning the setting off stops commands agents added earlier;
+- a command it runs starts only while `dangerous_allow_runtime_stdio` is on, so turning the setting off and running `mini daemon restart` stops commands agents added earlier;
 - every request its login makes (discovery, registration, token exchange and refresh) is held to public addresses too, and its login page, registration and token endpoints must use HTTPS. So must the server's own address, because the token is sent there: over plain HTTP mini refuses the login. These checks cover mini's own requests. For the login page they cover only the address mini was given, not where the browser goes from there.
 
 **Logging in**: an agent can add any public HTTP server, including one that needs a browser login. `add_server` starts the login and returns its link. When an agent starts a login to an `agent_added` server through mini's `config` tool, mini never opens the browser. An agent with a terminal can still run `mini login`, which does, or `mini add`, which saves the server without `agent_added`. If mini finds no login it can use, or the server needs a token, the add is undone.
