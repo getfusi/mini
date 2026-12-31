@@ -24,6 +24,7 @@ import (
 	"github.com/getfusi/mini/internal/auth/authtest"
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/config/configtest"
+	"github.com/getfusi/mini/internal/configui"
 	"github.com/getfusi/mini/internal/daemon"
 	"github.com/getfusi/mini/internal/mcptest"
 	"github.com/getfusi/mini/internal/testutil"
@@ -472,6 +473,32 @@ func checkBrokenServerFileShowsNoCredentials(t *testing.T, settings, wantError s
 	if !strings.Contains(string(shown), wantError) {
 		t.Fatalf("config page = %s, want it to say %q", shown, wantError)
 	}
+	out.assertNoCredentials()
+}
+
+func TestIntegrationRedaction_brokenAtStartup_configPageShowsTheMistakeWithoutCredentials(t *testing.T) {
+	cfg := shortConfigDir(t)
+	configtest.WriteConfig(t, cfg, &config.Config{DisableLoginBrowserOpen: true})
+	rawURL := credentialedURL("http://127.0.0.1", "/mcp")
+	file := "url: " + rawURL + "\n\npermisions: {}\n" //nolint:misspell // exercise the misspelled settings key
+	testutil.WriteFile(t, config.ServerPath(cfg, "svc"), file)
+	out := &minisOutputs{t: t, cfg: cfg, daemonOut: startDebugDaemon(t, cfg)}
+
+	page := openSvcConfigPage(t, cfg)
+	var shown json.RawMessage
+	status := page.do(pageRequest{method: http.MethodGet, path: "/api/server"}, &shown)
+	var view configui.ServerView
+	mustUnmarshal(t, shown, &view)
+	const detail = "svc.yaml: unknown setting on line 3; fix the spelling or delete it"
+	if status != http.StatusOK || view.State != configui.StateFailed || !view.Unreadable ||
+		view.ConfigProblem == nil || view.ConfigProblem.Detail != detail || view.ConfigProblem.UsesPrevious {
+		t.Fatalf(
+			"config page HTTP %d = %s; want failed and unreadable with %q and no previous settings",
+			status, shown, detail,
+		)
+	}
+	out.add("config page", string(shown))
+	out.cli("status")
 	out.assertNoCredentials()
 }
 

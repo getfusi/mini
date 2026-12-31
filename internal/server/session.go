@@ -70,11 +70,17 @@ func newSession(clock clock.Clock) *Session {
 }
 
 func (s *Session) setServerFolder(header string) {
+	if folder := serverFolderFromHeader(header); folder != "" {
+		s.rememberServerFolder(serverFolderAt(folder))
+	}
+}
+
+func serverFolderFromHeader(header string) string {
 	path, err := url.PathUnescape(header)
 	if err != nil || !filepath.IsAbs(path) {
-		return
+		return ""
 	}
-	s.rememberServerFolder(serverFolderAt(path))
+	return path
 }
 
 func (s *Session) rememberServerFolder(folder serverFolder) {

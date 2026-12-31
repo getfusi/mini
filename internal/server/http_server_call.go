@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"net/http"
 
 	"github.com/getfusi/mini/internal/config"
@@ -104,14 +105,24 @@ func (s *Server) folderOwnerForCLI(w http.ResponseWriter, r *http.Request, u *up
 	if !runsPerFolder(u.cfg) {
 		return nil, func() {}, true
 	}
-	chat := newSession(s.clock)
-	chat.setServerFolder(r.Header.Get(daemon.FolderHeader))
-	if isForbidden(chat.lastServerFolder().path) {
+	chat, err := s.folderCallSession(serverFolderFromHeader(r.Header.Get(daemon.FolderHeader)))
+	if err != nil {
 		http.Error(w, "folder unavailable; connect directly", http.StatusConflict)
 		return nil, nil, false
 	}
 	owner, release := s.separateConnOwner(u, chat)
 	return owner, release, true
+}
+
+func (s *Server) folderCallSession(folder string) (*Session, error) {
+	if folder != "" && isForbidden(folder) {
+		return nil, fs.ErrPermission
+	}
+	session := newSession(s.clock)
+	if folder != "" {
+		session.rememberServerFolder(serverFolderAt(folder))
+	}
+	return session, nil
 }
 
 func (s *Server) writeCLICallError(w http.ResponseWriter, body daemon.ServerCallError) {
