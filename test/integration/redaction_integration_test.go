@@ -246,6 +246,30 @@ func TestIntegrationRedaction_addServerTurnedAway_showsNoCredentials(t *testing.
 	out.assertNoCredentials()
 }
 
+func TestIntegrationRedaction_agentAddedLoginFailure_showsNoCredentials(t *testing.T) {
+	t.Parallel()
+	srv := mcptest.NewHTTP(t, mcptest.Upstream{Authorize: func(mcptest.Request) bool { return false }})
+	cfg := shortConfigDir(t)
+	configtest.WriteServer(t, cfg, config.ServerConfig{
+		Name: "svc", Transport: "http", URL: srv.URL + "/mcp?api_key=" + credentialSentinel, AgentAdded: true,
+		Auth: &config.AuthConfig{Type: config.AuthTypeOAuth2, CallbackPort: freeLoopbackPort(t)},
+	})
+	out := &minisOutputs{t: t, cfg: cfg, daemonOut: startDebugDaemon(t, cfg)}
+
+	failed, _ := parseToolCallResult(connect(t, cfg).mustCall("tools/call", map[string]any{
+		"name": "config", "arguments": map[string]any{"action": "login", "server": "svc"},
+	}))
+	out.add("login", failed)
+
+	if !strings.Contains(failed, "couldn't tell how to log in to it") {
+		t.Fatalf("login = %q, want it to fail", failed)
+	}
+	if log := out.daemonOut.String(); !strings.Contains(log, "login didn't start") {
+		t.Fatalf("daemon output = %q, want the reason logged", log)
+	}
+	out.assertNoCredentials()
+}
+
 func TestIntegrationRedaction_addServerAlreadySaved_showsNoCredentials(t *testing.T) {
 	t.Parallel()
 	cfg, _ := oauthRedactionConfig(t, "")

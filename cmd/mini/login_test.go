@@ -26,13 +26,13 @@ func oauthServerWithBrowserCmd(cmd string) config.ServerConfig {
 	return config.ServerConfig{Auth: &config.AuthConfig{Type: config.AuthTypeOAuth2, BrowserCmd: cmd}}
 }
 
-func TestAuthOpener_usesPlatformDefaultWhenNeitherSet(t *testing.T) {
+func TestAuthOpener_opensAnAgentAddedServersLoginWithThePlatformDefault(t *testing.T) {
 	var called bool
 	orig := openBrowser
 	openBrowser = func(_ auth.Browser, url string) error { called = true; return nil }
 	t.Cleanup(func() { openBrowser = orig })
 
-	opener := loginOpener(&config.Config{}, config.ServerConfig{}, t.TempDir())
+	opener := loginOpener(&config.Config{}, config.ServerConfig{AgentAdded: true}, t.TempDir())
 	_ = opener("http://example.com")
 	if !called {
 		t.Error("expected platform opener to be called when neither per-server nor global cmd is set")
@@ -112,6 +112,37 @@ func TestLogIn_savesTokenAndReportsSuccess(t *testing.T) {
 	}
 	if !strings.HasPrefix(out.String(), "logged in to svc (") {
 		t.Errorf("output = %q, want the logged-in line for svc", out.String())
+	}
+}
+
+func TestLogIn_anAgentAddedServer_printsItsAddressBeforeTheBrowserOpens(t *testing.T) {
+	for name, agentAdded := range map[string]bool{"agent-added": true, "user-added": false} {
+		t.Run(name, func(t *testing.T) {
+			stdout, err := os.Create(filepath.Join(t.TempDir(), "stdout"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			original := os.Stdout
+			os.Stdout = stdout
+			t.Cleanup(func() { os.Stdout = original; stdout.Close() })
+			var printed []byte
+			browserThat(t, func(string) { printed = testutil.ReadFile(t, stdout.Name()) })
+			sc := oauthServerFor(authtest.NewTokenServer(t))
+			sc.URL, sc.AgentAdded = "https://mcp.example.com/mcp?key=synthetic-secret", agentAdded
+
+			err = logIn(logInParams{
+				configDir: t.TempDir(), cfg: &config.Config{}, sc: sc, out: io.Discard,
+				locateDaemon: fakeLoginDaemon(t, streamLoginLines(daemonLoginURL, `{"ok":true}`)),
+			})
+
+			want := "log in at as.example.com."
+			if agentAdded {
+				want = "log in to https://mcp.example.com/mcp at as.example.com."
+			}
+			if err != nil || !strings.Contains(string(printed), want) {
+				t.Errorf("logIn = %v, printed %q before the browser opened; want %q", err, printed, want)
+			}
+		})
 	}
 }
 

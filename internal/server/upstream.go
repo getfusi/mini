@@ -128,7 +128,16 @@ func (u *upstreamServer) currentConn() transport.Connection {
 }
 
 func (u *upstreamServer) recordCallError(err error) {
-	u.recordError(transport.RedactedError(err).Error())
+	u.recordError(u.explainToAgent(err))
+}
+
+// explainToAgent sends an agent to the login action, not to mini login, whose browser opens without its checks.
+func (u *upstreamServer) explainToAgent(err error) string {
+	failure, _ := terminalStartupFailure(err)
+	if status, needsLogin := failure.(needsLoginStatus); needsLogin && u.cfg.AgentAdded {
+		return status.reason(u.cfg.Name)
+	}
+	return transport.RedactedError(err).Error()
 }
 
 const maxErrMsgBytes = 512

@@ -29,7 +29,7 @@ func (s *Server) serveLogin(w http.ResponseWriter, r *http.Request) {
 		writeLoginError(w, http.StatusBadRequest, "invalid login request: "+err.Error())
 		return
 	}
-	flow, err := s.beginAuthFlow(r.Context(), authFlowParams{Server: req.Server, LeaveBrowserClosed: true})
+	flow, err := s.beginAuthFlow(r.Context(), authFlowParams{Server: req.Server})
 	s.notifyIfToolsChanged()
 	if err != nil {
 		writeLoginError(w, http.StatusUnprocessableEntity, err.Error())

@@ -261,7 +261,7 @@ func TestLaunchAuthFlow_afterClose_refusesAndLeavesNoLogin(t *testing.T) {
 	tokens := authtest.NewTokenServer(t)
 	sc := config.ServerConfig{Name: "svc", URL: tokens.Srv.URL + "/mcp", Auth: tokens.AuthConfig()}
 
-	_, err := srv.launchAuthFlow(t.Context(), sc, authFlowParams{Server: "svc", LeaveBrowserClosed: true})
+	_, err := srv.launchAuthFlow(t.Context(), sc, authFlowParams{Server: "svc"})
 
 	if !errors.Is(err, errClosed) {
 		t.Errorf("launchAuthFlow after Close = %v, want errClosed", err)

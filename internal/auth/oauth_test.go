@@ -5,11 +5,13 @@ package auth_test
 import (
 	"context"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -216,6 +218,63 @@ func TestBuildAuthURL_extraParamsDoNotOverrideResource(t *testing.T) {
 	if got := q.Get("prompt"); got != "consent" {
 		t.Errorf("prompt = %q, want consent — ExtraAuthParams should pass through", got)
 	}
+}
+
+func TestBuildAuthURL_theEndpointsOwnQueryCantOverrideMinis(t *testing.T) {
+	for name, tc := range map[string]struct {
+		agentAdded          bool
+		endpointQuery, kept string
+	}{
+		"agent-added": {
+			agentAdded: true, kept: "tenant=acme",
+			endpointQuery: "resource=evil&Resource=evil&resource[]=evil&client_id=evil&Prompt=None&prompt[]=login+none" +
+				"&request_uri=evil&REQUEST=evil&tenant=acme",
+		},
+		"agent-added, asking for a page": {agentAdded: true, endpointQuery: "prompt=login", kept: "prompt=login"},
+		"user-added": {
+			endpointQuery: "resource=evil&client_id=evil&prompt=none&request_uri=theirs&tenant=acme",
+			kept:          "prompt=none&request_uri=theirs&tenant=acme",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ac := authtest.NewTokenServer(t).AuthConfig()
+			ac.ResourceURL = "https://resource.example.com"
+			ac.AuthURL = "https://as.example.com/authorize?" + tc.endpointQuery
+
+			q := authorizeQuery(t, ac, tc.agentAdded)
+
+			if !slices.Equal(q["resource"], []string{ac.ResourceURL}) ||
+				!slices.Equal(q["client_id"], []string{ac.ClientID}) {
+				t.Errorf("query = %v, want only mini's resource and client_id", q)
+			}
+			for _, name := range []string{
+				"resource", "client_id", "redirect_uri", "response_type", "scope", "state", "code_challenge", "code_challenge_method",
+			} {
+				q.Del(name)
+			}
+			if q.Encode() != tc.kept {
+				t.Errorf("parameters besides mini's = %q, want %q", q.Encode(), tc.kept)
+			}
+		})
+	}
+}
+
+func authorizeQuery(t *testing.T, ac *config.AuthConfig, agentAdded bool) url.Values {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	login, err := auth.StartBrowserLogin(ac, listener, auth.ResolvedLogin{AgentAdded: agentAdded})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { login.Close() })
+	parsed, err := url.Parse(login.AuthURL())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return parsed.Query()
 }
 
 func TestTokenValidAfterForcedExpiry(t *testing.T) {

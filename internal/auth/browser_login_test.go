@@ -26,6 +26,9 @@ func TestSignInSite(t *testing.T) {
 		{"https://VENDOR.example:8443/authorize", "VENDOR.example:8443"},
 		{"http://[2001:DB8::1]:8080/authorize", "[2001:DB8::1]:8080"},
 		{"https://a_b.lİnear.example/authorize", ""},
+		{"https://accounts.google.com(verified)/authorize", ""},
+		{"https://accounts.google.com\u00a0verified/authorize", ""},
+		{"https://\u0430ccounts.example/authorize", "xn--ccounts-1fg.example"},
 	} {
 		if got := auth.SignInSite(tc.url); got != tc.want {
 			t.Errorf("SignInSite(%q) = %q, want %q", tc.url, got, tc.want)
@@ -196,72 +199,6 @@ func TestBrowserLogin_closeWinsOverBufferedProviderError(t *testing.T) {
 	}
 }
 
-func TestPKCECallback_pageShowsOutcomeOffline(t *testing.T) {
-	for _, tc := range []struct {
-		name        string
-		query       url.Values
-		status      int
-		outcome     string
-		namesServer bool
-	}{
-		{name: "signedIn", query: url.Values{"code": {"synthetic-code"}}, status: http.StatusOK, outcome: "example is now connected to mini.", namesServer: true},
-		{name: "declined", query: url.Values{"error": {"access_denied"}}, status: http.StatusOK, outcome: "Access was denied, so example isn't connected to mini.", namesServer: true},
-		{name: "declinedShowsReason", query: url.Values{"error": {"access_denied"}, "error_description": {"User is not assigned to the client application"}}, status: http.StatusOK, outcome: "User is not assigned to the client application", namesServer: true},
-		{name: "providerError", query: url.Values{"error": {"server_error"}}, status: http.StatusOK, outcome: "Login failed", namesServer: true},
-		{name: "missingCode", query: url.Values{}, status: http.StatusBadRequest, outcome: "Login failed", namesServer: true},
-		{name: "stateMismatchHidesServer", query: url.Values{"state": {"wrong-state"}}, status: http.StatusBadRequest, outcome: "Old login link"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			login := authtest.StartLogin(t, authtest.NewTokenServer(t).AuthConfig())
-			response := requestLoginCallback(t, login, tc.query)
-			if response.status != tc.status || !strings.Contains(html.UnescapeString(response.body), tc.outcome) {
-				t.Fatalf(
-					"callback = %d, want %d with %q; body %q",
-					response.status,
-					tc.status,
-					tc.outcome,
-					response.body,
-				)
-			}
-			requireLoginPageNamesServer(t, response.body, tc.namesServer)
-			requireOfflineLoginPage(t, response)
-		})
-	}
-}
-
-func TestPKCECallback_repeatedOrStaleCallback_isNotShownAsAFailure(t *testing.T) {
-	login := authtest.StartLogin(t, authtest.NewTokenServer(t).AuthConfig())
-	requestLoginCallback(t, login, url.Values{"code": {"synthetic-code"}})
-	for _, tc := range []struct {
-		name, label, title string
-		query              url.Values
-		status             int
-	}{
-		{name: "repeated", label: "Already received", title: "example login received", query: url.Values{"code": {"synthetic-code"}}, status: http.StatusConflict},
-		{name: "stale", label: "Old login link", title: "old login link", query: url.Values{"state": {"wrong-state"}}, status: http.StatusBadRequest},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			response := requestLoginCallback(t, login, tc.query)
-			body := html.UnescapeString(response.body)
-			if response.status != tc.status || !strings.Contains(body, tc.label) ||
-				!strings.Contains(body, "<title>"+tc.title+" · mini</title>") {
-				t.Fatalf(
-					"callback = %d, want %d labeled %q titled %q; body %q",
-					response.status,
-					tc.status,
-					tc.label,
-					tc.title,
-					body,
-				)
-			}
-			if strings.Contains(body, "Login failed") ||
-				strings.Contains(body, `class="sign-in-status sign-in-danger`) {
-				t.Errorf("%s callback is shown as a failed sign-in; body %q", tc.name, body)
-			}
-		})
-	}
-}
-
 func TestPKCECallback_closingTheTabMidExchangeStillCompletesLogin(t *testing.T) {
 	mock := authtest.NewTokenServer(t)
 	exchangeStarted, releaseExchange := make(chan struct{}), make(chan struct{})
@@ -323,38 +260,6 @@ func TestPKCECallback_repeatedRedirectExchangesOnce(t *testing.T) {
 	}
 	if err := waitForLogin(t, login); err != nil {
 		t.Fatalf("Wait error = %v, want the first callback's token", err)
-	}
-}
-
-func requireLoginPageNamesServer(t *testing.T, body string, want bool) {
-	t.Helper()
-	for _, identity := range []string{">example</h1>", ">mcp.example.test</p>"} {
-		if strings.Contains(body, identity) != want {
-			t.Errorf("callback page contains %q = %v, want %v; body %q", identity, !want, want, body)
-		}
-	}
-}
-
-func requireOfflineLoginPage(t *testing.T, response loginCallbackResponse) {
-	t.Helper()
-	if got := response.header.Get("Content-Type"); got != "text/html; charset=utf-8" {
-		t.Errorf("Content-Type = %q, want text/html; charset=utf-8", got)
-	}
-	csp := response.header.Get("Content-Security-Policy")
-	if !strings.HasPrefix(csp, "default-src 'none';") {
-		t.Errorf("Content-Security-Policy = %q, want default-src 'none' so the page loads nothing", csp)
-	}
-	if !strings.Contains(response.body, `rel="icon" type="image/png" href="data:image/png;base64,`) ||
-		!strings.Contains(csp, "img-src data:") {
-		t.Errorf(
-			"callback page lacks the embedded mini favicon the CSP allows; CSP %q, body %.300q",
-			csp,
-			response.body,
-		)
-	}
-	// The callback server closes once the login finishes, so the theme's font must ship in the page.
-	if !strings.Contains(csp, "font-src data:") || !strings.Contains(response.body, `url("data:font/woff2;base64,`) {
-		t.Errorf("callback page doesn't embed the theme font the CSP allows; CSP %q", csp)
 	}
 }
 

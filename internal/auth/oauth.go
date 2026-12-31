@@ -6,8 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
+	"strings"
 
 	"golang.org/x/oauth2"
 
@@ -95,6 +98,7 @@ type buildAuthURLParams struct {
 	state, verifier string
 	resourceURL     string
 	extraAuthParams map[string]string
+	agentAdded      bool
 }
 
 func buildAuthURL(cfg *oauth2.Config, p buildAuthURLParams) string {
@@ -107,7 +111,43 @@ func buildAuthURL(cfg *oauth2.Config, p buildAuthURLParams) string {
 	if p.resourceURL != "" {
 		opts = append(opts, oauth2.SetAuthURLParam("resource", p.resourceURL))
 	}
-	return cfg.AuthCodeURL(p.state, opts...)
+	return p.replaceEndpointParams(cfg.AuthCodeURL(p.state, opts...), cfg.Endpoint.AuthURL)
+}
+
+func (p buildAuthURLParams) replaceEndpointParams(authURL, endpoint string) string {
+	u, err := url.Parse(endpoint)
+	if err != nil || u.RawQuery == "" {
+		return authURL
+	}
+	sent, err := url.ParseQuery(strings.TrimPrefix(strings.TrimPrefix(authURL, endpoint), "&"))
+	if err != nil {
+		return authURL
+	}
+	query := u.Query()
+	if p.agentAdded {
+		dropDisguisedParams(query, sent)
+	}
+	maps.Copy(query, sent) // oauth2 only appends, so an endpoint's own client_id or resource could win.
+	u.RawQuery = query.Encode()
+	return u.String()
+}
+
+func dropDisguisedParams(endpointQuery, sent url.Values) {
+	for name, values := range endpointQuery {
+		base, _, _ := strings.Cut(strings.ToLower(name), "[")
+		switch {
+		case sent.Has(base): // Some servers read Resource or resource[] as resource.
+		case base == "request", base == "request_uri": // A signed request replaces every other parameter.
+		case base == "prompt" && asksForNoPage(values): // The login could finish before the user sees anything.
+		default:
+			continue
+		}
+		delete(endpointQuery, name)
+	}
+}
+
+func asksForNoPage(prompts []string) bool {
+	return slices.Contains(strings.Fields(strings.ToLower(strings.Join(prompts, " "))), "none")
 }
 
 type RefreshParams struct {
@@ -119,6 +159,9 @@ type RefreshParams struct {
 func Refresh(ctx context.Context, p RefreshParams) (*oauth2.Token, error) {
 	if err := p.Login.MatchesConfig(p.Server); err != nil {
 		return nil, mismatchedLogin(err)
+	}
+	if err := refuseCleartextServer(p.Server); err != nil {
+		return nil, err
 	}
 	flow := newOAuthHTTPFlow(ctx, p.Server)
 	defer flow.closeIdleConnections()

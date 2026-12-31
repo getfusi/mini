@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/getfusi/mini/internal/config"
+	"github.com/getfusi/mini/internal/transport"
 )
 
 // net/http masks the password as *** but keeps the query, so both forms are covered.
@@ -58,4 +59,31 @@ func TestUpstreamStats_aCallErrorWithCredentials_recordsLastErrorWithoutThem(t *
 
 	lastError, _ := u.stats()["last_error"].(string)
 	assertNoCredentials(t, "last_error", lastError)
+}
+
+func TestProxyToolFailure_aServerNeedingALogin_sendsTheAgentToTheLoginThatFitsIt(t *testing.T) {
+	const loginAction, miniLogin = `call config with action "login" and server "svc"`, "run `mini login svc`"
+	for name, tc := range map[string]struct {
+		agentAdded bool
+		want       string
+	}{"agent-added": {true, loginAction}, "user-added": {false, miniLogin}} {
+		t.Run(name, func(t *testing.T) {
+			u := &upstreamServer{cfg: config.ServerConfig{Name: "svc", AgentAdded: tc.agentAdded}}
+			err := fmt.Errorf("connect: %w", transport.NotLoggedInError("svc"))
+
+			result, failure := proxyToolFailure(proxyCallParams{Upstream: u}, nil, err)
+			u.recordCallError(err)
+
+			if failure != nil {
+				t.Fatal(failure)
+			}
+			for where, got := range map[string]string{
+				"tool error": fmt.Sprintf("%+v", result), "status last_error": fmt.Sprint(u.stats()["last_error"]),
+			} {
+				if !strings.Contains(got, tc.want) {
+					t.Errorf("%s = %q, want it to say %q", where, got, tc.want)
+				}
+			}
+		})
+	}
 }

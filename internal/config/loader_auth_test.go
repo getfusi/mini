@@ -43,25 +43,6 @@ func TestLoadServerConfig_mergesDetectedOAuthMarker(t *testing.T) {
 	}
 }
 
-func TestLoadServerConfig_ignoresADetectedMarkerOnAnAgentAddedServer(t *testing.T) {
-	dir := t.TempDir()
-	configtest.WriteServer(t, dir, config.ServerConfig{
-		Name:       "svc",
-		Transport:  "http",
-		URL:        "https://example.com/mcp",
-		AgentAdded: true,
-	})
-	if err := config.MarkOAuthDetected(dir, "svc"); err != nil {
-		t.Fatalf("MarkOAuthDetected: %v", err)
-	}
-	if sc := mustLoadOneServer(t, dir); sc.Auth != nil {
-		t.Errorf(
-			"Auth = %+v, want none: a marker left by an earlier svc must not let login action run for an agent's server",
-			sc.Auth,
-		)
-	}
-}
-
 func TestLoadServerConfig_existingAuthTakesPrecedenceOverDetectedMarker(t *testing.T) {
 	dir := t.TempDir()
 	configtest.WriteServer(t, dir, config.ServerConfig{
