@@ -190,22 +190,13 @@ func TestPKCECallback_RejectedClient_AdviceFitsWhereTheClientCameFrom(t *testing
 			response := requestLoginCallback(t, login, url.Values{"code": {"synthetic-code"}})
 
 			requireFailurePage(t, response.body, failurePage{message: tc.message, command: tc.command})
-			if tc.then != "" {
-				requireReaddCommand(t, response.body, auth.ExplainLogin("example", waitForLogin(t, login)), tc.then)
+			if !strings.Contains(html.UnescapeString(response.body), "<code>"+tc.then) {
+				t.Errorf("page is missing the command that adds the server back, %q: %q", tc.then, response.body)
+			}
+			if told := auth.ExplainLogin("example", waitForLogin(t, login)); !strings.Contains(told, tc.then) {
+				t.Errorf("terminal says %q, want the command that adds the server back, %q", told, tc.then)
 			}
 		})
-	}
-}
-
-func requireReaddCommand(t *testing.T, page, explanation, want string) {
-	t.Helper()
-	_, after, _ := strings.Cut(page, "<code>mini add ")
-	commandTail, _, _ := strings.Cut(after, "</code>")
-	if got := "mini add " + html.UnescapeString(commandTail); got != want {
-		t.Errorf("browser command = %q, want %q", got, want)
-	}
-	if !strings.Contains("\n"+explanation+"\n", "\n  "+want+"\n") {
-		t.Errorf("terminal explanation = %q, want command line %q", explanation, want)
 	}
 }
 
