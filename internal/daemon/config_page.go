@@ -1,7 +1,7 @@
 package daemon
 
 // ConfigPagePath opens a one-server session on the config page for a terminal and answers with
-// its single-use link.
+// its single-use link. The request can include FolderHeader.
 const ConfigPagePath = "/config-page"
 
 type ConfigPageRequest struct {

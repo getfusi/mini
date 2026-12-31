@@ -25,11 +25,12 @@ func (s *Server) serveConfigPage(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	status, reply := s.openConfigPage(req.Server) //nolint:contextcheck // the page outlives this request
+	folder := serverFolderFromHeader(r.Header.Get(daemon.FolderHeader))
+	status, reply := s.openConfigPage(req.Server, folder) //nolint:contextcheck // the page outlives this request
 	writeConfigPageReply(w, status, reply)
 }
 
-func (s *Server) openConfigPage(name string) (int, daemon.ConfigPageResponse) {
+func (s *Server) openConfigPage(name, folder string) (int, daemon.ConfigPageResponse) {
 	if err := validateServerName(name); err != nil {
 		return http.StatusBadRequest, daemon.ConfigPageResponse{Error: "bad_request", Message: err.Error()}
 	}
@@ -43,7 +44,7 @@ func (s *Server) openConfigPage(name string) (int, daemon.ConfigPageResponse) {
 	}
 	var url string
 	if s.configPage != nil {
-		url = s.configPage.Open(name)
+		url = s.configPage.Open(name, folder)
 	}
 	if url == "" {
 		return http.StatusServiceUnavailable, daemon.ConfigPageResponse{

@@ -7,8 +7,9 @@ import (
 )
 
 type CallRequest struct {
-	// The session bounds the server; the page can't name another.
+	// The link binds the server and folder so browser input can't override them.
 	Server string `json:"-"`
+	Folder string `json:"-"`
 	// Tool is the upstream's own name, as the page lists it, not an agent's alias.
 	Tool      string          `json:"tool"`
 	Arguments json.RawMessage `json:"arguments,omitempty"`
@@ -33,7 +34,7 @@ func (m *Manager) serveCall(w http.ResponseWriter, r *http.Request, s session) {
 		writeError(w, apiError{http.StatusBadRequest, "bad_request", "invalid call request"})
 		return
 	}
-	req.Server = s.server
+	req.Server, req.Folder = s.server, s.folder
 	result, err := m.backend.Call(r.Context(), req)
 	switch {
 	case errors.Is(err, ErrUnknownServer), errors.Is(err, ErrUnknownTool):

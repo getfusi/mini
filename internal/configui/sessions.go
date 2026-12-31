@@ -20,11 +20,13 @@ const (
 
 type entry struct {
 	server  string
+	folder  string
 	expires time.Time
 }
 
 type session struct {
 	server     string
+	folder     string
 	created    time.Time
 	lastActive time.Time
 }

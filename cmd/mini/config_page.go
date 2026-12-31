@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"path/filepath"
 	"time"
 
@@ -42,7 +43,9 @@ func runConfigPage(configDir, name string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	url, err := requestConfigPage(configPageRequest{configDir: configDir, socket: socket, token: token, server: name})
+	url, err := requestConfigPage(configPageRequest{
+		configDir: configDir, socket: socket, token: token, server: name, folder: daemonCallerFolder(),
+	})
 	if err != nil {
 		return err
 	}
@@ -88,7 +91,7 @@ func startMini(configDir, name string) (socket, token string, err error) {
 }
 
 type configPageRequest struct {
-	configDir, socket, token, server string
+	configDir, socket, token, server, folder string
 }
 
 func requestConfigPage(r configPageRequest) (string, error) {
@@ -102,6 +105,7 @@ func requestConfigPage(r configPageRequest) (string, error) {
 	}
 	req.Header.Set("Authorization", "Bearer "+r.token)
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set(daemon.FolderHeader, url.PathEscape(r.folder))
 	resp, err := daemon.SocketClient(r.socket, 10*time.Second).Do(req)
 	if err != nil {
 		return "", fmt.Errorf(
@@ -110,6 +114,10 @@ func requestConfigPage(r configPageRequest) (string, error) {
 		)
 	}
 	defer resp.Body.Close() //nolint:errcheck // the reply is read; closing only releases the connection
+	return readConfigPageReply(resp, r)
+}
+
+func readConfigPageReply(resp *http.Response, r configPageRequest) (string, error) {
 	var reply daemon.ConfigPageResponse
 	decodeErr := json.NewDecoder(resp.Body).Decode(&reply)
 	switch {

@@ -20,6 +20,7 @@ import (
 
 	"github.com/getfusi/mini/internal/clock"
 	"github.com/getfusi/mini/internal/config"
+	"github.com/getfusi/mini/internal/configui"
 	"github.com/getfusi/mini/internal/daemon"
 	"github.com/getfusi/mini/internal/testutil"
 	"github.com/getfusi/mini/internal/transport"
@@ -112,8 +113,24 @@ func TestCLICall_afterASettingsEditIsNotSent(t *testing.T) {
 	f.checkCallNotSent(t)
 }
 
-func TestCLICall_keepsFolderAliveUntilFiveMinutesAfterCancellation(t *testing.T) {
+func TestFolderCall_keepsFolderAliveUntilFiveMinutesAfterCancellation(t *testing.T) {
+	for name, call := range map[string]func(context.Context, cliFixture) error{
+		"CLI": func(ctx context.Context, f cliFixture) error {
+			f.req.Call = &transport.ToolCallParams{Name: "ping"}
+			return <-f.backgroundCall(ctx)
+		},
+		"config page": func(ctx context.Context, f cliFixture) error {
+			_, err := (configPageBackend{f.srv}).Call(ctx, configui.CallRequest{Server: "svc", Folder: f.folder, Tool: "ping"})
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) { checkFolderCallLifetime(t, call) })
+	}
+}
+
+func checkFolderCallLifetime(t *testing.T, call func(context.Context, cliFixture) error) {
 	f := newCLIFixture(t)
+	f.u.toolDefs = []transport.ToolDefinition{{Name: "ping"}}
 	fc := clock.NewFake()
 	f.srv.clock = fc
 	f.srv.sessionsByFolder = newSessionStore(fc)
@@ -123,8 +140,7 @@ func TestCLICall_keepsFolderAliveUntilFiveMinutesAfterCancellation(t *testing.T)
 	end()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	f.req.Call = &transport.ToolCallParams{Name: "ping"}
-	done := f.backgroundCall(ctx)
+	done := testutil.RunInBackground(func() error { return call(ctx, f) })
 	testutil.WaitForReceive(t, c.entered, "the call to reach the server")
 	fc.Advance(time.Hour)
 	f.srv.closeUnusedServers()
@@ -132,7 +148,7 @@ func TestCLICall_keepsFolderAliveUntilFiveMinutesAfterCancellation(t *testing.T)
 		t.Fatal("closed active call")
 	}
 	cancel()
-	if err := testutil.WaitForReceive(t, done, "cancelled request"); err != nil {
+	if err := testutil.WaitForReceive(t, done, "cancelled request"); err != nil && !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
 	f.checkIdleCompletion(t, fc, c)
