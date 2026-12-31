@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/getfusi/mini/internal/auth"
@@ -128,6 +129,23 @@ func TestRegister_errorStatus(t *testing.T) {
 	_, err := auth.Register(context.Background(), srv.URL, auth.ResolvedCallbackURI(nil))
 	if err == nil {
 		t.Error("expected error for 403 response")
+	}
+}
+
+func TestRegister_malformedSuccessHidesResponseValues(t *testing.T) {
+	const fakeNumericSecret = "99999999999999999999123"
+	srv := testutil.Serve(t, func(w http.ResponseWriter, r *http.Request) {
+		testutil.WriteJSON(w, http.StatusCreated, map[string]any{
+			"client_id": "client", "client_secret": fakeNumericSecret,
+			"client_secret_expires_at": json.Number(fakeNumericSecret),
+		})
+	})
+
+	_, err := auth.Register(t.Context(), srv.URL, auth.ResolvedCallbackURI(nil))
+
+	testutil.ErrorContains(t, err, "client registration: decode response")
+	if err != nil && strings.Contains(err.Error(), fakeNumericSecret) {
+		t.Errorf("malformed registration response exposed a client secret: %v", err)
 	}
 }
 
