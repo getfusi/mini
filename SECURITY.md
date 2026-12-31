@@ -136,6 +136,8 @@ OAuth endpoints (`auth_url`, `token_url`) in server config files are user-manage
 
 Errors, logs, `mini status` and the config page show a server or OAuth URL as `transport.DisplayURL` makes it: scheme, host and path, with no query or userinfo. Request errors are cut down where mini makes the request, and every log handler redacts URLs as a backstop. `test/integration/redaction_integration_test.go` runs each failure path with a keyed URL. The path is kept, so a service that puts its key in the path (Zapier-style `/s/<key>/`) still shows it; put such a key in a header instead where the service allows it.
 
+When a login provider refuses a login or its renewal, the error shows what it said, up to 300 characters. The secrets mini sent it (refresh token, login code and verifier, client secret) are replaced by labels. A client secret of 20 characters or more shows its last four. mini hides the exact values it sent, so it can't recognise one the provider cut short.
+
 ## Config page
 
 `mini config SERVER` opens a page for one server, served by the daemon:

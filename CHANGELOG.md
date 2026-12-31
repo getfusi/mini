@@ -6,10 +6,10 @@
 
 - **Your agent can set up servers with you** — ask it to "add Notion to mini", log in when the page opens, then ask it which tools to keep and what to trim. For a server outside mini's catalog, [check its address first](docs/logins.md#adding-a-server-through-your-agent). ([#57], [#100], [#107], [#109], [#153], [#157]; fixes [#22])
 - **Long documents stay whole** — a result's one long text keeps 25,000 characters instead of 2,000, and a mark shows where mini cut. ([#27], [#93], [#116]; fixes [#24])
-- **Each project gets its own local servers** — a server such as Playwright starts in your project's folder, and two projects no longer share a browser tab. `session_mode: shared` goes back to one copy. ([#137], [#138])
+- **Each project gets its own local servers** — a server such as Playwright starts in your project's folder, and two projects no longer share a browser tab. `session_mode: shared` goes back to one copy, which runs in your home folder. ([#137], [#138], [#163], [#166])
 - **`mini call` uses the running mini** — it's faster and reaches the same server as your agent. `--no-daemon` connects separately, and `--projection` tries a trimming rule without saving it. ([#98], [#140])
 - **More time for slow servers** — a local server gets 1 minute to start in the background, and a tool call gets 55 seconds instead of 30. `handshake_timeout` and `tool_timeout` change these limits. ([#82], [#117])
-- **Clearer errors** — `mini status` names the setting to fix, and shows what a local server printed before it stopped. ([#91], [#113], [#114], [#130], [#148], [#155]; fixes [#26])
+- **Clearer errors** — `mini status` names the setting to fix, and shows what a local server printed before it stopped. When a login can't be renewed, mini shows the reason the provider gave, with your secrets hidden. ([#91], [#113], [#114], [#130], [#148], [#155], [#162], [#164], [#165]; fixes [#26])
 - **`mini init` keeps more of your setup** — it keeps tools turned off if you turned them off in Codex, unless another agent you import from allows them, and the OAuth app details of servers from Claude Code. ([#21], [#50]; fixes [#20], [#49])
 - **No repeated tool calls** — mini never sends a call again when it can't tell whether the tool ran. ([#118], [#128])
 - **More reliable** — a broken server reply or a slow `read` filter no longer takes mini down, and long numbers, such as IDs, reach the server exactly as typed. ([#129], [#133])
@@ -90,3 +90,8 @@ First public release. mini is a local MCP proxy: your agents connect to mini, mi
 [#153]: https://github.com/getfusi/mini/pull/153
 [#155]: https://github.com/getfusi/mini/pull/155
 [#157]: https://github.com/getfusi/mini/pull/157
+[#162]: https://github.com/getfusi/mini/pull/162
+[#163]: https://github.com/getfusi/mini/pull/163
+[#164]: https://github.com/getfusi/mini/pull/164
+[#165]: https://github.com/getfusi/mini/pull/165
+[#166]: https://github.com/getfusi/mini/pull/166
