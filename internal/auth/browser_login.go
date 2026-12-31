@@ -218,7 +218,14 @@ func (l *BrowserLogin) exchange(code string) (*oauth2.Token, error) {
 	ctx := oauthHTTPContextForClient(l.exchangeCtx, l.flow.client, l.login.Resource)
 	token, err := l.oauth2Cfg.Exchange(ctx, code, oauth2.VerifierOption(l.verifier))
 	if err != nil {
-		return nil, fmt.Errorf("exchange authorization code: %w", transport.ScrubURLError(err))
+		return nil, fmt.Errorf(
+			"exchange authorization code: %w",
+			safeTokenError(err,
+				tokenSecret{kind: loginCodeSecret, value: code},
+				tokenSecret{kind: loginVerifierSecret, value: l.verifier},
+				tokenSecret{kind: clientSecret, value: l.oauth2Cfg.ClientSecret},
+			),
+		)
 	}
 	return token, nil
 }

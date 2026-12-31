@@ -77,8 +77,11 @@ func (s *Server) savePermissions(name string, req configui.ApplyRequest) error {
 func (s *Server) describeSavedSettings(view *configui.ServerView) {
 	// Read the file, not what is applied now, because the file is what Apply changes.
 	sc, found, err := config.LookupServer(s.configDir, view.Name)
-	if err != nil && s.isKnownServer(view.Name) {
-		view.ConfigProblem = &configui.ConfigProblem{Detail: problemDetail(view.ConfigFile, err), UsesPrevious: true}
+	if err != nil {
+		view.ConfigProblem = &configui.ConfigProblem{
+			Detail:       problemDetail(view.ConfigFile, err),
+			UsesPrevious: s.isKnownServer(view.Name),
+		}
 	}
 	if err != nil || !found {
 		return
@@ -162,7 +165,7 @@ func (u *upstreamServer) describeForConfigPage(view *configui.ServerView, now ti
 }
 
 func (s *Server) describeServerFile(view *configui.ServerView) (hasFile bool) {
-	sc, saved, _ := s.lookupSavedServer(view.Name) //nolint:errcheck // the page shows only that the file is unreadable
+	sc, saved, _ := s.lookupSavedServer(view.Name) //nolint:errcheck // describeSavedSettings reports the error
 	switch saved {
 	case savedStartable:
 		view.State = configui.StateConnecting

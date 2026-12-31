@@ -87,7 +87,8 @@ var unusableLoginCases = []unusableLoginCase{
 			s.tokens.Status.Store(http.StatusServiceUnavailable)
 		},
 		triesRenewal: true,
-		want:         "mini: couldn't renew the login for svc, try again: 503 Service Unavailable\n",
+		want: "mini: couldn't renew the login for svc, try again: 503 Service Unavailable. " +
+			`The provider said: "refresh rejected"` + "\n",
 	},
 	{
 		// The upstream turns away only the server's own token, so this failure shows mini sent that one.

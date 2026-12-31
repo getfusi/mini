@@ -68,6 +68,11 @@ func (sc *ServerConfig) check(path string) error {
 	if sc.Auth != nil && !ValidHeaderName(sc.Auth.HeaderName()) {
 		return fmt.Errorf("%s: auth.header must be only a header's name, like X-API-Key", path)
 	}
+	switch sc.SessionMode {
+	case "", SessionModeShared, SessionModePerSession:
+	default:
+		return fmt.Errorf("%s: session_mode must be %s or %s", path, SessionModeShared, SessionModePerSession)
+	}
 	if err := checkUnexpandedFields(*sc); err != nil {
 		return fmt.Errorf("%s: %w", path, err)
 	}

@@ -225,8 +225,11 @@ func TestConfigPageBackend_describesAMistakeInTheServersFileAndWhatStillApplies(
 				Detail:       "invalid tool_timeout in svc.yaml: use a number and a unit, like 30s or 5m, or 0 for no limit",
 			},
 		},
-		"another setting, but nothing runs, so the page says the file is unreadable": {
+		"another setting, with no previous settings in use": {
 			file: "command: echomcp\ntool_timeout: soon\n", notRunning: true,
+			want: &configui.ConfigProblem{
+				Detail: "invalid tool_timeout in svc.yaml: use a number and a unit, like 30s or 5m, or 0 for no limit",
+			},
 		},
 	}
 	for name, tc := range cases {

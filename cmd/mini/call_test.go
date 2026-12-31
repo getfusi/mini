@@ -45,6 +45,12 @@ func TestHintsExplainFailedCall(t *testing.T) {
 		{name: "tool the server does not have", conn: healthy(), tool: "no_such_tool", want: noTool},
 		{name: "tool the server has, called without arguments", conn: healthy(), tool: "read_wiki_structure", want: needsArgs},
 		{
+			name: "tool name needs shell quoting",
+			conn: &transport.FakeConnection{Tools: []transport.ToolDefinition{{Name: "read&summarize"}}},
+			tool: "read&summarize",
+			want: "mini: read&summarize may need arguments; `mini ls deepwiki 'read&summarize'` lists them\n",
+		},
+		{
 			name: "listing fails",
 			conn: &transport.FakeConnection{Err: errors.New("boom")},
 			tool: "read_wiki_structure",

@@ -272,6 +272,27 @@ test("a server that isn't connected shows its trimming-rules mistake under its o
   expect(screen.getByText(/^linear's trimming rules have a mistake/)).toBeTruthy();
 });
 
+test.each([
+  { entry: "mini config", signIn: false },
+  { entry: "sign-in", signIn: true },
+])("from $entry, an unreadable file gets one red notice with its details already open", async ({ signIn }) => {
+  openedFrom("linear", { signIn });
+  const path = "/path/servers/linear.yaml";
+  const detail = "session_mode must be shared or per_session";
+  renderApp(linear({ state: "failed", unreadable: true, config_file: path, config_problem: { detail } }));
+  await screen.findByText(signIn ? "Couldn't connect" : "failed");
+  const notices = screen.getAllByRole("status");
+  expect(notices.map((notice) => notice.textContent)).toEqual([
+    "linear's settings file has a mistake, so linear isn't running. Fix linear.yaml. mini picks it up within seconds.",
+  ]);
+  const box = notices[0]?.closest(".notice");
+  expect(box?.classList.contains("notice-failed")).toBe(true);
+  const details = screen.getByText("Show details").closest("details");
+  expect(details?.open).toBe(true);
+  expect(details?.closest(".notice")).toBe(box);
+  expect(details?.querySelector("pre")?.textContent).toBe(`${path}\n${detail}`);
+});
+
 test("after a sign-in, a mistake in the settings file shows above the tools card", async () => {
   openedFrom("linear", { signIn: true });
   renderApp(linear({ config_problem: { detail: "bad format", uses_previous: true } }));

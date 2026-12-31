@@ -40,15 +40,23 @@ func (f serverFolder) same(other serverFolder) bool {
 	return !reused && os.SameFile(f.identity, other.identity)
 }
 
-func folderForMainProcess() serverFolder {
+func folderForMainProcess(sc config.ServerConfig) serverFolder {
+	home, _ := os.UserHomeDir() //nolint:errcheck // Without a home, the server starts in mini's own folder.
+	// One project's files, such as node_modules, mustn't decide what the copy that serves every project runs.
+	if home != "" && isSharedByEveryFolder(sc) {
+		return serverFolderAt(home)
+	}
 	if path, err := os.Getwd(); err == nil {
 		if own := serverFolderAt(path); own.same(serverFolderAt(".")) {
 			return own
 		}
 	}
 	// Many servers can't start in a deleted folder, and without a main process no chat gets their tools.
-	home, _ := os.UserHomeDir() //nolint:errcheck // Without a home, the server starts in mini's own folder.
 	return serverFolderAt(home)
+}
+
+func isSharedByEveryFolder(sc config.ServerConfig) bool {
+	return sc.SessionMode != config.SessionModePerSession && !runsPerFolder(sc)
 }
 
 func (s *Server) separateConnOwner(u *upstreamServer, chat *Session) (owner *Session, release func()) {

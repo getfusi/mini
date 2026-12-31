@@ -13,6 +13,7 @@ import (
 
 	"golang.org/x/oauth2"
 
+	"github.com/getfusi/mini/internal/auth"
 	"github.com/getfusi/mini/internal/auth/provider"
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/transport"
@@ -99,7 +100,10 @@ func TestLoginRemedy_aLoginTheProviderCantUseIsOneLineWithoutTheContextAbove(t *
 	transient := fmt.Errorf(
 		"svc: %w (transient): %w",
 		provider.ErrTransientRefresh,
-		&oauth2.RetrieveError{Response: &http.Response{Status: "503 Service Unavailable"}},
+		&auth.TokenRefusal{
+			Refusal: &oauth2.RetrieveError{Response: &http.Response{Status: "503 Service Unavailable"}},
+			Detail:  "back at noon",
+		},
 	)
 	for _, tc := range []struct {
 		name  string
@@ -117,7 +121,11 @@ func TestLoginRemedy_aLoginTheProviderCantUseIsOneLineWithoutTheContextAbove(t *
 			transport.ReauthorizationError("svc", errors.New("no refresh token stored for svc")),
 			"svc needs a new login; run `mini login svc`: no refresh token stored for svc",
 		},
-		{"refresh failed for now", transient, "couldn't renew the login for svc, try again: 503 Service Unavailable"},
+		{
+			"refresh failed for now",
+			transient,
+			`couldn't renew the login for svc, try again: 503 Service Unavailable. The provider said: "back at noon"`,
+		},
 		{
 			"refresh timed out",
 			fmt.Errorf(

@@ -9,6 +9,7 @@ import (
 
 	"golang.org/x/oauth2"
 
+	"github.com/getfusi/mini/internal/auth"
 	"github.com/getfusi/mini/internal/auth/provider"
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/ops"
@@ -89,9 +90,9 @@ func refreshInterrupted(err error) bool {
 }
 
 func refreshFailureReason(err error) string {
-	var refused *oauth2.RetrieveError
-	if errors.As(err, &refused) && refused.Response != nil {
-		return refused.Response.Status
+	var refused *auth.TokenRefusal
+	if errors.As(err, &refused) {
+		return refused.Reason()
 	}
 	var request *url.Error
 	if errors.As(err, &request) {

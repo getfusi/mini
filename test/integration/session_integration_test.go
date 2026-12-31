@@ -175,6 +175,53 @@ func TestIntegrationSession_aServerRunsOncePerFolder(t *testing.T) {
 
 const controlFileName = "control"
 
+func TestIntegrationSession_mainServerStartsInTheFolderForItsSessionMode(t *testing.T) {
+	for name, tc := range map[string]struct {
+		mode        config.SessionMode
+		commandName string
+		wantHome    bool
+	}{
+		"shared":          {mode: config.SessionModeShared, wantHome: true},
+		"Chrome DevTools": {commandName: "chrome-devtools-mcp", wantHome: true},
+		"per folder":      {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			home, project := t.TempDir(), t.TempDir()
+			t.Setenv("HOME", home)
+			cfg := startupFolderServerConfig(t, tc.mode, tc.commandName)
+			connectIn(t, cfg, project)
+			waitForDaemonServersConnected(t, cfg)
+			want := project
+			if tc.wantHome {
+				want = home
+			}
+			if _, err := os.Stat(filepath.Join(want, controlFileName)); err != nil {
+				t.Errorf("main server did not write its startup file in %s: %v", want, err)
+			}
+		})
+	}
+}
+
+func startupFolderServerConfig(t *testing.T, mode config.SessionMode, commandName string) string {
+	t.Helper()
+	server := fakeServerConfig(fakeServerParams{
+		ServerName: "svc",
+		Fixtures:   mockFixtureDir(t, map[string]string{"get_item": `{"id":1}`}),
+		ExtraArgs:  []string{"--control-file", controlFileName},
+	})
+	if commandName != "" {
+		command := filepath.Join(t.TempDir(), commandName)
+		if err := os.Symlink(server.Command, command); err != nil {
+			t.Fatal(err)
+		}
+		server.Command = command
+	}
+	server.SessionMode = mode
+	cfg := shortConfigDir(t)
+	configtest.WriteServer(t, cfg, server)
+	return cfg
+}
+
 func controlOfServerIn(t *testing.T, folder string) *FakeMCPControl {
 	t.Helper()
 	return &FakeMCPControl{addr: waitForControlFile(t, filepath.Join(folder, controlFileName)), t: t}

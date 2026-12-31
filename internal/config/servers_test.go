@@ -156,6 +156,22 @@ func TestLoadServers(t *testing.T) {
 			wantBroken: []string{"svc"},
 		},
 		{
+			name: "unknown session mode breaks only its server",
+			files: map[string]string{
+				"servers/bad.yaml":      "command: echo\nsession_mode: share\n",
+				"servers/default.yaml":  "command: echo\nsession_mode: ''\n",
+				"servers/isolated.yaml": "command: echo\nsession_mode: per_session\n",
+				"servers/shared.yaml":   "command: echo\nsession_mode: shared\n",
+			},
+			wantLoaded: []string{"default", "isolated", "shared"},
+			wantBroken: []string{"bad"},
+			check: func(t *testing.T, servers config.Servers) {
+				for _, problem := range servers.Broken {
+					testutil.ErrorContains(t, problem.Err, "session_mode must be shared or per_session")
+				}
+			},
+		},
+		{
 			name:       "malformed server breaks only itself",
 			files:      map[string]string{"servers/a.yaml": "command: echo\n", "servers/b.yaml": "bad: [yaml\n"},
 			wantLoaded: []string{"a"},

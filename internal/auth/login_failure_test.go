@@ -160,6 +160,7 @@ func TestPKCECallback_RejectedClient_AdviceFitsWhereTheClientCameFrom(t *testing
 	for _, tc := range []struct {
 		name    string
 		client  auth.LoginClient
+		url     string
 		message string
 		command string
 		then    string
@@ -167,9 +168,10 @@ func TestPKCECallback_RejectedClient_AdviceFitsWhereTheClientCameFrom(t *testing
 		{
 			name:    "registered",
 			client:  auth.LoginClient{ID: "registered-client"},
+			url:     "https://mcp.example.test/mcp;version=2&mode=full",
 			message: "The provider no longer accepts the client mini registered for this server.",
 			command: "mini rm example",
-			then:    "mini add example --url https://mcp.example.test/mcp",
+			then:    "mini add example --url 'https://mcp.example.test/mcp;version=2&mode=full'",
 		},
 		{
 			name:    "metadataDocument",
@@ -181,13 +183,18 @@ func TestPKCECallback_RejectedClient_AdviceFitsWhereTheClientCameFrom(t *testing
 		t.Run(tc.name, func(t *testing.T) {
 			mock := authtest.NewTokenServer(t)
 			mock.RespondWith(http.StatusUnauthorized, `{"error":"invalid_client"}`)
-			login := authtest.StartLoginWithClient(t, mock.AuthConfig(), tc.client)
+			cfg := mock.AuthConfig()
+			cfg.ResourceURL = tc.url
+			login := authtest.StartLoginWithClient(t, cfg, tc.client)
 
 			response := requestLoginCallback(t, login, url.Values{"code": {"synthetic-code"}})
 
 			requireFailurePage(t, response.body, failurePage{message: tc.message, command: tc.command})
-			if tc.then != "" && !strings.Contains(response.body, "<code>"+tc.then+"</code>") {
+			if !strings.Contains(html.UnescapeString(response.body), "<code>"+tc.then) {
 				t.Errorf("page is missing the command that adds the server back, %q: %q", tc.then, response.body)
+			}
+			if told := auth.ExplainLogin("example", waitForLogin(t, login)); !strings.Contains(told, tc.then) {
+				t.Errorf("terminal says %q, want the command that adds the server back, %q", told, tc.then)
 			}
 		})
 	}
