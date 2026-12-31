@@ -142,8 +142,10 @@ func tokenErrorServer(t *testing.T, format, tokenField string) *httptest.Server 
 		switch format {
 		case "oauth":
 			testutil.WriteJSON(w, http.StatusUnprocessableEntity, map[string]string{
-				"error":             "invalid_client",
-				"error_description": "check client settings:\t" + echo + "\x1b[2K\nhttps://example.test/help?token=" + url.QueryEscape(token) + "&key=private-query",
+				"error": "invalid_client",
+				"error_description": "check client settings:\t" + echo + "\x1b[2K\nhttps://example.test/help?token=" + url.QueryEscape(
+					token,
+				) + "&key=private-query",
 				"error_uri": "https://example.test/errors/" + url.QueryEscape(
 					token,
 				) + "/" + r.FormValue(
@@ -244,7 +246,11 @@ func tokenBodyCases() []tokenBodyCase {
 		{name: "secret straddles rune limit", body: prefix + fakeTokenSecret, detail: prefix + "[refre…"},
 		{name: "lowercase URL escapes", body: "bad: fake-token-id%2b%2f%26", detail: "bad: [refresh token hidden]"},
 		{name: "JSON escapes", body: "bad: " + escaped, detail: "bad: [refresh token hidden]"},
-		{name: "JSON escaped slash", body: "bad: " + strings.ReplaceAll(escaped, "/", `\/`), detail: "bad: [refresh token hidden]"},
+		{
+			name:   "JSON escaped slash",
+			body:   "bad: " + strings.ReplaceAll(escaped, "/", `\/`),
+			detail: "bad: [refresh token hidden]",
+		},
 		{name: "HTML", contentType: "Text/HTML; charset=utf-8", body: "<html>internal error</html>"},
 		{name: "blank", body: " \n\t"},
 	}
@@ -264,7 +270,11 @@ func TestRefresh_basicTokenErrorLabelsClientSecret(t *testing.T) {
 				if !ok || user != url.QueryEscape(ac.ClientID) || password != url.QueryEscape(tc.secret) {
 					t.Error("provider did not receive the expected Basic credentials")
 				}
-				http.Error(w, "bad client: "+r.Header.Get("Authorization")+" "+tc.secret, http.StatusUnprocessableEntity)
+				http.Error(
+					w,
+					"bad client: "+r.Header.Get("Authorization")+" "+tc.secret,
+					http.StatusUnprocessableEntity,
+				)
 			})
 			ac.TokenURL = provider.URL
 			err := refreshRejectedToken(t, ac)

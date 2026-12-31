@@ -49,7 +49,8 @@ func safeTokenError(err error, sent ...tokenSecret) error {
 	if !errors.As(err, &refusal) {
 		return safeTokenResponseFailure(err)
 	}
-	safe := &oauth2.RetrieveError{ErrorCode: refusal.ErrorCode, Response: tokenResponseStatus(refusal.Response)}
+	status := tokenResponseStatus(refusal.Response) //nolint:bodyclose // it holds only the status, with no body
+	safe := &oauth2.RetrieveError{ErrorCode: refusal.ErrorCode, Response: status}
 	redact := redactorOf(sent, refusal.Response)
 	result := &TokenRefusal{Refusal: safe}
 	if refusal.ErrorCode != "" {
@@ -162,7 +163,7 @@ func secretForms(secret string) []string {
 	query := url.QueryEscape(secret)
 	path := url.PathEscape(secret)
 	percentSpace := strings.ReplaceAll(query, "+", "%20")
-	encoded, _ := json.Marshal(secret)
+	encoded, _ := json.Marshal(secret) //nolint:errcheck // a string always marshals
 	escaped := string(encoded[1 : len(encoded)-1])
 	return []string{
 		secret, query, path, percentSpace,

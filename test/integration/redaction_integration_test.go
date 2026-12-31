@@ -363,7 +363,11 @@ func refuseRefreshRepeatingItsToken(w http.ResponseWriter, r *http.Request) bool
 	if r.URL.Path != "/token" {
 		return false
 	}
-	testutil.WriteJSON(w, http.StatusUnprocessableEntity, map[string]string{"detail": refreshRefusalDetail + r.FormValue("refresh_token")})
+	testutil.WriteJSON(
+		w,
+		http.StatusUnprocessableEntity,
+		map[string]string{"detail": refreshRefusalDetail + r.FormValue("refresh_token")},
+	)
 	return true
 }
 
