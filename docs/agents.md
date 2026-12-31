@@ -13,7 +13,7 @@ Every agent talks to mini the same way: it runs `mini connect` as an MCP server.
 | Cursor | `~/.cursor/mcp.json` |
 | Claude Desktop | `~/Library/Application Support/Claude/claude_desktop_config.json` on macOS, `~/.config/Claude/claude_desktop_config.json` on Linux |
 
-It adds a `mini` entry and turns off the servers it imported into mini, so their tools don't show up twice. If a server in Codex allows only some of its tools, mini keeps that choice, for all your agents. Before changing a file, it saves a copy next to it, named like `~/.claude.minibackup.json`.
+It adds a `mini` entry and turns off the servers it imported into mini, so their tools don't show up twice. If a server in Codex allows only some of its tools, mini keeps that choice, unless another agent you import from allows more. mini then tells you which file to edit. Before changing a file, it saves a copy next to it, named like `~/.claude.minibackup.json`.
 
 Start a new chat or restart the agent after that, so it loads mini.
 

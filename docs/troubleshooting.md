@@ -41,6 +41,7 @@ In each server's file:
 | `hidden: [delete_file]` under `permissions` | `delete_file: disabled` under `permissions.tools` |
 | `visible: [list_issues]` under `permissions` | `list_issues: enabled` under `permissions.tools` |
 | `new_tools: hidden` | `new_tools: disabled` |
+| `new_tools: visible` | `new_tools: enabled` |
 | `string_limits` | `text_limits` |
 | `array_limits` | `list_limits` |
 | `strip_markup` | Delete it. mini no longer strips HTML and Markdown. |

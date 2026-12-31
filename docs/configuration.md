@@ -102,7 +102,7 @@ projections:
 
 ## Cap long text
 
-mini cuts long text at 2,000 characters. If a result has just one long text, such as a page or a file, it keeps 25,000.
+mini cuts long text at 2,000 characters. If a result has just one long text, such as a page or a file, it keeps 25,000. Text inside a list is cut at 2,000 either way.
 
 `text_limits` sets your own cap for any field with that name, at any depth:
 
@@ -129,7 +129,7 @@ projections:
 
 ## Try a rule before you save it
 
-`mini call --projection` uses a rule for one call and saves nothing. Write the rule as JSON:
+`mini call --projection` uses a rule for one call without saving it. Write the rule as JSON:
 
 ```bash
 mini call github list_issues '{"owner":"golang","repo":"go","perPage":3}' --projection '{"text_limits":{"body":500}}'
@@ -168,7 +168,7 @@ Other settings in a server file:
 |---|---|
 | `enabled: false` | Turns the server off without removing it. |
 | `tool_timeout: 5m` | How long a tool call may take. The default is 55 seconds. `0` removes the limit. |
-| `handshake_timeout: 3m` | How long a server may take to start. The default is 30 seconds, or 1 minute for a local command. `0` removes the limit. |
+| `handshake_timeout: 3m` | How long a server may take to start. The default is 30 seconds, or 1 minute when mini starts a local command in the background. `0` removes the limit. |
 | `session_mode: shared` | Runs one copy of the server for all your projects. See [Servers that run on your computer](#servers-that-run-on-your-computer). |
 | `permissions.tools` | `enabled` or `disabled` for each tool, by name. |
 | `permissions.new_tools: disabled` | Disables every tool without a line under `permissions.tools`. |
@@ -177,7 +177,7 @@ When you add a server mini recognizes, such as GitHub, it copies its starting se
 
 ## Servers that run on your computer
 
-Some servers run as a command on your computer, such as Playwright. mini starts one copy per project, in that project's folder, and stops it about 5 minutes after the project's last chat closes.
+Some servers run as a command on your computer, such as Playwright. mini starts one copy per project, in that project's folder, and stops it about 5 minutes after the project's last chat closes. The copy for the project that first started mini runs until mini stops.
 
 To run one copy for all your projects, add `session_mode: shared` to the server's file. Do this for a server that can't run twice, such as one that locks a database file.
 

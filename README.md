@@ -153,7 +153,7 @@ mini runs on your machine. When your agent calls a tool, mini forwards the call 
 
 ## One mini for all your agents
 
-All your agent sessions share one mini, so each upstream server gets one connection instead of one per chat. `mini connect` starts the shared daemon when it isn't running, and replaces one left running by an older mini after an upgrade. Check it with `mini daemon status`.
+All your agent sessions share one mini, so your chats share connections to each server instead of opening one per chat. `mini connect` starts the shared daemon when it isn't running, and replaces one left running by an older mini after an upgrade. Check it with `mini daemon status`.
 
 The daemon keeps the environment it started with. If the app that started it never read your shell profile, as apps opened from the Dock don't, mini reads the variables your server files use (`${VAR}`) from your login shell when it starts. After you set or change one of those variables, or install a command a server runs, run `mini daemon restart`; your agents stay connected.
 
