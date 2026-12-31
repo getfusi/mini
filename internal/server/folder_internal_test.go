@@ -31,7 +31,11 @@ type startRecorder struct {
 
 func newStartRecorder(sc config.ServerConfig) *startRecorder {
 	r := &startRecorder{upstream: &upstreamServer{
-		cfg: sc, clock: clock.NewFake(), conn: answeringConn(), ready: true, mainFolder: folderForMainProcess(),
+		cfg:        sc,
+		clock:      clock.NewFake(),
+		conn:       answeringConn(),
+		ready:      true,
+		mainFolder: folderForMainProcess(config.ServerConfig{Command: "npx"}),
 	}}
 	r.upstream.open = func(_ context.Context, _ config.ServerConfig, dir string) (
 		transport.Connection, transport.ToolList, error,
