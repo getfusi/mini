@@ -21,6 +21,7 @@ import (
 	"github.com/getfusi/mini/internal/invoke"
 	"github.com/getfusi/mini/internal/projection"
 	"github.com/getfusi/mini/internal/response"
+	"github.com/getfusi/mini/internal/shellquote"
 	"github.com/getfusi/mini/internal/toolresult"
 	"github.com/getfusi/mini/internal/transport"
 )
@@ -350,7 +351,7 @@ func hintArguments(cc callContext) {
 			"mini: %s may need arguments; `mini ls %s %s` lists them\n",
 			cc.toolName,
 			cc.serverName,
-			cc.toolName,
+			shellquote.Word(cc.toolName),
 		)
 	}
 }

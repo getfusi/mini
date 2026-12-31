@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/getfusi/mini/internal/shellquote"
 	"github.com/getfusi/mini/internal/termtext"
 	"github.com/getfusi/mini/internal/transport"
 
@@ -216,8 +217,11 @@ func readdServer(target loginTarget) nextStep {
 		}
 	}
 	return nextStep{
-		Hint:     "Remove the server, then add it again:",
-		Commands: []string{"mini rm " + target.Name, "mini add " + target.Name + " --url " + target.URL},
+		Hint: "Remove the server, then add it again:",
+		Commands: []string{
+			"mini rm " + target.Name,
+			"mini add " + target.Name + " --url " + shellquote.Word(target.URL),
+		},
 	}
 }
 
