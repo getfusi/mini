@@ -101,6 +101,7 @@ func TestDiscover_metadataNamingAnotherIssuer_isRefused(t *testing.T) {
 	}{
 		{name: "another server", issuer: func(string) string { return honestIssuer }},
 		{name: "trailing slash", issuer: func(asURL string) string { return asURL + "/" }},
+		{name: "different case", issuer: strings.ToUpper},
 		{name: "missing", issuer: func(string) string { return "" }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

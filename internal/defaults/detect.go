@@ -3,6 +3,8 @@ package defaults
 import (
 	"net/url"
 	"strings"
+
+	"github.com/getfusi/mini/internal/transport"
 )
 
 type ServerMatcher struct {
@@ -58,7 +60,7 @@ func hostname(rawURL string) string {
 	if err != nil {
 		return ""
 	}
-	return strings.ToLower(u.Hostname())
+	return transport.DialedHost(u)
 }
 
 func matchesHost(host string, parts []string) bool {

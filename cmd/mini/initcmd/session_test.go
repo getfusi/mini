@@ -182,6 +182,28 @@ func TestSessionSync_aRejectedReplacementKeepsTheWrittenServer(t *testing.T) {
 	}
 }
 
+func TestSessionSync_aNonASCIIHostIsAddedWithoutAVendorsAuth(t *testing.T) {
+	dir := t.TempDir()
+	s := newSession(sessionParams{
+		ConfigDir: dir, Probe: newFakeProbe(false).probe, Discover: (&fakeDiscovery{}).discover,
+	})
+	t.Cleanup(s.Close)
+	lookalike := httpServer("lookalike", "https://mcp.l\u0130near.app/mcp")
+	real := httpServer("real", "https://b\u00fccher.example/mcp")
+
+	result := s.Sync([]config.ServerConfig{lookalike, real}, nil)
+
+	if len(result.Failed) != 0 {
+		t.Fatalf("failed = %+v, want both added", result.Failed)
+	}
+	for _, want := range []config.ServerConfig{lookalike, real} {
+		saved, err := config.LoadServer(dir, want.Name)
+		if err != nil || saved.URL != want.URL || saved.Auth != nil {
+			t.Errorf("%s = url %q, auth %+v, %v; want %q and no auth", want.Name, saved.URL, saved.Auth, err, want.URL)
+		}
+	}
+}
+
 func TestSessionSync_neverRemovesServersFromBeforeTheRun(t *testing.T) {
 	s, dir := newTestSession(t, newFakeProbe(false), clock.System())
 	configtest.WriteServer(t, dir, config.ServerConfig{Name: "existing", Command: "run"})

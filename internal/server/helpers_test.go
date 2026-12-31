@@ -4,6 +4,7 @@ package server_test
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -252,11 +254,20 @@ func assertSvcServes(t *testing.T, srv *server.Server, want ...string) {
 	}
 }
 
+var nonASCIIHosts = []struct{ host, wantLookup string }{
+	{host: "b\u00fccher.example", wantLookup: "xn--bcher-kva.example"},
+	{host: "mcp.l\u0130near.app", wantLookup: "mcp.xn--linear-qyd.app"},
+}
+
+func atHost(loopbackURL, host string) string {
+	return strings.Replace(loopbackURL, "127.0.0.1", host, 1)
+}
+
 type loginUpstream struct {
 	*mcptest.Server
-	metadataDown  atomic.Bool
-	metadataReads atomic.Int32
-	tokens        *authtest.TokenServer
+	metadataDown          atomic.Bool
+	loginAndTokenEndpoint string
+	tokens                *authtest.TokenServer
 }
 
 func newLoginUpstream(t *testing.T, beforeMetadata func()) *loginUpstream {
@@ -272,7 +283,6 @@ func newLoginUpstream(t *testing.T, beforeMetadata func()) *loginUpstream {
 			if !strings.HasPrefix(r.URL.Path, "/.well-known/") {
 				return false
 			}
-			u.metadataReads.Add(1)
 			beforeMetadata()
 			u.serveMetadata(w, r, tokens.TokenURL())
 			return true
@@ -291,10 +301,18 @@ func (u *loginUpstream) serveMetadata(w http.ResponseWriter, r *http.Request, to
 		return
 	}
 	issuer := "http://" + r.Host
+	authorizeURL := cmp.Or(u.loginAndTokenEndpoint, issuer+"/authorize")
 	testutil.WriteJSON(w, http.StatusOK, map[string]any{
-		"issuer": issuer, "authorization_endpoint": issuer + "/authorize", "token_endpoint": tokenURL,
+		"issuer": issuer, "authorization_endpoint": authorizeURL,
+		"token_endpoint":                   cmp.Or(u.loginAndTokenEndpoint, tokenURL),
 		"code_challenge_methods_supported": []string{"S256"}, "registration_endpoint": issuer + "/.well-known/register",
 	})
+}
+
+func allowLoopbackLoginEndpoints(t *testing.T) {
+	t.Helper()
+	auth.UseLoopbackEndpoints()
+	t.Cleanup(auth.ResetEndpointValidation)
 }
 
 func useOneCallbackPort(t *testing.T) {
@@ -313,7 +331,7 @@ func newCatalogLoginEnv(t *testing.T, catalog ...*loginUpstream) *catalogLoginEn
 	t.Helper()
 	cfg := config.DefaultConfig()
 	cfg.DangerousAllowPrivateURLs = true
-	cfg.DisableLoginBrowserOpen = true
+	cfg.BrowserCommand = "true"
 	e := &catalogLoginEnv{newConfigToolEnvWithConfig(t, cfg)}
 	for _, upstream := range catalog {
 		e.srv.ListInCatalog(upstream.URL, upstream.URL)
@@ -328,6 +346,27 @@ func (e *catalogLoginEnv) add(name string, upstream *loginUpstream) map[string]a
 		e.t.Errorf("add_server failed: %s", text)
 	}
 	return parseEnvelope(e.t, text)
+}
+
+func (e *catalogLoginEnv) login(name string) map[string]any {
+	e.t.Helper()
+	text, _ := e.call(map[string]any{"action": "login", "server": name})
+	return parseEnvelope(e.t, text)
+}
+
+// mini writes the page the browser opens before it answers.
+func (e *catalogLoginEnv) takeBrowserLaunches() bool {
+	e.t.Helper()
+	pages, err := filepath.Glob(filepath.Join(auth.LaunchDir(e.dir), "*.html"))
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	for _, page := range pages {
+		if err := os.Remove(page); err != nil {
+			e.t.Fatal(err)
+		}
+	}
+	return len(pages) > 0
 }
 
 // newEnvWithAnApprovedLogin holds svc's login at its token exchange until finish; other needs a login on the same port.

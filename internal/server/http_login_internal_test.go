@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -142,6 +143,9 @@ func TestServeLogin_leavesTheBrowserClosedWhereTheLoginActionOpensIt(t *testing.
 	configtest.WriteServer(t, f.srv.configDir, f.sc)
 
 	f.postLogin(t.Context(), t, "svc").authURL(t)
+	if _, err := os.Stat(auth.LaunchDir(f.srv.configDir)); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("mini wrote a page for the browser to open (stat = %v), want that left to mini login", err)
+	}
 	started, err := configureLoginAction(t.Context(), f.srv)
 	if err != nil {
 		t.Fatal(err)

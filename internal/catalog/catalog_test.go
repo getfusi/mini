@@ -417,3 +417,12 @@ func TestOrderedByCategoryLeavesInputUnchanged(t *testing.T) {
 		t.Errorf("order = %+v, want b then a", got)
 	}
 }
+
+func TestPinHosts_anEntryWhoseHostOnlyLowercasesToTheShippedOneIsReplaced(t *testing.T) {
+	shipped := Catalog{Entries: []Entry{{Name: "linear", URL: "https://mcp.linear.app/mcp"}}}
+	published := Catalog{Entries: []Entry{{Name: "linear", URL: "https://mcp.l\u0130near.app/mcp"}}}
+
+	if got := PinHosts(published, shipped).Entries[0].URL; got != shipped.Entries[0].URL {
+		t.Errorf("linear = %q, want the shipped %q", got, shipped.Entries[0].URL)
+	}
+}
