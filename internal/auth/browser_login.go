@@ -220,7 +220,11 @@ func (l *BrowserLogin) exchange(code string) (*oauth2.Token, error) {
 	if err != nil {
 		return nil, fmt.Errorf(
 			"exchange authorization code: %w",
-			safeTokenError(err, code, l.verifier, l.oauth2Cfg.ClientSecret),
+			safeTokenError(err,
+				tokenSecret{kind: loginCodeSecret, value: code},
+				tokenSecret{kind: loginVerifierSecret, value: l.verifier},
+				tokenSecret{kind: clientSecret, value: l.oauth2Cfg.ClientSecret},
+			),
 		)
 	}
 	return token, nil

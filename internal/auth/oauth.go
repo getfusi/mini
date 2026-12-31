@@ -182,7 +182,10 @@ func refreshToken(ctx context.Context, cfg *oauth2.Config, previous *oauth2.Toke
 	if previous == nil {
 		return token, err
 	}
-	return token, safeTokenError(err, previous.RefreshToken, cfg.ClientSecret)
+	return token, safeTokenError(err,
+		tokenSecret{kind: refreshTokenSecret, value: previous.RefreshToken},
+		tokenSecret{kind: clientSecret, value: cfg.ClientSecret},
+	)
 }
 
 func (f *oauthHTTPFlow) validateRefreshBinding(ctx context.Context, p RefreshParams) error {

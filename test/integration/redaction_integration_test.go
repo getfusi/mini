@@ -288,6 +288,8 @@ func TestIntegrationRedaction_addServerAlreadySaved_showsNoCredentials(t *testin
 	out.assertNoCredentials()
 }
 
+const refreshRefusalDetail = "refresh grant rejected: refresh_token="
+
 func TestIntegrationRedaction_tokenRefreshFailure_showsNoCredentials(t *testing.T) {
 	t.Parallel()
 	var rejectAccess atomic.Bool
@@ -302,14 +304,30 @@ func TestIntegrationRedaction_tokenRefreshFailure_showsNoCredentials(t *testing.
 	})
 	rejectAccess.Store(true)
 	reply, failed := agent.execToolAllowError("svc", "getData", nil)
-	if !failed || !strings.Contains(reply, "422 Unprocessable Entity") {
-		t.Fatalf("agent reply = %q (error %v), want the token endpoint's HTTP status", reply, failed)
+	if !failed {
+		t.Errorf("agent reply = %q, want a failed call", reply)
 	}
+	checkRefreshRefusalOutputs(out, reply)
+}
+
+func checkRefreshRefusalOutputs(out *minisOutputs, reply string) {
+	out.t.Helper()
+	want := refreshRefusalDetail + "[refresh token hidden]"
 	out.add("agent reply", reply)
 	out.cli("status")
 	out.cli("ls", "svc")
-	out.cli("call", "svc", "getData", "{}")
+	stdout, stderr, _ := runCLI(out.t, out.cfg, "call", "svc", "getData", "{}")
+	out.add("mini call", stdout+stderr)
 	out.assertNoCredentials()
+	for _, output := range []struct{ where, text string }{
+		{"daemon log", out.daemonOut.String()},
+		{"agent reply", reply},
+		{"terminal", stdout + stderr},
+	} {
+		if !strings.Contains(output.text, want) {
+			out.t.Errorf("%s = %q, want %q", output.where, output.text, want)
+		}
+	}
 }
 
 func startRefreshRedactionDaemon(t *testing.T, rejectAccess *atomic.Bool) *minisOutputs {
@@ -344,7 +362,7 @@ func refuseRefreshRepeatingItsToken(w http.ResponseWriter, r *http.Request) bool
 	if r.URL.Path != "/token" {
 		return false
 	}
-	testutil.WriteJSON(w, http.StatusUnprocessableEntity, map[string]string{"detail": r.FormValue("refresh_token")})
+	testutil.WriteJSON(w, http.StatusUnprocessableEntity, map[string]string{"detail": refreshRefusalDetail + r.FormValue("refresh_token")})
 	return true
 }
 
@@ -641,7 +659,7 @@ func TestIntegrationRedaction_failedTokenExchange_showsNoCredentials(t *testing.
 		provider := testutil.Serve(t, func(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "request code: "+r.FormValue("code"), http.StatusUnprocessableEntity)
 		})
-		checkFailedTokenExchange(t, provider.URL, "422 Unprocessable Entity")
+		checkFailedTokenExchange(t, provider.URL, "request code: [login code hidden]")
 	})
 }
 

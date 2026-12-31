@@ -4,6 +4,7 @@ package auth_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -81,8 +82,8 @@ func TestRefresh_sendsTheClientSecretVerbatim(t *testing.T) {
 }
 
 const (
-	fakeTokenSecret    = "fake-token-secret+/"
-	fakeClientSecret   = "fake-client-secret"
+	fakeTokenSecret    = "fake-token-id+/&"
+	fakeClientSecret   = "fake-client-secret!"
 	tokenFailureStatus = "422 Unprocessable Entity"
 )
 
@@ -102,7 +103,7 @@ func TestRefresh_tokenErrorsHideCredentials(t *testing.T) {
 				Expiry:       time.Now().Add(-time.Hour),
 			}
 			_, err := auth.Refresh(t.Context(), refreshParams(t, config.ServerConfig{Auth: ac}, token))
-			assertSafeTokenError(t, err, safeTokenErrorWant{format: format})
+			assertSafeTokenError(t, err, safeTokenErrorWant{format: format, tokenLabel: "[refresh token hidden]"})
 		})
 	}
 }
@@ -122,7 +123,9 @@ func TestExchangeCode_tokenErrorsHideCredentials(t *testing.T) {
 				ID: ac.ClientID, Secret: fakeClientSecret, Configured: true,
 			})
 			authtest.CompleteAuthorization(t, login.AuthURL(), fakeTokenSecret)
-			assertSafeTokenError(t, waitForLogin(t, login), safeTokenErrorWant{format: format, verifier: "[redacted]"})
+			assertSafeTokenError(t, waitForLogin(t, login), safeTokenErrorWant{
+				format: format, tokenLabel: "[login code hidden]", verifier: "[login verifier hidden]",
+			})
 		})
 	}
 }
@@ -134,12 +137,13 @@ func tokenErrorServer(t *testing.T, format, tokenField string) *httptest.Server 
 		if token != fakeTokenSecret || secret != fakeClientSecret {
 			t.Error("token endpoint did not receive the expected fake credentials")
 		}
-		echo := "request dump: " + token + " " + secret
+		verifier := r.FormValue("code_verifier")
+		echo := strings.TrimSpace("request dump: " + token + " " + secret + " " + verifier)
 		switch format {
 		case "oauth":
 			testutil.WriteJSON(w, http.StatusUnprocessableEntity, map[string]string{
 				"error":             "invalid_client",
-				"error_description": "check client settings: " + echo,
+				"error_description": "check client settings:\t" + echo + "\x1b[2K\nhttps://example.test/help?token=" + url.QueryEscape(token) + "&key=private-query",
 				"error_uri": "https://example.test/errors/" + url.QueryEscape(
 					token,
 				) + "/" + r.FormValue(
@@ -150,7 +154,7 @@ func tokenErrorServer(t *testing.T, format, tokenField string) *httptest.Server 
 			testutil.WriteJSON(
 				w,
 				http.StatusUnprocessableEntity,
-				map[string]string{"error_description": echo, "error_uri": echo},
+				map[string]string{"detail": echo},
 			)
 		case "text":
 			http.Error(w, echo, http.StatusUnprocessableEntity)
@@ -159,7 +163,7 @@ func tokenErrorServer(t *testing.T, format, tokenField string) *httptest.Server 
 }
 
 type safeTokenErrorWant struct {
-	format, verifier string
+	format, tokenLabel, verifier string
 }
 
 func assertSafeTokenError(t *testing.T, err error, want safeTokenErrorWant) {
@@ -169,30 +173,114 @@ func assertSafeTokenError(t *testing.T, err error, want safeTokenErrorWant) {
 		refusal.Response.StatusCode != http.StatusUnprocessableEntity {
 		t.Fatalf("token error = %v, want an OAuth retrieve error with HTTP 422", err)
 	}
-	message := err.Error()
-	if strings.Contains(message, fakeTokenSecret) || strings.Contains(message, fakeClientSecret) ||
-		strings.Contains(message, url.QueryEscape(fakeTokenSecret)) || len(refusal.Body) != 0 ||
-		strings.Contains(message, "Response:") {
-		t.Errorf("token failure exposed provider data: %q (raw body: %q)", message, refusal.Body)
+	if len(refusal.Body) != 0 || strings.Contains(err.Error(), "Response:") {
+		t.Errorf("token failure retained the raw response: %q (body: %q)", err, refusal.Body)
 	}
-	testutil.ErrorContains(t, err, tokenFailureStatus)
 	if want.format == "oauth" {
-		assertSafeOAuthDetails(t, refusal, want.verifier)
-	} else if refusal.ErrorDescription != "" || refusal.ErrorURI != "" {
-		t.Errorf("uncoded token failure returned provider details: %q, %q", refusal.ErrorDescription, refusal.ErrorURI)
+		assertSafeOAuthDetails(t, refusal, want)
+		return
 	}
+	if refusal.ErrorDescription != "" || refusal.ErrorURI != "" {
+		t.Errorf("uncoded token failure returned OAuth fields: %q, %q", refusal.ErrorDescription, refusal.ErrorURI)
+	}
+	detail := "request dump: " + want.tokenLabel + " [client secret hidden]"
+	if want.verifier != "" {
+		detail += " " + want.verifier
+	}
+	if want.format == "json" {
+		detail = `{"detail":"` + detail + `"}`
+	}
+	testutil.ErrorContains(t, err, tokenFailureStatus+". The provider said: "+`"`+detail+`"`)
 }
 
-func assertSafeOAuthDetails(t *testing.T, refusal *oauth2.RetrieveError, wantVerifier string) {
+func assertSafeOAuthDetails(t *testing.T, refusal *oauth2.RetrieveError, want safeTokenErrorWant) {
 	t.Helper()
 	if refusal.ErrorCode != "invalid_client" {
 		t.Errorf("OAuth error code = %q, want invalid_client", refusal.ErrorCode)
 	}
-	testutil.ErrorContains(t, refusal, "check client settings")
-	wantURI := "https://example.test/errors/[redacted]/" + wantVerifier
+	description := "check client settings: request dump: " + want.tokenLabel + " [client secret hidden]"
+	if want.verifier != "" {
+		description += " " + want.verifier
+	}
+	description += `\x1b[2K https://example.test/help`
+	if refusal.ErrorDescription != description {
+		t.Errorf("OAuth description = %q, want %q", refusal.ErrorDescription, description)
+	}
+	wantURI := "https://example.test/errors/" + want.tokenLabel + "/" + want.verifier
 	if refusal.ErrorURI != wantURI {
 		t.Errorf("OAuth error URI = %q, want %q", refusal.ErrorURI, wantURI)
 	}
+}
+
+func TestRefresh_tokenErrorBodyCleaning(t *testing.T) {
+	for _, tc := range tokenBodyCases() {
+		t.Run(tc.name, func(t *testing.T) {
+			server := testutil.Serve(t, func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", tc.contentType)
+				w.WriteHeader(http.StatusUnprocessableEntity)
+				_, _ = w.Write([]byte(tc.body))
+			})
+			err := refreshRejectedToken(t, &config.AuthConfig{ClientID: "client", TokenURL: server.URL})
+			want := "oauth2: cannot fetch token: " + tokenFailureStatus
+			if tc.detail != "" {
+				want += ". The provider said: " + `"` + tc.detail + `"`
+			}
+			if err == nil || err.Error() != want {
+				t.Errorf("token error = %v, want %s", err, want)
+			}
+		})
+	}
+}
+
+type tokenBodyCase struct {
+	name, contentType, body, detail string
+}
+
+func tokenBodyCases() []tokenBodyCase {
+	prefix := strings.Repeat("é", 293) + " "
+	encoded, _ := json.Marshal(fakeTokenSecret)
+	escaped := string(encoded[1 : len(encoded)-1])
+	return []tokenBodyCase{
+		{name: "secret straddles rune limit", body: prefix + fakeTokenSecret, detail: prefix + "[refre…"},
+		{name: "lowercase URL escapes", body: "bad: fake-token-id%2b%2f%26", detail: "bad: [refresh token hidden]"},
+		{name: "JSON escapes", body: "bad: " + escaped, detail: "bad: [refresh token hidden]"},
+		{name: "JSON escaped slash", body: "bad: " + strings.ReplaceAll(escaped, "/", `\/`), detail: "bad: [refresh token hidden]"},
+		{name: "HTML", contentType: "Text/HTML; charset=utf-8", body: "<html>internal error</html>"},
+		{name: "blank", body: " \n\t"},
+	}
+}
+
+func TestRefresh_basicTokenErrorLabelsClientSecret(t *testing.T) {
+	for _, tc := range []struct{ name, secret, label string }{
+		{"19 characters", fakeClientSecret, "[client secret hidden]"},
+		{"20 characters", fakeTokenSecret + "x7Qa", "[client secret hidden, ends in x7Qa]"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ac := &config.AuthConfig{
+				ClientID: "fake: client/+", ClientSecret: tc.secret, TokenEndpointAuthMethod: "client_secret_basic",
+			}
+			provider := testutil.Serve(t, func(w http.ResponseWriter, r *http.Request) {
+				user, password, ok := r.BasicAuth()
+				if !ok || user != url.QueryEscape(ac.ClientID) || password != url.QueryEscape(tc.secret) {
+					t.Error("provider did not receive the expected Basic credentials")
+				}
+				http.Error(w, "bad client: "+r.Header.Get("Authorization")+" "+tc.secret, http.StatusUnprocessableEntity)
+			})
+			ac.TokenURL = provider.URL
+			err := refreshRejectedToken(t, ac)
+			want := "oauth2: cannot fetch token: " + tokenFailureStatus + `. The provider said: "bad client: Basic ` + tc.label + " " + tc.label + `"`
+			if err == nil || err.Error() != want {
+				t.Errorf("token error = %v, want %s", err, want)
+			}
+		})
+	}
+}
+
+func refreshRejectedToken(t *testing.T, ac *config.AuthConfig) error {
+	t.Helper()
+	token := &oauth2.Token{AccessToken: "expired", RefreshToken: fakeTokenSecret, Expiry: time.Now().Add(-time.Hour)}
+	_, err := auth.Refresh(t.Context(), refreshParams(t, config.ServerConfig{Auth: ac}, token))
+	return err
 }
 
 func TestRefresh_malformedSuccessHidesReflectedToken(t *testing.T) {
