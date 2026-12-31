@@ -95,6 +95,17 @@ func TestCanonicalResourceURI(t *testing.T) {
 			"https://example.com:8443/api/v1",
 		},
 		{"IPv6 host is normalized", "https://[2001:DB8::1]:443/mcp?x=1#fragment", "https://[2001:db8::1]/mcp"},
+		{
+			"non-ASCII host takes its xn-- form",
+			"https://B\u00dcCHER.example:8443/mcp",
+			"https://xn--bcher-kva.example:8443/mcp",
+		},
+		{"xn-- host is kept", "https://xn--bcher-kva.example/mcp", "https://xn--bcher-kva.example/mcp"},
+		{
+			"dotted capital I stays another domain",
+			"https://mcp.l\u0130near.app/mcp",
+			"https://mcp.xn--linear-qyd.app/mcp",
+		},
 	}
 
 	for _, tc := range tests {

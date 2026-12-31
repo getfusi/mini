@@ -43,9 +43,9 @@ func (s *Server) removeThenOpen(ctx context.Context, u *upstreamServer) error {
 func openFirstWith(u *upstreamServer, conn transport.Connection) {
 	realOpen := u.open
 	var opened atomic.Bool
-	u.open = func(ctx context.Context, sc config.ServerConfig) (transport.Connection, transport.ToolList, error) {
+	u.open = func(ctx context.Context, sc config.ServerConfig, dir string) (transport.Connection, transport.ToolList, error) {
 		if opened.Swap(true) {
-			return realOpen(ctx, sc)
+			return realOpen(ctx, sc, dir)
 		}
 		tools, err := conn.ListTools(ctx)
 		if err != nil {
@@ -75,7 +75,7 @@ func (s *Server) startWith(sc config.ServerConfig, open openFunc) *upstreamServe
 func (s *Server) startNeverConnecting(sc config.ServerConfig) *upstreamServer {
 	return s.startWith(
 		sc,
-		func(ctx context.Context, _ config.ServerConfig) (transport.Connection, transport.ToolList, error) {
+		func(ctx context.Context, _ config.ServerConfig, _ string) (transport.Connection, transport.ToolList, error) {
 			<-ctx.Done()
 			return nil, transport.ToolList{}, ctx.Err()
 		},
@@ -83,9 +83,12 @@ func (s *Server) startNeverConnecting(sc config.ServerConfig) *upstreamServer {
 }
 
 func (s *Server) startFailing(sc config.ServerConfig, terminalErr error) *upstreamServer {
-	u := s.startWith(sc, func(context.Context, config.ServerConfig) (transport.Connection, transport.ToolList, error) {
-		return nil, transport.ToolList{}, terminalErr
-	})
+	u := s.startWith(
+		sc,
+		func(context.Context, config.ServerConfig, string) (transport.Connection, transport.ToolList, error) {
+			return nil, transport.ToolList{}, terminalErr
+		},
+	)
 	u.group.Wait()
 	return u
 }
@@ -124,6 +127,17 @@ func (s *Server) WaitForLogins() { s.logins.wait() }
 func (s *Server) isUpstreamConnected(name string) bool {
 	u := s.upstreams.get(name)
 	return u != nil && u.currentConn() != nil
+}
+
+// ListInCatalog makes added match a catalog server at listed that uses a browser login; the real ones aren't local.
+func (s *Server) ListInCatalog(added, listed string) {
+	others := s.catalogLogin
+	s.catalogLogin = func(url string) (string, bool) {
+		if url == added {
+			return listed, true
+		}
+		return others(url)
+	}
 }
 
 func (s *Server) ConfigDir() string { return s.configDir }

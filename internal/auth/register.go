@@ -28,12 +28,14 @@ const LoopbackCallbackPath = "/callback"
 // redirect URIs — DCR must register the same URI the PKCE flow sends. 6464 = MINI.
 const LoopbackCallbackPort = 6464
 
+var defaultCallbackPort = LoopbackCallbackPort
+
 // ResolvedCallbackPort returns the configured callback port, or LoopbackCallbackPort if not set.
 func ResolvedCallbackPort(ac *config.AuthConfig) int {
 	if ac != nil && ac.CallbackPort != 0 {
 		return ac.CallbackPort
 	}
-	return LoopbackCallbackPort
+	return defaultCallbackPort
 }
 
 func ResolvedCallbackURI(ac *config.AuthConfig) string {
@@ -98,7 +100,7 @@ func parseRegistrationResponse(resp *http.Response, url string) (RegistrationRes
 		ClientSecretExpiresAt   int64  `json:"client_secret_expires_at"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, maxAuthBodyBytes)).Decode(&result); err != nil {
-		return RegistrationResult{}, fmt.Errorf("client registration: decode response: %w", err)
+		return RegistrationResult{}, fmt.Errorf("client registration: decode response (HTTP %d)", resp.StatusCode)
 	}
 	if result.ClientID == "" {
 		return RegistrationResult{}, fmt.Errorf("client registration: server returned empty client_id")

@@ -1,6 +1,9 @@
 package server
 
-import "sync"
+import (
+	"iter"
+	"sync"
+)
 
 type goroutineGroup struct {
 	mu      sync.Mutex
@@ -32,3 +35,11 @@ func (g *goroutineGroup) markStopped() {
 }
 
 func (g *goroutineGroup) Wait() { g.wg.Wait() }
+
+func inParallel[T any](items iter.Seq[T], do func(T)) {
+	var wg sync.WaitGroup
+	for item := range items {
+		wg.Go(func() { do(item) })
+	}
+	wg.Wait()
+}

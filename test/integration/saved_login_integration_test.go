@@ -87,7 +87,8 @@ var unusableLoginCases = []unusableLoginCase{
 			s.tokens.Status.Store(http.StatusServiceUnavailable)
 		},
 		triesRenewal: true,
-		want:         "mini: couldn't renew the login for svc, try again: 503 Service Unavailable\n",
+		want: "mini: couldn't renew the login for svc, try again: 503 Service Unavailable. " +
+			`The provider said: "refresh rejected"` + "\n",
 	},
 	{
 		// The upstream turns away only the server's own token, so this failure shows mini sent that one.
@@ -176,9 +177,9 @@ func TestIntegrationSavedLogin_aRenewedLoginMiniCantSave_saysTheNextCommandMayNe
 
 func TestIntegrationSavedLogin_ctrlCWhileALoginIsBeingRenewed_endsTheCommandAtOnce(t *testing.T) {
 	t.Parallel()
-	// Only call catches Ctrl-C; Go's default handling ends ls, status and test, so their rows guard against a
+	// Only call catches Ctrl-C; Go's default handling ends ls and status, so their rows guard against a
 	// change that starts catching it there.
-	for _, args := range [][]string{{"call", "svc", "getData", "{}"}, {"ls", "svc"}, {"status"}, {"test"}} {
+	for _, args := range [][]string{{"call", "svc", "getData", "{}"}, {"ls", "svc"}, {"status"}} {
 		t.Run(args[0], func(t *testing.T) {
 			t.Parallel()
 			stderr := interruptDuringATokenRefresh(t, args...)

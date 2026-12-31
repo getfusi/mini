@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"strings"
 	"testing"
 
@@ -48,7 +47,7 @@ func TestPrintToolDetailReturnsDirectWriteError(t *testing.T) {
 }
 
 func TestRunListReturnsNoServersWriteError(t *testing.T) {
-	err := runList(t.TempDir(), nil, &resultOutputWriter{err: errResultOutput})
+	err := runList(listParams{ConfigDir: t.TempDir(), Out: &resultOutputWriter{err: errResultOutput}}, nil)
 	if !errors.Is(err, errResultOutput) {
 		t.Fatalf("runList error = %v, want writer error", err)
 	}
@@ -57,7 +56,7 @@ func TestRunListReturnsNoServersWriteError(t *testing.T) {
 func TestRunListReturnsServerTableFlushError(t *testing.T) {
 	dir := t.TempDir()
 	configtest.WriteServer(t, dir, config.ServerConfig{Name: "server", Command: "cmd", Enabled: new(false)})
-	err := runList(dir, nil, &resultOutputWriter{err: errResultOutput})
+	err := runList(listParams{ConfigDir: dir, Out: &resultOutputWriter{err: errResultOutput}}, nil)
 	if !errors.Is(err, errResultOutput) {
 		t.Fatalf("runList error = %v, want server table writer error", err)
 	}
@@ -75,25 +74,6 @@ func TestPrintStatusTableReturnsRowFlushError(t *testing.T) {
 	}
 	if failed {
 		t.Fatal("disabled server without projection errors reported unhealthy")
-	}
-}
-
-func TestPrintTestResultsReturnsSummaryWriteError(t *testing.T) {
-	writer := &resultOutputWriter{match: "passed, 0 failed", err: errResultOutput}
-	err := printTestResults(writer, []upstreamResult{{name: "server"}})
-	if !errors.Is(err, errResultOutput) {
-		t.Fatalf("printTestResults error = %v, want wrapped writer error", err)
-	}
-}
-
-func TestPrintTestResultsReturnsHealthFailureAfterSummary(t *testing.T) {
-	writer := new(bytes.Buffer)
-	err := printTestResults(writer, []upstreamResult{{name: "server", err: io.EOF}})
-	if err == nil || err.Error() != "1 server(s) failed" {
-		t.Fatalf("printTestResults error = %v, want health failure summary", err)
-	}
-	if got := writer.String(); !strings.Contains(got, "0 passed, 1 failed") || !strings.Contains(got, "FAIL") {
-		t.Fatalf("health failure output missing completed summary: %q", got)
 	}
 }
 

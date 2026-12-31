@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -20,6 +21,8 @@ import (
 type StdioConnection struct {
 	cmd           *exec.Cmd
 	stdin         io.WriteCloser
+	stdout        io.Closer
+	stdoutDrained chan struct{}
 	stderr        *stderrCopy
 	scanner       *bufio.Scanner
 	pending       pendingMap
@@ -46,6 +49,7 @@ type StdioCommand struct {
 	Command string
 	Args    []string
 	Env     []string
+	Dir     string
 	Logger  *slog.Logger
 	Clock   clock.Clock
 	// LongLived means mini keeps running after Close, so Close needn't wait for a silent server to stop.
@@ -61,26 +65,53 @@ func NewStdioConnection(ctx context.Context, p StdioCommand) (*StdioConnection, 
 }
 
 func startSubprocess(ctx context.Context, p StdioCommand) (*StdioConnection, error) {
+	c, err := launch(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	go c.readLoop(ctx)
+	return c, nil
+}
+
+func launch(ctx context.Context, p StdioCommand) (*StdioConnection, error) {
 	cmd := exec.CommandContext(ctx, p.Command, p.Args...)
+	cmd.Dir = p.Dir
 	if len(p.Env) > 0 {
 		cmd.Env = append(cmd.Environ(), p.Env...)
 	}
-	stdin, stdout, err := cmdPipes(cmd)
+	pipes, err := cmdPipes(cmd)
 	if err != nil {
 		return nil, err
 	}
 	stderr, err := startCopyingStderr(cmd, &prefixWriter{logger: p.Logger, prefix: "[" + p.Command + "] "})
+	pipes.processStdout.Close() //nolint:errcheck // only the process writes to it
 	if err != nil {
-		return nil, fmt.Errorf("start %s: %w", p.Command, err)
+		pipes.stdout.Close() //nolint:errcheck // nothing was written to it
+		return nil, explainStartFailure(p.Command, err)
 	}
-	c := newConn(newStdioConnParams{cmd: cmd, stdin: stdin, stdout: stdout, logger: p.Logger})
+	c := newConn(newStdioConnParams{cmd: cmd, stdin: pipes.stdin, stdout: pipes.stdout, logger: p.Logger})
 	c.stderr = stderr
 	c.command = p
 	if p.Clock != nil {
 		c.clock = p.Clock
 	}
-	go c.readLoop(ctx)
 	return c, nil
+}
+
+var errFolderGone = errors.New(
+	"the folder this chat was started in no longer exists; start a new chat in a folder that does",
+)
+
+func explainStartFailure(command string, err error) error {
+	if isMissingFolder(err) {
+		return errFolderGone
+	}
+	return fmt.Errorf("start %s: %w", command, err)
+}
+
+func isMissingFolder(err error) bool {
+	var pathErr *fs.PathError
+	return errors.As(err, &pathErr) && pathErr.Op == "chdir" && errors.Is(err, fs.ErrNotExist)
 }
 
 type stderrCopy struct {
@@ -108,16 +139,24 @@ func startCopyingStderr(cmd *exec.Cmd, log io.Writer) (*stderrCopy, error) {
 	return stderr, nil
 }
 
-func cmdPipes(cmd *exec.Cmd) (io.WriteCloser, io.ReadCloser, error) {
+type stdioPipes struct {
+	stdin         io.WriteCloser
+	stdout        *os.File
+	processStdout *os.File
+}
+
+func cmdPipes(cmd *exec.Cmd) (stdioPipes, error) {
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
-		return nil, nil, fmt.Errorf("stdin pipe: %w", err)
+		return stdioPipes{}, fmt.Errorf("stdin pipe: %w", err)
 	}
-	stdout, err := cmd.StdoutPipe()
+	// Not StdoutPipe: Wait closes that one as soon as the process exits, which loses text mini hasn't read yet.
+	stdout, processStdout, err := os.Pipe()
 	if err != nil {
-		return nil, nil, fmt.Errorf("stdout pipe: %w", err)
+		return stdioPipes{}, fmt.Errorf("stdout pipe: %w", err)
 	}
-	return stdin, stdout, nil
+	cmd.Stdout = processStdout
+	return stdioPipes{stdin: stdin, stdout: stdout, processStdout: processStdout}, nil
 }
 
 type newStdioConnParams struct {
@@ -131,18 +170,20 @@ func newConn(p newStdioConnParams) *StdioConnection {
 	writeGate := make(chan struct{}, 1)
 	writeGate <- struct{}{}
 	return &StdioConnection{
-		cmd:       p.cmd,
-		stdin:     p.stdin,
-		scanner:   NewScanner(p.stdout),
-		pending:   newPendingMap(),
-		done:      make(chan struct{}),
-		logger:    p.logger,
-		clock:     clock.System(),
-		writeGate: writeGate,
+		cmd:           p.cmd,
+		stdin:         p.stdin,
+		stdout:        p.stdout,
+		stdoutDrained: make(chan struct{}),
+		scanner:       NewScanner(p.stdout),
+		pending:       newPendingMap(),
+		done:          make(chan struct{}),
+		logger:        p.logger,
+		clock:         clock.System(),
+		writeGate:     writeGate,
 	}
 }
 
-func (c *StdioConnection) isClosed() bool {
+func (c *StdioConnection) IsClosed() bool {
 	select {
 	case <-c.done:
 		return true
@@ -156,11 +197,7 @@ func (c *StdioConnection) Close() error {
 	if c.listenCancel != nil {
 		c.listenCancel()
 	}
-	waitErr := c.shutdownProcess()
-	if c.listenDone != nil {
-		<-c.listenDone
-	}
-	return waitErr
+	return c.shutdownProcess()
 }
 
 func (c *StdioConnection) shutdownProcess() error {
@@ -169,10 +206,11 @@ func (c *StdioConnection) shutdownProcess() error {
 }
 
 const (
-	silentExitGrace    = 2 * time.Second
+	closedStdinGrace   = 2 * time.Second
+	sigtermGrace       = 3 * time.Second
 	installFinishLimit = 5 * time.Minute
 	oneShotFinishLimit = 5 * time.Second
-	stderrDrainLimit   = 500 * time.Millisecond
+	outputDrainLimit   = 500 * time.Millisecond
 )
 
 var errStillRunning = errors.New("it didn't exit when mini closed its stdin")
@@ -184,48 +222,54 @@ func (c *StdioConnection) endProcess() error {
 	}
 	exited := make(chan error, 1)
 	go func() { exited <- c.awaitExit() }()
-	if c.sawMCPMessage.Load() {
-		return c.kill(exited)
-	}
-	// A silent npx may still be installing the server. A kill would leave a broken install that fails every later
-	// start; SIGTERM makes npx undo it.
 	select {
 	case err := <-exited:
 		return err
-	case <-c.clock.After(silentExitGrace):
-		c.cmd.Process.Signal(syscall.SIGTERM) //nolint:errcheck // Windows has no SIGTERM; killAfter ends it there
-		if c.command.LongLived {
-			go c.killAfter(installFinishLimit, exited)
-		} else {
-			c.killAfter(oneShotFinishLimit, exited) // a goroutine would end with the command and never kill
-		}
-		return errStillRunning
+	case <-c.clock.After(closedStdinGrace):
 	}
+	c.cmd.Process.Signal(syscall.SIGTERM) //nolint:errcheck // Windows has no SIGTERM; killAfter ends it there
+	if c.sawMCPMessage.Load() {
+		return c.killAfter(sigtermGrace, exited)
+	}
+	// A silent npx may still be installing the server. A kill would leave a broken install that fails every later
+	// start; SIGTERM makes npx undo it.
+	if c.command.LongLived {
+		go c.killAfter(installFinishLimit, exited) //nolint:errcheck // Close has returned, so nobody reads how it ended
+	} else {
+		c.killAfter(oneShotFinishLimit, exited) //nolint:errcheck // errStillRunning says more than how it was killed
+	}
+	return errStillRunning
 }
 
-func (c *StdioConnection) kill(exited <-chan error) error {
-	c.cmd.Process.Kill() //nolint:errcheck // an exited child may reject Kill; Wait observes its exit status.
-	return <-exited
-}
-
-func (c *StdioConnection) killAfter(limit time.Duration, exited <-chan error) {
+func (c *StdioConnection) killAfter(limit time.Duration, exited <-chan error) error {
 	select {
-	case <-exited:
+	case err := <-exited:
+		return err
 	case <-c.clock.After(limit):
-		c.kill(exited) //nolint:errcheck // Close reports errStillRunning, not how it ended
+		c.cmd.Process.Kill() //nolint:errcheck // an exited child may reject Kill; Wait observes its exit status.
+		return <-exited
 	}
 }
 
 func (c *StdioConnection) awaitExit() error {
 	err := c.cmd.Wait()
-	// A child the server started (sh -c, npx) outlives a kill and holds stderr open for as long as it runs.
-	select {
-	case <-c.stderr.done:
-	case <-c.clock.After(stderrDrainLimit):
-	}
+	c.drainOutput()
+	// Closing the pipes unblocks reads, but a reader stuck writing to mini's log outlives Close.
+	c.stdout.Close()      //nolint:errcheck // it was only read
 	c.stderr.pipe.Close() //nolint:errcheck // it was only read
-	<-c.stderr.done
 	return err
+}
+
+func (c *StdioConnection) drainOutput() {
+	// A child the server started (sh -c, npx) outlives a kill and holds its output open for as long as it runs.
+	limit := c.clock.After(outputDrainLimit)
+	for _, drained := range []chan struct{}{c.stdoutDrained, c.stderr.done} {
+		select {
+		case <-drained:
+		case <-limit:
+			return
+		}
+	}
 }
 
 func (c *StdioConnection) closeDone() {
@@ -234,7 +278,7 @@ func (c *StdioConnection) closeDone() {
 
 func (c *StdioConnection) abandon() {
 	c.closeDone()
-	_ = c.shutdownProcess() //nolint:errcheck // the caller reports why the connection ended
+	go c.shutdownProcess() //nolint:errcheck // the failed call must not wait for the server to exit; Close does
 }
 
 func describeEnd(waitErr error) string {

@@ -77,7 +77,7 @@ func TestUpdateConfig_getConfigsAnswerSentBackChangesNothing(t *testing.T) {
 	const projections = `projections:
   list_issues: {alias: issues, exclude: [url]}
   gone: {exclude: [x]}   # by hand
-  "*": {strip_markup: true}
+  "*": {format: toon}
   create_issue: {alias: clash}
   delete_issue: {alias: clash}
 `
@@ -422,7 +422,7 @@ func serverFileText(t *testing.T, path string) string {
 func TestUpdateConfig_theToolsSchemaTakesWhatGetConfigReturns(t *testing.T) {
 	tr := newTracker(t, `command: fake
 projections:
-  list_issues: {alias: a, include_only: [b], exclude: [c], text_limits: {d: 1}, list_limits: {e: 1}, strip_markup: true, format: toon}
+  list_issues: {alias: a, include_only: [b], exclude: [c], text_limits: {d: 1}, list_limits: {e: 1}, format: toon}
 `)
 	var schema struct {
 		Properties struct {
@@ -452,7 +452,7 @@ projections:
 		}
 	}
 	rule, _ := answer.Tools["a"]["projection"].(map[string]any)
-	if len(rule) != 7 {
+	if len(rule) != 6 {
 		t.Fatalf("rule = %v, want every option set", rule)
 	}
 	for option := range rule {

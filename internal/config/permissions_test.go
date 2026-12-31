@@ -60,12 +60,12 @@ func TestServerFile_refusesPermissionsMiniCantApply(t *testing.T) {
 	cases := map[string]struct{ file, want string }{
 		"approval": {
 			"permissions: {tools: {delete_issue: approval}}",
-			`tools.delete_issue is "approval"; use enabled or disabled`,
+			"tools.delete_issue must be enabled or disabled",
 		},
 		"a blank value": {
-			"permissions: {tools: {delete_issue: }}", `tools.delete_issue is ""; use enabled or disabled`,
+			"permissions: {tools: {delete_issue: }}", "tools.delete_issue must be enabled or disabled",
 		},
-		"a new_tools of off": {"permissions: {new_tools: off}", `new_tools is "off"; use enabled or disabled`},
+		"a new_tools of off": {"permissions: {new_tools: off}", "new_tools must be enabled or disabled"},
 		"one tool in two cases": {
 			"permissions: {tools: {delete_issue: enabled, Delete_Issue: disabled}}",
 			"both Delete_Issue and delete_issue",

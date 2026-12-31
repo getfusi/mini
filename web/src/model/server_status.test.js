@@ -82,7 +82,7 @@ test("serverStatus says what happened and one next step for each state", () => {
     [
       { state: "failed", unreadable: true },
       "failed",
-      `mini can't read ${file}. Fix it; mini picks it up within seconds.`,
+      "linear's settings file has a mistake, so linear isn't running. Fix `linear.yaml`. mini picks it up within seconds.",
     ],
     [{ state: "failed" }, "failed", "mini couldn't start linear. To see why, run:\n$ mini status"],
     [

@@ -90,7 +90,7 @@ func newPage(t *testing.T) *page {
 // open returns a fresh link's entry token and points the page at the link's host.
 func (p *page) open(server string) string {
 	p.t.Helper()
-	link, err := url.Parse(p.m.Open(server))
+	link, err := url.Parse(p.m.Open(server, ""))
 	if err != nil || link.Host == "" {
 		p.t.Fatalf("Open = %q (%v), want a link", link, err)
 	}
@@ -180,7 +180,7 @@ func TestPage_linkOpensASessionThatShowsItsServer(t *testing.T) {
 
 func TestPage_linkNamesItsServerBesideTheEntry(t *testing.T) {
 	p := newPage(t)
-	link, err := url.Parse(p.m.Open("svc"))
+	link, err := url.Parse(p.m.Open("svc", ""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,7 +200,7 @@ func TestPage_aLinkAfterASignInSaysASignInOpenedIt(t *testing.T) {
 	if err != nil || fragment.Get("login") != "1" || fragment.Get("s") != "svc" {
 		t.Errorf("OpenAfterLogin(svc) fragment = %q (%v), want s=svc and login=1", link.Fragment, err)
 	}
-	plain, _ := url.Parse(p.m.Open("svc"))
+	plain, _ := url.Parse(p.m.Open("svc", ""))
 	if strings.Contains(plain.Fragment, "login=") {
 		t.Errorf("Open fragment = %q, want no login flag on a page the user opened", plain.Fragment)
 	}
@@ -353,7 +353,7 @@ func TestManager_closesThePortOnceNothingIsLive(t *testing.T) {
 			p.advance(idleTimeout)
 
 			testutil.WaitForReceive(t, closed, "the page's port to close")
-			if link := p.m.Open("svc"); link == "" {
+			if link := p.m.Open("svc", ""); link == "" {
 				t.Error("Open after the port closed = \"\", want a link on a new port")
 			}
 		})
@@ -364,7 +364,7 @@ func TestManager_opensNoLinkOnceClosed(t *testing.T) {
 	p := newPage(t)
 	p.m.Close()
 
-	if link := p.m.Open("svc"); link != "" || p.m.listener != nil {
+	if link := p.m.Open("svc", ""); link != "" || p.m.listener != nil {
 		t.Errorf("Open after Close = %q with listener %v, want no link and no port", link, p.m.listener)
 	}
 }

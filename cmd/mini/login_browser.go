@@ -19,6 +19,7 @@ import (
 	"github.com/getfusi/mini/internal/clock"
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/daemon"
+	"github.com/getfusi/mini/internal/transport"
 )
 
 type pkceFlowParams struct {
@@ -39,8 +40,9 @@ func doPKCEFlow(p pkceFlowParams) (loginResult, error) {
 	if err != nil {
 		return loginResult{}, err
 	}
-	printNotice(os.Stdout, "Opening your browser to log in%s. If it didn't open, go to:\n%s\n\n",
-		signInAt(login.url), login.url)
+	printNotice(os.Stdout, "Opening your browser to log in%s%s. If it didn't open, go to:\n%s\n\n",
+		agentAddedAddress(*p.sc), signInAt(login.url), login.url)
+	p.opener(login.url) //nolint:errcheck // the URL is printed, so a failed open only costs a click
 	return login.wait()
 }
 
@@ -73,7 +75,6 @@ func startLocalLogin(ctx context.Context, p pkceFlowParams) (browserLogin, error
 		cancel()
 		return browserLogin{}, err
 	}
-	p.opener(login.AuthURL()) //nolint:errcheck // the caller shows the URL, so a failed open only costs a click
 	wait := func() (loginResult, error) {
 		defer cancel()
 		token, err := finishBrowserLogin(ctx, login, p)
@@ -110,6 +111,13 @@ func loginOpener(cfg *config.Config, sc config.ServerConfig, configDir string) f
 }
 
 var openBrowser = auth.Browser.Open
+
+func agentAddedAddress(sc config.ServerConfig) string {
+	if !sc.AgentAdded {
+		return ""
+	}
+	return " to " + transport.DisplayURL(sc.URL)
+}
 
 func signInAt(authURL string) string {
 	if site := auth.SignInSite(authURL); site != "" {
@@ -157,7 +165,6 @@ func startDaemonLogin(ctx context.Context, p pkceFlowParams) (browserLogin, erro
 		cancel()
 		return browserLogin{}, err
 	}
-	p.opener(url) //nolint:errcheck // the caller shows the URL, so a failed open only costs a click
 	wait := func() (loginResult, error) {
 		defer cancel()
 		defer stream.close()

@@ -14,6 +14,7 @@ import (
 
 	catalogdata "github.com/getfusi/mini/catalog"
 	"github.com/getfusi/mini/internal/config"
+	"github.com/getfusi/mini/internal/transport"
 )
 
 type document struct {
@@ -268,7 +269,7 @@ func validateHTTPSURL(rawURL string) error {
 	if err != nil || u.Scheme != "https" || u.Host == "" {
 		return fmt.Errorf("url must be an https URL")
 	}
-	if strings.ContainsFunc(u.Host, func(r rune) bool { return r > unicode.MaxASCII }) {
+	if !transport.IsASCII(u.Host) {
 		return fmt.Errorf("url host must be ASCII")
 	}
 	return nil

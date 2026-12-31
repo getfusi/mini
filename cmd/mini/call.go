@@ -21,6 +21,7 @@ import (
 	"github.com/getfusi/mini/internal/invoke"
 	"github.com/getfusi/mini/internal/projection"
 	"github.com/getfusi/mini/internal/response"
+	"github.com/getfusi/mini/internal/shellquote"
 	"github.com/getfusi/mini/internal/toolresult"
 	"github.com/getfusi/mini/internal/transport"
 )
@@ -43,6 +44,7 @@ func newCallCmd(opts *rootOptions) *cobra.Command {
 			return runCallCmd(runCallParams{configDir: opts.configDir, args: args, flags: f})
 		},
 	}
+	cmd.Flags().BoolVar(&f.noDaemon, "no-daemon", false, noDaemonHelp)
 	addCallOutputFlags(cmd, &f)
 	return cmd
 }
@@ -65,6 +67,7 @@ const (
 )
 
 type callFlags struct {
+	noDaemon      bool
 	json          bool
 	toon          bool
 	raw           bool
@@ -235,11 +238,14 @@ func (cc callContext) dialParams(providers *provider.Registry) invoke.DialParams
 }
 
 func dialCall(ctx context.Context, cc callContext, providers *provider.Registry) (transport.Connection, error) {
-	return invoke.DialWithinHandshake(ctx, cc.dialParams(providers))
+	conn, err := openForCall(ctx, daemonConnectParams{
+		DialParams: cc.dialParams(providers), noDaemon: cc.flags.noDaemon,
+	})
+	return conn, cc.explainLogin(err)
 }
 
 func (cc callContext) explainLogin(err error) error {
-	return cmp.Or(loginRemedy(loginRemedyParams{configDir: cc.configDir, server: *cc.sc}, err), err)
+	return cmp.Or(invoke.LoginRemedy(invoke.LoginRemedyParams{ConfigDir: cc.configDir, Server: *cc.sc}, err), err)
 }
 
 func executeRaw(ctx context.Context, conn transport.Connection, cc callContext) error {
@@ -345,7 +351,7 @@ func hintArguments(cc callContext) {
 			"mini: %s may need arguments; `mini ls %s %s` lists them\n",
 			cc.toolName,
 			cc.serverName,
-			cc.toolName,
+			shellquote.Word(cc.toolName),
 		)
 	}
 }

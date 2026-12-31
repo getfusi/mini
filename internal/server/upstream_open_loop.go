@@ -60,7 +60,7 @@ func (s *Server) runOpenLoop(u *upstreamServer, p openLoopParams) {
 		backoff = nextBackoff(backoff)
 	}
 	for {
-		conn, tools, err := u.open(u.ctx, withDownloadTime(u.cfg))
+		conn, tools, err := u.openMainProcess(u.ctx, withDownloadTime(u.cfg))
 		if err == nil {
 			s.adoptConn(u, conn, tools)
 			s.notifyIfToolsChanged()
@@ -189,9 +189,10 @@ func (s *Server) recordFailure(u *upstreamServer, failure startupFailure) {
 func (s *Server) openUpstream(
 	ctx context.Context,
 	sc config.ServerConfig,
+	dir string,
 ) (transport.Connection, transport.ToolList, error) {
 	return invoke.Open(ctx, invoke.OpenParams{DialParams: invoke.DialParams{
 		Logger: s.logger, Config: s.cfg, Server: sc, Clock: s.clock,
-		ConfigDir: s.configDir, ProviderRegistry: s.providerRegistry, LongLived: true,
+		ConfigDir: s.configDir, ProviderRegistry: s.providerRegistry, LongLived: true, Dir: dir,
 	}})
 }

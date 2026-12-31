@@ -39,7 +39,7 @@ func TestStdioQueuedCallThatGivesUpKeepsTheConnection(t *testing.T) {
 	if !errors.Is(err, context.Canceled) || IsConnectionError(err) {
 		t.Fatalf("queued Call error = %v, want context.Canceled and no connection error", err)
 	}
-	if conn.isClosed() {
+	if conn.IsClosed() {
 		t.Fatal("giving up while queued ended the connection")
 	}
 }
@@ -78,7 +78,7 @@ func TestStdioBlockedWriteOnAPipeWithoutDeadlinesEndsTheConnection(t *testing.T)
 	if !IsConnectionError(err) {
 		t.Fatalf("Call through a write that never finished = %v, want a connection error", err)
 	}
-	if !conn.isClosed() {
+	if !conn.IsClosed() {
 		t.Fatal("connection stayed usable after an unfinished write")
 	}
 }
@@ -93,7 +93,7 @@ func TestStdioCancelledCallKeepsTheConnection(t *testing.T) {
 			t.Fatalf("Call error = %v, want context.Canceled before any write, not a connection error", err)
 		}
 	}
-	if conn.isClosed() {
+	if conn.IsClosed() {
 		t.Fatal("a call cancelled before its write ended the connection")
 	}
 }
@@ -103,7 +103,7 @@ func TestStdioFailedWriteEndsTheConnection(t *testing.T) {
 	if _, err := conn.Call(context.Background(), "ping", nil); !IsConnectionError(err) {
 		t.Fatalf("Call through a failing stdin = %v, want a connection error", err)
 	}
-	if !conn.isClosed() {
+	if !conn.IsClosed() {
 		t.Fatal("connection stayed usable after a write that may have left a partial line")
 	}
 }

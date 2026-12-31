@@ -2,7 +2,18 @@ package config
 
 import (
 	"strings"
+	"unicode"
 )
+
+// ValidHeaderName is RFC 9110's token, the only header name net/http will send.
+func ValidHeaderName(name string) bool {
+	return name != "" && !strings.ContainsFunc(name, func(r rune) bool { return !isTokenChar(r) })
+}
+
+func isTokenChar(r rune) bool {
+	return r <= unicode.MaxASCII &&
+		(unicode.IsLetter(r) || unicode.IsDigit(r) || strings.ContainsRune("!#$%&'*+-.^_`|~", r))
+}
 
 // MergedHeaders returns the HTTP headers for sc, including injected auth.
 func (sc ServerConfig) MergedHeaders() map[string]string {

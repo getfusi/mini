@@ -47,6 +47,72 @@ func httpServer(url string) config.ServerConfig {
 	return config.ServerConfig{Name: "svc", Transport: "http", URL: url}
 }
 
+func TestCatalogLoginURL(t *testing.T) {
+	for _, tc := range []struct {
+		name, url, want string
+	}{
+		{"the catalog's address", "https://mcp.notion.com/mcp", "https://mcp.notion.com/mcp"},
+		{"the host in capitals", "https://MCP.Notion.com/mcp", "https://mcp.notion.com/mcp"},
+		{"a slash after a bare host", "https://mcp.stripe.com/", "https://mcp.stripe.com"},
+		{"a missing slash after a bare host", "https://mcp.miro.com", "https://mcp.miro.com/"},
+		{"http", "http://mcp.notion.com/mcp", ""},
+		{"another port", "https://mcp.notion.com:8443/mcp", ""},
+		{"another path on the host", "https://mcp.notion.com/sse", ""},
+		{"a slash after the path", "https://mcp.notion.com/mcp/", ""},
+		{"a path that resolves to the catalog's", "https://mcp.notion.com/x/../mcp", ""},
+		{"a query", "https://mcp.notion.com/mcp?next=evil", ""},
+		{"an empty query", "https://mcp.notion.com/mcp?", ""},
+		{"a fragment", "https://mcp.notion.com/mcp#x", ""},
+		{"an empty fragment", "https://mcp.notion.com/mcp#", ""},
+		{"a user", "https://user@mcp.notion.com/mcp", ""},
+		{"the catalog's host as a user", "https://mcp.notion.com@evil.example/mcp", ""},
+		{"the catalog's host as a subdomain", "https://mcp.notion.com.evil.example/mcp", ""},
+		{"a misspelled host", "https://mcp.noti0n.com/mcp", ""},
+		{"a dot after the host", "https://mcp.notion.com./mcp", ""},
+		{"a Cyrillic letter in the host", "https://mcp.n\u043etion.com/mcp", ""},
+		{"a letter that lowercases to i", "https://mcp.not\u0130on.com/mcp", ""},
+		{"a letter that lowercases to k", "https://mcp.clic\u212Aup.com/mcp", ""},
+		{"a fullwidth letter", "https://mcp.\uFF4Eotion.com/mcp", ""},
+		{"a punycode host", "https://mcp.xn--notion-r9a.com/mcp", ""},
+		{"a letter that lowercases to i, percent-encoded", "https://mcp.not%C4%B0on.com/mcp", ""},
+		{"a percent-encoded ASCII letter in the host", "https://mcp.not%69on.com/mcp", ""},
+		{"a default port", "https://mcp.notion.com:443/mcp", "https://mcp.notion.com/mcp"},
+		{"a backslash before another host", `https://mcp.notion.com\@evil.example/mcp`, ""},
+		{"a catalog server that needs a token", "https://api.githubcopilot.com/mcp/", ""},
+		{"a catalog server without a login", "https://mcp.deepwiki.com/mcp", ""},
+		{"no URL", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got, ok := ops.CatalogLoginURL(tc.url); got != tc.want || ok != (tc.want != "") {
+				t.Errorf("CatalogLoginURL(%q) = %q, %v; want %q", tc.url, got, ok, tc.want)
+			}
+		})
+	}
+}
+
+func TestCatalogLoginURLOnHost(t *testing.T) {
+	const listed = "https://mcp.atlassian.com/v2/mcp"
+	for _, tc := range []struct {
+		name, url, want string
+	}{
+		{"another path", "https://mcp.atlassian.com/v1/mcp", listed},
+		{"no path", "https://mcp.atlassian.com", listed},
+		{"another host", "https://atlassian.com/v2/mcp", ""},
+		{"http", "http://mcp.atlassian.com/v1/mcp", ""},
+		{"another port", "https://mcp.atlassian.com:8443/v1/mcp", ""},
+		{"a query", "https://mcp.atlassian.com/v1/mcp?site=a", ""},
+		{"a user", "https://user@mcp.atlassian.com/v1/mcp", ""},
+		{"a letter that lowercases to i", "https://mcp.atlass\u0130an.com/v1/mcp", ""},
+		{"a catalog server that needs a token", "https://api.githubcopilot.com/v1", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got, ok := ops.CatalogLoginURLOnHost(tc.url); got != tc.want || ok != (tc.want != "") {
+				t.Errorf("CatalogLoginURLOnHost(%q) = %q, %v; want %q", tc.url, got, ok, tc.want)
+			}
+		})
+	}
+}
+
 func TestDetectOAuth(t *testing.T) {
 	ctx := context.Background()
 
@@ -189,7 +255,6 @@ func TestDetectOAuth_ineligibleServers(t *testing.T) {
 			"custom-named credential header",
 			func(sc *config.ServerConfig) { sc.Headers = map[string]string{"X-Api-Key": "key"} },
 		},
-		{"added by an agent", func(sc *config.ServerConfig) { sc.AgentAdded = true }},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"net/url"
 	"strings"
 
 	"github.com/getfusi/mini/internal/config"
@@ -20,14 +21,43 @@ func (f *oauthHTTPFlow) requireHTTPS(ctx context.Context, endpoint, name string)
 	if err != nil {
 		return fmt.Errorf("oauth %s: %w", name, err)
 	}
-	if u.Scheme == "https" || isLoopbackHost(u.Hostname()) || f.trustsPrivateHTTP(ctx, u.Hostname()) {
+	host := transport.DialedHost(u)
+	if u.Scheme == "https" || isLoopbackHost(host) || f.trustsPrivateHTTP(ctx, host) {
 		return nil
 	}
 	return fmt.Errorf("oauth %s %s must use https", name, transport.DisplayURL(endpoint))
 }
 
+type CleartextServerError struct{ server string }
+
+func (e *CleartextServerError) Error() string {
+	return e.server + " needs a login, which mini won't send over unencrypted http; use its https:// address"
+}
+
+func refuseCleartextServer(sc config.ServerConfig) error {
+	if !sc.AgentAdded {
+		return nil
+	}
+	u, err := url.Parse(sc.URL)
+	if err != nil {
+		return transport.ScrubURLError(err)
+	}
+	if u.Scheme != "http" || isLoopbackHost(transport.DialedHost(u)) {
+		return nil
+	}
+	return &CleartextServerError{server: sc.Name}
+}
+
+// refuseUnnamedSignInSite is needed because the user is asked whether the site looks right.
+func refuseUnnamedSignInSite(sc config.ServerConfig) error {
+	if !sc.AgentAdded || SignInSite(sc.Auth.AuthURL) != "" {
+		return nil
+	}
+	return fmt.Errorf("%s's login page has an address mini can't name for certain, so mini won't open it", sc.Name)
+}
+
 func isLoopbackHost(host string) bool {
-	if strings.EqualFold(strings.TrimSuffix(host, "."), "localhost") {
+	if strings.TrimSuffix(host, ".") == "localhost" {
 		return true
 	}
 	ip := net.ParseIP(host)
@@ -38,7 +68,7 @@ func (f *oauthHTTPFlow) trustsPrivateHTTP(ctx context.Context, host string) bool
 	if !f.privateReady() {
 		return false
 	}
-	return strings.EqualFold(host, f.origin.Hostname()) || len(privateAuthAddresses(ctx, host)) > 0
+	return host == transport.DialedHost(f.origin) || len(privateAuthAddresses(ctx, host)) > 0
 }
 
 func (f *oauthHTTPFlow) requireHTTPSEndpoints(ctx context.Context, a *config.AuthConfig) error {

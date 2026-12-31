@@ -135,12 +135,12 @@ func (p *PermissionsConfig) validate() error {
 		return nil
 	}
 	if p.NewTools != "" && !p.NewTools.Valid() {
-		return fmt.Errorf("new_tools is %q; use %s", p.NewTools, PermissionChoices())
+		return fmt.Errorf("new_tools must be %s", PermissionChoices())
 	}
 	seen := make(map[string]string)
 	for _, tool := range p.ListedTools() {
 		if !p.Tools[tool].Valid() {
-			return fmt.Errorf("tools.%s is %q; use %s", tool, p.Tools[tool], PermissionChoices())
+			return badToolPermission(tool)
 		}
 		if other, twice := seen[strings.ToLower(tool)]; twice {
 			return fmt.Errorf("tools has both %s and %s, which are the same tool; keep one", other, tool)
@@ -148,4 +148,11 @@ func (p *PermissionsConfig) validate() error {
 		seen[strings.ToLower(tool)] = tool
 	}
 	return nil
+}
+
+func badToolPermission(tool string) error {
+	if !ValidToolName.MatchString(tool) {
+		return fmt.Errorf("each line under tools must be a tool name, a colon, a space and %s", PermissionChoices())
+	}
+	return fmt.Errorf("tools.%s must be %s", tool, PermissionChoices())
 }

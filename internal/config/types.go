@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -14,6 +15,9 @@ type TimeoutSpec struct {
 	Enabled  bool
 }
 
+// Leaves out the value, which can be a token typed on the wrong line.
+var errBadTimeout = errors.New("use a number and a unit, like 30s or 5m, or 0 for no limit")
+
 // ParseTimeoutSpec decodes the three-way timeout convention: "" returns def enabled,
 // "0" disables, any other value is parsed as a positive duration.
 // Duration is only meaningful when Enabled is true.
@@ -26,10 +30,10 @@ func ParseTimeoutSpec(spec string, def time.Duration) (TimeoutSpec, error) {
 	}
 	d, err := time.ParseDuration(spec)
 	if err != nil {
-		return TimeoutSpec{}, fmt.Errorf("invalid duration %q: %w", spec, err)
+		return TimeoutSpec{}, errBadTimeout
 	}
 	if d <= 0 {
-		return TimeoutSpec{}, fmt.Errorf("invalid duration %q: must be positive", spec)
+		return TimeoutSpec{}, errBadTimeout
 	}
 	return TimeoutSpec{Duration: d, Enabled: true}, nil
 }
@@ -96,7 +100,7 @@ func ValidResponseFormat(format ResponseFormat) error {
 	case "mini":
 		return fmt.Errorf(`response format "mini" was renamed to "toon"; use "toon" instead`)
 	default:
-		return fmt.Errorf("invalid response format %q: must be \"json\" or \"toon\"", format)
+		return errors.New("must be json or toon")
 	}
 }
 
@@ -110,16 +114,6 @@ type Config struct {
 	// DocTextLimit replaces default_text_limit for a result's one long text, so a fetched page or file
 	// isn't cut at default_text_limit. 0, or a value at or below default_text_limit, turns it off.
 	DocTextLimit int `yaml:"doc_text_limit"`
-
-	// ContentFields are field names that get HTML/MD stripped automatically
-	// when their value is >= AutoStripThreshold chars.
-	// Defaults to common content fields: body, description, summary, etc.
-	ContentFields []string `yaml:"content_fields,omitempty"`
-
-	// AutoStripThreshold is the min char length for auto-stripping content fields.
-	// 0 means disabled (default). Enable only if your upstreams embed raw HTML
-	// in responses — modern markdown is better left intact for LLMs.
-	AutoStripThreshold int `yaml:"auto_strip_threshold"`
 
 	// ResponseDir overrides where response files are written.
 	// Defaults to ~/.mini/internal/responses/
@@ -168,19 +162,13 @@ const (
 // Under what Claude Code and Codex keep of one result (docs/internal/large-mcp-responses.md).
 const DefaultDocTextLimit = 25_000
 
-var DefaultContentFields = []string{
-	"body", "description", "text", "readme", "content", "message", "summary", "patch",
-}
-
 func DefaultConfig() *Config {
 	return &Config{
 		DefaultTextLimit:     2000,
 		DocTextLimit:         DefaultDocTextLimit,
-		AutoStripThreshold:   0,
 		ResponseTTL:          "24h",
 		ResponseDiskBudgetMB: 500,
 		LogLevel:             "info",
-		ContentFields:        DefaultContentFields,
 	}
 }
 
@@ -243,8 +231,9 @@ type ServerConfig struct {
 	DisableRetryOnRateLimit bool `yaml:"disable_retry_on_rate_limit,omitempty"`
 
 	// SessionMode controls upstream connection sharing:
-	//   "shared" (default) — one connection pooled across all sessions (stateless APIs)
-	//   "per_session"      — one connection per session (Playwright, Puppeteer, Memory)
+	//   unset         — a URL server has one connection; a command server runs once per folder that chats start in
+	//   "shared"      — one connection for every chat, whatever its folder
+	//   "per_session" — one connection per chat
 	SessionMode SessionMode `yaml:"session_mode,omitempty"`
 
 	// Enabled defaults to true.
@@ -374,7 +363,6 @@ type ProjectionConfig struct {
 	ListLimits  map[string]int `yaml:"list_limits,omitempty"  json:"list_limits,omitempty"`
 	// TextLimits overrides the global DefaultTextLimit per field name.
 	// 0 disables truncation for that field (ignoring the global default).
-	TextLimits  map[string]int `yaml:"text_limits,omitempty" json:"text_limits,omitempty"`
-	StripMarkup bool           `yaml:"strip_markup,omitempty"   json:"strip_markup,omitempty"`
-	Format      ResponseFormat `yaml:"format,omitempty"         json:"format,omitempty"`
+	TextLimits map[string]int `yaml:"text_limits,omitempty" json:"text_limits,omitempty"`
+	Format     ResponseFormat `yaml:"format,omitempty"         json:"format,omitempty"`
 }

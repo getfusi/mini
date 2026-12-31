@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"text/tabwriter"
-	"time"
 
 	"github.com/spf13/cobra"
 
@@ -21,8 +20,11 @@ import (
 
 const noServersConfigured = "no servers yet; run `mini init` to pick some from the catalog, or `mini add NAME --url URL`"
 
+const unknownTransport = "-"
+
 func newLsCmd(opts *rootOptions) *cobra.Command {
-	return &cobra.Command{
+	var noDaemon bool
+	cmd := &cobra.Command{
 		Use:     "ls [SERVER] [TOOL]",
 		Aliases: []string{"list"},
 		Short:   "List servers, a server's tools, or one tool's details",
@@ -30,9 +32,13 @@ func newLsCmd(opts *rootOptions) *cobra.Command {
 		Example: "  mini ls\n  mini ls notion\n  mini ls notion notion-search",
 		Args:    usageArgs(cobra.MaximumNArgs(2)),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runList(opts.configDir, args, cmd.OutOrStdout())
+			return runList(listParams{
+				ConfigDir: opts.configDir, Out: cmd.OutOrStdout(), NoDaemon: noDaemon,
+			}, args)
 		},
 	}
+	cmd.Flags().BoolVar(&noDaemon, "no-daemon", false, noDaemonHelp)
+	return cmd
 }
 
 func newStatusCmd(opts *rootOptions) *cobra.Command {
@@ -45,17 +51,19 @@ func newStatusCmd(opts *rootOptions) *cobra.Command {
 	}
 }
 
-func runList(configDir string, args []string, out io.Writer) error {
-	switch len(args) {
-	case 0:
-		return listAllServers(configDir, out)
-	case 1:
-		return listServerTools(configDir, args[0], out)
-	case 2:
-		return listToolDetail(toolDetailParams{ConfigDir: configDir, ServerName: args[0], ToolName: args[1], Out: out})
-	default:
-		return usageErrf("usage: mini ls [SERVER [TOOL]]")
+func runList(p listParams, args []string) error {
+	if len(args) == 0 {
+		if p.NoDaemon {
+			return usageErrf("--no-daemon requires a server name")
+		}
+		return listAllServers(p.ConfigDir, p.Out)
 	}
+	p.ServerName = args[0]
+	if len(args) == 1 {
+		return listServerTools(p)
+	}
+	p.ToolName = args[1]
+	return listToolDetail(p)
 }
 
 func noServers(servers config.Servers) bool {
@@ -103,15 +111,24 @@ func printStatus(configDir string, rc runConfig, out io.Writer) (bool, error) {
 		return printDaemonStatus(daemonStatusParams{Out: out, Warn: os.Stderr, Servers: rc.Servers, Report: report})
 	}
 	warnSettings(os.Stderr, rc.SettingsErr)
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	anyFailed, err := printStatusTable(statusTableParams{
-		Context: ctx, Probe: probeWith(rc.Cfg, configDir, newProviderRegistry(ctx)), Out: out, Servers: rc.Servers,
+	anyFailed, err := printTerminalStatus(out, rc.Servers, func(ctx context.Context) probeFunc {
+		return probeWith(rc.Cfg, configDir, newProviderRegistry(ctx))
 	})
 	if err == nil {
 		_, err = fmt.Fprintln(out, terminalNoteFor(fetchErr))
 	}
 	return anyFailed, err
+}
+
+func printTerminalStatus(
+	out io.Writer,
+	servers config.Servers,
+	newProbe func(context.Context) probeFunc,
+) (bool, error) {
+	// No time limit here: it would end a server's check before the handshake_timeout its owner set.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	return printStatusTable(statusTableParams{Context: ctx, Probe: newProbe(ctx), Out: out, Servers: servers})
 }
 
 type probeFunc func(context.Context, config.ServerConfig) (int, error)
@@ -121,8 +138,8 @@ func probeWith(cfg *config.Config, configDir string, providers *provider.Registr
 		tools, err := invoke.Probe(ctx, invoke.ProbeParams{
 			Config: cfg, ConfigDir: configDir, Server: sc, ProviderRegistry: providers,
 		})
-		remedy := loginRemedy(
-			loginRemedyParams{configDir: configDir, server: sc, commandEndedBy: context.Cause(ctx)},
+		remedy := invoke.LoginRemedy(
+			invoke.LoginRemedyParams{ConfigDir: configDir, Server: sc, CommandEndedBy: context.Cause(ctx)},
 			err,
 		)
 		return tools, cmp.Or(remedy, err)
@@ -172,7 +189,7 @@ func printBrokenServerRows(w io.Writer, broken []config.SourceError) error {
 			"%s\t%s\terror: %s\t-\n",
 			se.ServerName,
 			unknownTransport,
-			singleLine(se.Err),
+			invoke.SingleLine(se.Err),
 		); err != nil {
 			return fmt.Errorf("write broken server row: %w", err)
 		}
@@ -208,8 +225,8 @@ func projectionsRemedy(se config.SourceError) string {
 	if se.Line > 0 {
 		place = fmt.Sprintf("on line %d of", se.Line)
 	}
-	return singleLine(fmt.Errorf("trimming rules have a mistake; fix %s %s %s (to see why, run `mini test`)",
-		fix, place, filepath.Base(se.Path)))
+	return invoke.SingleLine(fmt.Errorf("trimming rules have a mistake; fix %s %s %s: %w",
+		fix, place, filepath.Base(se.Path), se.Reason))
 }
 
 func probeStatus(ctx context.Context, probe probeFunc, sc config.ServerConfig) statusRow {
@@ -219,7 +236,7 @@ func probeStatus(ctx context.Context, probe probeFunc, sc config.ServerConfig) s
 	}
 	tools, err := probe(ctx, sc)
 	if err != nil {
-		row.status, row.failed = "error: "+singleLine(err), true
+		row.status, row.failed = "error: "+invoke.SingleLine(err), true
 		return row
 	}
 	row.status = "ok"

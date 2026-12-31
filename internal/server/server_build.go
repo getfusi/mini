@@ -9,6 +9,7 @@ import (
 	"github.com/getfusi/mini/internal/clock"
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/configui"
+	"github.com/getfusi/mini/internal/ops"
 	"github.com/getfusi/mini/internal/projection"
 	"github.com/getfusi/mini/internal/registry"
 	"github.com/getfusi/mini/internal/response"
@@ -42,6 +43,7 @@ func New(p Params) *Server {
 	store := mustStore(storeInitParams{Config: p.Config, ConfigDir: p.ConfigDir, Logger: p.Logger, Clock: s.clock})
 	s.store = store
 	s.sessions = newSessionStore(s.clock)
+	s.sessionsByFolder = newSessionStore(s.clock)
 	return s
 }
 
@@ -90,6 +92,7 @@ func newServer(p serverInitParams) *Server {
 		logger:           p.Logger,
 		clock:            clock.System(),
 		providerRegistry: provider.NewRegistry(),
+		catalogLogin:     ops.CatalogLoginURL,
 	}
 	return s
 }

@@ -17,7 +17,7 @@ func TestRunList(t *testing.T) {
 	t.Run("no servers yet points to init", func(t *testing.T) {
 		dir := t.TempDir()
 		var out bytes.Buffer
-		if err := runList(dir, nil, &out); err != nil {
+		if err := runList(listParams{ConfigDir: dir, Out: &out}, nil); err != nil {
 			t.Fatalf("runList: %v", err)
 		}
 		if !strings.Contains(out.String(), "no servers yet") || !strings.Contains(out.String(), "mini init") {
@@ -34,7 +34,7 @@ func TestRunList(t *testing.T) {
 		)
 
 		var out bytes.Buffer
-		if err := runList(dir, nil, &out); err != nil {
+		if err := runList(listParams{ConfigDir: dir, Out: &out}, nil); err != nil {
 			t.Fatalf("runList: %v", err)
 		}
 		got := out.String()
@@ -60,7 +60,7 @@ func TestRunList(t *testing.T) {
 		configtest.WriteServer(t, dir, config.ServerConfig{Name: "remote", Transport: "http", URL: srv.URL})
 
 		var out bytes.Buffer
-		if err := runList(dir, nil, &out); err != nil {
+		if err := runList(listParams{ConfigDir: dir, Out: &out}, nil); err != nil {
 			t.Fatalf("runList: %v", err)
 		}
 		got := out.String()
@@ -77,7 +77,7 @@ func TestRunList(t *testing.T) {
 		configtest.WriteServer(t, dir, config.ServerConfig{Name: "s", Command: "run", Enabled: new(false)})
 
 		var out bytes.Buffer
-		runList(dir, nil, &out) //nolint:errcheck
+		runList(listParams{ConfigDir: dir, Out: &out}, nil) //nolint:errcheck
 		got := out.String()
 		header := strings.SplitN(got, "\n", 2)[0]
 		if fields := strings.Join(strings.Fields(header), " "); fields != "NAME TYPE STATE URL / COMMAND" {
@@ -90,7 +90,7 @@ func TestRunList(t *testing.T) {
 		dir := t.TempDir()
 		configtest.WriteServer(t, dir, config.ServerConfig{Name: "empty", Transport: "http", URL: srv.URL})
 		var out bytes.Buffer
-		if err := runList(dir, []string{"empty"}, &out); err != nil {
+		if err := runList(listParams{ConfigDir: dir, Out: &out}, []string{"empty"}); err != nil {
 			t.Fatalf("runList: %v", err)
 		}
 		if got := out.String(); got != "No tools available.\n" {
@@ -101,7 +101,7 @@ func TestRunList(t *testing.T) {
 	t.Run("disabled tool is omitted from the tool list", func(t *testing.T) {
 		dir := writeServerWithDisabledTool(t)
 		var out bytes.Buffer
-		if err := runList(dir, []string{"gh"}, &out); err != nil {
+		if err := runList(listParams{ConfigDir: dir, Out: &out}, []string{"gh"}); err != nil {
 			t.Fatalf("runList: %v", err)
 		}
 		got := out.String()
@@ -129,7 +129,7 @@ func TestRunList(t *testing.T) {
 			},
 		})
 		var out bytes.Buffer
-		if err := runList(dir, []string{"gh"}, &out); err != nil {
+		if err := runList(listParams{ConfigDir: dir, Out: &out}, []string{"gh"}); err != nil {
 			t.Fatalf("runList: %v", err)
 		}
 		want := "No tools available.\n2 tools disabled for agents (permissions in " + config.ServerPath(
@@ -156,7 +156,7 @@ func TestRunList(t *testing.T) {
 				},
 			})
 			var out bytes.Buffer
-			if err := runList(dir, []string{"gh"}, &out); err != nil {
+			if err := runList(listParams{ConfigDir: dir, Out: &out}, []string{"gh"}); err != nil {
 				t.Fatalf("runList: %v", err)
 			}
 			got := out.String()
@@ -173,7 +173,7 @@ func TestRunList(t *testing.T) {
 	t.Run("disabled tool detail is not found", func(t *testing.T) {
 		dir := writeServerWithDisabledTool(t)
 		var out bytes.Buffer
-		err := runList(dir, []string{"gh", "delete_repo"}, &out)
+		err := runList(listParams{ConfigDir: dir, Out: &out}, []string{"gh", "delete_repo"})
 		testutil.ErrorContains(t, err, `tool "delete_repo" not found`)
 		if out.Len() != 0 {
 			t.Errorf("output = %q, want nothing for a disabled tool", out.String())
@@ -183,7 +183,7 @@ func TestRunList(t *testing.T) {
 	t.Run("unknown server returns error", func(t *testing.T) {
 		dir := t.TempDir()
 		var out bytes.Buffer
-		err := runList(dir, []string{"nope"}, &out)
+		err := runList(listParams{ConfigDir: dir, Out: &out}, []string{"nope"})
 		testutil.ErrorContains(t, err, "nope")
 	})
 }

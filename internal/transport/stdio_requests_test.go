@@ -40,6 +40,20 @@ func TestAwaitResponse_connClose(t *testing.T) {
 	}
 }
 
+func TestStdioReplyFromAServerThatExitsRightAfterItIsNotLost(t *testing.T) {
+	refusal := &RPCError{Code: CodeHeaderMismatch, Message: "rejected"}
+	for range 100 { // the reply and the close are both ready, and select picks between them at random
+		conn := newWriteOnlyConn(discardWriteCloser{Writer: io.Discard})
+		ch := conn.pending.register(int64(12))
+		conn.pending.deliver(12, &Response{Error: refusal})
+		conn.closeDone()
+		_, err := conn.awaitResponse(t.Context(), awaitResponseParams{ID: 12, Method: "server/discover", Response: ch})
+		if !errors.Is(err, refusal) {
+			t.Fatalf("reply followed by the server's exit = %v, want the server's own refusal", err)
+		}
+	}
+}
+
 func serveOneRequest(w io.Writer, r io.Reader, result any) chan struct{} {
 	done := make(chan struct{})
 	go func() {
@@ -263,7 +277,7 @@ func TestStdioConnection_noticeBehindAnotherWrite_givesUpAtItsBound(t *testing.T
 	}
 	fakeClock.Advance(upstreamCancelTimeout)
 	testutil.WaitForReceive(t, sent, "the cancellation to give up waiting behind another write")
-	if conn.isClosed() {
+	if conn.IsClosed() {
 		t.Fatal("a cancellation that never started writing ended the connection")
 	}
 }
@@ -345,8 +359,8 @@ func TestStdioModernResultOfAnUnknownTypeIsNotAConnectionError(t *testing.T) {
 	conn.setModern(ModernVersions[0])
 	scriptStdioUpstream(serverW, serverR, replyResult(serverW, map[string]any{"resultType": "teleport"}))
 	_, err := conn.Call(t.Context(), "tools/call", json.RawMessage(`{}`))
-	if err == nil || IsConnectionError(err) || conn.isClosed() {
+	if err == nil || IsConnectionError(err) || conn.IsClosed() {
 		t.Fatalf("Call answered with an unknown resultType = %v (closed: %v), want an error that keeps the link",
-			err, conn.isClosed())
+			err, conn.IsClosed())
 	}
 }

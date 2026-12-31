@@ -72,7 +72,7 @@ func TestEditJSONServers_refusesConfigsItCannotEditSafely(t *testing.T) {
 
 func TestEditJSONServers_preservesExistingMiniSettings(t *testing.T) {
 	for _, entry := range []string{
-		`{"command":"custom-mini","args":["connect","--standalone"],"env":{"TOKEN":"synthetic-token"},"enabled":false,"extra":12345678901234567890}`,
+		`{"command":"custom-mini","args":["connect","--no-daemon"],"env":{"TOKEN":"synthetic-token"},"enabled":false,"extra":12345678901234567890}`,
 		`null`,
 	} {
 		t.Run(entry, func(t *testing.T) {

@@ -38,10 +38,10 @@ func newOAuthHTTPFlow(ctx context.Context, sc config.ServerConfig) *oauthHTTPFlo
 		return f
 	}
 	u, err := url.Parse(sc.URL)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || transport.DialedHost(u) == "" {
 		return f
 	}
-	addresses := privateAuthAddresses(ctx, u.Hostname())
+	addresses := privateAuthAddresses(ctx, transport.DialedHost(u))
 	if len(addresses) == 0 {
 		return f
 	}
@@ -104,7 +104,7 @@ func (f *oauthHTTPFlow) dialOrigin(ctx context.Context, network, address string)
 
 func (f *oauthHTTPFlow) sameOrigin(u *url.URL) bool {
 	return f.origin != nil && strings.EqualFold(f.origin.Scheme, u.Scheme) &&
-		strings.EqualFold(f.origin.Hostname(), u.Hostname()) && originPort(f.origin) == originPort(u)
+		transport.DialedHost(f.origin) == transport.DialedHost(u) && originPort(f.origin) == originPort(u)
 }
 
 func originPort(u *url.URL) string {

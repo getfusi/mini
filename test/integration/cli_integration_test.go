@@ -135,14 +135,12 @@ func TestIntegrationCLI_aBrokenServerFileOnlyAffectsThatServer(t *testing.T) {
 			t.Errorf("ls svc = exit %d, stdout %q, stderr %q; want svc's tools", code, stdout, stderr)
 		}
 	})
-	for _, command := range []string{"status", "test"} {
-		t.Run(command+" checks the rest and fails for it", func(t *testing.T) {
-			stdout, _, code := runCLI(t, cfg, command)
-			if code == 0 || !strings.Contains(stdout, "broken") || !strings.Contains(stdout, "svc") {
-				t.Errorf("%s = exit %d, stdout %q; want non-zero, with a row for broken and svc", command, code, stdout)
-			}
-		})
-	}
+	t.Run("status checks the rest and fails for it", func(t *testing.T) {
+		stdout, _, code := runCLI(t, cfg, "status")
+		if code == 0 || !strings.Contains(stdout, "broken") || !strings.Contains(stdout, "svc") {
+			t.Errorf("status = exit %d, stdout %q; want non-zero, with a row for broken and svc", code, stdout)
+		}
+	})
 }
 
 func writeInvalidProjection(t *testing.T, configDir, serverName string) {
@@ -157,7 +155,7 @@ func writeInvalidProjection(t *testing.T, configDir, serverName string) {
 	)
 }
 
-func TestIntegrationCLI_test_reportsEachServerOnceWhateverFailedToLoad(t *testing.T) {
+func TestIntegrationCLI_status_reportsEachServerOnceWhateverFailedToLoad(t *testing.T) {
 	t.Parallel()
 	cfg := t.TempDir()
 	fixtures := mockFixtureDir(t, map[string]string{"get_item": `{"id":1}`})
@@ -173,49 +171,29 @@ func TestIntegrationCLI_test_reportsEachServerOnceWhateverFailedToLoad(t *testin
 	)
 	testutil.WriteFile(t, config.ServerPath(cfg, "multiline-yaml-error"), "command: echo\nenabled: maybe\n")
 
-	stdout, _, code := runCLI(t, cfg, "test")
+	stdout, _, code := runCLI(t, cfg, "status")
 
-	if code == 0 || !strings.Contains(stdout, "1 passed, 4 failed") {
-		t.Errorf("test = exit %d, stdout %q; want 1 passed, 4 failed", code, stdout)
+	wantStarts := map[string]string{
+		"svc":                  "stdio ok 1",
+		"unprojected":          "stdio warning: trimming rules have a mistake; ",
+		"unreachable":          "stdio error: ",
+		"web":                  "- error: ",
+		"multiline-yaml-error": "- error: ",
 	}
-	for line := range strings.Lines(strings.TrimSpace(stdout)) {
-		if !strings.HasPrefix(line, "PASS") && !strings.HasPrefix(line, "FAIL") && strings.TrimSpace(line) != "" &&
-			!strings.Contains(line, "passed") {
-			t.Errorf("test printed %q outside any row; a multi-line error broke its row apart", line)
+	table, _, _ := strings.Cut(stdout, "\nmini isn't running")
+	rows := strings.Split(table, "\n")[1:]
+	if code == 0 || len(rows) != len(wantStarts) {
+		t.Errorf("status = exit %d, stdout:\n%s\nwant non-zero and one row for each of 5 servers", code, stdout)
+	}
+	for _, row := range rows {
+		server, rest, _ := strings.Cut(strings.Join(strings.Fields(row), " "), " ")
+		if want, known := wantStarts[server]; !known || !strings.HasPrefix(rest, want) {
+			t.Errorf("row %q; want a server's row, with %q after its name", row, want)
 		}
+		delete(wantStarts, server)
 	}
-	if rows := testRowsFor(stdout, "unprojected"); len(rows) != 1 || rows[0][0] != "FAIL" {
-		t.Errorf("unprojected rows = %q; want one FAIL row, for its projections", rows)
-	}
-	if want := "/no/such/server: no such file or directory; projections: parse "; !strings.Contains(stdout, want) {
-		t.Errorf("stdout %q; want unreachable's connect error, then its projections mistake: %q", stdout, want)
-	}
-	if rows := testRowsFor(stdout, "web"); len(rows) != 1 || rows[0][2] == "stdio" {
-		t.Errorf("web rows = %q; its file didn't load, so its transport isn't known", rows)
-	}
-}
-
-func testRowsFor(stdout, server string) [][]string {
-	var rows [][]string
-	for line := range strings.Lines(stdout) {
-		if fields := strings.Fields(line); len(fields) > 2 && fields[1] == server {
-			rows = append(rows, fields)
-		}
-	}
-	return rows
-}
-
-func TestIntegrationCLI_test_failsForBrokenProjectionsEvenWithNoServerToCheck(t *testing.T) {
-	t.Parallel()
-	cfg := t.TempDir()
-	disabled := false
-	configtest.WriteServer(t, cfg, config.ServerConfig{Name: "off", Command: "echo", Enabled: &disabled})
-	writeInvalidProjection(t, cfg, "off")
-
-	stdout, _, code := runCLI(t, cfg, "test")
-
-	if code == 0 || !strings.Contains(stdout, "off") || !strings.Contains(stdout, "projection get_item: ") {
-		t.Errorf("test = exit %d, stdout %q; want non-zero with a row for off's projections mistake", code, stdout)
+	if len(wantStarts) > 0 {
+		t.Errorf("no row, or a repeated one, for %v:\n%s", wantStarts, stdout)
 	}
 }
 
@@ -491,7 +469,7 @@ func TestIntegrationCLI_status_failsWhenAServersProjectionsFailToLoad(t *testing
 		"unreachable server": {command: "/no/such/server", wantRow: "no such file or directory; " + warning},
 		"rule whose line isn't known": {
 			merged:  true,
-			wantRow: "fix the get_item rule in svc.yaml (to see why, run `mini test`)",
+			wantRow: "fix the get_item rule in svc.yaml: line ",
 		},
 	}
 	for name, tc := range cases {

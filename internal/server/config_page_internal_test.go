@@ -27,7 +27,7 @@ func connectingServer(srv *Server) *upstreamServer {
 }
 
 func registerLogin(srv *Server, committed bool) {
-	flow := newAuthFlow(func() {}, nil, "svc")
+	flow := newAuthFlow(func() {}, &auth.BrowserLogin{}, "svc")
 	flow.committed = committed
 	srv.logins.store(flow)
 }
@@ -201,11 +201,12 @@ func TestConfigPageBackend_describesAMistakeInTheServersFileAndWhatStillApplies(
 		want       *configui.ConfigProblem
 	}{
 		"trimming rules, with none in use; a URL loses its secrets": {
-			file: "command: echomcp\nprojections: {getData: {format: 'https://me:secret@h/p?k=1'}}\n",
+			file: "command: echomcp\nprojections: {getData: {exclude: ['https://me:secret@h/p[?k=1']}}\n",
 			want: &configui.ConfigProblem{
 				OnlyTrimmingRules: true,
 				Rule:              "getData",
-				Detail:            `parse svc.yaml: projection getData: format: invalid response format "https://h/p": must be "json" or "toon"`,
+				Detail: `svc.yaml: projection getData: invalid exclude path "https://h/p%5B": fields may contain only ` +
+					`ASCII letters, digits, underscores and hyphens; wildcards and jq expressions are unsupported`,
 			},
 		},
 		"trimming rules, with the previous ones in use; a secret typed as a value stays hidden": {
@@ -214,18 +215,21 @@ func TestConfigPageBackend_describesAMistakeInTheServersFileAndWhatStillApplies(
 				OnlyTrimmingRules: true,
 				Rule:              "getData",
 				UsesPrevious:      true,
-				Detail:            "parse svc.yaml: projection getData: yaml: unmarshal errors:\n  line 2: cannot unmarshal !!str into []string",
+				Detail:            "svc.yaml: projection getData: line 2 must be a list; write each item on its own line after a dash, like - value, or - NAME=value in env",
 			},
 		},
 		"another setting": {
 			file: "command: echomcp\ntool_timeout: soon\n",
 			want: &configui.ConfigProblem{
 				UsesPrevious: true,
-				Detail:       `invalid tool_timeout in svc.yaml: invalid duration "soon": time: invalid duration "soon"`,
+				Detail:       "invalid tool_timeout in svc.yaml: use a number and a unit, like 30s or 5m, or 0 for no limit",
 			},
 		},
-		"another setting, but nothing runs, so the page says the file is unreadable": {
+		"another setting, with no previous settings in use": {
 			file: "command: echomcp\ntool_timeout: soon\n", notRunning: true,
+			want: &configui.ConfigProblem{
+				Detail: "invalid tool_timeout in svc.yaml: use a number and a unit, like 30s or 5m, or 0 for no limit",
+			},
 		},
 	}
 	for name, tc := range cases {

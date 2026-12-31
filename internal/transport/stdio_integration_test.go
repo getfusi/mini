@@ -13,8 +13,10 @@ import (
 	"os"
 	"os/exec"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -39,9 +41,11 @@ func TestIntegrationStdioEnvironment_overlaysParent(t *testing.T) {
 		{name: "lastOverrideWins", env: []string{"MINI_ENV_BASE=first", "MINI_ENV_BASE=last"}, base: "last"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := subprocessEnvironment(t, tc.env)
+			dir := t.TempDir()
+			got := subprocessEnvironment(t, StdioCommand{Env: tc.env, Dir: dir})
 			want := map[string]string{
 				"PATH":           "/path/to/parent/bin",
+				"PWD":            dir,
 				"MINI_ENV_BASE":  tc.base,
 				"MINI_ENV_ADDED": tc.added,
 			}
@@ -52,7 +56,7 @@ func TestIntegrationStdioEnvironment_overlaysParent(t *testing.T) {
 	}
 }
 
-func subprocessEnvironment(t *testing.T, env []string) map[string]string {
+func subprocessEnvironment(t *testing.T, command StdioCommand) map[string]string {
 	t.Helper()
 	bin, err := os.Executable()
 	if err != nil {
@@ -60,7 +64,7 @@ func subprocessEnvironment(t *testing.T, env []string) map[string]string {
 	}
 	conn, err := startSubprocess(context.Background(), StdioCommand{
 		Command: bin, Args: []string{"-test.run=^TestIntegrationStdioEnvironment_helper$", "--", "mini-env-helper"},
-		Env: env, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Env: command.Env, Dir: command.Dir, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -99,6 +103,7 @@ func TestIntegrationStdioEnvironment_helper(t *testing.T) {
 			"PATH": os.Getenv(
 				"PATH",
 			),
+			"PWD":            os.Getenv("PWD"),
 			"MINI_ENV_BASE":  os.Getenv("MINI_ENV_BASE"),
 			"MINI_ENV_ADDED": os.Getenv("MINI_ENV_ADDED"),
 		})
@@ -133,7 +138,7 @@ func TestIntegrationStdioCallReturnsAtItsDeadlineWhenTheServerStopsReadingStdin(
 	if !errors.Is(err, os.ErrDeadlineExceeded) {
 		t.Fatalf("Call error = %v, want the interrupted write", err)
 	}
-	if !conn.isClosed() {
+	if !conn.IsClosed() {
 		t.Fatal("a half-written request left the connection usable")
 	}
 }
@@ -165,6 +170,7 @@ func TestIntegrationStartSubprocess_prefixesUpstreamStderr(t *testing.T) {
 		Command: "sh",
 		Args:    []string{"-c", "echo from-upstream >&2"},
 		Logger:  slog.New(logs),
+		Clock:   clock.NewFake(),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -179,20 +185,70 @@ func TestIntegrationStartSubprocess_prefixesUpstreamStderr(t *testing.T) {
 	}
 }
 
-func TestIntegrationStdioClose_killsAServerThatSpokeMCPAtOnceAndRepeatsItsResult(t *testing.T) {
+func TestIntegrationStdioClose_killsAServerThatSpokeMCPButWontStopAndRepeatsItsResult(t *testing.T) {
 	t.Parallel()
-	conn := startShell(t, shellParams{script: answersOnceThenIgnoresStdin})
+	fake := clock.NewFake()
+	conn := startShell(t, shellParams{script: "trap '' TERM; " + answersOnceThenIgnoresStdin, clock: fake})
 	if _, err := conn.Call(t.Context(), "ping", nil); err != nil {
 		t.Fatal(err)
 	}
-	// The clock never advances, so a Close that gives the server time to finish hangs here.
 	closed := testutil.RunInBackground(conn.Close)
-	first := testutil.WaitForReceive(t, closed, "Close to kill an upstream that ignores stdin EOF")
+	waitForTimers(t, fake, 1)
+	fake.Advance(closedStdinGrace)
+	waitForTimers(t, fake, 1)
+	fake.Advance(sigtermGrace)
+	first := testutil.WaitForReceive(t, closed, "Close to kill a server that ignores its closed stdin and SIGTERM")
 	if second := conn.Close(); first == nil || fmt.Sprint(second) != fmt.Sprint(first) {
 		t.Fatalf("Close = %v, then %v; want the kill reported both times", first, second)
 	}
-	if !conn.isClosed() {
+	if !conn.IsClosed() {
 		t.Fatal("closed connection still reports healthy")
+	}
+}
+
+func TestIntegrationStdioClose_letsAServerStopTheHelperItStarted(t *testing.T) {
+	t.Parallel()
+	stopsItsHelperOnceStdinCloses := `sleep 60 >/dev/null 2>&1 & helper=$!
+		read -r _; echo '{"jsonrpc":"2.0","id":1,"result":'$helper'}'
+		cat >/dev/null; kill $helper; wait $helper; exit 0`
+	conn := startShell(t, shellParams{script: stopsItsHelperOnceStdinCloses})
+	helperPID, err := conn.Call(t.Context(), "ping", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.Atoi(string(helperPID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	helper, err := os.FindProcess(pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { helper.Kill() })
+	// The clock never advances, so this also hangs if Close waits longer than the server needs.
+	closed := testutil.RunInBackground(conn.Close)
+	if err := testutil.WaitForReceive(t, closed, "the server to exit"); err != nil {
+		t.Errorf("Close = %v, want the server's own successful exit", err)
+	}
+	if err := helper.Signal(syscall.Signal(0)); !errors.Is(err, os.ErrProcessDone) {
+		t.Fatalf("signalling the helper = %v, want it gone with its server", err)
+	}
+}
+
+func TestIntegrationStdioClose_terminatesAServerThatSpokeMCPAndIgnoresItsClosedStdin(t *testing.T) {
+	t.Parallel()
+	fake := clock.NewFake()
+	conn := startShell(t, shellParams{script: answersOnceThenIgnoresStdin, clock: fake})
+	if _, err := conn.Call(t.Context(), "ping", nil); err != nil {
+		t.Fatal(err)
+	}
+	closed := testutil.RunInBackground(conn.Close)
+	waitForTimers(t, fake, 1)
+	fake.Advance(closedStdinGrace)
+	// The clock stays short of sigtermGrace, so only SIGTERM can end the server.
+	err := testutil.WaitForReceive(t, closed, "the server to be terminated")
+	if !strings.Contains(fmt.Sprint(err), syscall.SIGTERM.String()) {
+		t.Fatalf("Close = %v, want the server ended by SIGTERM", err)
 	}
 }
 
@@ -211,7 +267,7 @@ func TestIntegrationStdioClose_terminatesASilentServerThatIgnoresItsClosedStdin(
 	conn := startShell(t, shellParams{script: "exec sleep 60", clock: fake})
 	closed := testutil.RunInBackground(conn.Close)
 	waitForTimers(t, fake, 1)
-	fake.Advance(silentExitGrace)
+	fake.Advance(closedStdinGrace)
 	testutil.WaitForReceive(t, closed, "Close to stop waiting")
 	// The clock stays short of installFinishLimit, so only SIGTERM can end the server.
 	testutil.WaitForReceive(t, conn.stderr.done, "the server to be terminated")
@@ -226,7 +282,7 @@ func TestIntegrationStdioClose_whileMiniKeepsRunningKillsASilentServerAtTheLimit
 	testutil.WaitForReceive(t, logs.writing, "the server to ignore SIGTERM")
 	closed := testutil.RunInBackground(conn.Close)
 	waitForTimers(t, fake, 1)
-	fake.Advance(silentExitGrace)
+	fake.Advance(closedStdinGrace)
 	if err := testutil.WaitForReceive(t, closed, "Close to stop waiting"); !errors.Is(err, errStillRunning) {
 		t.Fatalf("Close = %v, want errStillRunning", err)
 	}
@@ -244,7 +300,7 @@ func TestIntegrationStdioClose_inAOneShotCommandReturnsOnlyOnceASilentServerIsKi
 	testutil.WaitForReceive(t, logs.writing, "the server to ignore SIGTERM")
 	closed := testutil.RunInBackground(conn.Close)
 	waitForTimers(t, fake, 1)
-	fake.Advance(silentExitGrace)
+	fake.Advance(closedStdinGrace)
 	waitForTimers(t, fake, 1)
 	select {
 	case <-closed:
@@ -269,7 +325,7 @@ func TestIntegrationStdioServer_canStillWriteToStderrOnceMinisEndIsGone(t *testi
 	}
 }
 
-func TestIntegrationStdioClose_returnsWhenAChildOfTheServerHoldsStderr(t *testing.T) {
+func TestIntegrationStdioClose_returnsWhenAChildOfTheServerHoldsItsOutput(t *testing.T) {
 	t.Parallel()
 	fake := clock.NewFake()
 	answersOnceBesideAChild := `read -r _; sleep 10 & echo '{"jsonrpc":"2.0","id":1,"result":{}}'; exec sleep 30`
@@ -279,8 +335,51 @@ func TestIntegrationStdioClose_returnsWhenAChildOfTheServerHoldsStderr(t *testin
 	}
 	closed := testutil.RunInBackground(conn.Close)
 	waitForTimers(t, fake, 1)
-	fake.Advance(stderrDrainLimit)
-	testutil.WaitForReceive(t, closed, "Close to stop reading the stderr the server's child holds")
+	fake.Advance(closedStdinGrace) // SIGTERM ends the server, not its child
+	waitForTimers(t, fake, 2)
+	fake.Advance(outputDrainLimit)
+	testutil.WaitForReceive(t, closed, "Close to stop reading the output the server's child holds")
+}
+
+func TestIntegrationStdioClose_returnsWhenAnOutputReaderIsBlockedLogging(t *testing.T) {
+	t.Parallel()
+	t.Run("stdout", func(t *testing.T) { checkCloseWithBlockedLog(t, "echo banner") })
+	t.Run("stderr", func(t *testing.T) { checkCloseWithBlockedLog(t, "echo warning >&2") })
+}
+
+func checkCloseWithBlockedLog(t *testing.T, script string) {
+	t.Helper()
+	fake := clock.NewFake()
+	logs := &gatedLog{writing: make(chan struct{}, 1), release: make(chan struct{})}
+	conn := startShell(t, shellParams{script: script, clock: fake, logs: logs})
+	t.Cleanup(func() {
+		close(logs.release)
+		testutil.WaitForReceive(t, conn.stdoutDrained, "the stdout reader to finish")
+		testutil.WaitForReceive(t, conn.stderr.done, "the stderr reader to finish")
+	})
+	testutil.WaitForReceive(t, logs.writing, "the upstream output to block in the logger")
+	closed := testutil.RunInBackground(conn.Close)
+	waitForTimers(t, fake, 2)
+	fake.Advance(outputDrainLimit)
+	if err := testutil.WaitForReceive(t, closed, "Close to return with the log write still blocked"); err != nil {
+		t.Fatalf("Close = %v, want the server's successful exit", err)
+	}
+}
+
+func TestIntegrationStdioClose_returnsWhenTheToolChangeListenerIsBlockedLogging(t *testing.T) {
+	t.Parallel()
+	logs := &gatedLog{writing: make(chan struct{}, 1), release: make(chan struct{})}
+	refusesToListen := `read -r _; echo '{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"no"}}'; cat >/dev/null`
+	conn := startShell(t, shellParams{script: refusesToListen, logs: logs})
+	conn.setModern(ModernVersions[0])
+	conn.startSubscriptionListener(t.Context())
+	t.Cleanup(func() {
+		close(logs.release)
+		testutil.WaitForReceive(t, conn.listenDone, "the listener to finish")
+	})
+	testutil.WaitForReceive(t, logs.writing, "the refused subscription to block in the logger")
+	closed := testutil.RunInBackground(conn.Close)
+	testutil.WaitForReceive(t, closed, "Close to return with the log write still blocked")
 }
 
 func TestIntegrationStdioClose_logsWhatTheServerWroteAsItExited(t *testing.T) {
@@ -292,7 +391,7 @@ func TestIntegrationStdioClose_logsWhatTheServerWroteAsItExited(t *testing.T) {
 	t.Cleanup(release) // if the test fails first, the cleanup's Close would wait for the log forever
 	testutil.WaitForReceive(t, logs.writing, "the first line")
 	closed := testutil.RunInBackground(conn.Close)
-	waitForTimers(t, fake, 2) // Close's, then the one for the rest of stderr once the server has exited
+	waitForTimers(t, fake, 2) // Close's grace period and the drain timer for stdout and stderr after exit.
 	release()
 	testutil.WaitForReceive(t, closed, "Close")
 	if want := []string{"[sh] first", "[sh] last"}; !slices.Equal(logs.msgs, want) {

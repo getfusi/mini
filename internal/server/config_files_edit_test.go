@@ -163,6 +163,48 @@ func TestServerReload_aMistypedProjection_keepsTheAliasAndAppliesTheEditedPermis
 	}
 }
 
+func TestServerReload_permissionsMiniWouldIgnore_keepTheToolDisabled(t *testing.T) {
+	e := newServerReloadEnv(t)
+	e.upstream = mcptest.NewHTTP(t, mcptest.Upstream{Tools: append(slices.Clone(pingTools), otherTools...)})
+	settings := "url: " + e.upstream.URL + "\npermissions: {new_tools: disabled, tools: {pong: enabled}}\n"
+	testutil.WriteFile(t, e.serverPath("svc"), settings)
+	e.connectConfigured()
+	e.startPoller()
+
+	testutil.WriteFile(t, e.serverPath("svc"), "  "+settings)
+	e.advanceTick()
+
+	tools := toolsList(t, e.srv)
+	if containsName(tools, "svc__ping") || !containsName(tools, "svc__pong") {
+		t.Errorf("tools = %v, want svc__ping still disabled and svc__pong still listed", toolNames(tools))
+	}
+	if !strings.Contains(e.logs.String(), "mini reads only the first part of this file") {
+		t.Errorf("logs don't say why the edit was refused:\n%s", e.logs.String())
+	}
+}
+
+func TestServerReload_aNonASCIIHost_connectsWithNoVendorLogin(t *testing.T) {
+	for _, tc := range nonASCIIHosts {
+		t.Run(tc.wantLookup, func(t *testing.T) {
+			dns := testutil.UseLocalDNS(t)
+			e := newServerReloadEnv(t)
+			e.startPoller()
+
+			e.writeServer(config.ServerConfig{Name: "svc", URL: atHost(e.upstream.URL, tc.host)})
+			e.advanceTick()
+			e.srv.WaitForOpenLoops()
+
+			e.assertConnected("svc")
+			if auth := loadServerConfig(t, e.dir, "svc").Auth; auth != nil {
+				t.Errorf("auth = %+v, want none", auth)
+			}
+			if asked := dns.Asked(); !slices.Equal(asked, []string{tc.wantLookup}) {
+				t.Errorf("looked up %v, want only %s", asked, tc.wantLookup)
+			}
+		})
+	}
+}
+
 func TestServerReload_aHeaderFromTheEnvironment_isNotAnEdit(t *testing.T) {
 	t.Setenv("MINI_TEST_KEY", "from-env")
 	e := newServerReloadEnv(t)
@@ -340,6 +382,7 @@ func TestServerReload_editedPermissions_appliesWithoutAReconnect(t *testing.T) {
 	e := newServerReloadEnv(t)
 	e.upstream = mcptest.NewHTTP(t, mcptest.Upstream{Tools: append(pingTools, otherTools...)})
 	e.startWithServers("svc")
+	before := toolNames(toolsList(t, e.srv))
 	agent := openAgent(t, e.srv)
 
 	e.writeServer(config.ServerConfig{
@@ -363,7 +406,7 @@ func TestServerReload_editedPermissions_appliesWithoutAReconnect(t *testing.T) {
 	e.advanceTick()
 
 	agent.waitForLine("notifications/tools/list_changed")
-	if tools := toolsList(t, e.srv); !containsName(tools, "svc__ping") {
-		t.Errorf("tools = %v after svc__ping was enabled, want it back", toolNames(tools))
+	if after := toolNames(toolsList(t, e.srv)); !slices.Equal(after, before) {
+		t.Errorf("tools = %v after svc__ping was enabled, want it back in its place in %v", after, before)
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -48,8 +49,8 @@ func TestIntegrationDaemonProxyRelaysToolsListChangedAfterUpstreamMutation(t *te
 
 	client.waitForNotification("notifications/tools/list_changed", 5*time.Second)
 	refreshed := listedToolNames(t, client)
-	if !containsString(refreshed, "svc__dynamic_tool") {
-		t.Fatalf("refreshed tools/list missing svc__dynamic_tool: %v", refreshed)
+	if want := []string{"config", "read", "svc__get_item", "svc__dynamic_tool"}; !slices.Equal(refreshed, want) {
+		t.Fatalf("refreshed tools/list = %v, want mini's tools and then the server's in its order: %v", refreshed, want)
 	}
 }
 

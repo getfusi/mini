@@ -4,8 +4,10 @@ package integration_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/url"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -79,6 +81,85 @@ func TestIntegrationConfigPage_aToolDisabledFromThePageLeavesTheAgentsToolList(t
 		t.Errorf("after the page disabled create_pull_request (apply = %d, saved %+v), the agent lists %v; "+
 			"want list_issues and not create_pull_request", status, view.Permissions, names)
 	}
+}
+
+func TestIntegrationConfigPage_tryItUsesTheFolderOfItsOwnLink(t *testing.T) {
+	cfg, alpha, beta := shortConfigDir(t), t.TempDir(), makeConfigPageFolder(t)
+	startConfigPageDaemon(t, cliFolders{Config: cfg, Working: alpha})
+	betaLink := configPageLinkIn(t, cliFolders{Config: cfg, Working: beta})
+	alphaLink := configPageLinkIn(t, cliFolders{Config: cfg, Working: alpha})
+	page := openConfigPage(t, betaLink)
+	page.startSession()
+	openConfigPage(t, alphaLink).startSession()
+	page.waitForTools()
+	body := fmt.Sprintf(`{"tool":"get_item","folder":%q}`, alpha)
+	tryItem := pageRequest{method: http.MethodPost, path: "/api/call", body: body}
+	var reply json.RawMessage
+	if status := page.do(tryItem, &reply); status != http.StatusOK {
+		t.Fatalf("Try it = HTTP %d: %s", status, reply)
+	}
+	requireCallsServedIn(t, beta, 1)
+	requireCallsServedIn(t, alpha, 0)
+	t.Run("folder access denied", func(t *testing.T) {
+		deniedPage := *page
+		deniedPage.t = t
+		checkConfigPageFolderDenied(&deniedPage, tryItem, beta)
+		requireCallsServedIn(t, beta, 1)
+		requireCallsServedIn(t, alpha, 0)
+	})
+}
+
+func startConfigPageDaemon(t *testing.T, folders cliFolders) {
+	t.Helper()
+	settings := config.DefaultConfig()
+	settings.DisableLoginBrowserOpen = true
+	configtest.WriteConfig(t, folders.Config, settings)
+	configtest.WriteServer(t, folders.Config, serverLoggingCallsInItsFolder(t))
+	connectIn(t, folders.Config, folders.Working)
+}
+
+func makeConfigPageFolder(t *testing.T) string {
+	t.Helper()
+	folder, err := os.MkdirTemp(t.TempDir(), "beta 100% é")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return folder
+}
+
+func checkConfigPageFolderDenied(page *configPage, req pageRequest, folder string) {
+	t := page.t
+	t.Helper()
+	if os.Geteuid() == 0 {
+		t.Skip("root can still open a folder with mode 000")
+	}
+	if err := os.Chmod(folder, 0); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := os.Chmod(folder, 0o700); err != nil {
+			t.Error(err)
+		}
+	}()
+	var reply struct{ Error, Message string }
+	status := page.do(req, &reply)
+	if status != http.StatusBadGateway || reply.Error != "call_failed" ||
+		!strings.Contains(reply.Message, folder) ||
+		!strings.Contains(reply.Message, "running mini isn't allowed to open") ||
+		!strings.Contains(reply.Message, "Run `mini daemon restart` in a terminal") {
+		t.Fatalf("Try it with a forbidden folder = HTTP %d, %q: %q; want the folder and terminal restart advice",
+			status, reply.Error, reply.Message)
+	}
+}
+
+func configPageLinkIn(t *testing.T, folders cliFolders) string {
+	t.Helper()
+	out, stderr, code := runCLIIn(t, folders, "config", "svc")
+	if link := pageURL.FindString(out); code == 0 && link != "" {
+		return link
+	}
+	t.Fatalf("mini config = exit %d (stderr %q); want a link", code, stderr)
+	return ""
 }
 
 type configPage struct {

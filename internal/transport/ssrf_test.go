@@ -1,6 +1,11 @@
 package transport
 
 import (
+	"context"
+	"errors"
+	"net"
+	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -16,6 +21,8 @@ var validateURLCases = []struct {
 	{"accepts public http", "http://mcp.example.com/api", false},
 	{"rejects non-http scheme", "ftp://mcp.example.com", true},
 	{"rejects localhost", "http://localhost:8080", true},
+	{"rejects localhost with a trailing dot, in capitals", "http://LOCALHOST.:8080", true},
+	{"rejects loopback IP with a trailing dot", "http://127.0.0.1.", true},
 	{"rejects subdomain of localhost", "http://evil.localhost:8080", true},
 	{"rejects .local hostname", "http://internal.local", true},
 	{"rejects .internal hostname", "http://db.internal", true},
@@ -35,6 +42,8 @@ var validateURLCases = []struct {
 	{"rejects NAT64 loopback", "http://[64:ff9b::7f00:1]", true},
 	{"rejects NAT64 private 10.x", "http://[64:ff9b::a00:1]", true},
 	{"accepts NAT64 public", "http://[64:ff9b::808:808]", false},
+	{"rejects a loopback IP in fullwidth digits", "http://\uff11\uff12\uff17.0.0.1", true},
+	{"accepts a non-ASCII hostname", "https://b\u00fccher.example/mcp", false},
 	{"rejects malformed URL", ":not-a-url", true},
 }
 
@@ -84,4 +93,53 @@ func TestSSRFPolicyDialContext_HostnameResolvingToLoopback_Blocked(t *testing.T)
 	if !strings.Contains(err.Error(), "blocked") && !strings.Contains(err.Error(), "private") {
 		t.Errorf("unexpected error message for localhost: %v", err)
 	}
+}
+
+func TestDialedHost_isTheHostNetHTTPConnectsTo(t *testing.T) {
+	for name, tc := range map[string]struct{ url, want string }{
+		"non-ASCII letters":              {"https://b\u00fccher.example/mcp", "xn--bcher-kva.example"},
+		"non-ASCII capitals":             {"https://B\u00dcCHER.example/mcp", "xn--bcher-kva.example"},
+		"percent-encoded":                {"https://b%C3%BCcher.example/mcp", "xn--bcher-kva.example"},
+		"already in its xn-- form":       {"https://XN--Bcher-kva.example/mcp", "xn--bcher-kva.example"},
+		"a dotted capital I":             {"https://mcp.l\u0130near.app/mcp", "mcp.xn--linear-qyd.app"},
+		"a percent-encoded dotted I":     {"https://mcp.l%C4%B0near.app/mcp", "mcp.xn--linear-qyd.app"},
+		"a Kelvin sign, which means k":   {"https://mcp.slac\u212a.com/mcp", "mcp.slack.com"},
+		"ASCII capitals":                 {"https://MCP.Linear.App/mcp", "mcp.linear.app"},
+		"an IPv6 address and port":       {"http://[2001:DB8::1]:8080/mcp", "2001:db8::1"},
+		"localhost and port":             {"http://localhost:8080/mcp", "localhost"},
+		"letters that can't be a domain": {"https://\u0378.linear.app/mcp", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			u, err := url.Parse(tc.url)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := DialedHost(u); got != tc.want {
+				t.Errorf("DialedHost = %q, want %q", got, tc.want)
+			}
+			if dialed := hostNetHTTPDials(t, tc.url); tc.want != "" && dialed != tc.want {
+				t.Errorf("net/http dials %q, want %q", dialed, tc.want)
+			}
+		})
+	}
+}
+
+func hostNetHTTPDials(t *testing.T, rawURL string) string {
+	t.Helper()
+	var dialed string
+	client := http.Client{Transport: &http.Transport{
+		DialContext: func(_ context.Context, _, address string) (net.Conn, error) {
+			dialed = address
+			return nil, errors.New("not connecting")
+		},
+	}}
+	if resp, err := client.Get(rawURL); err == nil {
+		resp.Body.Close()
+		t.Fatal("the request connected")
+	}
+	host, _, err := net.SplitHostPort(dialed)
+	if err != nil {
+		t.Fatalf("dialed %q: %v", dialed, err)
+	}
+	return strings.ToLower(host)
 }

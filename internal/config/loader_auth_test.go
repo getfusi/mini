@@ -43,25 +43,6 @@ func TestLoadServerConfig_mergesDetectedOAuthMarker(t *testing.T) {
 	}
 }
 
-func TestLoadServerConfig_ignoresADetectedMarkerOnAnAgentAddedServer(t *testing.T) {
-	dir := t.TempDir()
-	configtest.WriteServer(t, dir, config.ServerConfig{
-		Name:       "svc",
-		Transport:  "http",
-		URL:        "https://example.com/mcp",
-		AgentAdded: true,
-	})
-	if err := config.MarkOAuthDetected(dir, "svc"); err != nil {
-		t.Fatalf("MarkOAuthDetected: %v", err)
-	}
-	if sc := mustLoadOneServer(t, dir); sc.Auth != nil {
-		t.Errorf(
-			"Auth = %+v, want none: a marker left by an earlier svc must not let login action run for an agent's server",
-			sc.Auth,
-		)
-	}
-}
-
 func TestLoadServerConfig_existingAuthTakesPrecedenceOverDetectedMarker(t *testing.T) {
 	dir := t.TempDir()
 	configtest.WriteServer(t, dir, config.ServerConfig{
@@ -173,6 +154,32 @@ func TestLoadServerConfig_bundledAuthRejectsLookalikeHost(t *testing.T) {
 	sc := mustLoadOneServer(t, dir)
 	if sc.Auth != nil {
 		t.Errorf("Auth = %+v, a lookalike host must not trigger the bundled default", sc.Auth)
+	}
+}
+
+func TestLoadServerConfig_bundledAuthGoesByTheHostMiniConnectsTo(t *testing.T) {
+	for name, tc := range map[string]struct {
+		url      string
+		wantAuth bool
+	}{
+		"dotted capital I, another domain":     {"https://mcp.l\u0130near.app/mcp", false},
+		"the same, percent-encoded":            {"https://mcp.l%C4%B0near.app/mcp", false},
+		"non-ASCII host":                       {"https://b\u00fccher.example/mcp", false},
+		"Kelvin sign, the vendor's own domain": {"https://mcp.slac\u212a.com/mcp", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			configtest.WriteServer(t, dir, config.ServerConfig{Name: "svc", URL: tc.url, AgentAdded: true})
+			sc := mustLoadOneServer(t, dir)
+			if sc.URL != tc.url || (sc.Auth != nil) != tc.wantAuth {
+				t.Errorf(
+					"loaded url %q, auth %+v; want the url as written, bundled auth = %v",
+					sc.URL,
+					sc.Auth,
+					tc.wantAuth,
+				)
+			}
+		})
 	}
 }
 

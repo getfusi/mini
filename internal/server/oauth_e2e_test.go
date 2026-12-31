@@ -196,6 +196,40 @@ func TestLoginAction_opensServerBrowserCommandWithAuthURL(t *testing.T) {
 	if opened := authtest.LaunchedURL(t, waitForFileContent(t, openedPath)); opened != authURL {
 		t.Errorf("browser launched %q, want the login action URL %q", opened, authURL)
 	}
+	if err := os.Remove(openedPath); err != nil {
+		t.Fatal(err)
+	}
+	startAuth(t, srv, "protected")
+	if opened := authtest.LaunchedURL(t, waitForFileContent(t, openedPath)); opened != authURL {
+		t.Errorf("browser launched %q for the repeated login, want the open one's URL %q", opened, authURL)
+	}
+}
+
+func TestLoginAction_repeated_returnsTheOpenLogin(t *testing.T) {
+	e := newOAuthEnv(t, func(loginToken string) *mcptest.Server { return fakeOAuthMCPServer(t, loginToken, pingTools) })
+	first := startAuth(t, e.srv, "svc")
+
+	if again := startAuth(t, e.srv, "svc"); again != first {
+		t.Fatalf("repeated login = %q, want the open one %q", again, first)
+	}
+
+	authtest.CompleteAuthorization(t, first, "test-code")
+	e.srv.WaitForLogins()
+	assertSvcServes(t, e.srv, "svc__ping")
+}
+
+func TestLoginAction_afterTheServersURLChanged_isANewLogin(t *testing.T) {
+	e := newOAuthEnv(t, func(loginToken string) *mcptest.Server { return fakeOAuthMCPServer(t, loginToken, pingTools) })
+	first := startAuth(t, e.srv, "svc")
+	edited := e.serverConfig()
+	edited.URL += "/edited"
+	configtest.WriteServer(t, e.dir, edited)
+
+	second := startAuth(t, e.srv, "svc")
+
+	if second == first {
+		t.Error("login after the edit returned the login to the old URL")
+	}
 }
 
 func waitForFileContent(t *testing.T, path string) string {

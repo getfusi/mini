@@ -168,10 +168,6 @@ func truncateArray(arr []any, limit int) ([]any, int) {
 }
 
 func projectString(s string, ctx projCtx, fieldName string) string {
-	if ctx.cfg.stripContent ||
-		(ctx.cfg.autoStripThreshold > 0 && len(s) >= ctx.cfg.autoStripThreshold && ctx.cfg.contentFieldSet[fieldName]) {
-		s = StripMarkup(s)
-	}
 	limit := ctx.cfg.textLimitFor(fieldName, ctx.path)
 	if limit <= 0 && !ctx.cfg.docTextOn() {
 		return s

@@ -114,7 +114,7 @@ func TestIntegrationCLI_aCommandThatPrintsTextSaysWhatHappened(t *testing.T) {
 	}{
 		{name: "call, printing then exiting", script: "echo hello; exit 1", args: []string{"call", "svc", "x"}, want: notMCP},
 		{name: "ls, printing then exiting", script: "echo hello; exit 1", args: []string{"ls", "svc"}, want: notMCP},
-		{name: "test, printing then starting slowly", script: "echo starting; exec sleep 30", args: []string{"test"}, want: slow},
+		{name: "status, printing then starting slowly", script: "echo starting; exec sleep 30", args: []string{"status"}, want: slow},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -147,7 +147,7 @@ func TestIntegrationCLICall_toolTimeoutEndsASlowCall(t *testing.T) {
 	cfg := writeSlowGetItemServer(t, "300ms")
 	_, stderr, code := runCLI(t, cfg, "call", "svc", "get_item")
 	want := "mini: svc's get_item didn't finish within tool_timeout (300ms); raise tool_timeout in " +
-		config.ServerPath(cfg, "svc") + " to allow longer\n"
+		config.ServerPath(cfg, "svc") + " to allow longer; the tool may still finish, so check before you repeat it\n"
 	if code != 1 || stderr != want {
 		t.Fatalf(
 			"mini call on a 1.5s tool with tool_timeout 300ms: exit %d, stderr %q; want exit 1, %q",

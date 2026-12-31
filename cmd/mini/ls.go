@@ -21,8 +21,9 @@ import (
 	"github.com/getfusi/mini/internal/transport"
 )
 
-func listServerTools(configDir, serverName string, out io.Writer) error {
-	listed, cleanup, err := fetchTools(configDir, serverName)
+func listServerTools(p listParams) error {
+	configDir, serverName, out := p.ConfigDir, p.ServerName, p.Out
+	listed, cleanup, err := fetchTools(p)
 	if err != nil {
 		return err
 	}
@@ -57,15 +58,16 @@ func printDisabledCount(out io.Writer, listed listedTools, serverFile string) er
 	return err
 }
 
-type toolDetailParams struct {
+type listParams struct {
 	ConfigDir  string
 	ServerName string
 	ToolName   string
 	Out        io.Writer
+	NoDaemon   bool
 }
 
-func listToolDetail(p toolDetailParams) error {
-	listed, cleanup, err := fetchTools(p.ConfigDir, p.ServerName)
+func listToolDetail(p listParams) error {
+	listed, cleanup, err := fetchTools(p)
 	if err != nil {
 		return err
 	}
@@ -83,19 +85,26 @@ type listedTools struct {
 	disabled int
 }
 
-func fetchTools(configDir, serverName string) (listedTools, func(), error) {
+func fetchTools(p listParams) (listedTools, func(), error) {
+	configDir, serverName := p.ConfigDir, p.ServerName
 	cfg, sc, err := loadOneServer(configDir, serverName, os.Stderr)
 	if err != nil {
 		return listedTools{}, nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	conn, toolList, err := invoke.Open(ctx, invoke.OpenParams{DialParams: invoke.DialParams{
-		Config: cfg, Server: *sc, ConfigDir: configDir, ProviderRegistry: newProviderRegistry(ctx),
-		Logger: textLogger(os.Stderr, slog.LevelError), Clock: clock.System(),
-	}})
+	conn, toolList, err := openAndListTools(
+		ctx,
+		daemonConnectParams{noDaemon: p.NoDaemon, DialParams: invoke.DialParams{
+			Config: cfg, Server: *sc, ConfigDir: configDir, ProviderRegistry: newProviderRegistry(ctx),
+			Logger: textLogger(os.Stderr, slog.LevelError), Clock: clock.System(),
+		}},
+	)
 	if err != nil {
 		cancel()
-		return listedTools{}, nil, cmp.Or(loginRemedy(loginRemedyParams{configDir: configDir, server: *sc}, err), err)
+		return listedTools{}, nil, cmp.Or(
+			invoke.LoginRemedy(invoke.LoginRemedyParams{ConfigDir: configDir, Server: *sc}, err),
+			err,
+		)
 	}
 	cleanup := func() {
 		cancel()

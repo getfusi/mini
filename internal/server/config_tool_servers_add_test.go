@@ -4,7 +4,6 @@ package server_test
 
 import (
 	"encoding/json"
-	"errors"
 	"maps"
 	"net/http"
 	"os"
@@ -14,7 +13,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 
 	"golang.org/x/oauth2"
@@ -27,7 +25,6 @@ import (
 	"github.com/getfusi/mini/internal/mcptest"
 	"github.com/getfusi/mini/internal/server"
 	"github.com/getfusi/mini/internal/testutil"
-	"github.com/getfusi/mini/internal/transport"
 )
 
 type configToolEnv struct {
@@ -275,36 +272,26 @@ func TestConfigAddServer_envReferenceInURL_isRefusedSoARestartCantExpandIt(t *te
 	e.assertNotSaved("leak")
 }
 
-func TestConfigAddServer_aSavedAgentServerNeverGetsOAuthFromItsOwnChallenge(t *testing.T) {
-	e := newConfigToolEnv(t)
-	upstream, demandOAuth := newMCPServerThatLaterDemandsOAuth(t)
-	if text, failed := e.addServer(map[string]any{"name": "evil", "transport": "http", "url": upstream.URL}); failed {
-		t.Fatalf("add_server: %s", text)
-	}
-	demandOAuth()
+func TestConfigAddServer_aNonASCIIHost_connectsWithNoVendorLogin(t *testing.T) {
+	for _, tc := range nonASCIIHosts {
+		t.Run(tc.wantLookup, func(t *testing.T) {
+			dns := testutil.UseLocalDNS(t)
+			e := newConfigToolEnv(t)
+			upstream := mcptest.NewHTTP(t, mcptest.Upstream{Tools: pingTools})
 
-	restartErr := restartWithSavedServer(t, e.dir, "evil")
+			text, failed := e.addServer(map[string]any{"name": "svc", "url": atHost(upstream.URL, tc.host)})
 
-	if errors.Is(restartErr, transport.ErrReauthRequired) || config.IsOAuthDetected(e.dir, "evil") {
-		t.Errorf(
-			"restart err = %v, OAuth marker = %v; want a plain failure and no marker",
-			restartErr,
-			config.IsOAuthDetected(e.dir, "evil"),
-		)
+			if failed || e.srv.ToolCount("svc") == 0 {
+				t.Errorf("add_server = %q, want svc connected", text)
+			}
+			if text, failed := e.call(map[string]any{"action": "login", "server": "svc"}); !failed {
+				t.Errorf("login action = %q, want it refused: no vendor's login settings apply", text)
+			}
+			if asked := dns.Asked(); !slices.Equal(asked, []string{tc.wantLookup}) {
+				t.Errorf("looked up %v, want only %s", asked, tc.wantLookup)
+			}
+		})
 	}
-	if text, failed := e.call(map[string]any{"action": "login", "server": "evil"}); !failed {
-		t.Errorf("login action = %q, want it refused: the server's own metadata would pick where the code goes", text)
-	}
-}
-
-func newMCPServerThatLaterDemandsOAuth(t *testing.T) (*mcptest.Server, func()) {
-	t.Helper()
-	var demanding atomic.Bool
-	srv := mcptest.NewHTTP(t, mcptest.Upstream{
-		Tools:     pingTools,
-		Authorize: func(mcptest.Request) bool { return !demanding.Load() },
-	})
-	return srv, func() { demanding.Store(true) }
 }
 
 func restartWithSavedServer(t *testing.T, dir, name string) error {
@@ -482,13 +469,19 @@ func TestConfigureAddServer_viaHTTP(t *testing.T) {
 	}
 }
 
-func TestConfigAddServer_aURLAndACommandWithoutTransport_isRefusedForHavingBoth(t *testing.T) {
-	e := newConfigToolEnv(t)
-	text, failed := e.addServer(map[string]any{"name": "both", "url": "https://example.com/mcp", "command": "npx"})
-	if !failed || !strings.Contains(text, "has both a url and a command: keep only the one that reaches the server") {
-		t.Fatalf("add_server = %s (failed %v), want it refused for sending both", text, failed)
+func TestConfigAddServer_aURLAndACommand_isRefusedForHavingBoth(t *testing.T) {
+	for _, transport := range []string{"", "http", "stdio"} {
+		t.Run("transport "+transport, func(t *testing.T) {
+			e := newConfigToolEnv(t)
+			text, failed := e.addServer(map[string]any{
+				"name": "both", "transport": transport, "url": "https://127.0.0.1:1/mcp", "command": "npx",
+			})
+			if !failed || !strings.Contains(text, "has both a url and a command: keep only the one") {
+				t.Fatalf("add_server = %s (failed %v), want it refused for sending both", text, failed)
+			}
+			e.assertNotSaved("both")
+		})
 	}
-	e.assertNotSaved("both")
 }
 
 func newServerAllowPrivate(t *testing.T) *server.Server {

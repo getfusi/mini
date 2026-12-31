@@ -22,13 +22,13 @@ func TestLoadLiteralDefaultTextLimit(t *testing.T) {
 	}
 }
 
-func TestLoadContentFieldsDistinguishesEmptyFromOmitted(t *testing.T) {
+func TestLoadDocTextLimitDistinguishesZeroFromOmitted(t *testing.T) {
 	for _, tc := range []struct {
 		name, yaml string
 		want       int
 	}{
-		{"explicit empty", "content_fields: []\n", 0},
-		{"omitted", "{}\n", len(config.DefaultContentFields)},
+		{"explicit zero", "doc_text_limit: 0\n", 0},
+		{"omitted", "{}\n", config.DefaultDocTextLimit},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -37,8 +37,8 @@ func TestLoadContentFieldsDistinguishesEmptyFromOmitted(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(got.ContentFields) != tc.want {
-				t.Fatalf("content_fields = %v, want %d fields", got.ContentFields, tc.want)
+			if got.DocTextLimit != tc.want {
+				t.Fatalf("doc_text_limit = %d, want %d", got.DocTextLimit, tc.want)
 			}
 		})
 	}
@@ -56,7 +56,18 @@ func TestLoadMainRefusesAConfigItCannotLoadInFull(t *testing.T) {
 		wantErr string
 	}{
 		{name: "valid settings load", cfg: valid, rawYAML: "", wantErr: ""},
-		{name: "invalid YAML", cfg: nil, rawYAML: "bad: [yaml\n", wantErr: "parse config"},
+		{
+			name:    "invalid YAML",
+			cfg:     nil,
+			rawYAML: "bad: [yaml\n",
+			wantErr: "config.yaml: mistake on or before line 1; check for a missing or extra quote, comma, ] or }",
+		},
+		{
+			name:    "settings below an indented first one",
+			cfg:     nil,
+			rawYAML: "  doc_text_limit: 5\ndefault_text_limit: 50\n",
+			wantErr: "config.yaml: mini reads only the first part of this file;",
+		},
 		{name: "invalid response_format", cfg: badFormat, rawYAML: "", wantErr: "response_format"},
 		{name: "negative doc_text_limit", cfg: nil, rawYAML: "doc_text_limit: -1\n", wantErr: "doc_text_limit"},
 		{
@@ -103,7 +114,8 @@ func TestLoadMainOrDefaultsKeepsMiniRunningOnABrokenConfig(t *testing.T) {
 	if cfg == nil || cfg.DefaultTextLimit != config.DefaultConfig().DefaultTextLimit {
 		t.Fatalf("LoadMainOrDefaults config = %#v, want the defaults", cfg)
 	}
-	if problem == nil || !strings.Contains(problem.Error(), path) || !strings.Contains(problem.Error(), "line 1") {
+	if problem == nil || !strings.Contains(problem.Error(), path) ||
+		!strings.Contains(problem.Error(), "on or before line 1") {
 		t.Fatalf("LoadMainOrDefaults problem = %v, want one naming %s and its line", problem, path)
 	}
 }

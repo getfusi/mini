@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"html"
 	"net"
 	"net/http"
 	"net/url"
@@ -159,6 +160,7 @@ func TestPKCECallback_RejectedClient_AdviceFitsWhereTheClientCameFrom(t *testing
 	for _, tc := range []struct {
 		name    string
 		client  auth.LoginClient
+		url     string
 		message string
 		command string
 		then    string
@@ -166,9 +168,10 @@ func TestPKCECallback_RejectedClient_AdviceFitsWhereTheClientCameFrom(t *testing
 		{
 			name:    "registered",
 			client:  auth.LoginClient{ID: "registered-client"},
+			url:     "https://mcp.example.test/mcp;version=2&mode=full",
 			message: "The provider no longer accepts the client mini registered for this server.",
 			command: "mini rm example",
-			then:    "mini add example --url https://mcp.example.test/mcp",
+			then:    "mini add example --url 'https://mcp.example.test/mcp;version=2&mode=full'",
 		},
 		{
 			name:    "metadataDocument",
@@ -180,13 +183,18 @@ func TestPKCECallback_RejectedClient_AdviceFitsWhereTheClientCameFrom(t *testing
 		t.Run(tc.name, func(t *testing.T) {
 			mock := authtest.NewTokenServer(t)
 			mock.RespondWith(http.StatusUnauthorized, `{"error":"invalid_client"}`)
-			login := authtest.StartLoginWithClient(t, mock.AuthConfig(), tc.client)
+			cfg := mock.AuthConfig()
+			cfg.ResourceURL = tc.url
+			login := authtest.StartLoginWithClient(t, cfg, tc.client)
 
 			response := requestLoginCallback(t, login, url.Values{"code": {"synthetic-code"}})
 
 			requireFailurePage(t, response.body, failurePage{message: tc.message, command: tc.command})
-			if tc.then != "" && !strings.Contains(response.body, "<code>"+tc.then+"</code>") {
+			if !strings.Contains(html.UnescapeString(response.body), "<code>"+tc.then) {
 				t.Errorf("page is missing the command that adds the server back, %q: %q", tc.then, response.body)
+			}
+			if told := auth.ExplainLogin("example", waitForLogin(t, login)); !strings.Contains(told, tc.then) {
+				t.Errorf("terminal says %q, want the command that adds the server back, %q", told, tc.then)
 			}
 		})
 	}
@@ -213,4 +221,102 @@ func markDataLen(t *testing.T) int {
 		t.Fatal(err)
 	}
 	return base64.StdEncoding.EncodedLen(len(mark))
+}
+
+func TestPKCECallback_pageShowsOutcomeOffline(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		query       url.Values
+		status      int
+		outcome     string
+		namesServer bool
+	}{
+		{name: "signedIn", query: url.Values{"code": {"synthetic-code"}}, status: http.StatusOK, outcome: "example is now connected to mini.", namesServer: true},
+		{name: "declined", query: url.Values{"error": {"access_denied"}}, status: http.StatusOK, outcome: "Access was denied, so example isn't connected to mini.", namesServer: true},
+		{name: "declinedShowsReason", query: url.Values{"error": {"access_denied"}, "error_description": {"User is not assigned to the client application"}}, status: http.StatusOK, outcome: "User is not assigned to the client application", namesServer: true},
+		{name: "providerError", query: url.Values{"error": {"server_error"}}, status: http.StatusOK, outcome: "Login failed", namesServer: true},
+		{name: "missingCode", query: url.Values{}, status: http.StatusBadRequest, outcome: "Login failed", namesServer: true},
+		{name: "stateMismatchHidesServer", query: url.Values{"state": {"wrong-state"}}, status: http.StatusBadRequest, outcome: "Old login link"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			login := authtest.StartLogin(t, authtest.NewTokenServer(t).AuthConfig())
+			response := requestLoginCallback(t, login, tc.query)
+			if response.status != tc.status || !strings.Contains(html.UnescapeString(response.body), tc.outcome) {
+				t.Fatalf(
+					"callback = %d, want %d with %q; body %q",
+					response.status,
+					tc.status,
+					tc.outcome,
+					response.body,
+				)
+			}
+			requireLoginPageNamesServer(t, response.body, tc.namesServer)
+			requireOfflineLoginPage(t, response)
+		})
+	}
+}
+
+func TestPKCECallback_repeatedOrStaleCallback_isNotShownAsAFailure(t *testing.T) {
+	login := authtest.StartLogin(t, authtest.NewTokenServer(t).AuthConfig())
+	requestLoginCallback(t, login, url.Values{"code": {"synthetic-code"}})
+	for _, tc := range []struct {
+		name, label, title string
+		query              url.Values
+		status             int
+	}{
+		{name: "repeated", label: "Already received", title: "example login received", query: url.Values{"code": {"synthetic-code"}}, status: http.StatusConflict},
+		{name: "stale", label: "Old login link", title: "old login link", query: url.Values{"state": {"wrong-state"}}, status: http.StatusBadRequest},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			response := requestLoginCallback(t, login, tc.query)
+			body := html.UnescapeString(response.body)
+			if response.status != tc.status || !strings.Contains(body, tc.label) ||
+				!strings.Contains(body, "<title>"+tc.title+" · mini</title>") {
+				t.Fatalf(
+					"callback = %d, want %d labeled %q titled %q; body %q",
+					response.status,
+					tc.status,
+					tc.label,
+					tc.title,
+					body,
+				)
+			}
+			if strings.Contains(body, "Login failed") ||
+				strings.Contains(body, `class="sign-in-status sign-in-danger`) {
+				t.Errorf("%s callback is shown as a failed sign-in; body %q", tc.name, body)
+			}
+		})
+	}
+}
+
+func requireLoginPageNamesServer(t *testing.T, body string, want bool) {
+	t.Helper()
+	for _, identity := range []string{">example</h1>", ">mcp.example.test</p>"} {
+		if strings.Contains(body, identity) != want {
+			t.Errorf("callback page contains %q = %v, want %v; body %q", identity, !want, want, body)
+		}
+	}
+}
+
+func requireOfflineLoginPage(t *testing.T, response loginCallbackResponse) {
+	t.Helper()
+	if got := response.header.Get("Content-Type"); got != "text/html; charset=utf-8" {
+		t.Errorf("Content-Type = %q, want text/html; charset=utf-8", got)
+	}
+	csp := response.header.Get("Content-Security-Policy")
+	if !strings.HasPrefix(csp, "default-src 'none';") {
+		t.Errorf("Content-Security-Policy = %q, want default-src 'none' so the page loads nothing", csp)
+	}
+	if !strings.Contains(response.body, `rel="icon" type="image/png" href="data:image/png;base64,`) ||
+		!strings.Contains(csp, "img-src data:") {
+		t.Errorf(
+			"callback page lacks the embedded mini favicon the CSP allows; CSP %q, body %.300q",
+			csp,
+			response.body,
+		)
+	}
+	// The callback server closes once the login finishes, so the theme's font must ship in the page.
+	if !strings.Contains(csp, "font-src data:") || !strings.Contains(response.body, `url("data:font/woff2;base64,`) {
+		t.Errorf("callback page doesn't embed the theme font the CSP allows; CSP %q", csp)
+	}
 }

@@ -4,7 +4,6 @@ package main
 
 import (
 	"encoding/json"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -105,9 +104,6 @@ func (h *mcpHandler) toolsListResult(params json.RawMessage) transport.ToolsList
 	if h.listPageSize <= 0 {
 		return transport.ToolsListResult{Tools: tools}
 	}
-	slices.SortFunc(tools, func(a, b transport.ToolDefinition) int {
-		return strings.Compare(a.Name, b.Name)
-	})
 	var p struct {
 		Cursor string `json:"cursor"`
 	}

@@ -22,12 +22,24 @@ func (b configPageBackend) Call(ctx context.Context, req configui.CallRequest) (
 	if err != nil {
 		return configui.CallResult{}, err
 	}
-	session := newSession(b.s.clock)
+	if !runsPerFolder(u.cfg) {
+		req.Folder = ""
+	}
+	session, err := b.s.folderCallSession(req.Folder)
+	if err != nil {
+		return configui.CallResult{}, fmt.Errorf(
+			"the running mini isn't allowed to open %q. Run `mini daemon restart` in a terminal to give mini the terminal's access",
+			req.Folder,
+		)
+	}
 	defer session.Close()
-	raw, _, err := b.s.dispatchRaw(
-		ctx,
-		dispatchParams{Upstream: u, Tool: req.Tool, Args: args, Session: session},
-	)
+	return b.previewCall(ctx, req.Server, dispatchParams{Upstream: u, Tool: req.Tool, Args: args, Session: session})
+}
+
+func (b configPageBackend) previewCall(
+	ctx context.Context, server string, p dispatchParams,
+) (configui.CallResult, error) {
+	raw, _, err := b.s.dispatchRaw(ctx, p)
 	received := resultForClient(raw, nil)
 	if errors.Is(err, invoke.ErrToolReturnedError) {
 		return callResult(raw, received), nil
@@ -36,8 +48,8 @@ func (b configPageBackend) Call(ctx context.Context, req configui.CallRequest) (
 		return configui.CallResult{}, transport.RedactedError(err)
 	}
 	agent, err := b.s.shapeForAgent(agentShape{
-		Raw: received, ProjCfg: b.s.resolveProjection(req.Server, req.Tool, session), Writer: discardRaw{},
-		Server: req.Server, Tool: req.Tool,
+		Raw: received, ProjCfg: b.s.resolveProjection(server, p.Tool, p.Session), Writer: discardRaw{},
+		Server: server, Tool: p.Tool,
 	})
 	if err != nil {
 		return configui.CallResult{}, err

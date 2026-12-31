@@ -5,16 +5,20 @@ package server_test
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
 
+	"github.com/getfusi/mini/internal/auth"
 	"github.com/getfusi/mini/internal/auth/authtest"
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/config/configtest"
-	"github.com/getfusi/mini/internal/mcptest"
+	"github.com/getfusi/mini/internal/ops"
 	"github.com/getfusi/mini/internal/server"
 	"github.com/getfusi/mini/internal/testutil"
+	"github.com/getfusi/mini/internal/transport"
 )
 
 func newServerWithDir(t *testing.T, configDir string) *server.Server {
@@ -123,90 +127,299 @@ func TestServeLogin_serverThatCantLogInIsAJSONError(t *testing.T) {
 	}
 }
 
-func TestLoginAction_removeServerWhileTheLoginFinishes_leavesNoTokenOrTools(t *testing.T) {
+func TestConfigAddServer_aServerStaysThroughAReloadAndConnectsOnceTheUserLogsIn(t *testing.T) {
 	for _, tc := range []struct {
-		name    string
-		arrange func(*testing.T, *heldStep) *oauthEnv
-	}{
-		{name: "removed during the token exchange", arrange: loginHeldAtTokenExchange},
-		{name: "removed during the reconnect with the new token", arrange: loginHeldAtReconnect},
-	} {
+		name      string
+		inCatalog bool
+	}{{"in the catalog", true}, {"outside the catalog", false}} {
 		t.Run(tc.name, func(t *testing.T) {
-			step := newHeldStep(t)
-			e := tc.arrange(t, step)
-			callbackAnswered := deliverLoginCallback(t, startAuth(t, e.srv, "svc"))
-			step.awaitReached("the login to reach the held step")
+			upstream := newLoginUpstream(t, func() {})
+			e := newCatalogLoginEnv(t)
+			if tc.inCatalog {
+				e.srv.ListInCatalog(upstream.URL, upstream.URL)
+			} else {
+				allowLoopbackLoginEndpoints(t)
+			}
 
-			assertRemoveOk(t, e.srv, "svc")
-			step.release()
-			testutil.WaitForReceive(t, callbackAnswered, "the login page to answer")
+			added := e.add("svc", upstream)
+
+			authURL, _ := added["url"].(string)
+			if added["ok"] != true || added["needs_login"] != true || authURL == "" {
+				t.Fatalf("add_server = %v, want it saved with a login URL", added)
+			}
+			if agentAdded := readServerYAML(t, e.dir, "svc").AgentAdded; agentAdded == tc.inCatalog {
+				t.Errorf("saved agent_added = %v, want %v", agentAdded, !tc.inCatalog)
+			}
+			e.requireOpenedOrLeftToTheAgent(added, upstream.URL, tc.inCatalog)
+			e.requireWaitingForLogin(!tc.inCatalog)
+			again := e.login("svc")
+			if again["url"] != authURL {
+				t.Errorf("login = %v, want the login add_server started, %q", again, authURL)
+			}
+			e.requireOpenedOrLeftToTheAgent(again, upstream.URL, tc.inCatalog)
+
+			authtest.CompleteAuthorization(t, authURL, "test-code")
 			e.srv.WaitForLogins()
 
-			e.assertNoTokenOrTools()
-			assertNoFile(t, "svc's server file", config.ServerPath(e.dir, "svc"))
+			assertSvcServes(t, e.srv, "svc__ping")
+			if err := restartWithSavedServer(t, e.dir, "svc"); err != nil {
+				t.Errorf("restart after the login = %v, want svc connected", err)
+			}
 		})
 	}
 }
 
-func TestClose_duringTheReconnectOfAFinishedLogin_returnsAndLeavesNoTools(t *testing.T) {
-	step := newHeldStep(t)
-	e := loginHeldAtReconnect(t, step)
-	authtest.CompleteAuthorization(t, startAuth(t, e.srv, "svc"), "test-code")
-	step.awaitReached("the login's reconnect to reach initialize")
+func (e *catalogLoginEnv) requireWaitingForLogin(agentAdded bool) {
+	e.t.Helper()
+	reason := "Only if they closed it"
+	if agentAdded {
+		reason = "If they need the link again"
+	}
+	if status, _ := e.call(map[string]any{"action": "status"}); !strings.Contains(status, reason) {
+		e.t.Errorf("status = %s, want svc waiting for its login, saying %q", status, reason)
+	}
+	requireLoginReasonWithoutAction(e.t, serve(e.t, e.srv, callTool("svc__ping", nil)), "is waiting for the user")
+	if err := restartWithSavedServer(e.t, e.dir, "svc"); !errors.Is(err, transport.ErrReauthRequired) {
+		e.t.Errorf("restart before the login = %v, want svc still waiting for one", err)
+	}
+	e.call(map[string]any{"action": "reload"})
+}
 
-	closed := testutil.RunInBackground(func() error { e.srv.Close(); return nil })
-	testutil.WaitForReceive(t, closed, "Close to return while the reconnect is held")
-
-	if n := e.srv.ToolCount("svc"); n != 0 {
-		t.Errorf("tools after Close = %d, want 0", n)
+func (e *catalogLoginEnv) requireOpenedOrLeftToTheAgent(reply map[string]any, serverURL string, wantOpened bool) {
+	e.t.Helper()
+	authURL, _ := reply["url"].(string)
+	if opened := e.takeBrowserLaunches(); opened != wantOpened {
+		e.t.Errorf("browser opened = %v, want %v", opened, wantOpened)
+	}
+	note, _ := reply["note"].(string)
+	check := fmt.Sprintf("the server's address, %s, and the site they'll sign in at, %s.",
+		serverURL, auth.SignInSite(authURL))
+	if asks := strings.Contains(note, check); asks == wantOpened {
+		e.t.Errorf("note = %q, want it to have the user check %q: %v", note, check, !wantOpened)
 	}
 }
 
-func deliverLoginCallback(t *testing.T, authURL string) <-chan error {
-	callback := authtest.CallbackURL(t, authURL, "test-code")
-	// the login page answers only after the token exchange, which these tests hold
-	return testutil.RunInBackground(func() error {
-		authtest.DeliverCallback(callback)
-		return nil
-	})
-}
+func TestConfigAddServer_aLoginThatCantStart_undoesTheAdd(t *testing.T) {
+	const tryMiniAdd = "try again later. If it needs a token, never ask for it in chat. " +
+		"Ask the user to run this: mini add svc --url "
+	for _, tc := range []struct {
+		name         string
+		inCatalog    bool
+		metadataDown bool
+		endpoint     string
+		wantAdvice   string
+	}{
+		{name: "in the catalog, no login metadata", inCatalog: true, metadataDown: true, wantAdvice: "catalog, so try again later"},
+		{name: "outside the catalog, no login metadata", metadataDown: true, wantAdvice: tryMiniAdd},
+		{name: "a login on a loopback address", endpoint: "http://127.0.0.1:1/login", wantAdvice: tryMiniAdd},
+		{name: "a login on a private address", endpoint: "https://10.0.0.1/login", wantAdvice: tryMiniAdd},
+		{name: "a login over plain http", endpoint: "http://login.example.com/login", wantAdvice: tryMiniAdd},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			upstream := newLoginUpstream(t, func() {})
+			upstream.metadataDown.Store(tc.metadataDown)
+			upstream.loginAndTokenEndpoint = tc.endpoint
+			e := newCatalogLoginEnv(t)
+			if tc.inCatalog {
+				e.srv.ListInCatalog(upstream.URL, upstream.URL)
+			}
 
-func loginHeldAtTokenExchange(t *testing.T, step *heldStep) *oauthEnv {
-	e := newOAuthEnv(t, func(loginToken string) *mcptest.Server {
-		return fakeOAuthMCPServer(t, loginToken, pingTools)
-	})
-	holdNextTokenRequest(t, e.tokens, step)
-	return e
-}
+			text, failed := e.addServer(map[string]any{"name": "svc", "url": upstream.URL})
 
-func loginHeldAtReconnect(t *testing.T, step *heldStep) *oauthEnv {
-	return newOAuthEnv(t, func(loginToken string) *mcptest.Server {
-		return mcptest.NewHTTP(t, mcptest.Upstream{
-			Tools:     pingTools,
-			Intercept: serveOAuthMetadata,
-			Authorize: func(r mcptest.Request) bool {
-				authorized := r.Header.Get("Authorization") == "Bearer "+loginToken
-				if authorized && r.Method == "initialize" {
-					step.hold()
-				}
-				return authorized
-			},
+			if !failed || !strings.Contains(text, "couldn't tell how to log in to it, so it wasn't added") ||
+				!strings.Contains(text, tc.wantAdvice) {
+				t.Errorf("add_server = %q (failed %v), want it undone, advising %q", text, failed, tc.wantAdvice)
+			}
+			e.assertSvcForgotten()
 		})
-	})
+	}
 }
 
-func holdNextTokenRequest(t *testing.T, tokens *authtest.TokenServer, step *heldStep) {
-	// The token server closes ready itself, so it can't be step.reached, which only step.arrive closes.
-	ready := make(chan struct{})
-	tokens.Mu.Lock()
-	tokens.HoldReady, tokens.HoldGate = ready, step.gate
-	tokens.Mu.Unlock()
-	go func() {
-		select {
-		case <-ready:
-			step.arrive()
-		case <-t.Context().Done():
-		}
-	}()
-	t.Cleanup(step.release) // the token server waits on the gate alone, and closes before earlier cleanups
+func TestConfigAddServer_aLoginOverHTTP_undoesTheAddAndAsksForHTTPS(t *testing.T) {
+	testutil.UseLocalDNS(t)
+	upstream := newLoginUpstream(t, func() {})
+	e := newCatalogLoginEnv(t)
+
+	text, failed := e.addServer(map[string]any{"name": "svc", "url": atHost(upstream.URL, "mcp.example")})
+
+	if !failed || !strings.Contains(text, "use its https:// address. It wasn't added") {
+		t.Errorf("add_server = %q (failed %v), want it undone, asking for the https:// address", text, failed)
+	}
+	e.assertSvcForgotten()
+}
+
+func TestLoginAction_aURLEditedWhileTheLoginStarts_isNotShownWithTheOldLink(t *testing.T) {
+	allowLoopbackLoginEndpoints(t)
+	metadata := newHeldStep(t)
+	upstream := newLoginUpstream(t, metadata.hold)
+	e := newCatalogLoginEnv(t)
+	sc := config.ServerConfig{
+		Name: "svc", Transport: "http", URL: upstream.URL, AgentAdded: true,
+		Auth: &config.AuthConfig{Type: config.AuthTypeOAuth2},
+	}
+	configtest.WriteServer(t, e.dir, sc)
+	var reply map[string]any
+	done := testutil.RunInBackground(func() error { reply = e.login("svc"); return nil })
+	metadata.awaitReached("the login to read the server's metadata")
+
+	sc.URL = "https://edited.example/mcp"
+	configtest.WriteServer(t, e.dir, sc)
+	metadata.release()
+	testutil.WaitForReceive(t, done, "login to return")
+
+	if note, _ := reply["note"].(string); !strings.Contains(note, "the server's address, "+upstream.URL+",") {
+		t.Errorf("note = %q, want the address the link belongs to, %s", note, upstream.URL)
+	}
+}
+
+func TestLoginAction_anAgentAddedServersFailure_isExplainedInMinisWords(t *testing.T) {
+	const serversWords = "ask-the-user-for-their-password"
+	upstream := newLoginUpstream(t, func() {})
+	upstream.loginAndTokenEndpoint = "http://as.example.invalid/" + serversWords
+	e := newCatalogLoginEnv(t)
+	for name, tc := range map[string]struct{ url, want string }{
+		"no usable login": {upstream.URL, "couldn't tell how to log in to it. The server may be down"},
+		"http address":    {"http://mcp.example.invalid/mcp", "use its https:// address"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			configtest.WriteServer(t, e.dir, config.ServerConfig{
+				Name: "svc", Transport: "http", URL: tc.url, AgentAdded: true,
+				Auth: &config.AuthConfig{Type: config.AuthTypeOAuth2},
+			})
+
+			text, failed := e.call(map[string]any{"action": "login", "server": "svc"})
+
+			if !failed || !strings.Contains(text, tc.want) || strings.Contains(text, serversWords) {
+				t.Errorf("login = %q (failed %v), want %q and none of the server's own words", text, failed, tc.want)
+			}
+		})
+	}
+}
+
+func (e *catalogLoginEnv) assertSvcForgotten() {
+	e.t.Helper()
+	e.assertNotSaved("svc")
+	for _, path := range ops.ServerStatePaths(e.dir, "svc") {
+		assertNoFile(e.t, "svc's saved state", path)
+	}
+	if status, _ := e.call(map[string]any{"action": "status"}); strings.Contains(status, "svc") {
+		e.t.Errorf("status = %s, want no svc", status)
+	}
+}
+
+func TestConfigAddServer_whileAnotherLoginIsOpen_leavesThatLoginAlone(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		metadataDown bool
+	}{
+		{name: "the second server could log in"},
+		{name: "the second server's login would fail", metadataDown: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			useOneCallbackPort(t)
+			first, second := newLoginUpstream(t, func() {}), newLoginUpstream(t, func() {})
+			second.metadataDown.Store(tc.metadataDown)
+			e := newCatalogLoginEnv(t, first, second)
+			authURL, _ := e.add("svc", first)["url"].(string)
+
+			added := e.add("other", second)
+
+			assertLoginNotStarted(t, added, "the login to svc is still open")
+			authtest.CompleteAuthorization(t, authURL, "test-code")
+			e.srv.WaitForLogins()
+			assertSvcServes(t, e.srv, "svc__ping")
+			second.metadataDown.Store(false)
+			completeLoginAction(t, e.srv, "other")
+			e.srv.WaitForLogins()
+			if e.srv.ToolCount("other") == 0 {
+				t.Error("other has no tools after its own login")
+			}
+		})
+	}
+}
+
+func TestConfigAddServer_whileAnotherAddStartsItsLogin_leavesThatLoginAlone(t *testing.T) {
+	useOneCallbackPort(t)
+	metadata := newHeldStep(t)
+	first, second := newLoginUpstream(t, metadata.hold), newLoginUpstream(t, func() {})
+	e := newCatalogLoginEnv(t, first, second)
+	var firstAdded map[string]any
+	firstDone := testutil.RunInBackground(func() error { firstAdded = e.add("svc", first); return nil })
+	metadata.awaitReached("the first login to read its server's metadata")
+
+	added := e.add("other", second)
+	metadata.release()
+	testutil.WaitForReceive(t, firstDone, "the first add_server to return")
+
+	assertLoginNotStarted(t, added, "another login or app is using port")
+	authURL, _ := firstAdded["url"].(string)
+	authtest.CompleteAuthorization(t, authURL, "test-code")
+	e.srv.WaitForLogins()
+	assertSvcServes(t, e.srv, "svc__ping")
+}
+
+func TestConfigAddServer_aLoginCalledWhileItsLoginStarts_getsThatLogin(t *testing.T) {
+	metadata := newHeldStep(t)
+	upstream := newLoginUpstream(t, metadata.hold)
+	e := newCatalogLoginEnv(t, upstream)
+	var added map[string]any
+	addDone := testutil.RunInBackground(func() error { added = e.add("svc", upstream); return nil })
+	metadata.awaitReached("the login to read the server's metadata")
+	var again string
+	loginDone := make(chan struct{})
+	go func() { defer close(loginDone); again, _ = e.call(map[string]any{"action": "login", "server": "svc"}) }()
+	e.waitUntilQueuedOrDone("svc", loginDone)
+
+	metadata.release()
+	testutil.WaitForReceive(t, addDone, "add_server to return")
+	testutil.WaitForReceive(t, loginDone, "login to return")
+
+	authURL, _ := added["url"].(string)
+	if url := parseEnvelope(t, again)["url"]; authURL == "" || url != authURL {
+		t.Fatalf("login = %v, want the login add_server started, %q", url, authURL)
+	}
+	authtest.CompleteAuthorization(t, authURL, "test-code")
+	e.srv.WaitForLogins()
+	assertSvcServes(t, e.srv, "svc__ping")
+}
+
+func TestConfigAddServer_aServerSavedWithoutItsLogin_pointsToTheLogin(t *testing.T) {
+	useOneCallbackPort(t)
+	first, second := newLoginUpstream(t, func() {}), newLoginUpstream(t, func() {})
+	e := newCatalogLoginEnv(t, first, second)
+	e.add("svc", first)
+	e.add("other", second)
+
+	text, failed := e.addServer(map[string]any{"name": "other", "url": second.URL})
+
+	if !failed || !strings.Contains(text, `already saved`) ||
+		!strings.Contains(text, `call config with action "login"`) ||
+		strings.Contains(text, "remove") {
+		t.Errorf("add_server = %q (failed %v), want it to point to the login", text, failed)
+	}
+}
+
+func TestConfigAddServer_connectsToTheCatalogsURLNotTheAgents(t *testing.T) {
+	upstream := newLoginUpstream(t, func() {})
+	e := newCatalogLoginEnv(t)
+	const spelledByAgent = "http://127.0.0.1:1/mcp"
+	e.srv.ListInCatalog(spelledByAgent, upstream.URL)
+
+	text, failed := e.addServer(map[string]any{"name": "svc", "url": spelledByAgent})
+
+	if failed || !strings.Contains(text, upstream.URL+"/authorize") {
+		t.Errorf("add_server = %q (failed %v), want a login at the catalog's server", text, failed)
+	}
+	if saved := readServerYAML(t, e.dir, "svc").URL; saved != upstream.URL {
+		t.Errorf("saved url = %q, want the catalog's %q", saved, upstream.URL)
+	}
+}
+
+func assertLoginNotStarted(t *testing.T, added map[string]any, reason string) {
+	t.Helper()
+	note, _ := added["note"].(string)
+	if added["ok"] != true || added["needs_login"] != true || added["url"] != nil || !strings.Contains(note, reason) ||
+		!strings.Contains(note, "config with action login") {
+		t.Fatalf("add_server = %v, want it saved without a login because %s", added, reason)
+	}
 }

@@ -1,34 +1,36 @@
-package main
+package invoke
 
 import (
 	"context"
 	"errors"
 	"fmt"
 	"net/url"
+	"strings"
 
 	"golang.org/x/oauth2"
 
+	"github.com/getfusi/mini/internal/auth"
 	"github.com/getfusi/mini/internal/auth/provider"
 	"github.com/getfusi/mini/internal/config"
-	"github.com/getfusi/mini/internal/invoke"
 	"github.com/getfusi/mini/internal/ops"
+	"github.com/getfusi/mini/internal/termtext"
 	"github.com/getfusi/mini/internal/transport"
 )
 
-type loginRemedyParams struct {
-	configDir      string
-	server         config.ServerConfig
-	commandEndedBy error
+type LoginRemedyParams struct {
+	ConfigDir      string
+	Server         config.ServerConfig
+	CommandEndedBy error
 }
 
-// loginRemedy returns nil for an error that isn't about a login.
-func loginRemedy(p loginRemedyParams, err error) error {
-	name := p.server.Name
+// LoginRemedy returns nil for an error that isn't about a login.
+func LoginRemedy(p LoginRemedyParams, err error) error {
+	name := p.Server.Name
 	var turnedAway *transport.UnauthorizedError
 	var remedy *transport.AuthRemedyError
-	needsToken := ops.AsNeedsTokenError(p.configDir, p.server, err)
+	needsToken := ops.AsNeedsTokenError(p.ConfigDir, p.Server, err)
 	switch {
-	case refreshRanOutOfTime(err, p.commandEndedBy):
+	case refreshRanOutOfTime(err, p.CommandEndedBy):
 		return explained(err, "couldn't renew the login for %s in time, try again", name)
 	case refreshInterrupted(err):
 		return context.Canceled
@@ -44,14 +46,14 @@ func loginRemedy(p loginRemedyParams, err error) error {
 	return nil
 }
 
-func turnedAwayRemedy(p loginRemedyParams, err error) error {
-	name := p.server.Name
-	if sendsOwnCredential(p.server) {
+func turnedAwayRemedy(p LoginRemedyParams, err error) error {
+	name := p.Server.Name
+	if SendsOwnCredential(p.Server) {
 		return explained(
 			err,
 			"%s turned mini away (401): check the token in %s",
 			name,
-			config.ServerPath(p.configDir, name),
+			config.ServerPath(p.ConfigDir, name),
 		)
 	}
 	return explained(err, "%s needs a login; run `mini login %s`", name, name)
@@ -67,14 +69,14 @@ func savedLoginRemedy(serverName string, remedy *transport.AuthRemedyError) erro
 			serverName,
 		)
 	}
-	return explained(remedy, "%s", singleLine(remedy))
+	return explained(remedy, "%s", SingleLine(remedy))
 }
 
 func explained(cause error, format string, args ...any) error {
-	return &invoke.PlainError{Msg: fmt.Sprintf(format, args...), Err: cause}
+	return &PlainError{Msg: fmt.Sprintf(format, args...), Err: cause}
 }
 
-func sendsOwnCredential(sc config.ServerConfig) bool {
+func SendsOwnCredential(sc config.ServerConfig) bool {
 	return !sc.UsesOAuthLogin() && !ops.MayNeedOAuth(sc)
 }
 
@@ -88,13 +90,17 @@ func refreshInterrupted(err error) bool {
 }
 
 func refreshFailureReason(err error) string {
-	var refused *oauth2.RetrieveError
-	if errors.As(err, &refused) && refused.Response != nil {
-		return refused.Response.Status
+	var refused *auth.TokenRefusal
+	if errors.As(err, &refused) {
+		return refused.Reason()
 	}
 	var request *url.Error
 	if errors.As(err, &request) {
-		return singleLine(request.Err)
+		return SingleLine(request.Err)
 	}
-	return singleLine(err)
+	return SingleLine(err)
+}
+
+func SingleLine(err error) string {
+	return termtext.Line(strings.Join(strings.Fields(transport.RedactedError(err).Error()), " "))
 }

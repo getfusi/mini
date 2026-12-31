@@ -2,13 +2,12 @@ package proxy
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
-	"syscall"
+	"net/url"
 
+	"github.com/getfusi/mini/internal/daemon"
 	"github.com/getfusi/mini/internal/transport"
 )
 
@@ -44,21 +43,13 @@ func classifyForward(sess DaemonSession, body []byte) forwardOutcome {
 // Dial-phase errors prove the request never reached the daemon (no bytes sent); everything
 // else is treated as potentially post-send (fail safe — never double-execute a write).
 func classifyDoError(body []byte, err error) forwardOutcome {
-	if isDialError(err) {
+	if transport.IsDialError(err) {
 		return forwardOutcome{
 			kind: outcomeTransportDown,
 			resp: daemonErrorResponse(body, "daemon unreachable: "+err.Error()),
 		}
 	}
 	return forwardOutcome{kind: outcomeOther, resp: daemonErrorResponse(body, "daemon error: "+err.Error())}
-}
-
-func isDialError(err error) bool {
-	if errors.Is(err, syscall.ECONNREFUSED) {
-		return true
-	}
-	var opErr *net.OpError
-	return errors.As(err, &opErr) && opErr.Op == "dial"
 }
 
 func classifyResponse(resp *http.Response, body []byte) forwardOutcome {
@@ -108,6 +99,9 @@ func newDaemonRequest(sess DaemonSession, body []byte) (*http.Request, error) {
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Mcp-Session-Id", sess.sessionID)
+	if sess.agentFolder != "" {
+		req.Header.Set(daemon.FolderHeader, url.PathEscape(sess.agentFolder))
+	}
 	if sess.token != "" {
 		req.Header.Set("Authorization", "Bearer "+sess.token)
 	}

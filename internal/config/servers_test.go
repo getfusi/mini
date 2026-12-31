@@ -156,6 +156,22 @@ func TestLoadServers(t *testing.T) {
 			wantBroken: []string{"svc"},
 		},
 		{
+			name: "unknown session mode breaks only its server",
+			files: map[string]string{
+				"servers/bad.yaml":      "command: echo\nsession_mode: share\n",
+				"servers/default.yaml":  "command: echo\nsession_mode: ''\n",
+				"servers/isolated.yaml": "command: echo\nsession_mode: per_session\n",
+				"servers/shared.yaml":   "command: echo\nsession_mode: shared\n",
+			},
+			wantLoaded: []string{"default", "isolated", "shared"},
+			wantBroken: []string{"bad"},
+			check: func(t *testing.T, servers config.Servers) {
+				for _, problem := range servers.Broken {
+					testutil.ErrorContains(t, problem.Err, "session_mode must be shared or per_session")
+				}
+			},
+		},
+		{
 			name:       "malformed server breaks only itself",
 			files:      map[string]string{"servers/a.yaml": "command: echo\n", "servers/b.yaml": "bad: [yaml\n"},
 			wantLoaded: []string{"a"},
@@ -201,8 +217,8 @@ func TestLoadServers_projectionOptionErrorNamesToolAndDiscardsSiblingRules(t *te
 		t.Fatalf("server = %+v, found %t; want loaded server with failed, discarded projections", sc, ok)
 	}
 	if !strings.Contains(sc.ProjectionsErr.Err.Error(), `projection bad`) ||
-		!strings.Contains(sc.ProjectionsErr.Err.Error(), `"passthrough"`) {
-		t.Errorf("ProjectionsErr = %v, want offending tool and inherited option", sc.ProjectionsErr.Err)
+		!strings.Contains(sc.ProjectionsErr.Err.Error(), "unknown projection option on line 5") {
+		t.Errorf("ProjectionsErr = %v, want offending tool and the inherited option's line", sc.ProjectionsErr.Err)
 	}
 	if !servers.IsEnabled("svc") || len(servers.BrokenProjections()) != 1 {
 		t.Errorf("server state = %+v, want enabled server and one projection failure", servers)

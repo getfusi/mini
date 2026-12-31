@@ -6,7 +6,9 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"os"
@@ -130,9 +132,15 @@ func daemonForTest(t *testing.T) string {
 
 func startProxyCmd(t *testing.T, cfg string) (io.WriteCloser, *bufio.Scanner) {
 	t.Helper()
+	return startProxyCmdIn(t, cfg, "")
+}
+
+func startProxyCmdIn(t *testing.T, cfg, folder string) (io.WriteCloser, *bufio.Scanner) {
+	t.Helper()
 	args := []string{"--config", cfg, "connect", "--log-level", "error"}
 	stopDaemonsAtCleanup(t, cfg)
 	cmd := exec.Command(miniBin, args...)
+	cmd.Dir = folder
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -156,7 +164,12 @@ func startProxyCmd(t *testing.T, cfg string) (io.WriteCloser, *bufio.Scanner) {
 
 func connect(t *testing.T, cfg string) *mcpClient {
 	t.Helper()
-	stdin, scanner := startProxyCmd(t, cfg)
+	return connectIn(t, cfg, "")
+}
+
+func connectIn(t *testing.T, cfg, folder string) *mcpClient {
+	t.Helper()
+	stdin, scanner := startProxyCmdIn(t, cfg, folder)
 	c := newMCPClient(t, stdin, scanner)
 	c.mustCall("initialize", map[string]any{
 		"protocolVersion": "2024-11-05",
@@ -221,16 +234,18 @@ func TestIntegrationDaemon_sessionIsolation(t *testing.T) {
 	}
 }
 
-func TestIntegrationDaemon_standaloneFlag(t *testing.T) {
+func TestIntegrationDaemon_noDaemonFlagStartsNoDaemon(t *testing.T) {
 	t.Parallel()
 	dir := mockFixtureDir(t, map[string]string{"ping": `{"ok":true}`})
 	cfg := shortConfigDir(t)
 	writeFakeServer(t, cfg, fakeServerParams{ServerName: "svc", Fixtures: dir})
 
-	// No daemon running — --standalone should work without trying to start one.
 	client := startServer(t, cfg)
 	if e := client.execResult("svc", "ping", nil); e.IsError {
-		t.Errorf("standalone mode: expected ok=true, got: %+v", e)
+		t.Errorf("ping = %+v, want the server's answer", e)
+	}
+	if _, err := os.Stat(daemon.SocketPath(cfg)); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("stat the daemon's socket = %v, want no daemon started", err)
 	}
 }
 

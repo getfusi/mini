@@ -9,6 +9,8 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -49,6 +51,9 @@ type BeginLoginParams struct {
 }
 
 func BeginLogin(ctx context.Context, sc config.ServerConfig, p BeginLoginParams) (*BrowserLogin, error) {
+	if err := refuseCleartextServer(sc); err != nil {
+		return nil, err
+	}
 	// Bound before discovery so a busy port fails before a client is registered.
 	listeners, err := listenCallback(ctx, sc.Auth)
 	if errors.Is(err, syscall.EADDRINUSE) {
@@ -107,6 +112,10 @@ func startBrowserLogin(
 		return nil, fmt.Errorf("oauth callback listener has unexpected address type %T", listeners[0].Addr())
 	}
 	cfg, verifier, state := buildPKCEConfig(resolvedAuth, tcpAddr.Port)
+	authURLParams := buildAuthURLParams{
+		state: state, verifier: verifier, resourceURL: resolvedAuth.ResourceURL,
+		extraAuthParams: resolvedAuth.ExtraAuthParams, agentAdded: resolved.AgentAdded,
+	}
 	login := &BrowserLogin{
 		callbackPort: tcpAddr.Port,
 		results:      make(chan loginCallbackResult, 1),
@@ -114,11 +123,8 @@ func startBrowserLogin(
 		oauth2Cfg:    cfg,
 		verifier:     verifier,
 		login:        loginSnapshot(resolvedAuth, resolved),
-		authURL: buildAuthURL(cfg, buildAuthURLParams{
-			state: state, verifier: verifier,
-			resourceURL: resolvedAuth.ResourceURL, extraAuthParams: resolvedAuth.ExtraAuthParams,
-		}),
-		flow: resolved.flow,
+		authURL:      buildAuthURL(cfg, authURLParams),
+		flow:         resolved.flow,
 	}
 	login.serveCallback(listeners, state, resolved)
 	return login, nil
@@ -145,16 +151,39 @@ func (l *BrowserLogin) AuthURL() string { return l.authURL }
 // SignInSite is the host a login's authorize URL sends the browser to, so the user can see where they log in.
 func SignInSite(authURL string) string {
 	u, err := url.Parse(authURL)
-	if err != nil {
+	if err != nil || transport.DialedHost(u) == "" { // a browser may still open such a host, under another name
 		return ""
 	}
-	return u.Host
+	site := dialedURLHost(u)
+	// Agents and users read this in mini's own sentences, so a host can't add words such as "(verified)".
+	if strings.ContainsFunc(site, func(r rune) bool { return !strings.ContainsRune(hostCharacters, r) }) {
+		return ""
+	}
+	return site
 }
+
+const hostCharacters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-:[]"
 
 func (l *BrowserLogin) CallbackPort() int { return l.callbackPort }
 
 // CallbackReceived says whether the browser has come back, so the login is exchanging or has its code.
 func (l *BrowserLogin) CallbackReceived() bool { return l.callback != nil && l.callback.claimed.Load() }
+
+// MatchesConfig returns why the login, once finished, couldn't be used with sc, or nil when it could.
+func (l *BrowserLogin) MatchesConfig(sc config.ServerConfig) error { return l.login.MatchesConfig(sc) }
+
+func (l *BrowserLogin) AsksForSavedChallengeScopes(sc config.ServerConfig, p BeginLoginParams) bool {
+	saved := loadOrClearExpiredChallenge(p, sc.URL)
+	if saved == nil {
+		return true
+	}
+	for scope := range strings.FieldsSeq(parseWWWAuthParam(saved.WWWAuthenticate, "scope")) {
+		if !slices.Contains(l.login.Scopes, scope) {
+			return false
+		}
+	}
+	return true
+}
 
 // Wait releases the callback port before it returns, so the next flow can bind it.
 func (l *BrowserLogin) Wait(ctx context.Context) (*Login, error) {
@@ -189,7 +218,14 @@ func (l *BrowserLogin) exchange(code string) (*oauth2.Token, error) {
 	ctx := oauthHTTPContextForClient(l.exchangeCtx, l.flow.client, l.login.Resource)
 	token, err := l.oauth2Cfg.Exchange(ctx, code, oauth2.VerifierOption(l.verifier))
 	if err != nil {
-		return nil, fmt.Errorf("exchange authorization code: %w", transport.ScrubURLError(err))
+		return nil, fmt.Errorf(
+			"exchange authorization code: %w",
+			safeTokenError(err,
+				tokenSecret{kind: loginCodeSecret, value: code},
+				tokenSecret{kind: loginVerifierSecret, value: l.verifier},
+				tokenSecret{kind: clientSecret, value: l.oauth2Cfg.ClientSecret},
+			),
+		)
 	}
 	return token, nil
 }

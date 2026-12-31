@@ -7,8 +7,8 @@ upstream MCP servers directly. The daemon is an optimization that two problems m
 once you have more than one chat open:
 
 - **Shared connections and warm state.** Without it, every chat re-dials every upstream and
-  re-runs the MCP handshake on its own. The daemon dials each upstream once and lets all chats
-  share it.
+  re-runs the MCP handshake on its own. The daemon dials each URL server once and lets all chats
+  share it, and runs each command server once per folder that chats start in.
 - **One process holds credentials.** The daemon injects each upstream's OAuth tokens / API keys
   at startup and spends them on behalf of connected chats, so no individual chat process ever
   touches a credential.
@@ -45,8 +45,40 @@ flowchart LR
   `internal/daemon` (rendezvous and spawn lock), and `cmd/mini/daemon.go` (lifecycle).
 - **Some CLI commands use the daemon too.** `mini config` and `mini login` start it if needed and ask
   it over `/config-page` and `/login`; `mini status` asks a running one over `/status`. Commands that
-  call tools, like `mini call` and `mini ls`, still connect to upstreams themselves — they could be
-  routed through the daemon later to share its warm connections, but aren't yet.
+  call tools use a healthy running mini without starting or upgrading it: `mini call` prepares over
+  `/server/prepare`, then dispatches once over `/server/call`; named `mini ls` lists over `/server/tools`,
+  and so does `mini call` after a failure, to tell whether the tool exists. All three use the same
+  admission checks as `/mcp`. Expanded connection settings and effective private-address policy must
+  match. Projections, permissions and output remain local to the CLI.
+  `mini call --no-daemon` and named `mini ls --no-daemon` use the terminal's environment; shared commands inherit mini's environment.
+  Plain `mini ls` and `mini status` keep their existing paths.
+
+A call prepares its folder connection before starting `tool_timeout`, using `handshake_timeout`
+(and falling back to `tool_timeout` when zero). The call rechecks settings and connection
+availability without dialing. Folder acquisition keeps active calls alive and starts the
+five-minute idle clock at completion, even with no chat open.
+Before preparation succeeds, unavailable or incompatible mini means direct execution. Afterwards,
+there is no fallback or replay: 409 and socket dial failures mean nothing was sent; a lost answer
+means the call may have run. Tool and RPC rejections retain their ordinary CLI handling. Timeout
+and interruption cancel the socket request, but cannot guarantee that the upstream tool stopped.
+
+A listing always asks the server, within `handshake_timeout`, and never answers from the list mini saved
+for agents: that list misses tools a server added without a notification, or that only one folder's
+process has. It asks the folder's process if one is running, otherwise the main one, and never starts
+one. `mini ls` reports a failed listing as `--no-daemon` would. After a failed call, a failed listing only
+leaves out the "no such tool" hint.
+
+- **Folders.** The daemon runs in the folder of whatever started it, which may be another project or `/`.
+  So `mini connect` sends its own folder with every request, and a command server runs once per folder:
+  chats in the same folder share a process. `internal/server/folder.go` decides which one serves a call.
+  Each server also has a main process in the daemon's folder, or in the home folder if the daemon's was
+  deleted before the server started. It supplies the tool list and serves chats in the folder it started
+  in and chats whose folder isn't known or mini isn't allowed to open. It serves every chat for servers
+  with `session_mode: shared` and for Chrome DevTools, which can run only once per computer. A folder's
+  processes close 5 minutes after its last chat leaves, which mini sees when the chat's notification
+  stream ends. After a folder is deleted, its chats keep using the processes still running there, and get
+  an error once none is. A folder made again at the same path gets new processes, except that a
+  `per_session` server's process stays with its chat.
 
 ## How a chat connects
 
