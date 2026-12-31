@@ -4,7 +4,11 @@ package auth_test
 
 import (
 	"context"
+	"errors"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -74,6 +78,137 @@ func TestRefresh_sendsTheClientSecretVerbatim(t *testing.T) {
 			mock.LastSecret,
 		)
 	}
+}
+
+const (
+	fakeTokenSecret    = "fake-token-secret+/"
+	fakeClientSecret   = "fake-client-secret"
+	tokenFailureStatus = "422 Unprocessable Entity"
+)
+
+var tokenErrorFormats = []string{"json", "text", "oauth"}
+
+func TestRefresh_tokenErrorsHideCredentials(t *testing.T) {
+	for _, format := range tokenErrorFormats {
+		t.Run(format, func(t *testing.T) {
+			server := tokenErrorServer(t, format, "refresh_token")
+			ac := &config.AuthConfig{
+				ClientID: "client", ClientSecret: fakeClientSecret, TokenURL: server.URL,
+				TokenEndpointAuthMethod: "client_secret_post",
+			}
+			token := &oauth2.Token{
+				AccessToken:  "expired",
+				RefreshToken: fakeTokenSecret,
+				Expiry:       time.Now().Add(-time.Hour),
+			}
+			_, err := auth.Refresh(t.Context(), refreshParams(t, config.ServerConfig{Auth: ac}, token))
+			assertSafeTokenError(t, err, safeTokenErrorWant{format: format})
+		})
+	}
+}
+
+func TestExchangeCode_tokenErrorsHideCredentials(t *testing.T) {
+	for _, format := range tokenErrorFormats {
+		t.Run(format, func(t *testing.T) {
+			server := tokenErrorServer(t, format, "code")
+			ac := &config.AuthConfig{
+				ClientID:                "client",
+				ClientSecret:            fakeClientSecret,
+				AuthURL:                 server.URL + "/authorize",
+				TokenURL:                server.URL,
+				TokenEndpointAuthMethod: "client_secret_post",
+			}
+			login := authtest.StartLoginWithClient(t, ac, auth.LoginClient{
+				ID: ac.ClientID, Secret: fakeClientSecret, Configured: true,
+			})
+			authtest.CompleteAuthorization(t, login.AuthURL(), fakeTokenSecret)
+			assertSafeTokenError(t, waitForLogin(t, login), safeTokenErrorWant{format: format, verifier: "[redacted]"})
+		})
+	}
+}
+
+func tokenErrorServer(t *testing.T, format, tokenField string) *httptest.Server {
+	t.Helper()
+	return testutil.Serve(t, func(w http.ResponseWriter, r *http.Request) {
+		token, secret := r.FormValue(tokenField), r.FormValue("client_secret")
+		if token != fakeTokenSecret || secret != fakeClientSecret {
+			t.Error("token endpoint did not receive the expected fake credentials")
+		}
+		echo := "request dump: " + token + " " + secret
+		switch format {
+		case "oauth":
+			testutil.WriteJSON(w, http.StatusUnprocessableEntity, map[string]string{
+				"error":             "invalid_client",
+				"error_description": "check client settings: " + echo,
+				"error_uri": "https://example.test/errors/" + url.QueryEscape(
+					token,
+				) + "/" + r.FormValue(
+					"code_verifier",
+				),
+			})
+		case "json":
+			testutil.WriteJSON(
+				w,
+				http.StatusUnprocessableEntity,
+				map[string]string{"error_description": echo, "error_uri": echo},
+			)
+		case "text":
+			http.Error(w, echo, http.StatusUnprocessableEntity)
+		}
+	})
+}
+
+type safeTokenErrorWant struct {
+	format, verifier string
+}
+
+func assertSafeTokenError(t *testing.T, err error, want safeTokenErrorWant) {
+	t.Helper()
+	var refusal *oauth2.RetrieveError
+	if !errors.As(err, &refusal) || refusal.Response == nil ||
+		refusal.Response.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("token error = %v, want an OAuth retrieve error with HTTP 422", err)
+	}
+	message := err.Error()
+	if strings.Contains(message, fakeTokenSecret) || strings.Contains(message, fakeClientSecret) ||
+		strings.Contains(message, url.QueryEscape(fakeTokenSecret)) || len(refusal.Body) != 0 ||
+		strings.Contains(message, "Response:") {
+		t.Errorf("token failure exposed provider data: %q (raw body: %q)", message, refusal.Body)
+	}
+	testutil.ErrorContains(t, err, tokenFailureStatus)
+	if want.format == "oauth" {
+		assertSafeOAuthDetails(t, refusal, want.verifier)
+	} else if refusal.ErrorDescription != "" || refusal.ErrorURI != "" {
+		t.Errorf("uncoded token failure returned provider details: %q, %q", refusal.ErrorDescription, refusal.ErrorURI)
+	}
+}
+
+func assertSafeOAuthDetails(t *testing.T, refusal *oauth2.RetrieveError, wantVerifier string) {
+	t.Helper()
+	if refusal.ErrorCode != "invalid_client" {
+		t.Errorf("OAuth error code = %q, want invalid_client", refusal.ErrorCode)
+	}
+	testutil.ErrorContains(t, refusal, "check client settings")
+	wantURI := "https://example.test/errors/[redacted]/" + wantVerifier
+	if refusal.ErrorURI != wantURI {
+		t.Errorf("OAuth error URI = %q, want %q", refusal.ErrorURI, wantURI)
+	}
+}
+
+func TestRefresh_malformedSuccessHidesReflectedToken(t *testing.T) {
+	const fakeNumericToken = "99999999999999999999123"
+	server := testutil.Serve(t, func(w http.ResponseWriter, r *http.Request) {
+		testutil.WriteJSON(w, http.StatusOK, map[string]string{"expires_in": r.FormValue("refresh_token")})
+	})
+	ac := &config.AuthConfig{ClientID: "client", TokenURL: server.URL}
+	token := &oauth2.Token{AccessToken: "expired", RefreshToken: fakeNumericToken, Expiry: time.Now().Add(-time.Hour)}
+
+	_, err := auth.Refresh(t.Context(), refreshParams(t, config.ServerConfig{Auth: ac}, token))
+
+	if err != nil && strings.Contains(err.Error(), fakeNumericToken) {
+		t.Errorf("malformed token response exposed the refresh token: %v", err)
+	}
+	testutil.ErrorContains(t, err, "cannot parse token response")
 }
 
 func TestRefresh_redirectResponse_failsWithoutFollowing(t *testing.T) {

@@ -68,8 +68,11 @@ func (o *minisOutputs) assertNoCredentials() {
 		o.add("daemon output", o.daemonOut.String())
 	}
 	for _, text := range o.seen {
-		if strings.Contains(text, credentialSentinel) {
-			o.t.Errorf("a credential from the server URL leaked into %s", text)
+		source, output, _ := strings.Cut(text, ": ")
+		for line := range strings.Lines(output) {
+			if strings.Contains(line, credentialSentinel) {
+				o.t.Errorf("a credential leaked into %s: %s", source, line)
+			}
 		}
 	}
 }
@@ -287,63 +290,93 @@ func TestIntegrationRedaction_addServerAlreadySaved_showsNoCredentials(t *testin
 
 func TestIntegrationRedaction_tokenRefreshFailure_showsNoCredentials(t *testing.T) {
 	t.Parallel()
-	var refreshed atomic.Bool
+	var rejectAccess atomic.Bool
+	out := startRefreshRedactionDaemon(t, &rejectAccess)
+
+	waitFor(t, "the daemon log to report the proactive refresh failure", func() bool {
+		return strings.Contains(out.daemonOut.String(), "422 Unprocessable Entity")
+	})
+	agent := connect(t, out.cfg)
+	waitFor(t, "mini to list the tool using the still-valid access token", func() bool {
+		return strings.Contains(agent.listTools(), "svc__getData")
+	})
+	rejectAccess.Store(true)
+	reply, failed := agent.execToolAllowError("svc", "getData", nil)
+	if !failed || !strings.Contains(reply, "422 Unprocessable Entity") {
+		t.Fatalf("agent reply = %q (error %v), want the token endpoint's HTTP status", reply, failed)
+	}
+	out.add("agent reply", reply)
+	out.cli("status")
+	out.cli("ls", "svc")
+	out.cli("call", "svc", "getData", "{}")
+	out.assertNoCredentials()
+}
+
+func startRefreshRedactionDaemon(t *testing.T, rejectAccess *atomic.Bool) *minisOutputs {
+	t.Helper()
 	var metadata map[string]any
 	srv := mcptest.NewHTTP(t, mcptest.Upstream{
+		Tools: []mcptest.Tool{{Name: "getData"}},
 		Intercept: func(w http.ResponseWriter, r *http.Request) bool {
 			if doc, ok := metadata[r.URL.Path]; ok {
-				w.Header().Set("Content-Type", "application/json")
-				json.NewEncoder(w).Encode(doc) //nolint:errcheck
+				testutil.WriteJSON(w, http.StatusOK, doc)
 				return true
 			}
-			if r.URL.Path == "/token" {
-				refreshed.Store(true)
-				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(http.StatusBadRequest)
-				io.WriteString(w, `{"error":"invalid_grant"}`) //nolint:errcheck
-				return true
-			}
-			w.Header().Set("WWW-Authenticate", "Bearer")
-			w.WriteHeader(http.StatusUnauthorized)
-			return true
+			return refuseRefreshRepeatingItsToken(w, r) || rejectAccess.Load() && refuseAccessToken(w)
 		},
 	})
+	server, docs := refreshRedactionMetadata(t, srv.URL)
+	metadata = docs
+	cfg := shortConfigDir(t)
+	authtest.SaveToken(t, authtest.TokenFile{ConfigDir: cfg, ServerName: "svc", Server: server, Token: &oauth2.Token{
+		AccessToken:  "fake-access",
+		RefreshToken: "fake-refresh-" + credentialSentinel,
+		Expiry:       time.Now().Add(2 * time.Minute),
+	}})
+	settings := config.DefaultConfig()
+	settings.DisableLoginBrowserOpen = true
+	configtest.WriteConfig(t, cfg, settings)
+	configtest.WriteServer(t, cfg, server)
+	return &minisOutputs{t: t, cfg: cfg, daemonOut: startDebugDaemon(t, cfg)}
+}
+
+func refuseRefreshRepeatingItsToken(w http.ResponseWriter, r *http.Request) bool {
+	if r.URL.Path != "/token" {
+		return false
+	}
+	testutil.WriteJSON(w, http.StatusUnprocessableEntity, map[string]string{"detail": r.FormValue("refresh_token")})
+	return true
+}
+
+func refuseAccessToken(w http.ResponseWriter) bool {
+	w.Header().Set("WWW-Authenticate", "Bearer")
+	w.WriteHeader(http.StatusUnauthorized)
+	return true
+}
+
+func refreshRedactionMetadata(t *testing.T, origin string) (config.ServerConfig, map[string]any) {
+	t.Helper()
 	server := config.ServerConfig{
-		Name: "svc", Transport: config.TransportHTTP, URL: srv.URL + "/mcp?api_key=" + credentialSentinel,
+		Name: "svc", Transport: config.TransportHTTP, URL: origin + "/mcp?api_key=" + credentialSentinel,
 		Auth: &config.AuthConfig{
-			Type: config.AuthTypeOAuth2, ClientID: "client", Issuer: srv.URL,
-			AuthURL:  srv.URL + "/authorize?api_key=" + credentialSentinel,
-			TokenURL: srv.URL + "/token?api_key=" + credentialSentinel,
+			Type: config.AuthTypeOAuth2, ClientID: "client", Issuer: origin,
+			AuthURL:  origin + "/authorize?api_key=" + credentialSentinel,
+			TokenURL: origin + "/token?api_key=" + credentialSentinel,
 		},
 	}
 	resource, err := auth.CanonicalResourceURI(server.URL)
 	if err != nil {
 		t.Fatal(err)
 	}
-	metadata = map[string]any{
+	return server, map[string]any{
 		"/.well-known/oauth-protected-resource/mcp": map[string]any{
-			"resource": resource, "authorization_servers": []string{srv.URL},
+			"resource": resource, "authorization_servers": []string{origin},
 		},
 		"/.well-known/oauth-authorization-server": map[string]any{
-			"issuer": srv.URL, "authorization_endpoint": server.Auth.AuthURL, "token_endpoint": server.Auth.TokenURL,
+			"issuer": origin, "authorization_endpoint": server.Auth.AuthURL, "token_endpoint": server.Auth.TokenURL,
 			"code_challenge_methods_supported": []string{"S256"},
 		},
 	}
-	cfg := shortConfigDir(t)
-	authtest.SaveToken(t, authtest.TokenFile{ConfigDir: cfg, ServerName: "svc", Server: server, Token: &oauth2.Token{
-		AccessToken: "expired", RefreshToken: "refresh", Expiry: time.Now().Add(-time.Hour),
-	}})
-	settings := config.DefaultConfig()
-	settings.DisableLoginBrowserOpen = true
-	configtest.WriteConfig(t, cfg, settings)
-	configtest.WriteServer(t, cfg, server)
-	out := &minisOutputs{t: t, cfg: cfg, daemonOut: startDebugDaemon(t, cfg)}
-
-	waitFor(t, "mini to try refreshing the saved login", refreshed.Load)
-	out.cli("status")
-	out.cli("ls", "svc")
-	out.cli("call", "svc", "getData", "{}")
-	out.assertNoCredentials()
 }
 
 func TestIntegrationRedaction_malformedServerFile_showsNoCredentials(t *testing.T) {
@@ -597,15 +630,42 @@ func authURLResource(t *testing.T, authURL string) string {
 	return parsed.Query().Get("resource")
 }
 
-// A token endpoint the user configured with a key in its query, behind a certificate mini doesn't
-// trust, fails the code exchange in net/http. That error reaches the terminal and the browser's result page.
 func TestIntegrationRedaction_failedTokenExchange_showsNoCredentials(t *testing.T) {
 	t.Parallel()
-	untrusted := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
-	t.Cleanup(untrusted.Close)
-	cfg, _ := oauthRedactionConfig(t, untrusted.URL+"/token?key="+credentialSentinel)
+	t.Run("untrusted certificate", func(t *testing.T) {
+		untrusted := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+		t.Cleanup(untrusted.Close)
+		checkFailedTokenExchange(t, untrusted.URL, "certificate")
+	})
+	t.Run("provider echoes authorization code", func(t *testing.T) {
+		provider := testutil.Serve(t, func(w http.ResponseWriter, r *http.Request) {
+			http.Error(w, "request code: "+r.FormValue("code"), http.StatusUnprocessableEntity)
+		})
+		checkFailedTokenExchange(t, provider.URL, "422 Unprocessable Entity")
+	})
+}
+
+func checkFailedTokenExchange(t *testing.T, tokenURL, want string) {
+	t.Helper()
+	cfg, _ := oauthRedactionConfig(t, tokenURL+"/token?key="+credentialSentinel)
 	out := &minisOutputs{t: t, cfg: cfg}
 
+	cmd, output := startRedactionLogin(t, cfg)
+	waitFor(t, "mini login to print the login URL", func() bool { return strings.Contains(output.String(), "http") })
+	authURL := loginURLIn(t, output.String())
+	page := resultPage(authtest.Authorize(t, authURL, "fake-auth-code-"+credentialSentinel))
+	out.add("result page", page)
+	cmd.Wait() //nolint:errcheck // the login is meant to fail
+	out.add("mini login", output.String())
+
+	if !strings.Contains(output.String(), want) || !strings.Contains(page, want) {
+		t.Fatalf("want %q in the terminal and result page, got terminal %q and page %q", want, output.String(), page)
+	}
+	out.assertNoCredentials()
+}
+
+func startRedactionLogin(t *testing.T, cfg string) (*exec.Cmd, *syncBuffer) {
+	t.Helper()
 	cmd := exec.Command(miniBin, "--config", cfg, "login", "svc")
 	output := &syncBuffer{}
 	cmd.Stdout, cmd.Stderr = output, output
@@ -617,16 +677,7 @@ func TestIntegrationRedaction_failedTokenExchange_showsNoCredentials(t *testing.
 		cmd.Process.Kill() //nolint:errcheck // it has exited unless the test failed first
 		cmd.Wait()         //nolint:errcheck
 	})
-	waitFor(t, "mini login to print the login URL", func() bool { return strings.Contains(output.String(), "http") })
-	authURL := loginURLIn(t, output.String())
-	out.add("result page", resultPage(authtest.Authorize(t, authURL, "test-auth-code")))
-	cmd.Wait() //nolint:errcheck // the login is meant to fail
-	out.add("mini login", output.String())
-
-	if !strings.Contains(output.String(), "certificate") {
-		t.Fatalf("mini login = %q, want the failed exchange's certificate error", output.String())
-	}
-	out.assertNoCredentials()
+	return cmd, output
 }
 
 func loginURLIn(t *testing.T, output string) string {

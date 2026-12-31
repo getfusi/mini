@@ -15,7 +15,6 @@ import (
 	"golang.org/x/oauth2"
 
 	"github.com/getfusi/mini/internal/config"
-	"github.com/getfusi/mini/internal/transport"
 )
 
 func configFrom(ac *config.AuthConfig) *oauth2.Config {
@@ -174,9 +173,16 @@ func Refresh(ctx context.Context, p RefreshParams) (*oauth2.Token, error) {
 	if err := flow.requireHTTPS(ctx, ac.TokenURL, "token_endpoint"); err != nil {
 		return nil, err
 	}
-	src := configFrom(ac).TokenSource(oauthHTTPContextForClient(ctx, flow.client, ac.ResourceURL), p.Login.Token)
-	token, err := src.Token()
-	return token, transport.ScrubURLError(err)
+	ctx = oauthHTTPContextForClient(ctx, flow.client, ac.ResourceURL)
+	return refreshToken(ctx, configFrom(ac), p.Login.Token)
+}
+
+func refreshToken(ctx context.Context, cfg *oauth2.Config, previous *oauth2.Token) (*oauth2.Token, error) {
+	token, err := cfg.TokenSource(ctx, previous).Token()
+	if previous == nil {
+		return token, err
+	}
+	return token, safeTokenError(err, previous.RefreshToken, cfg.ClientSecret)
 }
 
 func (f *oauthHTTPFlow) validateRefreshBinding(ctx context.Context, p RefreshParams) error {

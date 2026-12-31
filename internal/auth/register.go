@@ -100,7 +100,7 @@ func parseRegistrationResponse(resp *http.Response, url string) (RegistrationRes
 		ClientSecretExpiresAt   int64  `json:"client_secret_expires_at"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, maxAuthBodyBytes)).Decode(&result); err != nil {
-		return RegistrationResult{}, fmt.Errorf("client registration: decode response: %w", err)
+		return RegistrationResult{}, fmt.Errorf("client registration: decode response (HTTP %d)", resp.StatusCode)
 	}
 	if result.ClientID == "" {
 		return RegistrationResult{}, fmt.Errorf("client registration: server returned empty client_id")
