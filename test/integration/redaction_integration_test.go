@@ -264,9 +264,9 @@ func TestIntegrationRedaction_agentAddedLoginFailure_showsNoCredentials(t *testi
 	if !strings.Contains(failed, "couldn't tell how to log in to it") {
 		t.Fatalf("login = %q, want it to fail", failed)
 	}
-	if log := out.daemonOut.String(); !strings.Contains(log, "login didn't start") {
-		t.Fatalf("daemon output = %q, want the reason logged", log)
-	}
+	waitFor(t, "the daemon to log why the login didn't start", func() bool {
+		return strings.Contains(out.daemonOut.String(), "login didn't start")
+	})
 	out.assertNoCredentials()
 }
 
