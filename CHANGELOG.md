@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.2.0 — unreleased
+## v0.2.0 — 2026-12-31
 
 **Before you upgrade:** some settings have new names. mini doesn't convert your old files, and it now refuses settings it doesn't know, so change the old names first. [Upgrade from v0.1](docs/troubleshooting.md#upgrade-from-v01) shows how.
 
