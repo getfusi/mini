@@ -143,9 +143,7 @@ function failedMessage(server: ServerView): Message {
       ` line from ${serverFile(server)}; mini starts it within seconds.`,
     ]);
   }
-  if (server.unreadable) {
-    return message(`mini can't read ${serverFile(server)}. Fix it; mini picks it up within seconds.`);
-  }
+  if (server.unreadable) return unreadableFileMessage(server);
   return message(`mini couldn't start ${name}. To see why, run:`, "mini status");
 }
 
@@ -162,16 +160,30 @@ function missingEnvMessage(server: ServerView, missing: string[]): Message {
 
 export function configProblemMessage(server: ServerView, problem: ConfigProblem): Message {
   const { only_trimming_rules: onlyRules, rule, uses_previous: usesPrevious } = problem;
+  if (!onlyRules && !usesPrevious) return unreadableFileMessage(server);
   const broken = onlyRules ? "trimming rules have" : "settings file has";
   const outcome = usesPrevious ? `is still using the previous ${onlyRules ? "ones" : "settings"}` : "isn't using them";
   const toolsWork = serverStatus(server).kind === "invalid_config" ? " Its tools still work." : "";
-  const file = text(server.config_file).split(/[\\/]/).at(-1);
   return message([
     `${server.name}'s ${broken} a mistake, so mini ${outcome}.${toolsWork} Fix `,
     ...(rule ? ["the ", code(rule), " rule in "] : [onlyRules ? "them in " : ""]),
-    file ? code(file) : serverFile(server),
+    serverFileName(server),
     ".",
   ]);
+}
+
+function unreadableFileMessage(server: ServerView): Message {
+  const { name } = server;
+  return message([
+    `${name}'s settings file has a mistake, so ${name} isn't running. Fix `,
+    serverFileName(server),
+    ". mini picks it up within seconds.",
+  ]);
+}
+
+function serverFileName(server: ServerView): MessagePart {
+  const file = text(server.config_file).split(/[\\/]/).at(-1);
+  return file ? code(file) : serverFile(server);
 }
 
 function serverFile(server: ServerView): string {

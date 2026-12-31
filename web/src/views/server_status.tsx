@@ -3,7 +3,13 @@ import { refreshMessage } from "../model/error_copy.ts";
 import { serverStatus, stateLabel, configProblemMessage } from "../model/server_status.ts";
 import { MessageBody } from "./text.tsx";
 
+export function hasUnreadableFileDetails(server: ServerView): boolean {
+  const problem = server.config_problem;
+  return server.unreadable === true && !!problem && !problem.only_trimming_rules && !problem.uses_previous;
+}
+
 export function StatusNotice({ server }: { readonly server: ServerView }) {
+  if (hasUnreadableFileDetails(server)) return <ConfigNotice server={server} />;
   const status = serverStatus(server);
   return (
     <div class={`notice notice-${status.kind}`} role="status">
@@ -15,12 +21,13 @@ export function StatusNotice({ server }: { readonly server: ServerView }) {
 export function ConfigNotice({ server }: { readonly server: ServerView }) {
   const problem = server.config_problem;
   if (!problem) return null;
+  const unreadable = hasUnreadableFileDetails(server);
   return (
-    <div class="notice notice-warning">
+    <div class={`notice ${unreadable ? "notice-failed" : "notice-warning"}`}>
       <div role="status">
         <MessageBody message={configProblemMessage(server, problem)} />
       </div>
-      <details>
+      <details open={unreadable}>
         <summary>Show details</summary>
         <pre>{[server.config_file, problem.detail].filter(Boolean).join("\n")}</pre>
       </details>
