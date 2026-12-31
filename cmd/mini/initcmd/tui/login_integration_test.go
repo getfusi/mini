@@ -21,6 +21,7 @@ import (
 	"github.com/getfusi/mini/internal/auth/authtest"
 	"github.com/getfusi/mini/internal/config"
 	"github.com/getfusi/mini/internal/config/configtest"
+	"github.com/getfusi/mini/internal/fileio"
 	"github.com/getfusi/mini/internal/testutil"
 )
 
@@ -135,13 +136,25 @@ func giveStagedServerTheTokenServersApp(t *testing.T, configDir string, tokens *
 			}
 			sc.Auth = tokens.AuthConfig()
 			sc.Auth.CallbackPort = freeLoopbackPort(t)
-			configtest.WriteServer(t, stageDir, sc)
+			replaceStagedServer(t, staged[0], sc)
 			return
 		}
 		if time.Now().After(deadline) {
 			t.Fatalf("no staged svc matching %s after 10s", pattern)
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func replaceStagedServer(t *testing.T, path string, sc config.ServerConfig) {
+	t.Helper()
+	data, err := config.EncodeServerFile(sc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// init may be loading the file, and skips the login when it reads a half-written one.
+	if err := fileio.ReplaceFile(path, data, fileio.ReplaceOptions{Perm: 0o600}); err != nil {
+		t.Fatal(err)
 	}
 }
 
