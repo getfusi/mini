@@ -102,7 +102,7 @@ func (u *upstreamServer) openMainProcess(
 	ctx context.Context,
 	sc config.ServerConfig,
 ) (transport.Connection, transport.ToolList, error) {
-	folder := folderForMainProcess()
+	folder := folderForMainProcess(sc)
 	u.mu.Lock()
 	u.mainFolder = folder
 	u.mu.Unlock()
