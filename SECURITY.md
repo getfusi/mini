@@ -22,7 +22,7 @@ The highest-risk MCP tool mini exposes to agents is `add_server` (via `config`),
 
 **`agent_added: true`**: the saved file records that an agent supplied the server's address or command, and mini keeps treating it as untrusted until the user deletes that line:
 - every connection re-checks resolved addresses at dial time (see SSRF blocking below);
-- a command it runs starts only while `dangerous_allow_runtime_stdio` is on, so turning the setting off stops commands agents added earlier;
+- a command it runs starts only while `dangerous_allow_runtime_stdio` is on, so turning the setting off and running `mini daemon restart` stops commands agents added earlier;
 - every request its login makes (discovery, registration, token exchange and refresh) is held to public addresses too, and its login page, registration and token endpoints must use HTTPS. So must the server's own address, because the token is sent there: over plain HTTP mini refuses the login. These checks cover mini's own requests. For the login page they cover only the address mini was given, not where the browser goes from there.
 
 **Logging in**: an agent can add any public HTTP server, including one that needs a browser login. `add_server` starts the login and returns its link. When an agent starts a login to an `agent_added` server through mini's `config` tool, mini never opens the browser. An agent with a terminal can still run `mini login`, which does, or `mini add`, which saves the server without `agent_added`. If mini finds no login it can use, or the server needs a token, the add is undone.
@@ -86,7 +86,7 @@ HTTP header values containing CR, LF, or NUL characters are rejected by Go's `ne
 
 ### Local connections
 
-Agents connect to mini over stdio. The shared daemon listens on a Unix socket inside the private config directory. Its only TCP port is the config page's, on `127.0.0.1`, and only while a page link or session is live (see [Config page](#config-page)).
+Agents connect to mini over stdio. The shared daemon listens on a Unix socket in a directory only the current user can open (see [Daemon](#daemon)). It opens TCP ports only on this computer: the config page's, while a page link or session is live (see [Config page](#config-page)), and one that a browser login returns to, while the login is open.
 
 ### Session ID
 
@@ -94,7 +94,7 @@ HTTP session IDs are generated with `crypto/rand` (not PID- or time-based) and v
 
 ### Request body size
 
-Incoming requests from agents are capped at 1MB (`internal/server/http_validate.go`). Tool arguments should be kilobytes; a 1MB limit is a 1000× safety margin that still prevents heap exhaustion from malformed/injected inputs.
+Requests to the daemon are capped at 1MB (`internal/server/http_validate.go`). With `--no-daemon`, messages over stdio are capped at 64MB. Tool arguments should be kilobytes; a 1MB limit is a 1000× safety margin that still prevents heap exhaustion from malformed/injected inputs.
 
 ### Response body size
 
@@ -125,7 +125,7 @@ The PKCE flow in `internal/auth/oauth.go` correctly:
 - Generates a fresh `code_verifier` and `state` nonce per flow
 - Validates `state` on callback before accepting the code
 - Refuses authorization server metadata whose `issuer` differs from the server it was fetched for, and checks the callback's `iss` against that issuer before the code goes to any token endpoint (RFC 9207 mix-up defense)
-- Closes the callback server immediately after receiving the code
+- Accepts the callback once, and closes the callback server when the login finishes
 - Flushes the HTTP response before signaling (prevents truncation when the server closes)
 - When the server publishes no resource metadata, sends its URL as the RFC 8707 `resource` without query or userinfo, so a key in the server URL doesn't reach the authorization server. A `resource` the server publishes is sent as published, query included, as RFC 9728 requires
 
@@ -136,18 +136,20 @@ OAuth endpoints (`auth_url`, `token_url`) in server config files are user-manage
 
 Errors, logs, `mini status` and the config page show a server or OAuth URL as `transport.DisplayURL` makes it: scheme, host and path, with no query or userinfo. Request errors are cut down where mini makes the request, and every log handler redacts URLs as a backstop. `test/integration/redaction_integration_test.go` runs each failure path with a keyed URL. The path is kept, so a service that puts its key in the path (Zapier-style `/s/<key>/`) still shows it; put such a key in a header instead where the service allows it.
 
+When a login provider refuses a login or its renewal, the error shows what it said, up to 300 characters. The secrets mini sent it (refresh token, login code and verifier, client secret) are replaced by labels. A client secret of 20 characters or more shows its last four. mini hides the exact values it sent, so it can't recognise one the provider cut short.
+
 ## Config page
 
 `mini config SERVER` opens a page for one server, served by the daemon:
 
 - It listens on `127.0.0.1` on a random port, only while a link or session is live, and closes the port once the last one expires.
-- The link carries a one-time token in its fragment. The token works once, within a minute, and is exchanged for a bearer that the page keeps in the tab's `sessionStorage`; the page then drops the token from its address bar. A session lasts an hour after the user's last action, and never more than 8 hours.
+- The link carries a one-time token in its fragment. The token works once, within 10 minutes, and is exchanged for a bearer that the page keeps in the tab's `sessionStorage`; the page then drops the token from its address bar. A session lasts an hour after the user's last action, and never more than 8 hours.
 - Every request must name the page's own `Host`, carry no `Origin` other than the page's, and post only `application/json`. That rejects DNS rebinding, cross-site requests and form posts from other sites open in the same browser. The page sends a strict `Content-Security-Policy`, `Referrer-Policy: no-referrer` and `X-Content-Type-Options: nosniff`.
-- A session can list, hide, show and run only the servers its link was opened for. Running a tool uses the user's credentials, so the bearer is as sensitive as the user's tokens.
+- A session can list, enable, disable and run only the servers its link was opened for. Running a tool uses the user's credentials, so the bearer is as sensitive as the user's tokens.
 
 ### Opening the browser
 
-Other local users can read every process's command line (`ps` on macOS, `/proc` on Linux). So mini never passes a URL that carries a secret, such as the config page link or an OAuth authorization URL with its `state` and PKCE challenge, to the browser opener. It writes a `0600` launcher page with an exclusive random name in `~/.mini/internal/launch/`, which redirects the browser with `no-referrer`, and opens that file. Launchers are removed after ten minutes. The URL is also printed to the user's terminal in case the browser can't read the file.
+Other local users can read every process's command line (`ps` on macOS, `/proc` on Linux). So mini never passes a URL that carries a secret, such as the config page link or an OAuth authorization URL with its `state` and PKCE challenge, to the browser opener. It writes a `0600` launcher page with an exclusive random name in `~/.mini/internal/launch/`, which redirects the browser with `no-referrer`, and opens that file. Launchers are removed after ten minutes, or the next time mini opens one if it wasn't running then. The URL is also printed to the user's terminal in case the browser can't read the file.
 
 ### Loopback logins on shared hosts
 
@@ -155,9 +157,11 @@ OAuth logins return to `http://localhost:<port>/callback` ([RFC 8252](https://ww
 
 ## Daemon
 
-The daemon listens on `~/.mini/internal/daemon/daemon.sock`. The config directory is restricted to the current user, the socket is set to `0600`, and every request also needs the bearer token stored in `daemon.token`. Liveness is verified with an HTTP health check over the socket; a stale socket left by an unclean exit is reclaimed only after that check fails.
+The daemon listens on `~/.mini/internal/daemon/daemon.sock`. Each time it starts, the daemon restricts `internal/daemon/` to the current user (`0700`). The socket is set to `0600`, and every request except the health check also needs the bearer token stored in `daemon.token`. Liveness is verified with an HTTP health check over the socket; a stale socket left by an unclean exit is reclaimed only after that check fails.
 
-The daemon HTTP server sets `ReadHeaderTimeout: 5s` to prevent slowloris-style attacks. No `WriteTimeout` is set because per-call tool timeouts are enforced via `context.WithTimeout` — a fixed write timeout would silently truncate responses for tools with long but legitimate timeouts.
+mini creates the config directory as `0700`, but doesn't change the permissions of one that already exists. If other users can read your `~/.mini`, they may be able to read a `config.yaml` or server file you created yourself, and any token in it. `chmod 700 ~/.mini` closes it to them.
+
+The daemon HTTP server sets `ReadHeaderTimeout: 5s` to prevent slowloris-style attacks. No `WriteTimeout` is set because `tool_timeout` limits each call (55 seconds by default, and `0` means no limit) — a fixed write timeout would silently truncate responses for tools with long but legitimate timeouts.
 
 
 ## Reporting vulnerabilities

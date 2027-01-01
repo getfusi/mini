@@ -13,7 +13,7 @@ Every agent talks to mini the same way: it runs `mini connect` as an MCP server.
 | Cursor | `~/.cursor/mcp.json` |
 | Claude Desktop | `~/Library/Application Support/Claude/claude_desktop_config.json` on macOS, `~/.config/Claude/claude_desktop_config.json` on Linux |
 
-It adds a `mini` entry and turns off the servers it imported into mini, so their tools don't show up twice. Before changing a file, it saves a copy next to it, named like `~/.claude.minibackup.json`.
+It adds a `mini` entry and turns off the servers it imported into mini, so their tools don't show up twice. If a server in Codex allows only some of its tools, mini keeps that choice, unless another agent you import from allows more. mini then tells you which file to edit. Before changing a file, it saves a copy next to it, named like `~/.claude.minibackup.json`.
 
 Start a new chat or restart the agent after that, so it loads mini.
 
@@ -51,9 +51,13 @@ Then remove or turn off the servers you moved into mini, so the agent doesn't co
 
 - **Your servers' tools**, named `SERVER__TOOL`, such as `github__list_pull_requests` or `linear__list_issues`. Tools you've disabled aren't listed.
 - **`read`**, which fetches the parts of a result that mini cut. Your agent uses it when a result's `__mini` note lists something it needs.
-- **`config`**, which lets your agent check mini's status, change a tool's trimming rule, and add or remove servers. Servers an agent adds are saved with `agent_added: true` and get stricter checks. See [Privacy and security](privacy.md). To keep agents from changing your servers, block the `config` tool in your agent's permission settings.
+- **`config`**, which lets your agent check mini's status, start a login, turn tools on or off, change how results are trimmed, and [add](logins.md#adding-a-server-through-your-agent) or remove servers. To prevent that, block the `config` tool in your agent's permission settings. Servers an agent adds get [stricter checks](privacy.md).
 
 Your agent's own approval settings still decide which tools it may run without asking.
+
+## Interactive cards (MCP Apps)
+
+mini doesn't show interactive cards, like a PDF viewer or a chart. Your agent gets the tool's text result instead. If you want a server's cards, connect it to your client directly. Tracking issue: [getfusi/mini#51](https://github.com/getfusi/mini/issues/51).
 
 ## Disconnecting an agent
 

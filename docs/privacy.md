@@ -4,17 +4,17 @@ mini runs on your computer. Your tools' answers go from each server to mini, and
 
 ## What mini sees
 
-mini handles everything that passes between your agents and the servers you add: the tool calls your agents make, the results the servers send back, and the logins and tokens those servers need. It needs them to trim results, disable tools and sign in for you.
+mini handles everything that passes between your agents and the servers you add: the tool calls your agents make, the results the servers send back, and the logins and tokens those servers need. It needs them to trim results, disable tools and log in for you.
 
 ## What mini sends over the network
 
 - **To the servers you add**, the calls your agents make, with that server's login or token.
-- **To a server's sign-in provider**, the requests a browser login needs, such as exchanging and refreshing a login.
+- **To a server's login provider**, the requests a browser login needs, such as exchanging and refreshing a login.
 - **To mini.getfusi.com**, one request for mini's catalog of servers when you run `mini init`. It carries no account, name or usage data. If the request fails, mini uses the catalog it was built with.
 
 That's all. mini has no telemetry, analytics or crash reporting, and it doesn't check for updates.
 
-When you sign in to a provider that supports it, the provider may fetch mini's public client description from mini.getfusi.com. That request comes from the provider, not from your computer.
+When you log in to a provider that supports it, the provider may fetch mini's public client description from mini.getfusi.com. That request comes from the provider, not from your computer.
 
 ## What stays on your computer
 
@@ -24,7 +24,7 @@ Everything mini keeps is in `~/.mini`:
 |---|---|
 | Your settings | `~/.mini/config.yaml` and `~/.mini/servers/*.yaml` |
 | Browser logins | `~/.mini/internal/NAME.token.json` |
-| Full results, so your agent can fetch what mini cut | `~/.mini/internal/responses/`, deleted after a day |
+| Full results, so your agent can fetch what mini cut | `~/.mini/internal/responses/`, deleted after a day while mini is running, or when it next starts |
 | mini's log | `~/.mini/internal/daemon/daemon.log` |
 
 mini writes logins and the files it creates so only your user can read them. They're stored as plain files, not in your system's keychain, so anyone who can read your home folder can read them.
@@ -39,11 +39,11 @@ mini writes logins and the files it creates so only your user can read them. The
 
 - Agents reach mini through a socket only your user can open, and each connection proves itself with a token mini keeps in `~/.mini`.
 - The config page runs on `127.0.0.1` and opens with a one-time link.
-- During a browser login, mini listens on `localhost:6464` until the provider sends you back, or for 15 minutes.
+- During a browser login, mini listens on `localhost:6464` (3118 for Slack) until the provider sends you back, or for 15 minutes.
 
 ## What your agents can change
 
-Your agents can use mini's `config` tool to change a tool's trimming rule, or to add and remove servers. A server an agent adds is marked `agent_added: true` in its file and gets stricter checks: mini won't connect it to private network addresses, won't run a local command for it unless you allow that, and won't take a login, headers or environment variables from the agent. To stop agents changing your servers, block the `config` tool in your agent's permission settings.
+Your agents can use mini's `config` tool to turn a server's tools on or off, change how results are trimmed, start a login, and add or remove servers. It doesn't show them a server's tokens, headers or environment variables. mini never takes login settings, headers or environment variables from an agent. A server an agent adds from outside mini's catalog is marked `agent_added: true` in its file and gets stricter checks: mini won't connect it to private network addresses, won't run a local command for it unless you allow that, and won't log in to it over unencrypted `http://`. mini also doesn't open the login page for it. Your agent gets a link to give you, once you've [checked the addresses](logins.md#adding-a-server-through-your-agent). To stop agents changing your servers or turning tools back on, block the `config` tool in your agent's permission settings.
 
 Disabling a tool keeps it out of your agents' tool lists, and calls to it fail. For every other tool, your agent's own approval settings decide what runs without asking.
 
