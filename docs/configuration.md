@@ -189,7 +189,7 @@ Cursor uses one mini for all its windows, so its projects share one copy.
 
 A trimmed result carries a `__mini` note with a `file` and the paths that were cut:
 
-```json
+```json {.output}
 {
   "__mini": {
     "msg": "Response filtered, some fields were excluded or truncated, use read(<file>, <jq filter>) to fetch full values.",

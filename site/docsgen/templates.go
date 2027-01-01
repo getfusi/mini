@@ -62,6 +62,7 @@ var docTemplate = mustWithPartials("page", `<!doctype html>
 {{- end}}
 </div>
 {{template "footer" .}}
+{{template "copy-script"}}
 </body>
 </html>
 {{define "nav-groups"}}

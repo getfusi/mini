@@ -61,6 +61,32 @@ func TestRenderPage_table_sitsInItsOwnScrollBox(t *testing.T) {
 	}
 }
 
+func TestRenderPage_codeBlock_getsACopyButtonUnlessItIsOutput(t *testing.T) {
+	const button = `<button type="button" class="copy">Copy</button>`
+	for name, tc := range map[string]struct {
+		info string
+		want int
+	}{
+		"command":                   {info: "bash", want: 1},
+		"config":                    {info: "yaml", want: 1},
+		"label the lexer lacks":     {info: "no-such-language", want: 1},
+		"no label":                  {info: "", want: 0},
+		"output kept for its color": {info: "json {.output}", want: 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := render(t, "agents", "# Agents\n\nIntro.\n\n```"+tc.info+"\nmini\n```\n")
+
+			body := string(p.Body)
+			if got := strings.Count(body, button); got != tc.want {
+				t.Errorf("got %d Copy buttons, want %d:\n%s", got, tc.want, body)
+			}
+			if strings.Count(body, "<pre") != 1 || strings.Count(body, "</pre>") != 1 {
+				t.Errorf("the code should sit in one pre:\n%s", body)
+			}
+		})
+	}
+}
+
 func TestRenderPage_links_pointAtSitePagesOrGitHub(t *testing.T) {
 	md := "# CLI\n\nSee [config](../configuration.md#cap-long-text), [this](#flags), [internal](../internal/), " +
 		"[security](../../SECURITY.md) and [the site](https://example.com).\n"
