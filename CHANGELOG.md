@@ -2,21 +2,44 @@
 
 ## v0.2.0 — 2026-12-31
 
-**Before you upgrade:** some settings have new names, and mini now refuses settings it doesn't know. [Upgrade from v0.1](docs/troubleshooting.md#upgrade-from-v01) shows what to change.
+**Before you upgrade:** some settings have new names, and mini now refuses settings it doesn't know ([#114]). [Upgrade from v0.1](docs/troubleshooting.md#upgrade-from-v01) shows what to change.
 
-- **Your agent can set up servers with you** — ask it to "add Notion to mini", log in when the page opens, then ask it which tools to keep and what to trim. For a server outside mini's catalog, [check its address first](docs/logins.md#adding-a-server-through-your-agent). ([#57], [#100], [#107], [#109], [#153], [#157]; fixes [#22])
-- **Long documents stay whole** — a result's one long text keeps 25,000 characters instead of 2,000, and a mark shows where mini cut. ([#27], [#93], [#116]; fixes [#24])
-- **Each project gets its own local servers** — a server such as Playwright starts in your project's folder, and two projects no longer share a browser tab. `session_mode: shared` goes back to one copy, which runs in your home folder. ([#137], [#138], [#163], [#166])
-- **`mini call` uses the running mini** — it's faster and reaches the same server as your agent. `--no-daemon` connects separately, and `--projection` tries a trimming rule without saving it. ([#98], [#140])
-- **More time for slow servers** — a local server gets 1 minute to start in the background, and a tool call gets 55 seconds instead of 30. `handshake_timeout` and `tool_timeout` change these limits. ([#82], [#117])
-- **Clearer errors** — `mini status` names the setting to fix, and shows what a local server printed before it stopped. When a login can't be renewed, mini shows the reason the provider gave, with your secrets hidden. ([#91], [#113], [#114], [#130], [#148], [#155], [#162], [#164], [#165]; fixes [#26])
-- **`mini init` keeps more of your setup** — it keeps tools turned off if you turned them off in Codex, unless another agent you import from allows them, and the OAuth app details of servers from Claude Code. ([#21], [#50]; fixes [#20], [#49])
-- **No repeated tool calls** — mini never sends a call again when it can't tell whether the tool ran. ([#118], [#128])
-- **More reliable** — a broken server reply or a slow `read` filter no longer takes mini down, and long numbers, such as IDs, reach the server exactly as typed. ([#129], [#133])
-- **Tools keep the server's order** — they're no longer sorted by name. mini refuses a server with more than 1,000 tools. ([#121], [#149])
-- **Renamed settings** — `permissions.hidden` and `visible` are now one line per tool under `permissions.tools`. `string_limits`, `array_limits` and `default_string_limit` are now `text_limits`, `list_limits` and `default_text_limit`. ([#110], [#112])
-- **Renamed commands** — `mini auth` is now `mini login`, and `mini connect --standalone` is now `mini connect --no-daemon`. ([#55], [#143]; fixes [#23])
-- **Removed** — `mini test` (use `mini status`), `mini completion`, the `--from-*` options of `mini add` (use `mini init --from`), `strip_markup`, `auto_strip_threshold`, `content_fields` and `max_pending_requests`. ([#63], [#77], [#87], [#148], [#152]; fixes [#31])
+### New
+
+- **Your agent can set up servers with you** — ask it to "add Notion to mini", and log in when the page opens. For a server outside mini's catalog, [check its address first](docs/logins.md#adding-a-server-through-your-agent). ([#157]; fixes [#22])
+- **Your agent can change a server's settings** — ask it which tools to keep and what to trim. ([#109])
+- **Each project gets its own local servers** — a server such as Playwright starts in your project's folder, and two projects no longer share a browser tab. `session_mode: shared` goes back to one copy, which runs in your home folder. ([#138])
+- **Try a trimming rule before you save it** — `mini call --projection` uses it for one call. ([#98])
+- **Dropbox and Context7 are in the catalog** — `mini init` offers them. ([#84])
+
+### Better
+
+- **Long documents stay whole** — a result's one long text keeps 25,000 characters instead of 2,000. ([#93]; fixes [#24])
+- **You can see where mini cut a text** — a mark shows the place. ([#116])
+- **More time for slow servers** — a local server gets 1 minute to start in the background ([#117]), and a tool call gets 55 seconds instead of 30 ([#82]). `handshake_timeout` and `tool_timeout` change these limits.
+- **No repeated tool calls** — mini never sends a call again when it can't tell whether the tool ran. ([#128])
+- **Long numbers arrive intact** — numbers such as IDs reach the server exactly as typed. ([#133])
+- **mini keeps running** — a broken server reply or a slow `read` filter no longer takes it down. ([#129])
+- **`mini call` uses the running mini** — it's faster and reaches the same server as your agent. `--no-daemon` connects separately. ([#140])
+- **Clearer errors** — `mini status` names the setting to fix ([#130]; fixes [#26]) and shows what a local server printed before it stopped ([#155]). When a login can't be renewed, mini shows the reason the provider gave, with your secrets hidden ([#165]).
+- **`mini init` keeps more of your setup** — it keeps tools turned off if you turned them off in Codex, unless another agent you import from allows them ([#21]; fixes [#20]). It also keeps the OAuth app details of servers from Claude Code ([#50]; fixes [#49]).
+
+### Changed
+
+- **One line per tool** — `permissions.hidden` and `visible` are now `permissions.tools`, where each tool is `enabled` or `disabled`. ([#110])
+- **Limits have new names** — `string_limits`, `array_limits` and `default_string_limit` are now `text_limits`, `list_limits` and `default_text_limit`. ([#112])
+- **`mini auth` is now `mini login`** — and `disable_auth_browser_open` is now `disable_login_browser_open`. ([#55]; fixes [#23])
+- **`mini connect --standalone` is now `mini connect --no-daemon`** ([#143])
+- **Tools keep the server's order** — they're no longer sorted by name. ([#149])
+- **At most 1,000 tools per server** — mini refuses a server with more. ([#121])
+
+### Removed
+
+- **`mini test`** — use `mini status`. ([#148])
+- **The `--from-*` options of `mini add`** — use `mini init --from`. ([#77]; fixes [#31])
+- **HTML and Markdown stripping** — `strip_markup`, `auto_strip_threshold` and `content_fields` are gone. ([#152])
+- **`max_pending_requests`** — mini no longer has this limit. ([#63])
+- **`mini completion`** ([#87])
 
 ## v0.1.1 — 2026-12-07
 
@@ -52,46 +75,34 @@ First public release. mini is a local MCP proxy: your agents connect to mini, mi
 [#23]: https://github.com/getfusi/mini/issues/23
 [#24]: https://github.com/getfusi/mini/issues/24
 [#26]: https://github.com/getfusi/mini/issues/26
-[#27]: https://github.com/getfusi/mini/pull/27
 [#31]: https://github.com/getfusi/mini/issues/31
 [#49]: https://github.com/getfusi/mini/issues/49
 [#50]: https://github.com/getfusi/mini/pull/50
 [#55]: https://github.com/getfusi/mini/pull/55
-[#57]: https://github.com/getfusi/mini/pull/57
 [#63]: https://github.com/getfusi/mini/pull/63
 [#77]: https://github.com/getfusi/mini/pull/77
 [#82]: https://github.com/getfusi/mini/pull/82
+[#84]: https://github.com/getfusi/mini/pull/84
 [#87]: https://github.com/getfusi/mini/pull/87
-[#91]: https://github.com/getfusi/mini/pull/91
 [#93]: https://github.com/getfusi/mini/pull/93
 [#98]: https://github.com/getfusi/mini/pull/98
-[#100]: https://github.com/getfusi/mini/pull/100
-[#107]: https://github.com/getfusi/mini/pull/107
 [#109]: https://github.com/getfusi/mini/pull/109
 [#110]: https://github.com/getfusi/mini/pull/110
 [#112]: https://github.com/getfusi/mini/pull/112
-[#113]: https://github.com/getfusi/mini/pull/113
 [#114]: https://github.com/getfusi/mini/pull/114
 [#116]: https://github.com/getfusi/mini/pull/116
 [#117]: https://github.com/getfusi/mini/pull/117
-[#118]: https://github.com/getfusi/mini/pull/118
 [#121]: https://github.com/getfusi/mini/pull/121
 [#128]: https://github.com/getfusi/mini/pull/128
 [#129]: https://github.com/getfusi/mini/pull/129
 [#130]: https://github.com/getfusi/mini/pull/130
 [#133]: https://github.com/getfusi/mini/pull/133
-[#137]: https://github.com/getfusi/mini/pull/137
 [#138]: https://github.com/getfusi/mini/pull/138
 [#140]: https://github.com/getfusi/mini/pull/140
 [#143]: https://github.com/getfusi/mini/pull/143
 [#148]: https://github.com/getfusi/mini/pull/148
 [#149]: https://github.com/getfusi/mini/pull/149
 [#152]: https://github.com/getfusi/mini/pull/152
-[#153]: https://github.com/getfusi/mini/pull/153
 [#155]: https://github.com/getfusi/mini/pull/155
 [#157]: https://github.com/getfusi/mini/pull/157
-[#162]: https://github.com/getfusi/mini/pull/162
-[#163]: https://github.com/getfusi/mini/pull/163
-[#164]: https://github.com/getfusi/mini/pull/164
 [#165]: https://github.com/getfusi/mini/pull/165
-[#166]: https://github.com/getfusi/mini/pull/166
